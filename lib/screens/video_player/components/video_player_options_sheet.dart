@@ -1,6 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/models/items/images_models.dart';
+import 'package:chudder/screens/video_player/components/cast_still.dart';
 import 'package:flutter/services.dart';
 
 import 'package:collection/collection.dart';
@@ -18,6 +25,8 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_file_actions.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
@@ -32,382 +41,651 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/subtitles/subtitle_finder.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
+import 'package:chudder/screens/video_player/components/player_option_glyphs.dart';
+import 'package:chudder/screens/video_player/components/player_option_labels.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
+import 'package:chudder/screens/video_player/components/video_playback_information.dart';
+import 'package:chudder/screens/video_player/components/video_player_chapters.dart';
 import 'package:chudder/screens/video_player/components/video_player_episodes.dart';
 import 'package:chudder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:chudder/screens/video_player/components/remember_languages_prompt.dart';
-import 'package:chudder/screens/video_player/components/track_option_row.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
 import 'package:chudder/screens/video_player/components/video_subtitle_controls.dart';
+import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/box_fit_extension.dart';
 import 'package:chudder/util/device_orientation_extension.dart';
+import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
-import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/util/subtitle_names.dart';
-import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
-import 'package:chudder/widgets/shared/item_actions.dart';
-import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 
-Future<void> showVideoPlayerOptions(BuildContext context, Function() minimizePlayer) {
-  return showBottomSheetPill(
-    context: context,
-    content: (context, scrollController) {
-      return VideoOptions(
-        controller: scrollController,
-        minimizePlayer: minimizePlayer,
-      );
+/// The player's ⋯ menu (spec "The ⋯ menu"): a grid of the settings that have
+/// a value - subtitles, audio, quality, speed, scale, rotation on a phone -
+/// then debanding, then what there is to do.
+///
+/// [anchorKey] is the ⋯ button, for the menu right above it on a desk; the
+/// pickers the grid opens stand there too, the grid being gone by then.
+/// [showVolume] when the bar has shed its volume for want of room: it is a
+/// row here instead. [shed] are the other controls a narrow bar dropped -
+/// previous/next, the skips, full screen - each a row
+/// here, so nothing the bar lets go of is out of reach.
+Future<void> showVideoPlayerOptions(
+  BuildContext context,
+  Function() minimizePlayer, {
+  GlobalKey? anchorKey,
+  bool showVolume = false,
+  List<PlayerShedAction> shed = const [],
+}) {
+  final item = ProviderScope.containerOf(context, listen: false).read(playBackModel)?.item;
+  return showPlayerChoice(
+    context,
+    title: item?.name ?? '',
+    subtitle: _itemLine(context, item),
+    anchorKey: anchorKey,
+    menuWidth: 420,
+    // A small still of what plays, as in the design.
+    headerLeading: switch (castStill(item)) {
+      final ImageData still => ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(width: 72, height: 40, child: FladderImage(image: still, fit: BoxFit.cover)),
+        ),
+      null => null,
     },
+    builder: (_) => VideoOptions(
+      minimizePlayer: minimizePlayer,
+      showVolume: showVolume,
+      shed: shed,
+      hostContext: context,
+      anchorKey: anchorKey,
+    ),
   );
 }
 
-class VideoOptions extends ConsumerStatefulWidget {
-  final ScrollController controller;
-  final Function() minimizePlayer;
-  const VideoOptions({required this.controller, required this.minimizePlayer, super.key});
+/// A control the bar had no room for, offered as a row in the menu instead.
+typedef PlayerShedAction = ({Widget icon, String label, VoidCallback onTap});
 
-  @override
-  ConsumerState<ConsumerStatefulWidget> createState() => _VideoOptionsMobileState();
+/// "Series · S1 - E8" for an episode, the year or the like for the rest.
+String _itemLine(BuildContext context, ItemBaseModel? item) {
+  if (item == null) return '';
+  if (item is EpisodeModel) {
+    return [
+      item.seriesName,
+      item.seasonEpisodeLabel(context.localized),
+    ].nonNulls.where((part) => part.isNotEmpty).join(' · ');
+  }
+  return item.subTextShort(context.localized) ?? '';
 }
 
-class _VideoOptionsMobileState extends ConsumerState<VideoOptions> {
-  late int page = 0;
+/// The screen turns by itself (every orientation allowed) - the default.
+bool _rotatesFreely(Set<DeviceOrientation>? allowed) =>
+    allowed == null || allowed.isEmpty || allowed.length == DeviceOrientation.values.length;
+
+class VideoOptions extends ConsumerStatefulWidget {
+  /// For the list, when the caller scrolls it itself.
+  final ScrollController? controller;
+  final Function() minimizePlayer;
+  final bool showVolume;
+  final List<PlayerShedAction> shed;
+
+  /// The player's context the menu was opened from. The menu closes before
+  /// a picker opens, and the picker is opened from here so it keeps the
+  /// player's theme and the remember-languages question has a place to stand.
+  final BuildContext? hostContext;
+  final GlobalKey? anchorKey;
+
+  const VideoOptions({
+    required this.minimizePlayer,
+    this.controller,
+    this.showVolume = false,
+    this.shed = const [],
+    this.hostContext,
+    this.anchorKey,
+    super.key,
+  });
+
+  @override
+  ConsumerState<ConsumerStatefulWidget> createState() => _VideoOptionsState();
+}
+
+class _VideoOptionsState extends ConsumerState<VideoOptions> {
+  bool _debandHelp = false;
+
+  /// Closes the menu and opens [open] in its place.
+  void _then(void Function(BuildContext host) open) {
+    final host = widget.hostContext;
+    Navigator.of(context).pop();
+    open(host != null && host.mounted ? host : context);
+  }
+
+  void _toggleRotation(Set<DeviceOrientation>? allowed) {
+    final notifier = ref.read(videoPlayerSettingsProvider.notifier);
+    if (!_rotatesFreely(allowed)) {
+      notifier.toggleOrientation(null);
+      return;
+    }
+    // Locked the way it is held now; the two sides of either way stay
+    // allowed, as a phone's own lock does.
+    final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
+    notifier.toggleOrientation(
+      portrait ? {DeviceOrientation.portraitUp} : {DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight},
+    );
+  }
+
+  /// Marks or unmarks what is playing. The answer can come after the menu
+  /// has closed, so it goes through the app's container; and it only touches
+  /// the playing model if that is still the same item - and one that holds
+  /// its item (a channel's item is its programme's, rebuilt as the guide
+  /// moves on, and was cleared outright here before).
+  Future<void> _toggleFavourite(ItemBaseModel currentItem) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final response = await container
+        .read(userProvider.notifier)
+        .setAsFavorite(!(currentItem.userData.isFavourite == true), currentItem.id);
+    final userData = response?.body;
+    if (userData == null) return;
+    container.read(playBackModel.notifier).update((state) {
+      if (state == null || state.item.id != currentItem.id) return state;
+      final item = state.item.copyWith(userData: userData);
+      return switch (state) {
+        DirectPlaybackModel value => value.copyWith(item: item),
+        TranscodePlaybackModel value => value.copyWith(item: item),
+        OfflinePlaybackModel value => value.copyWith(item: item),
+        _ => state,
+      };
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final localized = context.localized;
+    final layout = AdaptiveLayout.of(context);
     final currentItem = ref.watch(playBackModel.select((value) => value?.item));
+    final playbackModel = ref.watch(playBackModel);
     final videoSettings = ref.watch(videoPlayerSettingsProvider);
-    final currentMediaStreams = ref.watch(playBackModel.select((value) => value?.mediaStreams));
+    final cultures = ref.watch(culturesProvider);
+    final streams = ref.watch(playBackModel.select((value) => value?.mediaStreams));
     final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
+    final chapters = ref.watch(playBackModel.select((value) => value?.chapters));
     final hasEpisodes = ref.watch(playBackModel.select(canBrowseEpisodes));
     final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
-    final queueCount = ref.watch(playBackModel.select(playerQueueLength));
+    final speed = ref.watch(playbackRateProvider);
+    final player = ref.watch(videoPlayerProvider);
+    final htpc = ref.watch(argumentsStateProvider.select((value) => value.htpcMode));
+    final anchorKey = widget.anchorKey;
 
-    Widget mainPage() {
-      return ListView(
-        key: const Key("mainPage"),
-        shrinkWrap: true,
-        controller: widget.controller,
-        children: [
-          InkWell(
-            onTap: () => setState(() => page = 2),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
+    final sub = streams?.currentSubStream;
+    final audio = streams?.currentAudioStream;
+    final quality = bitRateOptions?.enabledFirst.keys.firstOrNull;
+    // Turning the screen means something on a phone or tablet only, as the
+    // setting itself says (Settings > Player gates it the same).
+    final showRotation =
+        !layout.isDesktop && !kIsWeb && !htpc && AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad;
+    final allowed = videoSettings.allowedOrientations;
+
+    final tiles = <Widget>[
+      PlayerQuickTile(
+        icon: const PlayerOptionGlyph(PlayerOptionIcon.subtitles),
+        value: trackLanguage(context, sub, cultures),
+        label: localized.subtitles,
+        changed: sub != null && sub.index != -1,
+        // A remote starts at the top of the menu; a pointer has no need of a
+        // selection drawn on it.
+        autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+        onTap: () => _then((host) => showSubSelection(host, anchorKey: anchorKey)),
+      ),
+      PlayerQuickTile(
+        icon: const PlayerOptionGlyph(PlayerOptionIcon.audio),
+        value: trackLanguage(context, audio, cultures),
+        label: localized.audio(1),
+        // Off its default: another track than the one the file marks.
+        changed: audio != null && !audio.isDefault && (streams?.audioStreams.any((a) => a.isDefault) ?? false),
+        onTap: () => _then((host) => showAudioSelection(host, anchorKey: anchorKey)),
+      ),
+      if (bitRateOptions?.isNotEmpty == true)
+        PlayerQuickTile(
+          icon: const PlayerOptionGlyph(PlayerOptionIcon.quality),
+          value: quality == null ? '' : qualityLabel(context, quality),
+          label: localized.qualityOptionsTitle,
+          caption: localized.playerTileQuality,
+          changed: quality != null && quality.bitRate != null && quality.bitRate! > 0,
+          onTap: () => _then((host) => openQualityOptions(host, anchorKey: anchorKey)),
+        ),
+      PlayerQuickTile(
+        icon: const PlayerOptionGlyph(PlayerOptionIcon.speed),
+        value: speedLabel(speed),
+        label: localized.speed,
+        changed: speed != 1,
+        onTap: () => _then((host) => showSpeedPicker(host, anchorKey: anchorKey)),
+      ),
+      PlayerQuickTile(
+        icon: PlayerOptionGlyph(PlayerOptionIcon.forFit(videoSettings.videoFit)),
+        value: videoSettings.videoFit.label(context),
+        label: localized.scale,
+        changed: videoSettings.videoFit != BoxFit.contain,
+        onTap: () => _then((host) => showScalePicker(host, anchorKey: anchorKey)),
+      ),
+      if (showRotation)
+        // Pressed it locks or frees the turning; held, it opens the choice
+        // of every way round, as the menu had it before - over the menu,
+        // which it saves through.
+        _HoldTo(
+          onHold: () => showOrientationOptions(context, ref),
+          child: PlayerQuickTile(
+            icon: PlayerOptionGlyph(_rotatesFreely(allowed) ? PlayerOptionIcon.rotate : PlayerOptionIcon.rotateLocked),
+            value: _rotatesFreely(allowed) ? localized.playerRotationAuto : localized.playerRotationLocked,
+            label: localized.playerRotation,
+            changed: !_rotatesFreely(allowed),
+            onTap: () => _toggleRotation(allowed),
+          ),
+        ),
+    ];
+
+    final grid = LayoutBuilder(
+      builder: (context, constraints) {
+        // Five in one row on a desk, three to a row on a phone.
+        final columns = showRotation || constraints.maxWidth < 380 ? 3 : tiles.length.clamp(1, 5);
+        return Column(
+          spacing: 8,
+          children: [
+            for (var start = 0; start < tiles.length; start += columns)
+              Row(
+                spacing: 8,
                 children: [
-                  Column(
-                    mainAxisSize: MainAxisSize.max,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        currentItem?.title ?? "",
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  const Opacity(opacity: 0.1, child: Icon(Icons.info_outline_rounded))
+                  for (var i = start; i < start + columns; i++)
+                    Expanded(child: i < tiles.length ? tiles[i] : const SizedBox.shrink()),
                 ],
               ),
+          ],
+        );
+      },
+    );
+
+    // mpv draws the picture itself; the other players and a cast device
+    // leave it as the decoder gives it.
+    final showDebanding = !kIsWeb && videoSettings.wantedPlayer == PlayerOptions.libMPV && !player.isCasting;
+
+    final playbackSummary = playbackModel == null
+        ? null
+        : [
+            playbackModel.labelWhileCasting(context, player.castTranscoding),
+            [
+              currentItem?.streamModel?.resolution?.value,
+              currentItem?.streamModel?.displayProfile?.value,
+            ].nonNulls.where((part) => part.isNotEmpty).join(' '),
+          ].nonNulls.where((part) => part.isNotEmpty).join(' · ');
+
+    return ListView(
+      key: const Key("mainPage"),
+      shrinkWrap: true,
+      controller: widget.controller,
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
+      children: [
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: grid),
+        const SizedBox(height: 8),
+        // The picture's look: the glow of the film round it, and on a phone or
+        // tablet the picture filling the screen.
+        if (!kIsWeb)
+          LookActionRow(
+            leading: const PlayerOptionGlyph(PlayerOptionIcon.ambient),
+            title: localized.playerSettingsAmbientBlurTitle,
+            onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setAmbientBlur(!videoSettings.ambientBlur),
+            trailing: ExcludeFocus(
+              child: _RowSwitch(
+                value: videoSettings.ambientBlur,
+                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setAmbientBlur(value),
+              ),
+            ),
+            beside: showDebanding ? const SizedBox(width: _besideSlot) : null,
+          ),
+        if (!layout.isDesktop)
+          LookActionRow(
+            leading: const PlayerOptionGlyph(PlayerOptionIcon.scaleCover),
+            title: localized.videoScalingFill,
+            onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(!videoSettings.fillScreen),
+            trailing: ExcludeFocus(
+              child: _RowSwitch(
+                value: videoSettings.fillScreen,
+                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(value),
+              ),
+            ),
+            beside: showDebanding ? const SizedBox(width: _besideSlot) : null,
+          ),
+        if (showDebanding) ...[
+          LookActionRow(
+            leading: const PlayerOptionGlyph(PlayerOptionIcon.deband),
+            title: localized.playerSettingsDebandingTitle,
+            onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setDebanding(!videoSettings.debanding),
+            trailing: ExcludeFocus(
+              child: _RowSwitch(
+                value: videoSettings.debanding,
+                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setDebanding(value),
+              ),
+            ),
+            // A bare info button of its own beside the row. The other switch
+            // rows keep its room empty, so every switch shares one edge.
+            beside: LookIconButton(
+              tooltip: localized.playerDebandingHelpLabel,
+              onTap: () => setState(() => _debandHelp = !_debandHelp),
+              selected: _debandHelp,
+              icon: const Icon(IconsaxPlusLinear.info_circle, size: 20),
             ),
           ),
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-          // The way to the show's episodes when the control row is too narrow
-          // to carry its own button for them.
-          if (hasEpisodes)
-            OptionRow(
-              title: context.localized.episode(2),
-              value: currentItem is EpisodeModel ? currentItem.seasonEpisodeLabel(context.localized) : "",
-              onTap: () {
-                Navigator.of(context).pop();
-                showPlayerEpisodes(context, ref);
-              },
-            ),
-          if (hasQueue)
-            OptionRow(
-              title: context.localized.queue,
-              value: context.localized.queueItemCount(queueCount),
-              onTap: () {
-                Navigator.of(context).pop();
-                showPlayerQueue(context, ref);
-              },
-            ),
-          if (!AdaptiveLayout.of(context).isDesktop)
-            ListTile(
-              title: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Flexible(flex: 1, child: Text(context.localized.screenBrightness)),
-                  Flexible(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Opacity(
-                            opacity: videoSettings.screenBrightness == null ? 0.5 : 1,
-                            child: Slider(
-                              value: videoSettings.screenBrightness ?? 1.0,
-                              min: 0,
-                              max: 1,
-                              onChanged: (value) =>
-                                  ref.read(videoPlayerSettingsProvider.notifier).setScreenBrightness(value),
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => ref.read(videoPlayerSettingsProvider.notifier).setScreenBrightness(null),
-                          icon: Opacity(
-                            opacity: videoSettings.screenBrightness != null ? 0.5 : 1,
-                            child: Icon(
-                              IconsaxPlusBold.autobrightness,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                          ),
-                        )
-                      ],
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            alignment: Alignment.topCenter,
+            child: !_debandHelp
+                ? const SizedBox(width: double.infinity)
+                : Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(20, 2, 20, 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      localized.playerDebandingHelp,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        height: 1.45,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ],
-              ),
-            ),
-          OptionRow(
-            title: context.localized.subtitles,
-            value: currentMediaStreams?.currentSubStream?.label(context) ?? context.localized.off,
-            onTap: currentMediaStreams?.subStreams.isNotEmpty == true ? () => showSubSelection(context) : null,
           ),
-          OptionRow(
-            title: context.localized.audio(1),
-            value: currentMediaStreams?.currentAudioStream?.label(context) ?? context.localized.off,
-            onTap: currentMediaStreams?.audioStreams.isNotEmpty == true ? () => showAudioSelection(context) : null,
+        ],
+        if (widget.showVolume)
+          _SliderRow(
+            icon: PlayerOptionIcon.volume,
+            label: localized.playerVolume,
+            child: const VideoVolumeSlider(stretch: true),
           ),
-          ListTile(
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
+        for (final action in widget.shed)
+          LookActionRow(
+            leading: action.icon,
+            title: action.label,
+            onTap: () {
+              Navigator.of(context).pop();
+              action.onTap();
+            },
+          ),
+        if (hasEpisodes)
+          LookActionRow(
+            leading: const PlayerGlyph.episodes(size: 20),
+            title: localized.episode(2),
+            onTap: () {
+              Navigator.of(context).pop();
+              showPlayerEpisodes(context, ref);
+            },
+          ),
+        if (hasQueue)
+          LookActionRow(
+            leading: const PlayerGlyph.queue(size: 20),
+            title: localized.queue,
+            onTap: () {
+              Navigator.of(context).pop();
+              showPlayerQueue(context, ref);
+            },
+          ),
+        if (chapters?.isNotEmpty == true)
+          LookActionRow(
+            leading: const PlayerOptionGlyph(PlayerOptionIcon.chapters),
+            title: localized.chapter(2),
+            onTap: () => _then((host) => showChapterPicker(host)),
+          ),
+        if (!layout.isDesktop)
+          _SliderRow(
+            icon: PlayerOptionIcon.brightness,
+            label: localized.screenBrightness,
+            child: Row(
               children: [
-                Flexible(
-                  child: EnumSelection(
-                    label: Text(context.localized.scale),
-                    current: videoSettings.videoFit.name.toUpperCaseSplit(),
-                    itemBuilder: (context) => BoxFit.values
-                        .map((value) => ItemActionButton(
-                              label: Text(value.name.toUpperCaseSplit()),
-                              action: () => ref.read(videoPlayerSettingsProvider.notifier).setFitType(value),
-                            ))
-                        .toList(),
+                Expanded(
+                  child: Opacity(
+                    opacity: videoSettings.screenBrightness == null ? 0.5 : 1,
+                    // The app's slider: a remote's up and down pass it by
+                    // rather than nudge it, so the rows under it stay in reach.
+                    child: FladderSlider(
+                      value: videoSettings.screenBrightness ?? 1.0,
+                      min: 0,
+                      max: 1,
+                      divisions: 20,
+                      onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setScreenBrightness(value),
+                    ),
                   ),
+                ),
+                // Back to the system's brightness: lit while it is.
+                LookIconButton(
+                  tooltip: localized.playerRotationAuto,
+                  selected: videoSettings.screenBrightness == null,
+                  onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setScreenBrightness(null),
+                  icon: const Icon(IconsaxPlusBold.autobrightness),
                 ),
               ],
             ),
           ),
-          // Only while the picture is in HDR: the level means nothing to an
-          // SDR film, a stock engine or a display without HDR.
-          ValueListenableBuilder<bool>(
-            valueListenable: WindowsHdr.active,
-            builder: (context, hdr, _) => !hdr
-                ? const SizedBox.shrink()
-                : ListTile(
-                    title: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: EnumSelection(
-                            label: Text(context.localized.hdrBrightnessTitle),
-                            current: videoSettings.hdrBrightness.label(context),
-                            itemBuilder: (context) => HdrBrightness.values
-                                .map((value) => ItemActionButton(
-                                      label: Text(value.label(context)),
-                                      action: () =>
-                                          ref.read(videoPlayerSettingsProvider.notifier).setHdrBrightness(value),
-                                    ))
-                                .toList(),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-          ),
-          OptionRow(
-            title: context.localized.playerSettingsAmbientBlurTitle,
-            trailing: Switch(
-              value: videoSettings.ambientBlur,
-              onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setAmbientBlur(value),
-            ),
-            onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setAmbientBlur(!videoSettings.ambientBlur),
-          ),
-          // mpv draws the picture itself; the other players and a cast
-          // device leave it as the decoder gives it.
-          if (!kIsWeb && videoSettings.wantedPlayer == PlayerOptions.libMPV && !ref.read(videoPlayerProvider).isCasting)
-            OptionRow(
-              title: context.localized.playerSettingsDebandingTitle,
-              trailing: Switch(
-                value: videoSettings.debanding,
-                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setDebanding(value),
-              ),
-              onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setDebanding(!videoSettings.debanding),
-            ),
-          if (!AdaptiveLayout.of(context).isDesktop)
-            OptionRow(
-              title: context.localized.videoScalingFill,
-              trailing: Switch(
-                value: videoSettings.fillScreen,
-                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(value),
-              ),
-              onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(!videoSettings.fillScreen),
-            ),
-          if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb)
-            OptionRow(
-              title: context.localized.playerSettingsOrientationTitle,
-              onTap: () => showOrientationOptions(context, ref),
-            ),
-          OptionRow(
-            title: context.localized.playbackRate,
-            value: "x${ref.watch(playbackRateProvider)}",
-            onTap: () {
-              Navigator.of(context).pop();
-              showPlaybackSpeed(context);
-            },
-          ),
-          if (bitRateOptions?.isNotEmpty == true)
-            OptionRow(
-              title: context.localized.qualityOptionsTitle,
-              value: bitRateOptions?.enabledFirst.keys.firstOrNull?.label(context) ?? "",
-              onTap: () {
-                Navigator.of(context).pop();
-                openQualityOptions(context);
-              },
-            )
-        ],
-      );
-    }
-
-    return Column(
-      children: [
-        AnimatedSize(
-          duration: const Duration(milliseconds: 250),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: switch (page) {
-              2 => itemInfo(currentItem, context),
-              _ => mainPage(),
-            },
-          ),
+        // Only while the picture is in HDR: the level means nothing to an
+        // SDR film, a stock engine or a display without HDR.
+        ValueListenableBuilder<bool>(
+          valueListenable: WindowsHdr.active,
+          builder: (context, hdr, _) => !hdr
+              ? const SizedBox.shrink()
+              : LookActionRow(
+                  leading: const PlayerOptionGlyph(PlayerOptionIcon.hdr),
+                  title: localized.hdrBrightnessTitle,
+                  value: videoSettings.hdrBrightness.label(context),
+                  onTap: () => _then((host) => _showHdrBrightnessPicker(host, anchorKey: anchorKey)),
+                ),
         ),
-        const SizedBox(height: 16),
-      ],
-    );
-  }
-
-  ListView itemInfo(ItemBaseModel? currentItem, BuildContext context) {
-    return ListView(
-      shrinkWrap: true,
-      controller: widget.controller,
-      children: [
-        navTitle(currentItem?.title, currentItem?.subTextShort(context.localized)),
-        if (currentItem != null) ...{
-          if (currentItem.type == FladderItemType.episode)
-            OptionRow(
+        if (currentItem != null) ...[
+          if (currentItem is EpisodeModel)
+            LookActionRow(
+              leading: const PlayerOptionGlyph(PlayerOptionIcon.show),
+              title: localized.openShow,
               onTap: () {
                 Navigator.of(context).pop();
                 widget.minimizePlayer();
-                (this as EpisodeModel).parentBaseModel.navigateTo(context);
+                currentItem.parentBaseModel.navigateTo(context);
               },
-              title: context.localized.openShow,
             ),
-          OptionRow(
+          LookActionRow(
+            leading: const PlayerOptionGlyph(PlayerOptionIcon.info),
+            title: localized.showDetails,
             onTap: () async {
               Navigator.of(context).pop();
               widget.minimizePlayer();
               await currentItem.navigateTo(context);
             },
-            title: context.localized.showDetails,
           ),
-          if (currentItem.type != FladderItemType.boxset)
-            OptionRow(
-              onTap: () async {
-                await addItemToCollection(context, [currentItem]);
-                if (context.mounted) {
-                  context.refreshData();
-                }
-              },
-              title: context.localized.addToCollection,
-            ),
+          LookActionRow(
+            leading: const Icon(IconsaxPlusLinear.document_text),
+            title: localized.info,
+            onTap: () => _then((host) => showInfoScreen(host, currentItem)),
+          ),
+          LookActionRow(
+            leading: const PlayerOptionGlyph(PlayerOptionIcon.heart),
+            title: currentItem.userData.isFavourite == true ? localized.removeAsFavorite : localized.addAsFavorite,
+            onTap: () => _toggleFavourite(currentItem),
+          ),
           if (currentItem.type != FladderItemType.playlist)
-            OptionRow(
+            LookActionRow(
+              leading: const PlayerOptionGlyph(PlayerOptionIcon.playlist),
+              title: localized.addToPlaylist,
               onTap: () async {
                 await addItemToPlaylist(context, [currentItem]);
-                if (context.mounted) {
-                  context.refreshData();
-                }
+                if (context.mounted) context.refreshData();
               },
-              title: context.localized.addToPlaylist,
             ),
-          OptionRow(
-            onTap: () async {
-              final response = await ref
-                  .read(userProvider.notifier)
-                  .setAsFavorite(!(currentItem.userData.isFavourite == true), currentItem.id);
-              final newItem = currentItem.copyWith(userData: response?.body);
-              final playbackModel = switch (ref.read(playBackModel)) {
-                DirectPlaybackModel value => value.copyWith(item: newItem),
-                TranscodePlaybackModel value => value.copyWith(item: newItem),
-                OfflinePlaybackModel value => value.copyWith(item: newItem),
-                _ => null
-              };
-              ref.read(playBackModel.notifier).update((state) => playbackModel);
-              Navigator.of(context).pop();
-            },
-            title: currentItem.userData.isFavourite == true
-                ? context.localized.removeAsFavorite
-                : context.localized.addAsFavorite,
+          if (currentItem.type != FladderItemType.boxset)
+            LookActionRow(
+              leading: const PlayerOptionGlyph(PlayerOptionIcon.collection),
+              title: localized.addToCollection,
+              onTap: () async {
+                await addItemToCollection(context, [currentItem]);
+                if (context.mounted) context.refreshData();
+              },
+            ),
+        ],
+        if (playbackModel != null)
+          LookActionRow(
+            leading: const PlayerOptionGlyph(PlayerOptionIcon.stats),
+            title: localized.playerPlaybackInformation,
+            value: playbackSummary,
+            onTap: () => _then((host) => showVideoPlaybackInformation(host)),
           ),
-          OptionRow(
-            onTap: () {
-              Navigator.of(context).pop();
-              showInfoScreen(context, currentItem);
-            },
-            title: context.localized.info,
-          ),
-        }
       ],
     );
   }
+}
 
-  Widget navTitle(String? title, String? subText) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            const SizedBox(width: 8),
-            BackButton(
-              onPressed: () => setState(() => page = 0),
+/// The room a row's [LookActionRow.beside] takes: the debanding row's info
+/// button, kept empty on the other switch rows so the switches line up.
+const double _besideSlot = 40;
+
+/// A row's switch at the row's own height: Material's 48 tap target made the
+/// switch rows taller than the rows round them. The row is the stop, so the
+/// switch needs no target of its own.
+class _RowSwitch extends StatelessWidget {
+  const _RowSwitch({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) =>
+      Switch(value: value, onChanged: onChanged, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap);
+}
+
+/// A row holding a slider of its own (brightness, volume): the slider is the
+/// stop, not the row.
+class _SliderRow extends StatelessWidget {
+  const _SliderRow({required this.icon, required this.label, required this.child});
+
+  final PlayerOptionIcon icon;
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      // In line with the rows round it: the icon in the slot theirs is in,
+      // the end where their marks end, and as tall as they are.
+      padding: EdgeInsets.fromLTRB(
+        LookRowMetrics.inset.left + LookRowMetrics.padding.left,
+        LookRowMetrics.inset.top,
+        LookRowMetrics.inset.right,
+        LookRowMetrics.inset.bottom,
+      ),
+      child: Row(
+        spacing: LookRowMetrics.gap,
+        children: [
+          SizedBox(
+            width: LookRowMetrics.leadingWidth,
+            height: LookRowMetrics.minHeight + LookRowMetrics.padding.vertical,
+            child: Center(
+              child: PlayerOptionGlyph(icon, size: LookRowMetrics.iconSize, color: theme.colorScheme.onSurfaceVariant),
             ),
-            const SizedBox(width: 16),
-            Column(
-              children: [
-                if (title != null)
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                if (subText != null)
-                  Text(
-                    subText,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  )
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        const Divider(height: 1),
-        const SizedBox(height: 12),
-      ],
+          ),
+          // One line, as every row's title is: "Screen brightness" broke in two
+          // in the fixed 100 it had.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 100, maxWidth: 150),
+            child: Text(label, style: theme.textTheme.bodyLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          Expanded(child: child),
+        ],
+      ),
     );
+  }
+}
+
+/// A long press - or OK held on a remote - on [child] does [onHold], for a
+/// control whose own button has no long press: the rotation tile opens its
+/// choice of ways round.
+class _HoldTo extends StatefulWidget {
+  const _HoldTo({required this.onHold, required this.child});
+
+  final VoidCallback onHold;
+  final Widget child;
+
+  @override
+  State<_HoldTo> createState() => _HoldToState();
+}
+
+class _HoldToState extends State<_HoldTo> {
+  Timer? _timer;
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (!acceptKeys.contains(event.logicalKey)) return KeyEventResult.ignored;
+    if (event is KeyDownEvent) {
+      _timer?.cancel();
+      // As long as FocusButton waits before it calls a press a hold.
+      _timer = Timer(const Duration(milliseconds: 500), () {
+        _timer = null;
+        if (mounted) widget.onHold();
+      });
+    } else if (event is KeyUpEvent) {
+      _timer?.cancel();
+      _timer = null;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onKey,
+      child: GestureDetector(onLongPress: widget.onHold, child: widget.child),
+    );
+  }
+}
+
+/// Opens a picker of the player's: [showPlayerChoice] with the rows in a
+/// list that scrolls when it runs long.
+Future<void> _showPicker(
+  BuildContext context, {
+  required String title,
+  String? subtitle,
+  GlobalKey? anchorKey,
+  List<Widget> headerActions = const [],
+  required WidgetBuilder builder,
+}) {
+  return showPlayerChoice(
+    context,
+    title: title,
+    subtitle: subtitle,
+    anchorKey: anchorKey,
+    headerActions: headerActions,
+    builder: builder,
+  );
+}
+
+/// Closes the picker [context] is in, once the choice has taken. Not when
+/// something else has come up over it meanwhile.
+void _closeChoice(BuildContext context, ModalRoute<dynamic>? route) {
+  if (route == null || !route.isActive) return;
+  if (route.isCurrent) {
+    route.navigator?.pop();
+  } else {
+    route.navigator?.removeRoute(route);
   }
 }
 
@@ -512,204 +790,199 @@ Future<void> _awaitSubtitleGone(_Read read, String itemId, SubStreamModel subMod
 
 /// The subtitle tracks to choose from; a different language chosen for a
 /// show, collection or playlist is offered to be remembered once it closes.
-Future<void> showSubSelection(BuildContext context) =>
-    offerToRememberLanguages(context, () => _showSubSelectionDialog(context));
+/// [anchorKey] is the button it came from, for the menu above it on a desk.
+Future<void> showSubSelection(BuildContext context, {GlobalKey? anchorKey}) => offerToRememberLanguages(
+  context,
+  () => _showSubSelectionDialog(context, anchorKey: anchorKey),
+  anchorKey: anchorKey,
+);
 
-Future<void> _showSubSelectionDialog(BuildContext context) {
-  return showDialog(
-    context: context,
-    builder: (context) {
-      return TvDialogFrame(
-        child: Consumer(
-          builder: (context, ref, child) {
-            final playbackModel = ref.watch(playBackModel);
-            final player = ref.watch(videoPlayerProvider);
-            final canFind = canFindSubtitles(ref.watch(userProvider));
-            final mightRemove = mightRemoveSubtitles(ref);
-            // subStreams builds a new list (and a new "Off" entry) on every
-            // read, so read it once and pair rows with suffixes by position.
-            final streams = playbackModel?.subStreams ?? const <SubStreamModel>[];
-            final suffixes = distinctSubtitleSuffixes(streams.map((s) => s.fileName).toList());
-            return SimpleDialog(
-              contentPadding: const EdgeInsets.only(top: 8, bottom: 24),
-              title: Row(
-                spacing: 8,
-                children: [
-                  Text(context.localized.subtitle),
-                  const Spacer(),
-                  if (playbackModel != null && playbackModel is! OfflinePlaybackModel) ...[
-                    IconButton.outlined(
-                      tooltip: context.localized.refreshSubtitles,
-                      onPressed: () => _refreshSubtitles(context, ref, playbackModel),
-                      icon: const Icon(IconsaxPlusLinear.refresh),
-                    ),
-                  ],
-                  if (player.backend == PlayerOptions.libMPV || player.backend == PlayerOptions.libMDK)
-                    IconButton.outlined(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          showSubtitleControls(
-                            context: context,
-                            label: context.localized.subtitleConfiguration,
-                          );
-                        },
-                        icon: const Icon(Icons.display_settings_rounded)),
-                  const TvDialogClose(),
-                ],
-              ),
-              children: [
-                if (playbackModel != null)
-                  ...streams.indexed.map(
-                    (entry) {
-                      final (position, subModel) = entry;
-                      final suffix = suffixes.elementAtOrNull(position) ?? subModel.fileName;
-                      final selected = playbackModel.mediaStreams?.defaultSubStreamIndex == subModel.index;
-                      // Downloads of one language share a display title, so the
-                      // file name behind them is what tells two rows apart.
-                      final details = [
-                        if (subModel.language.isNotEmpty) subModel.language.capitalize(),
+Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey}) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final current = container.read(playBackModel)?.mediaStreams?.currentSubStream;
+  return _showPicker(
+    context,
+    title: context.localized.subtitles,
+    subtitle: trackLanguage(context, current, container.read(culturesProvider)),
+    anchorKey: anchorKey,
+    headerActions: [
+      Consumer(
+        builder: (context, ref, _) {
+          final playbackModel = ref.watch(playBackModel);
+          if (playbackModel == null || playbackModel is OfflinePlaybackModel) return const SizedBox.shrink();
+          return PlayerIconButton(
+            tooltip: context.localized.refreshSubtitles,
+            overMedia: false,
+            onPressed: () => _refreshSubtitles(context, ref, playbackModel),
+            icon: const Icon(IconsaxPlusLinear.refresh),
+          );
+        },
+      ),
+      Consumer(
+        builder: (context, ref, _) {
+          final player = ref.watch(videoPlayerProvider);
+          if (player.backend != PlayerOptions.libMPV && player.backend != PlayerOptions.libMDK) {
+            return const SizedBox.shrink();
+          }
+          return PlayerIconButton(
+            tooltip: context.localized.subtitleConfiguration,
+            overMedia: false,
+            onPressed: () {
+              Navigator.pop(context);
+              showSubtitleControls(context: context, label: context.localized.subtitleConfiguration);
+            },
+            icon: const Icon(Icons.display_settings_rounded),
+          );
+        },
+      ),
+    ],
+    builder: (context) => Consumer(
+      builder: (context, ref, child) {
+        final playbackModel = ref.watch(playBackModel);
+        final player = ref.watch(videoPlayerProvider);
+        final cultures = ref.watch(culturesProvider);
+        final canFind = canFindSubtitles(ref.watch(userProvider));
+        final mightRemove = mightRemoveSubtitles(ref);
+        final localized = context.localized;
+        // subStreams builds a new list (and a new "Off" entry) on every
+        // read, so read it once and pair rows with suffixes by position.
+        final streams = playbackModel?.subStreams ?? const <SubStreamModel>[];
+        final suffixes = distinctSubtitleSuffixes(streams.map((s) => s.fileName).toList());
+        final subOn = (playbackModel?.mediaStreams?.currentSubStream?.index ?? -1) != -1;
+        final online = playbackModel != null && playbackModel is! OfflinePlaybackModel;
+        return ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            if (playbackModel != null)
+              ...streams.indexed.map((entry) {
+                final (position, subModel) = entry;
+                final suffix = suffixes.elementAtOrNull(position) ?? subModel.fileName;
+                final selected = playbackModel.mediaStreams?.defaultSubStreamIndex == subModel.index;
+                final off = subModel.index == -1;
+                // Downloads of one language share a display title, so the
+                // file name behind them is what tells two rows apart.
+                final meta = off
+                    ? null
+                    : [
+                        // The track's own title ("Signs & Songs", "Full") when it
+                        // says more than the language: two tracks in one language
+                        // are told apart by it.
+                        if (subModel.name.trim().isNotEmpty &&
+                            subModel.name.trim().toLowerCase() !=
+                                trackLanguage(context, subModel, cultures).toLowerCase())
+                          subModel.name.trim(),
+                        codecName(subModel.codec),
                         if (subModel.isExternal && suffix.isNotEmpty)
                           shortSubtitleName(suffix)
-                        else if (!subModel.isExternal && subModel.index != -1)
-                          context.localized.subtitleManagerEmbedded,
-                      ].join(' • ');
-                      final online = playbackModel is! OfflinePlaybackModel;
-                      // Only files next to the video can be swapped or taken
-                      // away; a track inside the container is part of the file.
-                      final external = online && subModel.isExternal && subModel.index != -1;
-                      final canReplace = external && canFind;
-                      final canRemove = external && mightRemove;
-                      final canFix = online && mightFixSubtitle(ref, subModel);
-                      final canTime = subModel.index != -1 && player.supportsSubtitleDelay;
-                      final canSync = external && (ref.read(userProvider)?.bazarrCredentials?.isConfigured ?? false);
-                      return TrackOptionRow(
-                        title: subModel.label(context),
-                        subtitle: details,
-                        selected: selected,
-                        autofocus: selected,
-                        menu: canReplace || canRemove || canFix || canTime
-                            ? PopupMenuButton<String>(
-                                tooltip: context.localized.moreOptions,
-                                icon: const Icon(IconsaxPlusLinear.more),
-                                onSelected: (value) => _onSubtitleMenu(context, ref, playbackModel, subModel, value),
-                                itemBuilder: (context) => [
-                                  if (canTime)
-                                    PopupMenuItem(
-                                      value: 'timing',
-                                      child: ListTile(
-                                        leading: const Icon(IconsaxPlusLinear.timer_1),
-                                        title: Text(context.localized.subtitleTimingAdjust),
-                                      ),
-                                    ),
-                                  if (canSync)
-                                    PopupMenuItem(
-                                      value: 'sync',
-                                      child: ListTile(
-                                        leading: const Icon(IconsaxPlusLinear.sound),
-                                        title: Text(context.localized.subtitleFixSync),
-                                        subtitle: Text(context.localized.subtitleFixSyncHint),
-                                      ),
-                                    ),
-                                  if (canFix) ...[
-                                    PopupMenuItem(
-                                      value: 'fps',
-                                      child: ListTile(
-                                        leading: const Icon(IconsaxPlusLinear.video_time),
-                                        title: Text(context.localized.subtitleFixFrameRate),
-                                      ),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'hi',
-                                      child: ListTile(
-                                        leading: const Icon(IconsaxPlusLinear.headphone),
-                                        title: Text(context.localized.subtitleFixRemoveHi),
-                                      ),
-                                    ),
-                                  ],
-                                  if (canSync) ...[
-                                    PopupMenuItem(
-                                      value: 'translate',
-                                      child: ListTile(
-                                        leading: const Icon(Icons.translate_rounded),
-                                        title: Text(context.localized.subtitleFixTranslate),
-                                      ),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'errors',
-                                      child: ListTile(
-                                        leading: const Icon(IconsaxPlusLinear.magicpen),
-                                        title: Text(context.localized.subtitleFixCommonErrors),
-                                      ),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'caps',
-                                      child: ListTile(
-                                        leading: const Icon(Icons.text_fields_rounded),
-                                        title: Text(context.localized.subtitleFixUppercase),
-                                      ),
-                                    ),
-                                  ],
-                                  if ((canTime || canSync || canFix) && (canReplace || canRemove))
-                                    const PopupMenuDivider(),
-                                  if (canReplace)
-                                    PopupMenuItem(
-                                      value: 'replace',
-                                      child: ListTile(
-                                        leading: const Icon(IconsaxPlusLinear.arrow_swap_horizontal),
-                                        title: Text(context.localized.subtitleReplace),
-                                      ),
-                                    ),
-                                  if (canRemove)
-                                    PopupMenuItem(
-                                      value: 'remove',
-                                      child: ListTile(
-                                        leading:
-                                            Icon(IconsaxPlusLinear.trash, color: Theme.of(context).colorScheme.error),
-                                        title: Text(context.localized.subtitleRemove),
-                                      ),
-                                    ),
-                                ],
-                              )
-                            : null,
-                        onTap: () => _selectSubtitle(ref.read, subModel),
-                      );
+                        else if (!subModel.isExternal)
+                          localized.subtitleManagerEmbedded,
+                      ].where((part) => part.isNotEmpty).join(' · ');
+                final tags = off
+                    ? const <String>[]
+                    : [
+                        if (subtitleIsSdh(subModel)) localized.subtitleTagSdh,
+                        if (subtitleIsForced(subModel)) localized.subtitleTagForced,
+                        if (subModel.isExternal) localized.external.toUpperCase(),
+                      ];
+                // Only files next to the video can be swapped or taken
+                // away; a track inside the container is part of the file.
+                final external = online && subModel.isExternal && !off;
+                final canReplace = external && canFind;
+                final canRemove = external && mightRemove;
+                final canFix = online && mightFixSubtitle(ref, subModel);
+                final canTime = !off && player.supportsSubtitleDelay;
+                final canSync = external && (ref.read(userProvider)?.bazarrCredentials?.isConfigured ?? false);
+                final available = {
+                  if (canTime) SubtitleTrackAction.timing,
+                  if (canSync) ...{
+                    SubtitleTrackAction.sync,
+                    SubtitleTrackAction.translate,
+                    SubtitleTrackAction.commonErrors,
+                    SubtitleTrackAction.uppercase,
+                  },
+                  if (canFix) ...{SubtitleTrackAction.frameRate, SubtitleTrackAction.removeHearingImpaired},
+                  if (canReplace) SubtitleTrackAction.replace,
+                  if (canRemove) SubtitleTrackAction.remove,
+                };
+                final picker = ModalRoute.of(context);
+                return LookChoiceRow(
+                  key: ValueKey('${subModel.index}|${subModel.path}'),
+                  title: off ? localized.off : trackLanguage(context, subModel, cultures),
+                  subtitle: meta,
+                  tags: tags,
+                  selected: selected,
+                  menu: available.isEmpty ? null : _SubtitleMenuButton(
+                    playbackModel: playbackModel,
+                    subModel: subModel,
+                    available: available,
+                  ),
+                  onTap: () async {
+                    await _selectSubtitle(ref.read, subModel);
+                    if (context.mounted) _closeChoice(context, picker);
+                  },
+                );
+              }),
+            if (playbackModel != null && (subOn || (online && canFind)))
+              const Divider(height: 16, indent: 16, endIndent: 16),
+            if (online && canFind)
+              LookActionRow(
+                leading: const PlayerOptionGlyph(PlayerOptionIcon.find),
+                title: localized.playerFindSubtitles,
+                onTap: () => _findSubtitles(context, ref, playbackModel),
+              ),
+            if (playbackModel != null && subOn)
+              Consumer(
+                builder: (context, ref, _) {
+                  final delay = ref.watch(subtitleTimingProvider.select((t) => t.delay));
+                  final seconds = (delay.inMilliseconds.abs() / 1000).toStringAsFixed(2);
+                  return LookActionRow(
+                    leading: const PlayerOptionGlyph(PlayerOptionIcon.timing),
+                    title: localized.subtitleTimingTitle,
+                    value: switch (delay) {
+                      Duration.zero => localized.subtitleTimingAsFile,
+                      final d when d > Duration.zero => localized.subtitleTimingLaterBy(seconds),
+                      _ => localized.subtitleTimingEarlierBy(seconds),
                     },
-                  ),
-                if (playbackModel != null &&
-                    ((playbackModel.mediaStreams?.currentSubStream?.index ?? -1) != -1 ||
-                        (playbackModel is! OfflinePlaybackModel && canFind)))
-                  const Divider(height: 16, indent: 16, endIndent: 16),
-                if (playbackModel != null && (playbackModel.mediaStreams?.currentSubStream?.index ?? -1) != -1)
-                  Consumer(builder: (context, ref, _) {
-                    final delay = ref.watch(subtitleTimingProvider.select((t) => t.delay));
-                    final seconds = (delay.inMilliseconds.abs() / 1000).toStringAsFixed(2);
-                    return TrackActionRow(
-                      icon: IconsaxPlusLinear.timer_1,
-                      title: context.localized.subtitleTimingTitle,
-                      subtitle: switch (delay) {
-                        Duration.zero => context.localized.subtitleTimingAsFile,
-                        final d when d > Duration.zero => context.localized.subtitleTimingLaterBy(seconds),
-                        _ => context.localized.subtitleTimingEarlierBy(seconds),
-                      },
-                      onTap: () {
-                        ref.read(subtitleTimingProvider.notifier).show();
-                        Navigator.of(context).maybePop();
-                      },
-                    );
-                  }),
-                if (playbackModel != null && playbackModel is! OfflinePlaybackModel && canFind)
-                  TrackActionRow(
-                    icon: IconsaxPlusLinear.search_normal_1,
-                    title: context.localized.subtitleFindMore,
-                    onTap: () => _findSubtitles(context, ref, playbackModel),
-                  ),
-              ],
-            );
-          },
-        ),
-      );
-    },
+                    onTap: () {
+                      ref.read(subtitleTimingProvider.notifier).show();
+                      Navigator.of(context).maybePop();
+                    },
+                  );
+                },
+              ),
+          ],
+        );
+      },
+    ),
   );
+}
+
+/// A subtitle row's own menu, beside it: the shared list of what can be done
+/// with a track (see [subtitleTrackActions]) - its timing, fixes, replacing
+/// and removing it.
+class _SubtitleMenuButton extends ConsumerWidget {
+  const _SubtitleMenuButton({required this.playbackModel, required this.subModel, required this.available});
+
+  final PlaybackModel playbackModel;
+  final SubStreamModel subModel;
+  final Set<SubtitleTrackAction> available;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // The app's ⋯ beside a row: bare, so it reads as the row's own rather
+    // than a second capsule standing outside it.
+    return LookMenuButton(
+      role: LookRole.plain,
+      size: 40,
+      icon: const PlayerGlyph.more(),
+      items: (context) => subtitleTrackActions(
+        context,
+        available: available,
+        onSelected: (action) => _onSubtitleMenu(context, ref, playbackModel, subModel, action),
+      ),
+    );
+  }
 }
 
 /// What a subtitle row's menu does.
@@ -718,41 +991,53 @@ Future<void> _onSubtitleMenu(
   WidgetRef ref,
   PlaybackModel playbackModel,
   SubStreamModel subModel,
-  String value,
+  SubtitleTrackAction action,
 ) async {
   final localized = context.localized;
   final picker = ModalRoute.of(context);
-  switch (value) {
-    case 'replace':
-      await _findSubtitles(context, ref, playbackModel, replacing: subModel);
-    case 'remove':
-      await _removeSubtitle(context, ref, playbackModel, subModel);
-    case 'timing':
-      // The bar works on the track that is on, and wants the picture free.
-      if (playbackModel.mediaStreams?.defaultSubStreamIndex != subModel.index) await _selectSubtitle(ref.read, subModel);
+  switch (action) {
+    case SubtitleTrackAction.shift:
+      // The player moves subtitles with its bar rather than an amount.
       ref.read(subtitleTimingProvider.notifier).show();
       _closePicker(picker);
-    case 'sync':
+    case SubtitleTrackAction.replace:
+      await _findSubtitles(context, ref, playbackModel, replacing: subModel);
+    case SubtitleTrackAction.remove:
+      await _removeSubtitle(context, ref, playbackModel, subModel);
+    case SubtitleTrackAction.timing:
+      // The bar works on the track that is on, and wants the picture free.
+      if (playbackModel.mediaStreams?.defaultSubStreamIndex != subModel.index) {
+        await _selectSubtitle(ref.read, subModel);
+      }
+      ref.read(subtitleTimingProvider.notifier).show();
+      _closePicker(picker);
+    case SubtitleTrackAction.sync:
       _closePicker(picker);
       ref.read(subtitleTimingProvider.notifier).show(pinned: false);
       await applySubtitleFixInPlayer(ref, localized, subModel, const SyncToAudioFix());
-    case 'fps':
-      final fix =
-          await askFrameRate(context, videoRate: playbackModel.mediaStreams?.videoStreams.firstOrNull?.frameRate);
+    case SubtitleTrackAction.frameRate:
+      final fix = await askFrameRate(
+        context,
+        videoRate: playbackModel.mediaStreams?.videoStreams.firstOrNull?.frameRate,
+      );
       if (fix == null) return;
       _closePicker(picker);
       ref.read(subtitleTimingProvider.notifier).show(pinned: false);
       await applySubtitleFixInPlayer(ref, localized, subModel, fix);
-    case 'hi':
+    case SubtitleTrackAction.removeHearingImpaired:
       _closePicker(picker);
       ref.read(subtitleTimingProvider.notifier).show(pinned: false);
       await applySubtitleFixInPlayer(ref, localized, subModel, const RemoveHearingImpairedFix());
-    case 'errors' || 'caps':
+    case SubtitleTrackAction.commonErrors || SubtitleTrackAction.uppercase:
       _closePicker(picker);
       ref.read(subtitleTimingProvider.notifier).show(pinned: false);
       await applySubtitleFixInPlayer(
-          ref, localized, subModel, value == 'errors' ? const CommonErrorsFix() : const UppercaseFix());
-    case 'translate':
+        ref,
+        localized,
+        subModel,
+        action == SubtitleTrackAction.commonErrors ? const CommonErrorsFix() : const UppercaseFix(),
+      );
+    case SubtitleTrackAction.translate:
       final fix = await askTranslation(context, ref);
       if (fix == null) return;
       _closePicker(picker);
@@ -775,10 +1060,7 @@ Future<void> _selectSubtitle(_Read read, SubStreamModel subModel) async {
     final newModel = await playbackModel.setSubtitle(subModel, player);
     read(playBackModel.notifier).update((state) => newModel);
     if (newModel != null) {
-      await read(playbackModelHelper).shouldReload(
-            newModel,
-            isLocalTrackSwitch: true,
-          );
+      await read(playbackModelHelper).shouldReload(newModel, isLocalTrackSwitch: true);
     }
   }
 
@@ -813,8 +1095,9 @@ Future<void> _findSubtitles(
     itemId: playbackModel.item.id,
     itemName: playbackModel.item.detailedName(localized) ?? playbackModel.item.name,
     mediaSourceId: playbackModel.mediaStreams?.currentVersionStream?.id,
-    replacingName:
-        replacing == null ? null : (replacing.fileName.isNotEmpty ? replacing.fileName : replacing.displayTitle),
+    replacingName: replacing == null
+        ? null
+        : (replacing.fileName.isNotEmpty ? replacing.fileName : replacing.displayTitle),
     replacingLanguage: replacing?.language,
   );
   if (downloaded == null) return;
@@ -825,14 +1108,13 @@ Future<void> _findSubtitles(
 
   try {
     final current = ref.read(playBackModel) ?? playbackModel;
-    await ref.read(playbackModelHelper).refreshSubtitleStreams(
-          current,
-          attempts: 4,
-          retryDelay: const Duration(milliseconds: 1500),
-        );
+    await ref
+        .read(playbackModelHelper)
+        .refreshSubtitleStreams(current, attempts: 4, retryDelay: const Duration(milliseconds: 1500));
     final path = downloaded.stream?.path;
     final listed = ref.read(playBackModel)?.subStreams ?? const <SubStreamModel>[];
-    final target = listed.firstWhereOrNull((sub) => path != null && sub.path == path) ??
+    final target =
+        listed.firstWhereOrNull((sub) => path != null && sub.path == path) ??
         listed.firstWhereOrNull((sub) => sub.index == downloaded.stream?.index && sub.isExternal);
     if (target == null) {
       FladderSnack.show(localized.subtitleDownloadedNotListed, duration: const Duration(seconds: 8));
@@ -851,14 +1133,17 @@ Future<void> _findSubtitles(
     if (replacing != null && replacing.path != target.path) {
       final removed = await _removeReplaced(ref, replacing);
       if (!removed) {
-        FladderSnack.show(localized.subtitleReplaceKeptOld(shortSubtitleName(replacing.fileName)),
-            duration: const Duration(seconds: 8));
+        FladderSnack.show(
+          localized.subtitleReplaceKeptOld(shortSubtitleName(replacing.fileName)),
+          duration: const Duration(seconds: 8),
+        );
       }
     }
 
     FladderSnack.show(
-      localized
-          .subtitleNowShowing(target.fileName.isNotEmpty ? shortSubtitleName(target.fileName) : target.displayTitle),
+      localized.subtitleNowShowing(
+        target.fileName.isNotEmpty ? shortSubtitleName(target.fileName) : target.displayTitle,
+      ),
       duration: const Duration(seconds: 10),
       actionLabel: localized.subtitleTryAnother,
       onActionPressed: () {
@@ -919,7 +1204,9 @@ Future<void> _refreshSubtitles(BuildContext context, WidgetRef ref, PlaybackMode
   final isAdmin = ref.read(userProvider)?.policy?.isAdministrator ?? false;
   FladderSnack.show(localized.refreshingSubtitles, duration: const Duration(seconds: 2));
   try {
-    final added = await ref.read(playbackModelHelper).refreshSubtitleStreams(
+    final added = await ref
+        .read(playbackModelHelper)
+        .refreshSubtitleStreams(
           playbackModel,
           scanServer: true,
           attempts: isAdmin ? 4 : 1,
@@ -934,123 +1221,234 @@ Future<void> _refreshSubtitles(BuildContext context, WidgetRef ref, PlaybackMode
 }
 
 /// The audio tracks to choose from; see [showSubSelection].
-Future<void> showAudioSelection(BuildContext context) =>
-    offerToRememberLanguages(context, () => _showAudioSelectionDialog(context));
+Future<void> showAudioSelection(BuildContext context, {GlobalKey? anchorKey}) => offerToRememberLanguages(
+  context,
+  () => _showAudioSelectionDialog(context, anchorKey: anchorKey),
+  anchorKey: anchorKey,
+);
 
-Future<void> _showAudioSelectionDialog(BuildContext context) {
-  return showDialog(
-    context: context,
-    builder: (context) {
-      return TvDialogFrame(
-        child: Consumer(
-          builder: (context, ref, child) {
-            final playbackModel = ref.watch(playBackModel);
-            final player = ref.watch(videoPlayerProvider);
-            return SimpleDialog(
-              contentPadding: const EdgeInsets.only(top: 8, bottom: 24),
-              title: Row(
-                children: [
-                  Text(context.localized.audio(1)),
-                  const Spacer(),
-                  const TvDialogClose(),
-                ],
-              ),
-              children: playbackModel?.audioStreams?.mapIndexed(
-                (index, audioStream) {
-                  final selected = playbackModel.mediaStreams?.defaultAudioStreamIndex == audioStream.index;
-                  return TrackOptionRow(
-                      title: audioStream.label(context),
-                      selected: selected,
-                      autofocus: selected,
-                      subtitle: audioStream.language.isNotEmpty ? audioStream.language.capitalize() : null,
-                      onTap: () async {
-                        Future<void> doSwitch() async {
-                          final newModel = await playbackModel.setAudio(audioStream, player);
-                          ref.read(playBackModel.notifier).update((state) => newModel);
-                          if (newModel != null) {
-                            await ref.read(playbackModelHelper).shouldReload(
-                                  newModel,
-                                  isLocalTrackSwitch: true,
-                                );
-                          }
-                        }
+Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorKey}) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final current = container.read(playBackModel)?.mediaStreams?.currentAudioStream;
+  return _showPicker(
+    context,
+    title: context.localized.audio(1),
+    subtitle: current == null ? null : trackLanguage(context, current, container.read(culturesProvider)),
+    anchorKey: anchorKey,
+    builder: (context) => Consumer(
+      builder: (context, ref, child) {
+        final playbackModel = ref.watch(playBackModel);
+        final player = ref.watch(videoPlayerProvider);
+        final cultures = ref.watch(culturesProvider);
+        final picker = ModalRoute.of(context);
+        return ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            ...?playbackModel?.audioStreams?.map((audioStream) {
+              final selected = playbackModel.mediaStreams?.defaultAudioStreamIndex == audioStream.index;
+              // The language on top; the track's own name (a commentary),
+              // codec and channels tell two of one language apart.
+              final meta = [
+                if (audioStream.name.isNotEmpty && audioStream.name != audioStream.displayTitle) audioStream.name,
+                codecName(audioStream.codec),
+                channelsName(audioStream),
+              ].where((part) => part.isNotEmpty).join(' · ');
+              return LookChoiceRow(
+                title: trackLanguage(context, audioStream, cultures),
+                subtitle: meta,
+                tags: [if (audioStream.isDefault) context.localized.defaultLabel.toUpperCase()],
+                selected: selected,
+                onTap: () async {
+                  Future<void> doSwitch() async {
+                    final newModel = await playbackModel.setAudio(audioStream, player);
+                    ref.read(playBackModel.notifier).update((state) => newModel);
+                    if (newModel != null) {
+                      await ref.read(playbackModelHelper).shouldReload(newModel, isLocalTrackSwitch: true);
+                    }
+                  }
 
-                        if (ref.read(isSyncPlayActiveProvider)) {
-                          await ref.read(syncPlayProvider.notifier).runLocalOnly(doSwitch);
-                        } else {
-                          await doSwitch();
-                        }
-                      });
+                  if (ref.read(isSyncPlayActiveProvider)) {
+                    await ref.read(syncPlayProvider.notifier).runLocalOnly(doSwitch);
+                  } else {
+                    await doSwitch();
+                  }
+                  if (context.mounted) _closeChoice(context, picker);
                 },
-              ).toList(),
-            );
-          },
-        ),
-      );
-    },
+              );
+            }),
+          ],
+        );
+      },
+    ),
   );
 }
 
-Future<void> showPlaybackSpeed(BuildContext context) {
-  return showDialog(
-    context: context,
-    builder: (context) {
-      return TvDialogFrame(
-        child: StatefulBuilder(builder: (context, setState) {
-          return Consumer(
-            builder: (context, ref, child) {
-              final player = ref.watch(videoPlayerProvider);
-              final lastSpeed = ref.watch(playbackRateProvider);
-              return SimpleDialog(
-                contentPadding: const EdgeInsets.only(top: 8, bottom: 24),
-                title: Row(children: [
-                  Text(context.localized.playbackRate),
-                  const Spacer(),
-                  const TvDialogClose(),
-                ]),
+/// The speeds offered as a tap; the slider under them reaches the rest.
+const playerSpeedPresets = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+/// The playback speed: the usual steps as a list, and today's free slider
+/// under them so an odd rate is still a drag away.
+Future<void> showSpeedPicker(BuildContext context, {GlobalKey? anchorKey}) {
+  final speed = ProviderScope.containerOf(context, listen: false).read(playbackRateProvider);
+  return _showPicker(
+    context,
+    title: context.localized.speed,
+    subtitle: speedLabel(speed),
+    anchorKey: anchorKey,
+    builder: (context) => Consumer(
+      builder: (context, ref, child) {
+        final player = ref.watch(videoPlayerProvider);
+        final lastSpeed = ref.watch(playbackRateProvider);
+        final picker = ModalRoute.of(context);
+        void setSpeed(double value) {
+          ref.read(playbackRateProvider.notifier).state = value;
+          player.setSpeed(value);
+        }
+
+        return ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            for (final preset in playerSpeedPresets)
+              LookChoiceRow(
+                title: speedLabel(preset),
+                subtitle: preset == 1 ? context.localized.normal : null,
+                selected: (lastSpeed - preset).abs() < 0.001,
+                onTap: () {
+                  setSpeed(preset);
+                  _closeChoice(context, picker);
+                },
+              ),
+            const Divider(height: 16, indent: 16, endIndent: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              child: Row(
                 children: [
-                  const Divider(),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12).copyWith(top: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Text("${context.localized.speed}: "),
-                        Flexible(
-                          child: SizedBox(
-                            width: 250,
-                            child: FladderSlider(
-                              min: 0.25,
-                              max: 3,
-                              value: lastSpeed,
-                              divisions: 55,
-                              onChanged: (value) {
-                                ref.read(playbackRateProvider.notifier).state = value;
-                                player.setSpeed(value);
-                              },
-                            ),
-                          ),
-                        ),
-                        Text("x${lastSpeed.toStringAsFixed(2)}")
-                      ].addInBetween(const SizedBox(width: 8)),
+                  // The speed glyph, as the other slider rows lead with
+                  // theirs: "Speed:" repeated the panel's own title.
+                  Tooltip(
+                    message: context.localized.speed,
+                    child: PlayerOptionGlyph(
+                      PlayerOptionIcon.speed,
+                      size: 20,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
-                  )
-                ],
-              );
-            },
-          );
-        }),
-      );
-    },
+                  ),
+                  Expanded(
+                    child: FladderSlider(min: 0.25, max: 3, value: lastSpeed, divisions: 55, onChanged: setSpeed),
+                  ),
+                  SizedBox(width: 52, child: Text(speedLabel(lastSpeed), textAlign: TextAlign.end)),
+                ].addInBetween(const SizedBox(width: 8)),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// Today's name for the speed picker.
+Future<void> showPlaybackSpeed(BuildContext context, {GlobalKey? anchorKey}) =>
+    showSpeedPicker(context, anchorKey: anchorKey);
+
+/// How the picture fills the screen: the seven fits by their names and a
+/// line on what each does.
+Future<void> showScalePicker(BuildContext context, {GlobalKey? anchorKey}) {
+  final fit = ProviderScope.containerOf(context, listen: false).read(videoPlayerSettingsProvider).videoFit;
+  return _showPicker(
+    context,
+    title: context.localized.scale,
+    subtitle: fit.label(context),
+    anchorKey: anchorKey,
+    builder: (context) => Consumer(
+      builder: (context, ref, child) {
+        final current = ref.watch(videoPlayerSettingsProvider.select((value) => value.videoFit));
+        final picker = ModalRoute.of(context);
+        return ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            for (final value in const [
+              BoxFit.contain,
+              BoxFit.cover,
+              BoxFit.fill,
+              BoxFit.fitWidth,
+              BoxFit.fitHeight,
+              BoxFit.none,
+              BoxFit.scaleDown,
+            ])
+              LookChoiceRow(
+                title: value.label(context),
+                subtitle: fitDescription(context, value),
+                selected: current == value,
+                onTap: () {
+                  ref.read(videoPlayerSettingsProvider.notifier).setFitType(value);
+                  _closeChoice(context, picker);
+                },
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// Where an HDR film's paper white sits, while the picture is in HDR.
+Future<void> _showHdrBrightnessPicker(BuildContext context, {GlobalKey? anchorKey}) {
+  final level = ProviderScope.containerOf(context, listen: false).read(videoPlayerSettingsProvider).hdrBrightness;
+  return _showPicker(
+    context,
+    title: context.localized.hdrBrightnessTitle,
+    subtitle: level.label(context),
+    anchorKey: anchorKey,
+    builder: (context) => Consumer(
+      builder: (context, ref, child) {
+        final current = ref.watch(videoPlayerSettingsProvider.select((value) => value.hdrBrightness));
+        final picker = ModalRoute.of(context);
+        return ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            for (final value in HdrBrightness.values)
+              LookChoiceRow(
+                title: value.label(context),
+                selected: current == value,
+                onTap: () {
+                  ref.read(videoPlayerSettingsProvider.notifier).setHdrBrightness(value);
+                  _closeChoice(context, picker);
+                },
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// The item's chapters, to jump to one. Their own list, in the side panel:
+/// it is long and wants the pictures.
+Future<void> showChapterPicker(BuildContext context) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final chapters = container.read(playBackModel)?.chapters ?? const [];
+  return showPlayerChoice(
+    context,
+    title: context.localized.chapter(2),
+    long: true,
+    builder: (context) => VideoPlayerChapters(
+      chapters: chapters,
+      currentPosition: container.read(mediaPlaybackProvider).position,
+      onChapterTapped: (chapter) => container.read(videoPlayerProvider.notifier).userSeek(chapter.startPosition),
+    ),
   );
 }
 
 Future<void> showOrientationOptions(BuildContext context, WidgetRef ref) async {
   Set<DeviceOrientation> orientations = ref
-      .read(videoPlayerSettingsProvider
-          .select((value) => value.allowedOrientations ?? Set.from(DeviceOrientation.values)))
+      .read(
+        videoPlayerSettingsProvider.select((value) => value.allowedOrientations ?? Set.from(DeviceOrientation.values)),
+      )
       .toSet();
 
   void toggleOrientation(DeviceOrientation orientation) {
@@ -1064,56 +1462,39 @@ Future<void> showOrientationOptions(BuildContext context, WidgetRef ref) async {
   await showDialog(
     context: context,
     builder: (context) {
-      return StatefulBuilder(builder: (context, state) {
-        return SimpleDialog(
-          contentPadding: const EdgeInsets.only(top: 8, bottom: 24),
-          title: Row(children: [
-            Text(context.localized.playerSettingsOrientationTitle),
-            const Spacer(),
-            const TvDialogClose(),
-          ]),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12).copyWith(top: 6),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Divider(),
-                  ...DeviceOrientation.values.map(
-                    (orientation) => CheckboxListTile(
-                      title: Text(orientation.label(context)),
-                      value: orientations.contains(orientation),
-                      onChanged: (value) {
-                        state(() => toggleOrientation(orientation));
-                      },
-                    ),
+      return StatefulBuilder(
+        builder: (context, state) {
+          // The app's dialog: one header line, a row a way round, cancel and
+          // save at the foot.
+          return LookAlertDialog(
+            title: Text(context.localized.playerSettingsOrientationTitle),
+            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final orientation in DeviceOrientation.values)
+                  LookTile.checkbox(
+                    title: Text(orientation.label(context)),
+                    value: orientations.contains(orientation),
+                    autofocus: orientation == DeviceOrientation.values.first,
+                    onTap: () => state(() => toggleOrientation(orientation)),
                   ),
-                  const Divider(),
-                  Row(
-                    mainAxisSize: MainAxisSize.max,
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ElevatedButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: Text(context.localized.cancel),
-                      ),
-                      FilledButton(
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          ref.read(videoPlayerSettingsProvider.notifier).toggleOrientation(orientations);
-                        },
-                        child: Text(context.localized.save),
-                      ),
-                    ].addInBetween(const SizedBox(width: 8)),
-                  )
-                ].addInBetween(const SizedBox(width: 8)),
+              ],
+            ),
+            actions: [
+              LookDialogAction.cancel(label: context.localized.cancel, onTap: () => Navigator.of(context).pop()),
+              LookDialogAction(
+                label: context.localized.save,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  ref.read(videoPlayerSettingsProvider.notifier).toggleOrientation(orientations);
+                },
               ),
-            )
-          ],
-        );
-      });
+            ],
+          );
+        },
+      );
     },
   );
 }

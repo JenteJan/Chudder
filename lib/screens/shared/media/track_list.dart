@@ -5,10 +5,12 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -17,7 +19,11 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 
 typedef TrackTapCallback = void Function(AudioModel track);
 typedef TrackArtistTapCallback = void Function(AudioModel track);
@@ -150,7 +156,7 @@ class _TrackListState extends ConsumerState<TrackList> {
     return [
       ItemActionButton(
         action: () => widget.onPlaySelected?.call(selectedTracks),
-        icon: const Icon(IconsaxPlusLinear.play),
+        icon: const ChudderPlayIcon(),
         label: Text(context.localized.playLabel),
       ),
       ItemActionButton(
@@ -207,12 +213,16 @@ class _TrackListState extends ConsumerState<TrackList> {
 
   Widget _buildHeaderLabel(BuildContext context, _TrackColumn column) {
     final active = column.sortable && _sortColumn == column.sortColumn;
+    final headerColor = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
     final style = Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          color: headerColor,
           fontWeight: FontWeight.bold,
         );
 
-    if (!column.sortable) {
+    // A header that cannot sort is a label, not a disabled button: as one it
+    // took the button's disabled colour, and classic's header row all but
+    // vanished next to the other looks'.
+    if (!column.sortable || !widget.enableSorting) {
       return Align(
         alignment: switch (column.align) {
           TextAlign.center => Alignment.center,
@@ -228,6 +238,7 @@ class _TrackListState extends ConsumerState<TrackList> {
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
         minimumSize: const Size(0, 0),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: headerColor,
       ),
       onPressed: widget.enableSorting
           ? () {
@@ -246,12 +257,17 @@ class _TrackListState extends ConsumerState<TrackList> {
         spacing: 4,
         children: [
           Flexible(
-            child: Text(
-              column.label,
-              style: style,
-              textAlign: column.align,
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
+            // The button's own content colour, so a focused header that the
+            // theme turns inside out does not leave its label in the resting
+            // colour on the new fill.
+            child: Builder(
+              builder: (context) => Text(
+                column.label,
+                style: style?.copyWith(color: DefaultTextStyle.of(context).style.color),
+                textAlign: column.align,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
             ),
           ),
           if (active && widget.enableSorting) ...[
@@ -275,6 +291,11 @@ class _TrackListState extends ConsumerState<TrackList> {
     // Asked once. Every row used to build the set of disc numbers of every
     // track to answer it, which on a long list was the square of its length.
     final containsMultipleDiscs = visibleTracks.map((t) => t.discNumber).toSet().length > 1;
+    // A column of dashes says nothing: plays only once something was played.
+    final showPlays = visibleTracks.any((t) => t.userData.playCount > 0);
+    // The same artist under every title is the album's or the page's own
+    // artist; it is only worth a line when the tracks differ.
+    final showArtists = visibleTracks.map(_artistsOf).toSet().length > 1;
 
     return Padding(
       padding: widget.padding ?? const EdgeInsets.symmetric(vertical: 8),
@@ -282,46 +303,61 @@ class _TrackListState extends ConsumerState<TrackList> {
         spacing: 8,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.title?.isNotEmpty == true) Text(widget.title!, style: Theme.of(context).textTheme.titleLarge),
-          Table(
-            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-            children: [
-              if (widget.showHeader) _buildHeaderRow(context),
-              ...visibleTracks.mapIndexed(
-                (index, track) {
-                  final previousTrackDisk = index > 0 ? visibleTracks[index - 1].discNumber : null;
-                  return TableRow(
-                    children: [
-                      _TrackListItem(
-                        index: widget.showAlbum ? index + 1 : track.trackNumber ?? index + 1,
-                        track: track,
-                        actions: _buildTrackActions(context, track),
-                        onTap: _selectionEnabled ? (_) => _handleTrackTap(track, index) : widget.onTrackTap,
-                        onTrackPlayTap: widget.onTrackPlayTap,
-                        onArtistTap: widget.onTrackArtistTap,
-                        onSecondaryTap: widget.onTrackSecondaryTap,
-                        showAlbum: widget.showAlbum,
-                        showDiscSplit: widget.showDiscSplit &&
-                                containsMultipleDiscs &&
-                                track.discNumber != null &&
-                                track.discNumber != previousTrackDisk
-                            ? track.discNumber
-                            : null,
-                        showSyncStatus: widget.showSyncStatus,
-                        isSelected: _selectionEnabled && _selectedTrackIds.contains(track.id),
-                      ),
-                    ],
-                  );
-                },
+          if (widget.title?.isNotEmpty == true)
+            Text(
+              widget.title!,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          // The page's content width, the same as the header, its divider and
+          // the search above it: held to 960 the table stopped two thirds of
+          // the way across, under a header that ran the whole width.
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: double.infinity),
+              child: Table(
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                children: [
+                  if (widget.showHeader) _buildHeaderRow(context, showPlays: showPlays),
+                  ...visibleTracks.mapIndexed(
+                    (index, track) {
+                      final previousTrackDisk = index > 0 ? visibleTracks[index - 1].discNumber : null;
+                      return TableRow(
+                        children: [
+                          _TrackListItem(
+                            index: widget.showAlbum ? index + 1 : track.trackNumber ?? index + 1,
+                            track: track,
+                            actions: _buildTrackActions(context, track),
+                            onTap: _selectionEnabled ? (_) => _handleTrackTap(track, index) : widget.onTrackTap,
+                            onTrackPlayTap: widget.onTrackPlayTap,
+                            onArtistTap: widget.onTrackArtistTap,
+                            onSecondaryTap: widget.onTrackSecondaryTap,
+                            showAlbum: widget.showAlbum,
+                            showDiscSplit: widget.showDiscSplit &&
+                                    containsMultipleDiscs &&
+                                    track.discNumber != null &&
+                                    track.discNumber != previousTrackDisk
+                                ? track.discNumber
+                                : null,
+                            showSyncStatus: widget.showSyncStatus,
+                            showPlays: showPlays,
+                            showArtists: showArtists,
+                            isSelected: _selectionEnabled && _selectedTrackIds.contains(track.id),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  TableRow _buildHeaderRow(BuildContext context) {
+  TableRow _buildHeaderRow(BuildContext context, {required bool showPlays}) {
     return TableRow(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
@@ -345,7 +381,7 @@ class _TrackListState extends ConsumerState<TrackList> {
                   const SizedBox(width: _trackCellSpacing),
                   Expanded(flex: _TrackColumn.album.flex!, child: _buildHeaderLabel(context, _TrackColumn.album)),
                 ],
-                if (!compactLayout) ...[
+                if (!compactLayout && showPlays) ...[
                   const SizedBox(width: _trackCellSpacing),
                   SizedBox(
                     width: _TrackColumn.plays.width!,
@@ -388,6 +424,8 @@ class _TrackListItem extends ConsumerStatefulWidget {
   final bool showAlbum;
   final int? showDiscSplit;
   final bool showSyncStatus;
+  final bool showPlays;
+  final bool showArtists;
   final bool isSelected;
 
   const _TrackListItem({
@@ -401,6 +439,8 @@ class _TrackListItem extends ConsumerStatefulWidget {
     this.showAlbum = true,
     this.showDiscSplit,
     this.showSyncStatus = false,
+    this.showPlays = true,
+    this.showArtists = true,
     this.isSelected = false,
   });
 
@@ -413,7 +453,7 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
 
   Future<void> _showContextMenu(Offset globalPosition) async {
     final position = RelativeRect.fromLTRB(globalPosition.dx, globalPosition.dy, globalPosition.dx, globalPosition.dy);
-    await showMenu(
+    await showLookMenu(
       context: context,
       position: position,
       items: widget.actions.popupMenuItems(useIcons: true),
@@ -426,14 +466,8 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
 
   @override
   Widget build(BuildContext context) {
-    final trackArtists = widget.track.artists.isNotEmpty
-        ? widget.track.artists
-            .map(
-              (e) => e.name,
-            )
-            .join(', ')
-        : null;
-    final durationText = widget.track.overview.runTime?.readAbleDuration;
+    final trackArtists = widget.showArtists ? _artistsOf(widget.track) : null;
+    final durationText = _trackDuration(widget.track.overview.runTime);
     final playCountText = widget.track.userData.playCount > 0 ? 'x${widget.track.userData.playCount}' : '-';
 
     final radius = FladderTheme.smallShape.borderRadius;
@@ -459,11 +493,12 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
           AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: ButtonLookData.of(context).radiusFor(LookRole.row),
               color:
                   widget.isSelected ? Theme.of(context).colorScheme.primaryContainer.withAlpha(80) : Colors.transparent,
             ),
             child: FocusButton(
+              borderRadius: ButtonLookData.of(context).radiusFor(LookRole.row),
               onHover: _handleHover,
               onTap: widget.onTap != null ? () => widget.onTap?.call(widget.track) : null,
               onLongPress: () {
@@ -491,7 +526,6 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                 }
                 widget.onSecondaryTap?.call(widget.track, details);
               },
-              borderRadius: BorderRadius.circular(12),
               onFocusChanged: (focus) {
                 if (focus) {
                   context.ensureVisible();
@@ -530,23 +564,12 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                                   )
                                 else if (!_hovering)
                                   Text('${widget.index}', style: Theme.of(context).textTheme.bodyLarge),
-                                if (widget.track.userData.isFavourite == true)
-                                  Align(
-                                    alignment: Alignment.topRight,
-                                    child: Transform.translate(
-                                      offset: const Offset(6, -6),
-                                      child: Icon(
-                                        IconsaxPlusBold.heart,
-                                        color: Theme.of(context).colorScheme.primary,
-                                      ),
-                                    ),
-                                  ),
                                 if (_hovering)
-                                  IconButton(
-                                    onPressed: widget.onTrackPlayTap != null
+                                  LookIconButton(
+                                    onTap: widget.onTrackPlayTap != null
                                         ? () => widget.onTrackPlayTap?.call(widget.track)
                                         : null,
-                                    icon: const Icon(IconsaxPlusBold.play),
+                                    icon: const ChudderPlayIcon(),
                                   )
                               ],
                             ),
@@ -559,7 +582,27 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(widget.track.name, style: Theme.of(context).textTheme.titleMedium),
+                            // The favourite mark after the title, on its own:
+                            // over the number or the artwork it covered them.
+                            Row(
+                              spacing: 6,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    widget.track.name,
+                                    style: Theme.of(context).textTheme.titleMedium,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (widget.track.userData.isFavourite == true)
+                                  const Icon(
+                                    IconsaxPlusBold.heart,
+                                    size: 16,
+                                    color: kFavouriteRed,
+                                  ),
+                              ],
+                            ),
                             if (trackArtists != null) ...[
                               const SizedBox(height: 4),
                               ClickableText(
@@ -583,13 +626,13 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                           ),
                         ),
                       ],
-                      if (!compactLayout) ...[
+                      if (!compactLayout && widget.showPlays) ...[
                         const SizedBox(width: _trackCellSpacing),
                         SizedBox(
                           width: _TrackColumn.plays.width,
                           child: Text(
                             playCountText,
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white54),
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                             textAlign: TextAlign.end,
                           ),
                         ),
@@ -626,8 +669,12 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                         const SizedBox(width: _trackCellSpacing),
                         SizedBox(
                           width: _TrackColumn.action.width,
-                          child: PopupMenuButton(
-                            itemBuilder: (context) => widget.actions.popupMenuItems(useIcons: true),
+                          // The look's ⋯, a menu by mouse and a sheet by
+                          // finger or remote, with a mark the remote can see.
+                          child: LookMenuButton(
+                            role: LookRole.plain,
+                            size: 40,
+                            items: (context) => widget.actions,
                           ),
                         ),
                       ],
@@ -641,4 +688,15 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
       );
     });
   }
+}
+
+/// The track's artists as one line, or null when it names none.
+String? _artistsOf(AudioModel track) =>
+    track.artists.isNotEmpty ? track.artists.map((e) => e.name).join(', ') : null;
+
+/// A track's length the way music players write it: "3:23", not "03:23".
+String? _trackDuration(Duration? runTime) {
+  final text = runTime?.readAbleDuration;
+  if (text == null) return null;
+  return text.length > 4 && text.startsWith('0') ? text.substring(1) : text;
 }

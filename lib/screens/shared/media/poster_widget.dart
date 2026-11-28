@@ -10,7 +10,8 @@ import 'package:chudder/models/items/artist_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/screens/shared/media/components/poster_image.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
-import 'package:chudder/theme.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
@@ -41,6 +42,13 @@ class PosterWidget extends ConsumerStatefulWidget {
   /// A wide picture above the text instead of the poster; see [WideCardImage].
   final bool wideArt;
 
+  /// The shape of the picture's slot when the grid it sits in was measured
+  /// for another kind of item - an album's square cover among 2:3 films in a
+  /// search. Such a picture sits in the middle of a plate of the slot's shape
+  /// rather than at its top, which left a hole between it and its title and
+  /// ragged rows of them.
+  final double? slotArtRatio;
+
   const PosterWidget({
     required this.poster,
     this.subTitle,
@@ -59,6 +67,7 @@ class PosterWidget extends ConsumerStatefulWidget {
     this.onFocusChanged,
     this.showSyncStatus = false,
     this.wideArt = false,
+    this.slotArtRatio,
     super.key,
   });
 
@@ -133,16 +142,34 @@ class _PosterWidgetState extends ConsumerState<PosterWidget> {
       // before imagePriority replaced it.
       final preferredType = imagePriority?.firstOrNull;
       final isWideArt = preferredType == jelly.ImageType.thumb || preferredType == jelly.ImageType.backdrop;
+      final artRatio = widget.wideArt
+          ? kWideCardArtRatio
+          : isWideArt
+              ? poster.type.imageAspectRatio
+              : poster.type.posterArtRatio;
+      final slotRatio = widget.slotArtRatio;
+      // Only the picture lifts on a pad, from its foot: the caption under it
+      // stays on the row's line, where scaling the whole card moved the
+      // selected one's caption a few pixels off its neighbours', and the
+      // picture never grows over its own title.
+      final picture = AspectRatio(
+        aspectRatio: artRatio,
+        child: FocusScale(highlight: _highlight, alignment: Alignment.bottomCenter, child: image),
+      );
       image = Align(
         alignment: Alignment.topCenter,
-        child: AspectRatio(
-          aspectRatio: widget.wideArt
-              ? kWideCardArtRatio
-              : isWideArt
-                  ? poster.type.imageAspectRatio
-                  : poster.type.posterArtRatio,
-          child: image,
-        ),
+        child: slotRatio == null || (slotRatio - artRatio).abs() < 0.05
+            ? picture
+            : AspectRatio(
+                aspectRatio: slotRatio,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh.withValues(alpha: 0.6),
+                    borderRadius: lookCardRadius(context),
+                  ),
+                  child: Center(child: picture),
+                ),
+              ),
       );
     }
     final text = !showText
@@ -206,12 +233,10 @@ class _PosterWidgetState extends ConsumerState<PosterWidget> {
     // Rows and grids shape the card to fit the picture whole, see
     // [posterCardRatioForHeight] and [posterCardRatioForWidth]. A caller that
     // gives no shape gets a card that fills whatever cell it is in.
-    // The whole card lifts when selected on a pad, picture and title together,
-    // so the picture never grows over its own title - see [FocusScale].
-    return FocusScale(
-      highlight: _highlight,
-      child: aspectRatio == null ? card : AspectRatio(aspectRatio: aspectRatio!, child: card),
-    );
+    final shaped = aspectRatio == null ? card : AspectRatio(aspectRatio: aspectRatio!, child: card);
+    // A card with its title on the picture lifts whole; one with a caption
+    // under it has already lifted its picture, above.
+    return showText ? shaped : FocusScale(highlight: _highlight, child: shaped);
   }
 }
 
@@ -270,6 +295,11 @@ double posterCardRatioForHeight(
   return pictureHeight * artRatio / height;
 }
 
+/// The tile at the end of a row on a remote that opens the whole list: a
+/// card like the row's others - as wide, its top on theirs and as tall as
+/// their artwork - drawn in the look's quiet pane, so it reads as the row's
+/// last card rather than an icon floating in the gap after it. The look's
+/// focus mark, like every card.
 class PosterPlaceHolder extends StatelessWidget {
   final Function() onTap;
   final double aspectRatio;
@@ -281,41 +311,64 @@ class PosterPlaceHolder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final look = ButtonLookData.of(context);
+    final radius = lookCardRadius(context);
+    final content = look.look == ButtonLook.classic ? Theme.of(context).colorScheme.onSurface : look.secondaryContent;
     return AspectRatio(
       aspectRatio: aspectRatio,
-      child: FractionallySizedBox(
-        alignment: Alignment.topCenter,
-        heightFactor: 1,
-        child: FocusButton(
-          onTap: onTap,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: FladderTheme.defaultShape.borderRadius,
-              color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.1),
-            ),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 8,
-                  children: [
-                    const Icon(
-                      IconsaxPlusLinear.more_square,
-                      size: 46,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // The card's height less its caption: the artwork's.
+          final art = (constraints.maxHeight - posterTextBlockHeight(context)).clamp(
+            constraints.maxHeight * 0.5,
+            constraints.maxHeight,
+          );
+          return Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: art,
+              child: FocusButton(
+                ringOnHover: true,
+                // One corner for the box and its ring, the look's card corner.
+                borderRadius: radius,
+                onTap: onTap,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    color: look.look == ButtonLook.classic
+                        ? Theme.of(context).colorScheme.surfaceContainerHigh
+                        : look.secondaryFill,
+                    border: look.secondaryBorder != null ? Border.all(color: look.secondaryBorder!) : null,
+                  ),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(8.0),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 8,
+                        children: [
+                          Icon(IconsaxPlusLinear.arrow_right_3, size: 32, color: content),
+                          Text(
+                            context.localized.showMore,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                  color: content,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ],
+                      ),
                     ),
-                    Text(
-                      context.localized.showMore,
-                      style: Theme.of(context).textTheme.labelMedium,
-                    )
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

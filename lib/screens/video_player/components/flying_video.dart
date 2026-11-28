@@ -31,8 +31,13 @@ class FlyingVideo extends ConsumerStatefulWidget {
     required this.fit,
     required this.padding,
     required this.child,
+    this.band,
     super.key,
   });
+
+  /// The part of the area the picture lands in, when not all of it: the band
+  /// across the top of a phone held upright (see [portraitVideoRect]).
+  final Rect Function(Size area)? band;
 
   /// The stream's own frame size. Null lays the picture over the whole area.
   final Size? videoSize;
@@ -74,6 +79,11 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
 
   /// The floating window's own shadow, carried along for the first stretch.
   static final _shadow = kElevationToShadow[12]!;
+
+  /// Whether the picture was last in the band, and how long its move to where
+  /// it is now takes: only a move into or out of the band is animated.
+  bool? _wasBanded;
+  Duration _bandMove = Duration.zero;
 
   /// The route whose animation is being followed, for the flag below.
   VideoPlayerRoute? _route;
@@ -124,35 +134,52 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
     final animation = route?.animation ?? kAlwaysCompleteAnimation;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final settled = FlyingVideo.settledRect(constraints.biggest, widget.padding, widget.videoSize, widget.fit);
-        return AnimatedBuilder(
-          animation: animation,
+        final band = widget.band?.call(constraints.biggest);
+        final target = band != null
+            ? FlyingVideo.settledRect(band.size, EdgeInsets.zero, widget.videoSize, widget.fit).shift(band.topLeft)
+            : FlyingVideo.settledRect(constraints.biggest, widget.padding, widget.videoSize, widget.fit);
+        // Into or out of the band - the phone turned - the picture grows out of
+        // it, or back into it, rather than jumping; any other change of size
+        // (a window being dragged) follows at once.
+        final banded = band != null;
+        if (_wasBanded != null && _wasBanded != banded) _bandMove = const Duration(milliseconds: 380);
+        _wasBanded = banded;
+        return TweenAnimationBuilder<Rect?>(
+          tween: RectTween(end: target),
+          duration: _bandMove,
+          curve: _curve,
+          onEnd: () => _bandMove = Duration.zero,
           // Built once, out here: only the box around it changes per frame.
           child: widget.child,
-          builder: (context, child) {
-            final frame = _frameFor(context, route, animation, settled);
-            final radius = BorderRadius.circular(frame.radius);
-            // The same tree whether flying or landed, so the video element -
-            // and the texture behind it - lives through the change.
-            return Stack(
-              children: [
-                Positioned.fromRect(
-                  rect: frame.rect,
-                  child: Opacity(
-                    opacity: frame.opacity,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(borderRadius: radius, boxShadow: frame.shadow),
-                      child: ClipRRect(
-                        borderRadius: radius,
-                        clipBehavior: frame.radius > 0 ? Clip.antiAlias : Clip.none,
-                        child: child,
+          builder: (context, moving, child) => AnimatedBuilder(
+            animation: animation,
+            child: child,
+            builder: (context, child) {
+              final settled = moving ?? target;
+              final frame = _frameFor(context, route, animation, settled);
+              final radius = BorderRadius.circular(frame.radius);
+              // The same tree whether flying or landed, so the video element -
+              // and the texture behind it - lives through the change.
+              return Stack(
+                children: [
+                  Positioned.fromRect(
+                    rect: frame.rect,
+                    child: Opacity(
+                      opacity: frame.opacity,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(borderRadius: radius, boxShadow: frame.shadow),
+                        child: ClipRRect(
+                          borderRadius: radius,
+                          clipBehavior: frame.radius > 0 ? Clip.antiAlias : Clip.none,
+                          child: child,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         );
       },
     );
@@ -212,10 +239,7 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
 class _Frame {
   const _Frame({required this.rect, required this.radius, required this.opacity, required this.shadow});
 
-  const _Frame.landed(this.rect)
-      : radius = 0,
-        opacity = 1,
-        shadow = null;
+  const _Frame.landed(this.rect) : radius = 0, opacity = 1, shadow = null;
 
   final Rect rect;
   final double radius;

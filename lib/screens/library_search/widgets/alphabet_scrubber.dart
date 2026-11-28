@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 
@@ -58,6 +58,10 @@ class AlphabetScrubber extends StatefulWidget {
     'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', //
     'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', //
   ];
+
+  /// The widest the strip gets: a letter's slot, its padding and its rim.
+  /// For the page beside it to leave room.
+  static const double stripWidth = 22 + 2 * (2 + _stripBorder);
 
   @override
   State<AlphabetScrubber> createState() => _AlphabetScrubberState();
@@ -139,6 +143,7 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
     final input = AdaptiveLayout.inputDeviceOf(context);
     final isPhone = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
     final colors = Theme.of(context).colorScheme;
+    final look = ButtonLookData.of(context);
     final onlyWhileScrolling = isPhone && input == InputDevice.touch;
     final visible = !onlyWhileScrolling || _revealed || widget.selected != null || _dragging != null;
 
@@ -165,13 +170,14 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
                 duration: const Duration(milliseconds: 120),
                 width: selected || underFinger ? (compact ? 16 : 20) : 0,
                 height: selected || underFinger ? (compact ? 16 : 20) : 0,
-                // The letter under the pad or the finger wears the selection
-                // colour, inverted like a chip; the letter the list is on
-                // wears the primary. When they are the same letter the
-                // selection wins the fill and the primary becomes a rim, so
-                // the pad arriving on the active letter is still a change.
+                // The letter under the pad or the finger is lit the look's
+                // focused way; the letter the list is on wears the look's
+                // selected colour, as a chip does. When they are the same
+                // letter the focus wins the fill and the primary becomes a
+                // rim, so the pad arriving on the active letter is still a
+                // change.
                 decoration: BoxDecoration(
-                  color: underFinger ? focusRingColor(colors) : colors.primary,
+                  color: underFinger ? look.focusFill : look.selectedFill,
                   border: underFinger && selected ? Border.all(width: 2, color: colors.primary) : null,
                   shape: BoxShape.circle,
                 ),
@@ -194,9 +200,9 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
                   height: 1,
                   fontWeight: selected || underFinger ? FontWeight.w800 : FontWeight.w600,
                   color: underFinger
-                      ? focusRingEdgeColor(colors)
+                      ? look.focusContent
                       : selected
-                          ? colors.onPrimary
+                          ? look.selectedContent
                           : colors.onSurface.withValues(alpha: widget.selected == null ? 0.7 : 0.4),
                 ),
               ),
@@ -208,8 +214,13 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
           padding: const EdgeInsets.symmetric(vertical: _stripPadding, horizontal: 2),
           decoration: BoxDecoration(
             color: colors.surfaceContainer.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(width: _stripBorder, color: colors.outlineVariant.withValues(alpha: 0.4)),
+            // A capsule in the pill looks, like their buttons; glass's
+            // hairline for its edge.
+            borderRadius: BorderRadius.circular(look.pill ? 999 : 14),
+            border: Border.all(
+              width: _stripBorder,
+              color: look.secondaryBorder ?? colors.outlineVariant.withValues(alpha: 0.4),
+            ),
           ),
           child: SizedBox(
             height: stripHeight,
@@ -329,7 +340,14 @@ class _LetterButton extends StatelessWidget {
       onTap: onTap,
       onHover: onHover,
       onFocusChange: onHover,
-      borderRadius: BorderRadius.circular(10),
+      // The letter draws its own mark; the ink well's square-ish wash on top
+      // of it was a second one.
+      hoverColor: Colors.transparent,
+      focusColor: Colors.transparent,
+      // No ripple either, as no other button has one.
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      customBorder: const CircleBorder(),
       child: child,
     );
   }

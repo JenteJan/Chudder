@@ -9,17 +9,29 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/items/identify_provider.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/focused_outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 Future<void> showIdentifyScreen(BuildContext context, ItemBaseModel item) async {
   return showDialogAdaptive(
     context: context,
-    builder: (context) => IdentifyScreen(
-      item: item,
+    // As wide as a form reads well, not the whole television.
+    builder: (context) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 840),
+      child: IdentifyScreen(
+        item: item,
+      ),
     ),
   );
 }
@@ -132,13 +144,14 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
               Expanded(
                 child: Text(
                   widget.item.detailedName(context.localized) ?? widget.item.name,
-                  style: Theme.of(context).textTheme.titleLarge,
+                  style: LookPanel.titleStyle(context),
                   overflow: TextOverflow.ellipsis,
                   maxLines: 2,
                 ),
               ),
-              IconButton(
-                onPressed: () async => await ref.read(provider.notifier).fetchInformation(),
+              LookIconButton(
+                tooltip: context.localized.refresh,
+                onTap: () async => await ref.read(provider.notifier).fetchInformation(),
                 icon: const Icon(IconsaxPlusLinear.refresh),
               ),
             ],
@@ -146,26 +159,11 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: SegmentedButton<IdentifyScreenTab>(
-            style: SegmentedButton.styleFrom(
-              selectedBackgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-              selectedForegroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
-            ),
-            segments: IdentifyScreenTab.values
-                .map(
-                  (tab) => ButtonSegment(
-                    value: tab,
-                    label: Text(tab.label(context)),
-                  ),
-                )
-                .toList(),
-            selected: {selectedTab},
-            showSelectedIcon: false,
-            onSelectionChanged: (newSelection) {
-              setState(() {
-                selectedTab = newSelection.first;
-              });
-            },
+          child: LookChoiceChips<IdentifyScreenTab>(
+            scrollable: true,
+            options: {for (final tab in IdentifyScreenTab.values) tab: tab.label(context)},
+            selected: selectedTab,
+            onSelected: (tab) => setState(() => selectedTab = tab),
           ),
         ),
         Flexible(
@@ -179,30 +177,23 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
             mainAxisSize: MainAxisSize.max,
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              ElevatedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(context.localized.cancel),
+              LookDialogAction.cancel(
+                label: context.localized.cancel,
+                onTap: () => Navigator.of(context).pop(),
               ),
-              const SizedBox(width: 16),
-              FilledButton(
-                onPressed: !processing
-                    ? () async {
-                        await ref.read(provider.notifier).remoteSearch();
-                        setState(() {
-                          selectedTab = IdentifyScreenTab.result;
-                        });
-                      }
-                    : null,
-                child: processing
-                    ? SizedBox(
-                        width: 21,
-                        height: 21,
-                        child: CircularProgressIndicator(
-                          backgroundColor: Theme.of(context).colorScheme.onPrimary,
-                          strokeCap: StrokeCap.round,
-                        ),
-                      )
-                    : Text(context.localized.search),
+              const SizedBox(width: 8),
+              // Shows its own spinner while it searches; pressable all along
+              // (doing nothing while it runs) so the remote stays on it.
+              LookDialogAction(
+                label: context.localized.search,
+                onTap: () async {
+                  if (processing) return;
+                  await ref.read(provider.notifier).remoteSearch();
+                  if (!mounted) return;
+                  setState(() {
+                    selectedTab = IdentifyScreenTab.result;
+                  });
+                },
               ),
             ],
           ),
@@ -215,7 +206,7 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
     if (posters.isEmpty) {
       return Center(
         child: processing
-            ? const CircularProgressIndicator(strokeCap: StrokeCap.round)
+            ? const LookSpinner()
             : Text(context.localized.noResults),
       );
     }
@@ -224,19 +215,13 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Text(context.localized.replaceAllImages),
-              const SizedBox(width: 16),
-              Switch(
-                value: state.replaceAllImages,
-                onChanged: (value) {
-                  ref.read(provider.notifier).update((state) => state.copyWith(replaceAllImages: value));
-                },
-              ),
-            ],
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: LookTile.toggle(
+            title: Text(context.localized.replaceAllImages),
+            value: state.replaceAllImages,
+            onTap: () => ref
+                .read(provider.notifier)
+                .update((state) => state.copyWith(replaceAllImages: !state.replaceAllImages)),
           ),
         ),
         Flexible(
@@ -275,22 +260,21 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                               ],
                             ),
                           ),
-                          Tooltip(
-                            message: context.localized.set,
-                            child: IconButton(
-                              onPressed: !processing
-                                  ? () async {
-                                      await FladderSnack.showResponse(
-                                        ref.read(provider.notifier).setIdentity(result),
-                                        successTitle: context.localized.setIdentityTo(result.name ?? ""),
-                                      );
-                                      if (context.mounted) {
-                                        Navigator.of(context).pop();
-                                      }
-                                    }
-                                  : null,
-                              icon: const Icon(IconsaxPlusBold.tag_2),
-                            ),
+                          LookIconButton(
+                            tooltip: context.localized.set,
+                            // Pressable while the server works, doing nothing
+                            // then, so the remote keeps its place.
+                            onTap: () async {
+                              if (processing) return;
+                              await FladderSnack.showResponse(
+                                ref.read(provider.notifier).setIdentity(result),
+                                successTitle: context.localized.setIdentityTo(result.name ?? ""),
+                              );
+                              if (context.mounted) {
+                                Navigator.of(context).pop();
+                              }
+                            },
+                            icon: const Icon(IconsaxPlusBold.tag_2),
                           )
                         ],
                       ),
@@ -311,11 +295,13 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
           mainAxisAlignment: MainAxisAlignment.end,
           mainAxisSize: MainAxisSize.min,
           children: [
-            FilledButton(
-                onPressed: () {
-                  ref.read(provider.notifier).clearFields();
-                },
-                child: Text(context.localized.clear)),
+            LookButton(
+              role: LookRole.secondary,
+              onTap: () {
+                ref.read(provider.notifier).clearFields();
+              },
+              child: Text(context.localized.clear),
+            ),
           ],
         ),
         const SizedBox(height: 6),

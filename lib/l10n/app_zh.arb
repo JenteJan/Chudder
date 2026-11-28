@@ -755,7 +755,6 @@
             }
         }
     },
-    "aboutCreatedBy": "由 DonutWare 创建",
     "addedToPlaylist": "已添加到 {playlistName} 播放列表",
     "@addedToPlaylist": {
         "placeholders": {

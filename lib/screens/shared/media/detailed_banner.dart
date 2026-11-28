@@ -9,6 +9,8 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/screens/shared/media/components/page_dots.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -769,7 +771,7 @@ class _StepArrow extends StatelessWidget {
           ),
         ),
         child: Center(
-          child: IconButton.filledTonal(onPressed: onTap, icon: Icon(icon)),
+          child: IconButton.filledTonal(style: lookTonalIconStyle(context), onPressed: onTap, icon: Icon(icon)),
         ),
       ),
     );
@@ -1009,29 +1011,11 @@ class _PageDots extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurface;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(count, (index) {
-        final active = index == current;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onTap(index),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
-              width: active ? 22 : 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: active ? 0.9 : 0.35),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-          ),
-        );
-      }),
+    return PageDots(
+      count: count,
+      current: current,
+      onTap: onTap,
+      color: Theme.of(context).colorScheme.onSurface,
     );
   }
 }

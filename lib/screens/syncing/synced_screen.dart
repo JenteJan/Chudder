@@ -22,7 +22,11 @@ import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/sliver_list_padding.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
 
 /// The Downloads tab.
 ///
@@ -48,7 +52,13 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
   Widget build(BuildContext context) {
     final roots = ref.watch(syncProvider.select((value) => value.items));
     final overview = ref.watch(downloadsOverviewProvider);
-    final queue = ref.watch(downloadQueueProvider);
+    // Which downloads there are and where each stands, not how far along:
+    // the queue changes with every progress tick of every download, and
+    // watched whole it rebuilt this page - background, every entry - several
+    // times a second. The rows and the status card follow the progress
+    // themselves.
+    ref.watch(downloadQueueProvider.select(_queueShape));
+    final queue = ref.read(downloadQueueProvider);
     final padding = AdaptiveLayout.adaptivePadding(context);
     final data = overview.value;
 
@@ -85,23 +95,31 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
             SliverPadding(
               padding: padding,
               sliver: SliverToBoxAdapter(
+                // The page's own tools sit beside its title, not at the far
+                // end of the line: that corner is the app's SyncPlay and
+                // cast pair, drawn over the page, and they landed on them.
                 child: Row(
+                  spacing: 4,
                   children: [
-                    Expanded(
+                    Flexible(
                       child: Text(
                         context.localized.downloadsTitle,
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        // The size of every page's title (Settings, Users).
+                        style: Theme.of(context).textTheme.headlineLarge,
                       ),
                     ),
+                    const SizedBox(width: 4),
                     if (kDebugMode)
-                      IconButton(
+                      LookIconButton(
                         tooltip: "View database",
-                        onPressed: () => ref.read(syncProvider.notifier).viewDatabase(context),
+                        onTap: () => ref.read(syncProvider.notifier).viewDatabase(context),
                         icon: const Icon(IconsaxPlusLinear.driver),
                       ),
-                    IconButton(
+                    LookIconButton(
                       tooltip: context.localized.downloadSettings,
-                      onPressed: () => _showDownloadSettings(context),
+                      onTap: () => _showDownloadSettings(context),
                       icon: const Icon(IconsaxPlusLinear.setting_2),
                     ),
                   ],
@@ -111,7 +129,7 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
             SliverPadding(
               padding: padding.copyWith(top: 12, bottom: 8),
               sliver: SliverToBoxAdapter(
-                child: DownloadsStatusCard(queue: queue, overview: data),
+                child: DownloadsStatusCard(overview: data),
               ),
             ),
             if (queue.isNotEmpty) ..._queueSlivers(context, queue, data, padding),
@@ -123,26 +141,20 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 8,
                     children: [
-                      Text(
-                        context.localized.downloadsOnDevice,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
+                      // The app's section heading over a page's rows.
+                      LookSectionLabel(context.localized.downloadsOnDevice, large: true, padding: EdgeInsets.zero),
                       if (available.length > 1)
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            spacing: 8,
-                            children: [
+                        LookChoiceChips<_LibraryFilter>(
+                          scrollable: true,
+                          options: {
+                            for (final value in [
                               _LibraryFilter.all,
                               ..._LibraryFilter.values.where((value) => available.contains(value)),
-                            ]
-                                .map((value) => ChoiceChip(
-                                      label: Text(_filterLabel(context, value)),
-                                      selected: filter == value,
-                                      onSelected: (_) => setState(() => filter = value),
-                                    ))
-                                .toList(),
-                          ),
+                            ])
+                              value: _filterLabel(context, value),
+                          },
+                          selected: filter,
+                          onSelected: (value) => setState(() => filter = value),
                         ),
                     ],
                   ),
@@ -173,8 +185,11 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 2,
                     children: [
-                      Text(context.localized.downloadsNotDownloadedTitle,
-                          style: Theme.of(context).textTheme.titleLarge),
+                      LookSectionLabel(
+                        context.localized.downloadsNotDownloadedTitle,
+                        large: true,
+                        padding: EdgeInsets.zero,
+                      ),
                       Text(
                         context.localized.downloadsNotDownloadedDesc,
                         style: Theme.of(context)
@@ -231,9 +246,10 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
       SliverPadding(
         padding: padding.copyWith(top: 16, bottom: 4),
         sliver: SliverToBoxAdapter(
-          child: Text(
+          child: LookSectionLabel(
             context.localized.downloadsInProgress(streams.length),
-            style: Theme.of(context).textTheme.titleLarge,
+            large: true,
+            padding: EdgeInsets.zero,
           ),
         ),
       ),
@@ -244,7 +260,7 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
           itemBuilder: (context, index) {
             final stream = streams[index];
             return FocusProvider(
-              autoFocus: index == 0,
+              autoFocus: index == 0 && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
               child: DownloadQueueRow(stream: stream, label: overview?.labels[stream.id]),
             );
           },
@@ -253,6 +269,11 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
     ];
   }
 }
+
+/// The queue as this page lays it out: each download and its state, in a
+/// string so an unchanged layout compares equal.
+String _queueShape(Map<String, DownloadStream> queue) =>
+    [for (final entry in queue.entries) '${entry.key}:${entry.value.status.name}:${entry.value.needsRetry}'].join('|');
 
 _LibraryFilter _filterOf(ItemBaseModel? model) => switch (model?.type) {
       FladderItemType.movie => _LibraryFilter.films,
@@ -276,15 +297,29 @@ String _filterLabel(BuildContext context, _LibraryFilter filter) => switch (filt
 Future<void> _showDownloadSettings(BuildContext context) {
   return showDialog(
     context: context,
-    builder: (context) => Dialog(
+    builder: (context) => LookDialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
         child: Consumer(
           builder: (context, ref, _) => StatefulBuilder(
-            builder: (context, setState) => ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              children: buildClientSettingsDownload(context, ref, setState),
+            // Named, with the panels' close, as every dialog is.
+            builder: (context, setState) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LookPanelHeader(
+                  title: context.localized.downloadSettings,
+                  close: const LookCloseButton(),
+                  padding: LookPanelHeader.defaultPadding.copyWith(top: 8),
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.only(bottom: 16),
+                    children: buildClientSettingsDownload(context, ref, setState),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

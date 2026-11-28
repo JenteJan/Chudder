@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -14,11 +15,18 @@ import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/settings_sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
-import 'package:chudder/screens/subtitles/subtitle_finder.dart';
-import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/screens/video_player/components/player_option_glyphs.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/language_names.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/language_picker.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 final _log = Logger('Playback');
@@ -71,8 +79,13 @@ void forgetNotNow() => _notNow.clear();
 /// Runs [picker] - a track picker in the player - and, when it changed the
 /// audio or subtitles of a show, collection or playlist, offers to remember
 /// the new languages for the rest of it. Not offered when switched off in the
-/// settings, or when the choice is the one already remembered.
-Future<T?> offerToRememberLanguages<T>(BuildContext context, Future<T?> Function() picker) async {
+/// settings, or when the choice is the one already remembered. [anchorKey] is
+/// the button the picker came from: on a desk the question opens by it.
+Future<T?> offerToRememberLanguages<T>(
+  BuildContext context,
+  Future<T?> Function() picker, {
+  GlobalKey? anchorKey,
+}) async {
   final container = ProviderScope.containerOf(context, listen: false);
   // The picker may have been opened from a sheet that is gone by the time it
   // closes; the root navigator is still there.
@@ -91,18 +104,26 @@ Future<T?> offerToRememberLanguages<T>(BuildContext context, Future<T?> Function
     _log.info('languages: ${model.item.name} belongs to no show, collection or playlist to remember for');
     return result;
   }
-  await askToRememberLanguages(navigator.context, container, scope, after);
+  // The player's own context while it is still there, so the question comes
+  // up in the player's dark theme; the root navigator's otherwise.
+  final host = context.mounted ? context : navigator.context;
+  await askToRememberLanguages(host, container, scope, after, anchorKey: anchorKey);
   return result;
 }
 
 /// Offers to remember [languages] for [scope], unless that is switched off,
 /// already remembered, or was turned down earlier while the app is open.
+///
+/// Up from the bottom on a phone, a small card by [anchorKey] (the subtitles
+/// or audio button) on a desk, and today's dialog on a television - or
+/// wherever there is neither, such as a details page on a desk.
 Future<void> askToRememberLanguages(
   BuildContext context,
   ProviderContainer container,
   LanguageScope scope,
-  PlayingLanguages languages,
-) async {
+  PlayingLanguages languages, {
+  GlobalKey? anchorKey,
+}) async {
   final preferences = container.read(languagePreferencesProvider);
   final userId = container.read(userProvider)?.id;
   final String? skip = switch (scope) {
@@ -126,36 +147,58 @@ Future<void> askToRememberLanguages(
   }
   if (!context.mounted) return;
   _log.info('languages: offering to remember $languages for ${scope.name}');
-  await showTvDialog(
-    context: context,
-    builder: (context) => RememberLanguagesDialog(
-      scope: scope,
-      languages: languages,
-      onAnswer: (remember, dontAskAgain, languages) {
-        final notifier = container.read(languagePreferencesProvider.notifier);
-        if (dontAskAgain) notifier.setAskToRemember(false);
-        if (!remember) {
-          _notNow.add(scope.id);
-          return;
-        }
-        notifier.remember(RememberedLanguages(
-          userId: userId,
-          scopeId: scope.id,
-          name: scope.name,
-          kind: scope.kind,
-          audioLanguage: languages.audio,
-          subtitleLanguage: languages.subtitle,
-          subtitlesOff: languages.subtitlesOff,
-          savedAt: DateTime.now(),
-        ));
-      },
-    ),
+  void onAnswer(bool remember, bool dontAskAgain, PlayingLanguages languages) {
+    final notifier = container.read(languagePreferencesProvider.notifier);
+    if (dontAskAgain) notifier.setAskToRemember(false);
+    if (!remember) {
+      _notNow.add(scope.id);
+      return;
+    }
+    notifier.remember(
+      RememberedLanguages(
+        userId: userId,
+        scopeId: scope.id,
+        name: scope.name,
+        kind: scope.kind,
+        audioLanguage: languages.audio,
+        subtitleLanguage: languages.subtitle,
+        subtitlesOff: languages.subtitlesOff,
+        savedAt: DateTime.now(),
+      ),
+    );
+  }
+
+  if (rememberLanguagesAsDialog(context, anchorKey: anchorKey)) {
+    await showTvDialog(
+      context: context,
+      builder: (context) => RememberLanguagesDialog(scope: scope, languages: languages, onAnswer: onAnswer),
+    );
+    return;
+  }
+  await showPlayerChoice(
+    context,
+    title: context.localized.rememberLanguagesTitle,
+    anchorKey: anchorKey,
+    menuWidth: 400,
+    builder: (context) => RememberLanguagesPrompt(scope: scope, languages: languages, onAnswer: onAnswer),
   );
 }
 
-/// The question itself, as [askToRememberLanguages] puts it.
-class RememberLanguagesDialog extends ConsumerStatefulWidget {
-  const RememberLanguagesDialog({required this.scope, required this.languages, required this.onAnswer, super.key});
+/// Whether the question keeps today's dialog: on a television, and where
+/// there is neither a phone's bottom edge nor a button to stand by - a side
+/// panel for one question is more than it is worth.
+@visibleForTesting
+bool rememberLanguagesAsDialog(BuildContext context, {GlobalKey? anchorKey}) {
+  if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) return true;
+  final anchor = anchorKey?.currentContext?.findRenderObject();
+  final anchored = anchor is RenderBox && anchor.attached;
+  return playerChoiceStyle(context, anchored: anchored) == PlayerChoiceStyle.sidePanel;
+}
+
+/// What both shapes of the question share: the languages, which can be
+/// changed before answering, and the answer.
+abstract class _RememberLanguagesQuestion extends ConsumerStatefulWidget {
+  const _RememberLanguagesQuestion({required this.scope, required this.languages, required this.onAnswer, super.key});
 
   final LanguageScope scope;
   final PlayingLanguages languages;
@@ -163,12 +206,9 @@ class RememberLanguagesDialog extends ConsumerStatefulWidget {
   /// With the languages as they stand when answered: they can be changed
   /// in the dialog first, the tracks playing not always being the ones meant.
   final void Function(bool remember, bool dontAskAgain, PlayingLanguages languages) onAnswer;
-
-  @override
-  ConsumerState<RememberLanguagesDialog> createState() => _RememberLanguagesDialogState();
 }
 
-class _RememberLanguagesDialogState extends ConsumerState<RememberLanguagesDialog> {
+abstract class _RememberLanguagesState<W extends _RememberLanguagesQuestion> extends ConsumerState<W> {
   bool _dontAskAgain = false;
   late PlayingLanguages _languages = widget.languages;
 
@@ -178,148 +218,187 @@ class _RememberLanguagesDialogState extends ConsumerState<RememberLanguagesDialo
   }
 
   Future<void> _editAudio(List<CultureDto> cultures) async {
-    final code = await showTvDialog<String>(
-      context: context,
-      builder: (context) => LanguagePicker(cultures: cultures, title: context.localized.audio(1)),
+    final code = await showLanguagePicker(
+      context,
+      cultures: cultures,
+      title: context.localized.audio(1),
+      selected: _languages.audio,
     );
     final language = normalizeLanguage(code ?? '');
     if (language.isEmpty || !mounted) return;
     setState(
-        () => _languages = (audio: language, subtitle: _languages.subtitle, subtitlesOff: _languages.subtitlesOff));
+      () => _languages = (audio: language, subtitle: _languages.subtitle, subtitlesOff: _languages.subtitlesOff),
+    );
   }
 
   Future<void> _editSubtitles(List<CultureDto> cultures) async {
-    final code = await showTvDialog<String>(
-      context: context,
-      builder: (context) => LanguagePicker(
-        cultures: cultures,
-        title: context.localized.subtitles,
-        offLabel: context.localized.off,
-      ),
+    final code = await showLanguagePicker(
+      context,
+      cultures: cultures,
+      title: context.localized.subtitles,
+      offLabel: context.localized.off,
+      selected: _languages.subtitlesOff ? '' : _languages.subtitle,
     );
     if (code == null || !mounted) return;
     final language = normalizeLanguage(code);
-    setState(() => _languages = (
-          audio: _languages.audio,
-          subtitle: language.isEmpty ? null : language,
-          subtitlesOff: language.isEmpty,
-        ));
+    setState(
+      () => _languages = (
+        audio: _languages.audio,
+        subtitle: language.isEmpty ? null : language,
+        subtitlesOff: language.isEmpty,
+      ),
+    );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  String get _question => switch (widget.scope.kind) {
+    LanguageScopeKind.series => context.localized.rememberLanguagesSeries(widget.scope.name),
+    LanguageScopeKind.collection => context.localized.rememberLanguagesCollection(widget.scope.name),
+    LanguageScopeKind.playlist => context.localized.rememberLanguagesPlaylist(widget.scope.name),
+  };
+
+  // A track that names no language is remembered as no choice: the server
+  // keeps picking the audio.
+  String _audioName(List<CultureDto> cultures) =>
+      _languages.audio == null ? context.localized.languageAsServer : languageName(_languages.audio!, cultures);
+
+  String _subtitleName(List<CultureDto> cultures) => _languages.subtitlesOff
+      ? context.localized.off
+      : languageName(_languages.subtitle ?? '', cultures).ifEmpty(context.localized.languageAsServer);
+
+  String _whereRemembered(bool shared) =>
+      shared ? context.localized.rememberLanguagesEveryDevice : context.localized.rememberLanguagesDeviceOnly;
+
+  /// The question itself, the same in both shapes: the line, the two
+  /// languages - each a row that opens the language picker - "don't ask
+  /// again" and where it is kept.
+  Widget _content(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final cultures = ref.watch(culturesProvider);
-    final languages = _languages;
     final shared = ref.watch(settingsSyncProvider.select((state) => state.setup.shareMemories));
-    final question = switch (widget.scope.kind) {
-      LanguageScopeKind.series => context.localized.rememberLanguagesSeries(widget.scope.name),
-      LanguageScopeKind.collection => context.localized.rememberLanguagesCollection(widget.scope.name),
-      LanguageScopeKind.playlist => context.localized.rememberLanguagesPlaylist(widget.scope.name),
-    };
-
-    // Each language a button of its own: pressed, it picks another.
-    Widget row(IconData icon, String label, String value, VoidCallback onTap) => FocusButton(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          darkOverlay: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Row(
-              spacing: 12,
-              children: [
-                Icon(icon, size: 20, color: scheme.primary),
-                SizedBox(width: 92, child: Text(label, style: theme.textTheme.bodyMedium)),
-                Expanded(
-                  child: Text(value, style: theme.textTheme.titleSmall),
-                ),
-                Icon(IconsaxPlusLinear.edit_2, size: 16, color: scheme.onSurfaceVariant),
-              ],
-            ),
-          ),
-        );
-
-    return AlertDialog(
-      icon: const Icon(IconsaxPlusLinear.language_square),
-      title: Text(context.localized.rememberLanguagesTitle),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12,
-          children: [
-            Text(question, style: theme.textTheme.bodyLarge),
-            Text(
-              context.localized.rememberLanguagesEditHint,
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                spacing: 2,
-                children: [
-                  row(
-                    IconsaxPlusLinear.volume_high,
-                    context.localized.audio(1),
-                    // A track that names no language is remembered as no
-                    // choice: the server keeps picking the audio.
-                    languages.audio == null
-                        ? context.localized.languageAsServer
-                        : languageName(languages.audio!, cultures),
-                    () => _editAudio(cultures),
-                  ),
-                  row(
-                    IconsaxPlusLinear.subtitle,
-                    context.localized.subtitles,
-                    languages.subtitlesOff
-                        ? context.localized.off
-                        : languageName(languages.subtitle ?? '', cultures).ifEmpty(context.localized.languageAsServer),
-                    () => _editSubtitles(cultures),
-                  ),
-                ],
-              ),
-            ),
-            CheckboxListTile(
-              value: _dontAskAgain,
-              onChanged: (value) => setState(() => _dontAskAgain = value ?? false),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              dense: true,
-              title: Text(context.localized.rememberLanguagesDontAsk),
-            ),
-            // Quiet on purpose: worth knowing, not worth reading first.
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [
-                Icon(IconsaxPlusLinear.info_circle, size: 16, color: scheme.onSurfaceVariant),
-                Expanded(
-                  child: Text(
-                    shared
-                        ? context.localized.rememberLanguagesEveryDevice
-                        : context.localized.rememberLanguagesDeviceOnly,
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ),
-              ],
-            ),
-          ],
+    final quiet = theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+          child: Text(_question, style: theme.textTheme.bodyLarge),
         ),
-      ),
-      actions: [
-        TextButton(onPressed: () => _answer(false), child: Text(context.localized.rememberLanguagesNotNow)),
-        FilledButton(
-          autofocus: true,
-          onPressed: () => _answer(true),
-          child: Text(context.localized.rememberLanguagesRemember),
+        Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text(context.localized.rememberLanguagesEditHint, style: quiet)),
+        LookActionRow(
+          leading: const PlayerOptionGlyph(PlayerOptionIcon.audio),
+          title: context.localized.audio(1),
+          value: _audioName(cultures),
+          chevron: true,
+          onTap: () => _editAudio(cultures),
+        ),
+        LookActionRow(
+          leading: const PlayerOptionGlyph(PlayerOptionIcon.subtitles),
+          title: context.localized.subtitles,
+          value: _subtitleName(cultures),
+          chevron: true,
+          onTap: () => _editSubtitles(cultures),
+        ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: LookRowMetrics.inset,
+          child: LookTile.checkbox(
+            value: _dontAskAgain,
+            dense: true,
+            markLeading: true,
+            padding: LookRowMetrics.padding,
+            title: Text(context.localized.rememberLanguagesDontAsk),
+            onTap: () => setState(() => _dontAskAgain = !_dontAskAgain),
+          ),
+        ),
+        // Quiet on purpose: worth knowing, not worth reading first.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              Icon(IconsaxPlusLinear.info_circle, size: 16, color: scheme.onSurfaceVariant),
+              Expanded(child: Text(_whereRemembered(shared), style: quiet)),
+            ],
+          ),
         ),
       ],
+    );
+  }
+
+  /// The two answers, the same in both shapes.
+  List<Widget> _answers(BuildContext context, {bool stretch = false}) {
+    Widget grow(Widget child) => stretch ? Expanded(child: child) : child;
+    return [
+      grow(
+        LookButton(
+          role: LookRole.secondary,
+          onTap: () => _answer(false),
+          child: Text(context.localized.rememberLanguagesNotNow),
+        ),
+      ),
+      grow(
+        LookButton(
+          role: LookRole.primary,
+          autofocus: true,
+          onTap: () => _answer(true),
+          child: Text(context.localized.rememberLanguagesRemember),
+        ),
+      ),
+    ];
+  }
+}
+
+/// The question as a dialog, the way a television asks it.
+class RememberLanguagesDialog extends _RememberLanguagesQuestion {
+  const RememberLanguagesDialog({required super.scope, required super.languages, required super.onAnswer, super.key});
+
+  @override
+  ConsumerState<RememberLanguagesDialog> createState() => _RememberLanguagesDialogState();
+}
+
+class _RememberLanguagesDialogState extends _RememberLanguagesState<RememberLanguagesDialog> {
+  @override
+  Widget build(BuildContext context) {
+    return LookAlertDialog(
+      icon: const Icon(IconsaxPlusLinear.language_square),
+      title: Text(context.localized.rememberLanguagesTitle),
+      contentPadding: const EdgeInsets.fromLTRB(4, 16, 4, 20),
+      content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: _content(context)),
+      actions: _answers(context),
+    );
+  }
+}
+
+/// The question in the player's own shape (spec "Remember these
+/// languages"), opened by [showPlayerChoice], which carries the title and
+/// the close: the same question as the dialog, the answers side by side
+/// under it.
+class RememberLanguagesPrompt extends _RememberLanguagesQuestion {
+  const RememberLanguagesPrompt({required super.scope, required super.languages, required super.onAnswer, super.key});
+
+  @override
+  ConsumerState<RememberLanguagesPrompt> createState() => _RememberLanguagesPromptState();
+}
+
+class _RememberLanguagesPromptState extends _RememberLanguagesState<RememberLanguagesPrompt> {
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _content(context),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Row(spacing: 8, children: _answers(context, stretch: true)),
+          ),
+        ],
+      ),
     );
   }
 }

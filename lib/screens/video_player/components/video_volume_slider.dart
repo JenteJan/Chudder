@@ -6,9 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 class VideoVolumeSlider extends ConsumerStatefulWidget {
   final double? width;
@@ -36,7 +40,12 @@ class VideoVolumeSlider extends ConsumerStatefulWidget {
   /// focus, the slider is up for as long as it is the selected control.
   final bool forceOpen;
 
+  /// Takes the whole width it is given, the slider growing into it: the cast
+  /// remote's row, where the volume is the TV's and wants a proper track.
+  final bool stretch;
+
   const VideoVolumeSlider({
+    this.stretch = false,
     this.width,
     this.onChanged,
     this.collapsed = false,
@@ -53,8 +62,6 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
   bool sliderActive = false;
   bool mouseHovering = false;
 
-  double? previousVolume;
-
   final LayerLink _link = LayerLink();
   final OverlayPortalController _panel = OverlayPortalController();
 
@@ -70,8 +77,9 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
     // never fires and that flag stays false.
     if (sliderActive) return;
     final volume = ref.read(videoPlayerSettingsProvider).internalVolume;
-    final delta = event.scrollDelta.dy / 100.0 * 4.5;
-    final newVolume = (volume - delta).clamp(0.0, 100.0);
+    // 5 per notch of a wheel, as everywhere in the player.
+    final delta = event.scrollDelta.dy / 100.0 * 5;
+    final newVolume = (volume - delta).clamp(0.0, ref.read(videoPlayerSettingsProvider.notifier).maxVolume);
     _setVolume(newVolume);
   }
 
@@ -82,15 +90,22 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
   void onPointerPan(PointerPanZoomUpdateEvent event) {
     if (sliderActive) return;
     final volume = ref.read(videoPlayerSettingsProvider).internalVolume;
-    final newVolume = (volume - event.panDelta.dy * 0.33).clamp(0.0, 100.0);
+    final newVolume =
+        (volume - event.panDelta.dy * 0.33).clamp(0.0, ref.read(videoPlayerSettingsProvider.notifier).maxVolume);
     _setVolume(newVolume);
   }
 
   /// The wheel sets the volume anywhere the control is, the floating panel
   /// included - which needs its own listener, being a separate subtree.
   Widget _scrollable(Widget child) => Listener(
+        // Registered, so the player's own wheel-for-volume underneath leaves
+        // this one to it instead of stepping the volume a second time.
         onPointerSignal: (signal) {
-          if (signal is PointerScrollEvent) onPointerScroll(signal);
+          if (signal is PointerScrollEvent) {
+            GestureBinding.instance.pointerSignalResolver.register(signal, (resolved) {
+              if (mounted && resolved is PointerScrollEvent) onPointerScroll(resolved);
+            });
+          }
         },
         onPointerPanZoomUpdate: onPointerPan,
         child: child,
@@ -152,21 +167,39 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
     ref.read(videoPlayerSettingsProvider.notifier).setVolume(value);
   }
 
-  void _toggleMute(double volume) {
-    if (volume != 0) previousVolume = volume;
+  /// The app's one mute: the volume to come back to is remembered there, so
+  /// every mute button agrees on it - this one remembered its own, and lost it
+  /// whenever the bar that held it rebuilt, unmuting to 100.
+  void _toggleMute() {
     widget.onChanged?.call();
-    ref.read(videoPlayerSettingsProvider.notifier).setVolume(volume == 0 ? (previousVolume ?? 100) : 0);
+    ref.read(videoPlayerSettingsProvider.notifier).toggleMute();
   }
 
-  Widget _muteButton(double volume) => IconButton(
-        icon: Icon(volumeIcon(volume)),
-        onPressed: () => _toggleMute(volume),
-      );
+  // On a player it is one of the player's controls and drawn as they are;
+  // anywhere else (a sheet, the mini bar) the look's icon button.
+  Widget _muteButton(double volume) => PlayerControlPlace.maybeOf(context) != null
+      ? PlayerIconButton(
+          tooltip: context.localized.playerVolume,
+          icon: Icon(volumeIcon(volume)),
+          onPressed: _toggleMute,
+        )
+      : LookIconButton(
+          tooltip: context.localized.playerVolume,
+          icon: Icon(volumeIcon(volume)),
+          iconSize: 24,
+          onTap: _toggleMute,
+        );
 
-  Widget _slider(double volume) => FladderSlider(
+  Widget _slider(double volume) {
+    // The limit set, but 100 while casting or with a player that does not
+    // amplify: both are watched so the track follows a cast starting.
+    ref.watch(videoPlayerSettingsProvider.select((value) => value.maxVolume));
+    ref.watch(castProvider.select((value) => value.isConnected));
+    final max = ref.read(videoPlayerSettingsProvider.notifier).maxVolume;
+    return FladderSlider(
         min: 0,
-        max: 100,
-        value: volume,
+        max: max,
+        value: volume.clamp(0.0, max),
         onChangeStart: (value) => setState(() => sliderActive = true),
         onChangeEnd: (value) {
           setState(() => sliderActive = false);
@@ -174,6 +207,7 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
         },
         onChanged: _setVolume,
       );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -192,13 +226,16 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
 
   Widget _expanded(double volume) {
     return Row(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: widget.stretch ? MainAxisSize.max : MainAxisSize.min,
       children: [
         _muteButton(volume),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 250),
-          child: SizedBox(height: 30, width: 75, child: _slider(volume)),
-        ),
+        if (widget.stretch)
+          Expanded(child: SizedBox(height: 30, child: _slider(volume)))
+        else
+          AnimatedSize(
+            duration: const Duration(milliseconds: 250),
+            child: SizedBox(height: 30, width: 75, child: _slider(volume)),
+          ),
         SizedBox(
           width: 40,
           child: Text(

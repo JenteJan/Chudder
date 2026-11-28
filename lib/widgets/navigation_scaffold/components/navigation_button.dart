@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
-import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
 
 class NavigationButton extends ConsumerStatefulWidget {
   final String? label;
@@ -49,189 +51,266 @@ class NavigationButton extends ConsumerStatefulWidget {
 }
 
 class _NavigationButtonState extends ConsumerState<NavigationButton> {
+  /// A side bar entry's height, and the square its icon sits in.
+  static const double _railSide = 48;
+
   bool onHover = false;
   bool hasFocus = false;
   @override
   Widget build(BuildContext context) {
-    // The entry you are on says so in the colour of its icon and its label,
-    // and nowhere else: behind them the ground is only a little lighter, the
-    // way a hover makes it. It used to be a solid block of the primary colour
-    // with the label inverted on it, and the icon swapped for its filled twin,
-    // which outshouted everything else on the screen.
-    final foreGroundColor = widget.selected
-        ? Theme.of(context).colorScheme.primary
-        : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.45);
-    final isFocused = onHover || hasFocus;
+    // The entry you are on says so in the colour of its icon and its label
+    // and in its filled glyph; behind them the ground is the look's quiet
+    // selected fill, and a hover gives the look's wash. It used to be a
+    // solid block of the primary colour with the label inverted on it, which
+    // outshouted everything else on the screen.
+    final look = ButtonLookData.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final lit = hasFocus && look.focusMark == FocusMark.light;
+    final restContent = look.restContent.withValues(alpha: look.restContent.a * 0.62);
+    final selectedContent = look.look == ButtonLook.classic ? colors.primary : look.rowSelectedContent;
+    final foreGroundColor = lit
+        ? look.focusContent
+        : widget.selected
+        ? selectedContent
+        : onHover
+        ? colors.onSurface
+        : restContent;
 
-    final backgroundColor = Theme.of(context).colorScheme.onSurface.withValues(
-            alpha: switch ((widget.selected, isFocused)) {
-          (true, true) => 0.12,
-          (true, false) => 0.07,
-          (false, true) => 0.06,
-          (false, false) => 0.0,
-        });
+    final glass = look.look == ButtonLook.glass;
+    // Glass's open entry is its chosen pane, like a chosen chip: the brighter
+    // translucent fill with a light outline, as a pill. It was the row's
+    // faint grey square, which read as no glass at all.
+    var backgroundColor = widget.selected ? (glass ? look.selectedFill : look.rowSelectedFill) : Colors.transparent;
+    if (lit) {
+      backgroundColor = look.focusFill;
+    } else if (onHover || hasFocus) {
+      backgroundColor = Color.alphaBlend(look.hoverWash, backgroundColor);
+    }
+    // The folded side bar's entries: a 48 square round the icon - a circle in
+    // the pill looks, as the bottom bar's are - rather than a row as wide as
+    // the bar.
+    // A side bar's entry (not the profile's or a library poster's): one
+    // layout folded and open. Its icon sits in a 48 square at the same place
+    // either way, the ground's left edge with it; opening the bar only
+    // stretches the ground to the right to take the label. Folded, it is that
+    // square alone - a circle in the pill looks, as the bottom bar's are. It
+    // used to be laid out anew when the bar opened, and every icon jumped.
+    final rail = widget.horizontal && widget.customIcon == null;
+    final radius = glass || (rail && look.pill) ? BorderRadius.circular(999) : look.radiusFor(LookRole.nav);
+    final icon = widget.selected ? widget.selectedIcon : widget.icon;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: widget.horizontal ? 6 : 0),
-      child: InkWell(
-        focusNode: widget.focusNode ?? (widget.navFocusNode ? homeNavBarNode : null),
-        // The entry draws its own ground and ring; Material's square wash
-        // under a rounded entry is not wanted on top.
-        focusColor: Colors.transparent,
-        onHover: (value) => setState(() => onHover = value),
-        onFocusChange: (value) => setState(() => hasFocus = value),
-        onTap: widget.onPressed,
-        onSecondaryTapDown: widget.onSecondaryTapDown,
-        onLongPress: widget.onLongPress,
-        // The ring every selected thing wears - see [FocusRing] - over the
-        // lighter ground a hover gives the entry.
-        child: FocusRing(
-          visible: hasFocus,
-          borderRadius: BorderRadius.circular(16),
+    final Widget entry = InkWell(
+      focusNode: widget.focusNode ?? (widget.navFocusNode ? homeNavBarNode : null),
+      // The entry draws its own ground and focus mark; the ink well only
+      // ripples, in the entry's own rounded shape - its wash used to be a
+      // square under the rounded ground.
+      focusColor: Colors.transparent,
+      hoverColor: Colors.transparent,
+      // No ripple: no other button in the app has one, and the entry's own
+      // wash says it was pressed.
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      borderRadius: radius,
+      onHover: (value) => setState(() => onHover = value),
+      onFocusChange: (value) => setState(() => hasFocus = value),
+      onTap: widget.onPressed,
+      onSecondaryTapDown: widget.onSecondaryTapDown,
+      onLongPress: widget.onLongPress,
+      // The look's focus mark, stroked round the entry (never grown: it
+      // runs the width of its pane).
+      child: LookFocusMark(
+        visible: hasFocus,
+        radius: radius,
+        child: AnimatedContainer(
           duration: widget.duration,
-          child: AnimatedContainer(
-            duration: widget.duration,
-            margin: EdgeInsets.zero,
-            padding: EdgeInsets.zero,
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: DefaultTextStyle(
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: foreGroundColor) ??
-                  TextStyle(color: foreGroundColor),
-              child: IconTheme(
-                data: IconThemeData(
-                  color: foreGroundColor,
-                  size: 24,
-                ),
-                child: ExcludeFocusTraversal(
-                  child: widget.horizontal
-                      ? Padding(
-                          padding: widget.customIcon != null
-                              ? EdgeInsetsGeometry.zero
-                              : const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
-                          child: SizedBox(
-                            height: widget.customIcon != null ? 60 : 35,
-                            child: Row(
-                              spacing: 4,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 250),
-                                  height: widget.selected ? 16 : 0,
-                                  margin: const EdgeInsets.only(top: 1.5),
-                                  width: 6,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(8),
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary
-                                        .withValues(alpha: widget.selected && !widget.expanded ? 1 : 0),
+          margin: EdgeInsets.zero,
+          padding: EdgeInsets.zero,
+          decoration: BoxDecoration(color: backgroundColor, borderRadius: radius),
+          // Painted over, so the outline takes no room: as a border it
+          // nudged the open entry's icon a pixel off its neighbours'.
+          foregroundDecoration: glass && widget.selected && !lit
+              ? BoxDecoration(
+                  borderRadius: radius,
+                  // Light on dark; in a light theme a faint dark line, as the
+                  // fill under it is faint too.
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? look.ringColor.withValues(alpha: 0.55)
+                        : Colors.black.withValues(alpha: 0.16),
+                  ),
+                )
+              : null,
+          child: DefaultTextStyle(
+            style:
+                Theme.of(context).textTheme.bodyMedium?.copyWith(color: foreGroundColor) ??
+                TextStyle(color: foreGroundColor),
+            child: IconTheme(
+              data: IconThemeData(color: foreGroundColor, size: 24),
+              child: ExcludeFocusTraversal(
+                child: rail
+                    ? SizedBox(
+                        height: _railSide,
+                        child: Row(
+                          children: [
+                            SizedBox.square(
+                              dimension: _railSide,
+                              child: Center(
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    AnimatedSwitcher(
+                                      duration: widget.duration,
+                                      child: KeyedSubtree(key: ValueKey(widget.selected), child: icon),
+                                    ),
+                                    if (widget.badge != null && !widget.expanded)
+                                      Transform.translate(offset: const Offset(8, -8), child: widget.badge),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (widget.expanded)
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsetsDirectional.only(end: 12),
+                                  child: Row(
+                                    spacing: 4,
+                                    children: [
+                                      if (widget.label != null)
+                                        Expanded(
+                                          child: Text(
+                                            widget.label!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            softWrap: false,
+                                          ),
+                                        ),
+                                      ?widget.badge,
+                                      if (widget.trailing.isNotEmpty && onHover)
+                                        LookMenuButton(
+                                          role: LookRole.plain,
+                                          size: 32,
+                                          iconSize: 18,
+                                          content: foreGroundColor,
+                                          tooltip: context.localized.options,
+                                          items: (context) => widget.trailing,
+                                        ),
+                                    ],
                                   ),
                                 ),
+                              ),
+                          ],
+                        ),
+                      )
+                    : widget.horizontal
+                    ? Padding(
+                        padding: widget.customIcon != null
+                            ? EdgeInsetsGeometry.zero
+                            : const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
+                        child: SizedBox(
+                          height: widget.customIcon != null ? 60 : 35,
+                          child: Row(
+                            spacing: 4,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              // Where the selected entry's accent bar used to stand: the
+                              // entry's ground is its one mark now, and the room is kept so
+                              // nothing in the rail moves.
+                              const SizedBox(width: 6),
+                              widget.customIcon ??
+                                  Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      AnimatedSwitcher(
+                                        duration: widget.duration,
+                                        child: KeyedSubtree(key: ValueKey(widget.selected), child: icon),
+                                      ),
+                                      if (widget.badge != null && !widget.expanded)
+                                        Transform.translate(offset: const Offset(8, -8), child: widget.badge),
+                                    ],
+                                  ),
+                              const SizedBox(width: 6),
+                              if (widget.horizontal && widget.expanded) ...[
+                                if (widget.label != null)
+                                  Expanded(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(minWidth: 80),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        crossAxisAlignment: CrossAxisAlignment.center,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              widget.label!,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              softWrap: false,
+                                            ),
+                                          ),
+                                          if (widget.badge != null) widget.badge!,
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                if (widget.trailing.isNotEmpty && onHover)
+                                  LookMenuButton(
+                                    role: LookRole.plain,
+                                    size: 32,
+                                    iconSize: 18,
+                                    content: foreGroundColor,
+                                    tooltip: context.localized.options,
+                                    items: (context) => widget.trailing,
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      )
+                    // The bottom bar's entry: the icon in the middle of whatever
+                    // box the bar gives it - a square, wherever the bar has the
+                    // room - on the selected ground when it is the one you are on.
+                    // (It had a dot under the icon as well, a second mark that
+                    // also pushed the icon up off the bar's centre line.)
+                    : Padding(
+                        padding: widget.customIcon != null ? EdgeInsetsGeometry.zero : const EdgeInsets.all(8),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              spacing: 8,
+                              children: [
                                 widget.customIcon ??
                                     Stack(
                                       alignment: Alignment.center,
                                       children: [
                                         AnimatedSwitcher(
                                           duration: widget.duration,
-                                          child: widget.icon,
+                                          child: KeyedSubtree(key: ValueKey(widget.selected), child: icon),
                                         ),
                                         if (widget.badge != null && !widget.expanded)
-                                          Transform.translate(
-                                            offset: const Offset(8, -8),
-                                            child: widget.badge,
-                                          ),
+                                          Transform.translate(offset: const Offset(8, -8), child: widget.badge),
                                       ],
                                     ),
-                                const SizedBox(width: 6),
-                                if (widget.horizontal && widget.expanded) ...[
-                                  if (widget.label != null)
-                                    Expanded(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(minWidth: 80),
-                                        child: Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                          crossAxisAlignment: CrossAxisAlignment.center,
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                widget.label!,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                softWrap: false,
-                                              ),
-                                            ),
-                                            if (widget.badge != null) widget.badge!,
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  if (widget.trailing.isNotEmpty && onHover)
-                                    PopupMenuButton(
-                                      tooltip: context.localized.options,
-                                      iconColor: foreGroundColor,
-                                      iconSize: 18,
-                                      itemBuilder: (context) => widget.trailing.popupMenuItems(useIcons: true),
-                                    )
-                                ],
+                                if (widget.label != null && widget.horizontal && widget.expanded)
+                                  Flexible(child: Text(widget.label!)),
                               ],
                             ),
-                          ),
-                        )
-                      // The bottom bar's entry: the icon and its selection pill
-                      // in the middle of whatever box the bar gives it - a square,
-                      // wherever the bar has the room.
-                      : Padding(
-                          padding: widget.customIcon != null ? EdgeInsetsGeometry.zero : const EdgeInsets.all(8),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                spacing: 8,
-                                children: [
-                                  widget.customIcon ??
-                                      Stack(
-                                        alignment: Alignment.center,
-                                        children: [
-                                          AnimatedSwitcher(
-                                            duration: widget.duration,
-                                            child: widget.icon,
-                                          ),
-                                          if (widget.badge != null && !widget.expanded)
-                                            Transform.translate(
-                                              offset: const Offset(8, -8),
-                                              child: widget.badge,
-                                            ),
-                                        ],
-                                      ),
-                                  if (widget.label != null && widget.horizontal && widget.expanded)
-                                    Flexible(child: Text(widget.label!))
-                                ],
-                              ),
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 250),
-                                margin: EdgeInsets.only(top: widget.selected ? 4 : 0),
-                                height: widget.selected ? 6 : 0,
-                                width: widget.selected ? 14 : 0,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(8),
-                                  color:
-                                      Theme.of(context).colorScheme.primary.withValues(alpha: widget.selected ? 1 : 0),
-                                ),
-                              ),
-                            ],
-                          ),
+                          ],
                         ),
-                ),
+                      ),
               ),
             ),
           ),
         ),
       ),
+    );
+
+    return Padding(
+      // A side bar's entry stands in from the bar's edge as far as the folded
+      // bar's circle does ((72 - 48) / 2), open or folded.
+      padding: EdgeInsets.symmetric(horizontal: rail ? 12 : (widget.horizontal ? 6 : 0)),
+      child: entry,
     );
   }
 }

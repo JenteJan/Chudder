@@ -1,5 +1,7 @@
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/screens/details_screens/details_screens.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,10 +23,11 @@ class PersonList extends ConsumerWidget {
           style: Theme.of(context).textTheme.titleMedium,
         ),
         ...people
-            .map((person) => TextButton(
-                onPressed:
-                    onPersonTap != null ? () => onPersonTap?.call(person) : () => openPersonDetailPage(context, person),
-                child: Text(person.name)))
+            .map((person) => LookButton(
+              role: LookRole.plain,
+              onTap: onPersonTap != null ? () => onPersonTap?.call(person) : () => openPersonDetailPage(context, person),
+              child: Text(person.name),
+            ))
             
       ],
     );

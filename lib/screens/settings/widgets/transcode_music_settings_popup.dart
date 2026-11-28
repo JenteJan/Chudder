@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'package:chudder/models/syncing/transcode_music_download_model.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 Future<void> showTranscodeMusicSettingsPopup({
   required BuildContext context,
@@ -20,7 +23,7 @@ Future<void> showTranscodeMusicSettingsPopup({
   await showDialog(
     context: context,
     builder: (context) {
-      return Dialog(
+      return LookDialog(
         child: Padding(
           padding: const EdgeInsets.all(8.0),
           child: TranscodeMusicSettingsPopup(
@@ -69,24 +72,18 @@ class _TranscodeMusicSettingsPopupState extends State<TranscodeMusicSettingsPopu
         crossAxisAlignment: CrossAxisAlignment.center,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            context.localized.transcodeInfoTitle,
-            style: Theme.of(context).textTheme.titleLarge,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(context.localized.transcodeInfoTitle, style: LookPanel.titleStyle(context)),
           ),
-          const Divider(),
           SingleChildScrollView(
             child: Column(
               children: [
+                // The row is the control; the switch is its picture.
                 SettingsListTile(
                   label: Text(context.localized.enabled),
-                  trailing: Switch(
-                    value: currentModel.enabled,
-                    onChanged: (value) {
-                      setState(() {
-                        currentModel = currentModel.copyWith(enabled: value);
-                      });
-                    },
-                  ),
+                  onTap: () => setState(() => currentModel = currentModel.copyWith(enabled: !currentModel.enabled)),
+                  trailing: LookStateMark(kind: LookMarkKind.toggle, value: currentModel.enabled),
                 ),
                 SettingsListTileEnum(
                   label: Text(context.localized.bitrateLabel),
@@ -141,37 +138,37 @@ class _TranscodeMusicSettingsPopupState extends State<TranscodeMusicSettingsPopu
             ),
           ),
           if (widget.showAlwaysOption)
-            CheckboxListTile(
+            LookTile.checkbox(
               value: alwaysUseThese,
-              onChanged: (value) => setState(() => alwaysUseThese = value ?? false),
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
+              markLeading: true,
               title: Text(context.localized.downloadQualityAlways),
               subtitle: Text(context.localized.downloadQualityAlwaysDesc),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              onTap: () {
+                final value = !alwaysUseThese;
+                setState(() => alwaysUseThese = value);
+              },
             ),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(
-                onPressed: () {
+              LookDialogAction.cancel(
+                label: context.localized.cancel,
+                onTap: () {
                   if (widget.onClosed != null) {
                     widget.onClosed!();
                   }
                   Navigator.of(context).pop();
                 },
-                child: Text(
-                  context.localized.cancel,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
               ),
               const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: () {
+              LookDialogAction(
+                label: context.localized.set,
+                onTap: () {
                   widget.onChanged(currentModel);
                   widget.onAlways?.call(alwaysUseThese);
                   Navigator.of(context).pop();
                 },
-                child: Text(context.localized.set),
               ),
             ],
           )

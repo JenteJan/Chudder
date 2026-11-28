@@ -19,10 +19,11 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/dashboard/dashboard_rows.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
 import 'package:chudder/screens/shared/nested_sliver_appbar.dart';
-import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/continue_row.dart';
 import 'package:chudder/util/fladder_image.dart';
@@ -33,6 +34,8 @@ import 'package:chudder/widgets/navigation_scaffold/components/background_image.
 import 'package:chudder/widgets/shared/button_group.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 
@@ -97,6 +100,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
     final useTVExpandedLayout = ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
 
     return NestedScaffold(
+      topScrim: true,
       background: BackgroundImage(
         items: [
           ...recommendations.expand((e) => e.posters),
@@ -169,10 +173,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                           scrollDirection: Axis.horizontal,
                           children: [
                             if (!offline) ...[
-                              FilledButton.tonalIcon(
-                                onPressed: () => context.pushRoute(LibrarySearchRoute(parentId: [selectedView.id])),
-                                label: Text("${context.localized.search} ${selectedView.name}..."),
+                              LookButton(
+                                role: LookRole.secondary,
+                                onTap: () => context.pushRoute(LibrarySearchRoute(parentId: [selectedView.id])),
                                 icon: const Icon(IconsaxPlusLinear.search_normal_1),
+                                child: Text("${context.localized.search} ${selectedView.name}..."),
                               ),
                               const Padding(
                                 padding: EdgeInsets.symmetric(horizontal: 4.0),
@@ -198,10 +203,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                 padding: EdgeInsets.symmetric(horizontal: 4.0),
                                 child: VerticalDivider(),
                               ),
-                              ElevatedButton.icon(
-                                onPressed: () => showRefreshPopup(context, selectedView.id, selectedView.name),
-                                label: Text(context.localized.scanLibrary),
+                              LookButton(
+                                role: LookRole.secondary,
+                                onTap: () => showRefreshPopup(context, selectedView.id, selectedView.name),
                                 icon: const Icon(IconsaxPlusLinear.refresh),
+                                child: Text(context.localized.scanLibrary),
                               ),
                             ],
                           ],
@@ -227,7 +233,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                   // one of their pictures loading. The rows carry a hundred
                   // items now, so it counts for more than it did.
                   DashboardRows(
-                    spacing: 8,
+                    spacing: sectionSpacing,
                     // The picker above holds the selection; a row taking it
                     // would drop the pad down the page on arrival.
                     autoFocusFirst: false,
@@ -245,10 +251,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                 // wide still, so the Continue row came out as short
                                 // wide tiles among rows of posters. The dashboard's
                                 // Continue row has always used posters.
+                                // Named the way Home names the same rows: what kind
+                                // of row first, then the title it was drawn from.
                                 label: element.name is Continue && combineContinue
                                     ? context.localized.dashboardContinueWatching
                                     : element.type != null
-                                        ? "${element.name.label(context.localized)} - ${element.type?.label(context.localized)}"
+                                        ? "${element.type?.label(context.localized)} - ${element.name.label(context.localized)}"
                                         : element.name.label(context.localized),
                               ),
                             ),
@@ -288,7 +296,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                   ),
                                 ),
                                 label: element.type != null
-                                    ? "${element.name.label(context.localized)} - ${element.type?.label(context.localized)}"
+                                    ? "${element.type?.label(context.localized)} - ${element.name.label(context.localized)}"
                                     : element.name.label(context.localized),
                               ),
                             ),
@@ -359,6 +367,8 @@ class LibraryRow extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             FocusButton(
+              ringOnHover: true,
+              borderRadius: lookCardRadius(context),
               key: Key(view.id),
               onTap: isSelected ? null : () => onSelected?.call(view),
               onLongPress: onLongPress != null
@@ -368,7 +378,7 @@ class LibraryRow extends ConsumerWidget {
                 Offset localPosition = details.globalPosition;
                 RelativeRect position =
                     RelativeRect.fromLTRB(localPosition.dx, localPosition.dy, localPosition.dx, localPosition.dy);
-                await showMenu(
+                await showLookMenu(
                   context: context,
                   position: position,
                   items: combinedViewActions.popupMenuItems(useIcons: true),
@@ -378,16 +388,16 @@ class LibraryRow extends ConsumerWidget {
                 duration: const Duration(milliseconds: 150),
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surface,
-                  borderRadius: FladderTheme.smallShape.borderRadius,
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.primary.withValues(alpha: isSelected ? 1.0 : 0.0),
-                    width: isSelected ? 3 : 0,
-                  ),
+                  borderRadius: lookCardRadius(context),
                 ),
+                // The open library marked the look's way for "current", not
+                // with a ring: a ring is what the remote's focus wears, and
+                // the two could not be told apart.
+                foregroundDecoration: isSelected ? lookCurrentCardDecoration(context) : null,
                 clipBehavior: Clip.hardEdge,
                 width: 200,
                 child: ClipRRect(
-                  borderRadius: FladderTheme.smallShape.borderRadius,
+                  borderRadius: lookCardRadius(context),
                   child: AspectRatio(
                     aspectRatio: 1.60,
                     child: FladderImage(

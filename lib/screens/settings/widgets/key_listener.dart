@@ -8,10 +8,11 @@ import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:chudder/theme.dart';
-import 'package:chudder/widgets/shared/focus_ring.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 // Only use for actively checking if a shortcut is being changed
 bool changingShortCut = false;
@@ -49,7 +50,13 @@ class KeyCombinationWidget extends StatelessWidget {
                 )),
               ),
               if (comboKey.key != null) ...[
-                const Opacity(opacity: 0.25, child: Text("alt")),
+                // The second key that does the same.
+                Text(
+                  context.localized.loginOr,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                      ),
+                ),
                 KeyListenerWidget(
                   currentKey: comboKey.altSet,
                   onChanged: (value) => onChanged(comboKey.setKeys(
@@ -61,10 +68,11 @@ class KeyCombinationWidget extends StatelessWidget {
               ],
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 250),
-                child: IconButton(
-                  onPressed: currentKey == defaultKey || currentKey == null ? null : () => onChanged(defaultKey),
-                  iconSize: 24,
-                  icon: const Icon(IconsaxPlusBold.broom),
+                child: LookIconButton(
+                  iconSize: 20,
+                  tooltip: context.localized.shortcutResetDefault,
+                  onTap: currentKey == defaultKey || currentKey == null ? null : () => onChanged(defaultKey),
+                  icon: const Icon(IconsaxPlusLinear.rotate_left),
                 ),
               )
             ],
@@ -195,7 +203,10 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
     final currentModifier = _pressedModifier ?? (widget.currentKey?.modifier);
     final currentKey = _pressedKey ?? widget.currentKey?.key;
     final currentHotKey = currentKey == null ? null : KeyCombination(key: currentKey, modifier: currentModifier);
-    return Focus(
+    final look = ButtonLookData.of(context);
+    final ink = Theme.of(context).colorScheme.onSurface;
+    final lit = _isFocused && look.focusMark == FocusMark.light;
+    final keycap = Focus(
       focusNode: focusNode,
       onKeyEvent: _handleKeyEvent,
       onFocusChange: (value) {
@@ -210,7 +221,7 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
         onEnter: (event) => showClearButton(true),
         onExit: (event) => showClearButton(false),
         child: ClipRRect(
-          borderRadius: FladderTheme.smallShape.borderRadius,
+          borderRadius: _keycapRadius,
           child: InkWell(
             focusNode: buttonFocus,
             canRequestFocus: false,
@@ -221,13 +232,18 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
                 widget.onChanged(null);
               });
             },
-            child: FocusRing(
+            // A keycap in every look: a faint pane with a hairline, the
+            // look's own focus mark (the ring, the glow, or lit). The theme's
+            // tonal fill was mauve on mauve in classic and spotlight - the
+            // keys read as plain text - and a purple tint in glass.
+            child: LookFocusMark(
               visible: _isFocused,
-              borderRadius: FladderTheme.smallShape.borderRadius,
-              child: Container(
+              radius: _keycapRadius,
+              child: Ink(
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primaryContainer,
-                  borderRadius: FladderTheme.smallShape.borderRadius,
+                  color: lit ? look.focusFill : ink.withValues(alpha: 0.08),
+                  border: Border.all(color: lit ? Colors.transparent : ink.withValues(alpha: 0.18)),
+                  borderRadius: _keycapRadius,
                 ),
                 child: AnimatedSize(
                   duration: const Duration(milliseconds: 125),
@@ -245,9 +261,10 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
                                   setIsListening(false);
                                   widget.onChanged(null);
                                 },
-                                child: const Icon(
+                                child: Icon(
                                   IconsaxPlusLinear.trash,
                                   size: 17,
+                                  color: lit ? look.focusContent : ink,
                                 ),
                               ),
                             Text(
@@ -255,6 +272,7 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
                               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 15,
+                                    color: lit ? look.focusContent : ink,
                                   ),
                             ),
                           ],
@@ -276,5 +294,10 @@ class KeyListenerWidgetState extends ConsumerState<KeyListenerWidget> {
         ),
       ),
     );
+    // An empty slot is a place to add another key: say so to the pointer
+    // and to a screen reader.
+    return currentHotKey == null ? Tooltip(message: context.localized.shortcutAddAlternative, child: keycap) : keycap;
   }
+
+  static const _keycapRadius = BorderRadius.all(Radius.circular(6));
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:intl/intl.dart';
 
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/models/items/channel_program.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/theme.dart';
@@ -95,10 +96,10 @@ class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTick
                 });
               }
             },
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: lookCardRadius(context),
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: lookCardRadius(context),
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
               ),
               child: Column(

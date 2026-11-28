@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/theme.dart';
+import 'package:chudder/util/focus_provider.dart';
+
 enum MessageType {
   info,
   warning,
@@ -34,8 +37,11 @@ class SettingsMessageBox extends ConsumerWidget {
         child: Card(
           elevation: 2,
           color: messageType.color(context),
-          child: InkWell(
+          // The card's own button when it does something: the remote's ring
+          // in the card's corners, where the bare ink well showed nothing.
+          child: FocusButton(
             onTap: onTap,
+            borderRadius: FladderTheme.smallShape.borderRadius,
             child: Padding(
               padding: const EdgeInsets.all(8.0),
               child: Row(

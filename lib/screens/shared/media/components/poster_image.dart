@@ -12,19 +12,18 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/detail_poster.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
-import 'package:chudder/screens/shared/chudder_icon.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
 import 'package:chudder/screens/shared/media/components/poster_overlays.dart';
 import 'package:chudder/screens/shared/media/components/poster_placeholder.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
 import 'package:chudder/providers/items/item_prefetch_provider.dart';
-import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/color_extensions.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
-import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/shared/card_preview.dart';
@@ -163,7 +162,8 @@ class _PosterImageState extends ConsumerState<PosterImage> {
 
   @override
   Widget build(BuildContext context) {
-    final radius = FladderTheme.smallShape.borderRadius;
+    // The look's card corner, for the art, its rim and the ring alike.
+    final radius = lookCardRadius(context);
     final padding = const EdgeInsets.all(5);
     final myKey = _heroTag;
 
@@ -188,7 +188,12 @@ class _PosterImageState extends ConsumerState<PosterImage> {
     void prefetchNextUp() => ref.read(itemPrefetchProvider).prefetch(poster);
 
     final button = FocusButton(
+      ringOnHover: true,
+      borderRadius: radius,
+      // Told on every move of the pointer over the poster: only its coming
+      // starts the fetch, and only a change is passed on.
       onHover: (hovering) {
+        if (hovering == _hovered) return;
         if (hovering) prefetchNextUp();
         _hovered = hovering;
         _updateHighlight();
@@ -260,7 +265,7 @@ class _PosterImageState extends ConsumerState<PosterImage> {
           IgnorePointer(
             child: SelectedPosterOverlay(
               poster: poster,
-              radius: radius as BorderRadius,
+              radius: radius,
             ),
           ),
         // Only the overlays this poster has. Each one decides for itself to
@@ -293,39 +298,26 @@ class _PosterImageState extends ConsumerState<PosterImage> {
           if (poster.playAble)
             Align(
               alignment: Alignment.center,
-              child: IconButton.filledTonal(
-                onPressed: () => playVideo?.call(false),
-                icon: const ChudderPlayIcon(size: 32),
-              ),
+              child: CardHoverPlay(onPressed: () => playVideo?.call(false)),
             ),
           Align(
             alignment: Alignment.bottomRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: context.localized.options,
-                  icon: const Icon(
-                    Icons.more_vert,
-                    color: Colors.white,
-                  ),
-                  onPressed: () => showItemActionsSheet(
-                    context,
-                    ref,
-                    poster,
-                    actions: poster.generateActions(
-                      context,
-                      ref,
-                      exclude: excludeActions,
-                      otherActions: otherActions,
-                      onUserDataChanged: onUserDataChanged,
-                      onDeleteSuccesFully: onItemRemoved,
-                      onItemUpdated: onItemUpdated,
-                    ),
-                    onUserDataChanged: onUserDataChanged,
-                  ),
+            child: CardHoverOptions(
+              onPressed: () => showItemActionsSheet(
+                context,
+                ref,
+                poster,
+                actions: poster.generateActions(
+                  context,
+                  ref,
+                  exclude: excludeActions,
+                  otherActions: otherActions,
+                  onUserDataChanged: onUserDataChanged,
+                  onDeleteSuccesFully: onItemRemoved,
+                  onItemUpdated: onItemUpdated,
                 ),
-              ],
+                onUserDataChanged: onUserDataChanged,
+              ),
             ),
           ),
         ],

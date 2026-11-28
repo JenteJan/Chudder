@@ -99,10 +99,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     Expanded(flex: 2, child: _leftPane(context)),
                     Expanded(
                       flex: 3,
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          left: MediaQuery.paddingOf(context).left,
-                        ),
+                      child: SettingsContentPane(
                         // Nothing chosen yet: the first page sits beside the
                         // list rather than an empty pane.
                         child: context.tabsRouter.activeIndex == 0 ? const ClientSettingsPage() : content,
@@ -152,8 +149,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     return Padding(
       padding: EdgeInsetsDirectional.only(start: AdaptiveLayout.of(context).sideBarWidth),
-      child: Container(
-        color: context.colors.surface,
+      child: _SettingsPane(
         child: SettingsScaffold(
           label: context.localized.settings,
           scrollController: scrollController,
@@ -243,9 +239,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 onTap: () => navigateTo(const AboutSettingsRoute()),
               ),
-              const FractionallySizedBox(
-                widthFactor: 0.25,
-                child: Divider(),
+              // The account's own actions apart from the pages: a full rule
+              // in line with the rows' words, not a short stub in the middle.
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Divider(height: 1, thickness: 1, color: context.colors.onSurface.withValues(alpha: 0.08)),
               ),
               if (quickConnectAvailable)
                 SettingsListTile(
@@ -256,7 +254,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               if (ref.watch(argumentsStateProvider.select((value) => value.htpcMode)))
                 SettingsListTile(
                   label: Text(context.localized.exitFladderTitle),
-                  icon: IconsaxPlusLinear.close_square,
+                  // Leaving the app, not closing a panel: not the app's cross.
+                  icon: Icons.power_settings_new_rounded,
                   onTap: () async {
                     showDefaultAlertDialog(
                       context,
@@ -277,8 +276,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               SettingsListTile(
                 label: Text(context.localized.switchUser),
+                // An ordinary row; only signing out is marked as one to mind.
                 icon: IconsaxPlusLinear.arrow_swap_horizontal,
-                contentColor: Colors.greenAccent,
                 onTap: () async {
                   await ref.read(userProvider.notifier).logoutUser();
                   context.router.replaceAll([LoginRoute()]);
@@ -290,35 +289,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 contentColor: Theme.of(context).colorScheme.error,
                 onTap: () {
                   final user = ref.read(userProvider);
-                  showDialog(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: Text(context.localized.logoutUserPopupTitle(user?.name ?? "")),
-                      scrollable: true,
-                      content: Text(
-                        context.localized.logoutUserPopupContent(user?.name ?? "", user?.credentials.url ?? ""),
-                      ),
-                      actions: [
-                        ElevatedButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(context.localized.cancel),
-                        ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom().copyWith(
-                            iconColor: WidgetStatePropertyAll(Theme.of(context).colorScheme.onErrorContainer),
-                            foregroundColor: WidgetStatePropertyAll(Theme.of(context).colorScheme.onErrorContainer),
-                            backgroundColor: WidgetStatePropertyAll(Theme.of(context).colorScheme.errorContainer),
-                          ),
-                          onPressed: () async {
-                            await ref.read(authProvider.notifier).logOutUser();
-                            if (context.mounted) {
-                              context.router.replaceAll([LoginRoute()]);
-                            }
-                          },
-                          child: Text(context.localized.logout),
-                        ),
-                      ],
-                    ),
+                  showLookConfirm(
+                    context,
+                    danger: true,
+                    title: context.localized.logoutUserPopupTitle(user?.name ?? ""),
+                    message: context.localized.logoutUserPopupContent(user?.name ?? "", user?.credentials.url ?? ""),
+                    confirmLabel: context.localized.logout,
+                    onConfirm: (context) async {
+                      await ref.read(authProvider.notifier).logOutUser();
+                      if (context.mounted) {
+                        context.router.replaceAll([LoginRoute()]);
+                      }
+                    },
                   );
                 },
               ),
@@ -328,4 +310,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
   }
+}
+
+/// The list of settings pages, on the page's own surface in every look: a
+/// glass pane round the list alone (and not the page beside it) made the two
+/// columns unequal, and glass the one look with a frame there.
+class _SettingsPane extends StatelessWidget {
+  const _SettingsPane({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(color: context.colors.surface, child: child);
 }

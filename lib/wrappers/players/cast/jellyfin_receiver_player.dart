@@ -30,6 +30,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     _mediaSourceId = context.mediaSourceId;
     _audioStreamIndex = context.audioStreamIndex;
     _subtitleStreamIndex = context.subtitleStreamIndex;
+    _chosenSubtitle = context.subtitleStreamIndex;
     _image = context.image;
     _maxBitrate = context.maxBitrate;
     _subtitleAppearance = context.subtitleAppearance;
@@ -87,6 +88,28 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   /// item the television had not begun, and might never begin.
   bool _awaitingStart = false;
 
+  /// Set when a PlayNow goes out with subtitles off. The TV's Cast player
+  /// switches on a subtitle track by itself when one matches its language,
+  /// and the receiver's load never turns it back off for -1 (only for "no
+  /// index", which the server would answer with its own pick). Its
+  /// SetSubtitleStreamIndex -1 does clear every text track, so that is sent
+  /// once the item has started.
+  bool _clearSubtitlesOnStart = false;
+  Timer? _clearSubtitlesTimer;
+
+  /// The item the receiver moved on to by itself, whose tracks it picked by
+  /// itself too: the file's flagged defaults, so a release that flags its
+  /// audio-description track got that, while the app showed the track it
+  /// would have chosen. See [checkReceiverTracks].
+  String? _trackCheckItem;
+  int? _wantedAudio;
+  int? _wantedSubtitle;
+
+  /// What the receiver last said it plays, and for which item.
+  String? _reportedTracksItem;
+  int? _reportedAudio;
+  int? _reportedSubtitle;
+
   /// Gives up on a receiver that took the item and never started it (a
   /// Chromecast that cannot reach the server says nothing at all).
   Timer? _startWatchdog;
@@ -106,6 +129,17 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   // deliberately no message-staleness watchdog, matching the official clients.
   Duration _anchorPosition = Duration.zero;
   DateTime? _anchorTime;
+
+  // Where the item just sent is meant to start. A receiver loading it reports
+  // the very start (0:00) before it has seeked there; taken at its word, the
+  // app showed 0:00 and the next track change restarted the episode from the
+  // beginning. Held until the receiver reaches it, or [startHoldLimit] after
+  // its first report short of it (then it really is elsewhere).
+  Duration? _startingAt;
+  DateTime? _startHeldSince;
+
+  @visibleForTesting
+  Duration startHoldLimit = const Duration(seconds: 20);
   bool _sessionEnded = false;
   bool _completedSignaled = false;
 
@@ -158,6 +192,13 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   String? _mediaSourceId;
   int? _audioStreamIndex;
   int? _subtitleStreamIndex;
+
+  /// The subtitle the app asked for, -1 or null for none. Apart from
+  /// [_subtitleStreamIndex], which the receiver's reports overwrite with
+  /// whatever it turned on by itself - the very track the second "subtitles
+  /// off" in [_clearAutoSubtitles] is there to clear, and reading it there
+  /// meant that second one was never sent.
+  int? _chosenSubtitle;
   ImageProvider? _image;
   int? _maxBitrate;
 
@@ -263,9 +304,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     _ignoreOtherItemsUntil = DateTime.now().add(const Duration(seconds: 30));
     _playNowOptions = _buildPlayNowOptions(startPosition);
     _setAnchor(startPosition);
+    _holdStartAt(startPosition);
     lastState = lastState.update(buffering: true, playing: play, position: startPosition, completed: false, error: false);
     _stateController.add(lastState);
     _awaitingStart = true;
+    _armSubtitlesOff();
     _startWatchdog?.cancel();
     _startWatchdog = Timer(startDeadline, _startTimedOut);
     await beginPlayback();
@@ -378,6 +421,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     expectReceiverStop();
     await sendCommand('Seek', {'position': position.inSeconds});
     _setAnchor(position);
+    _holdStartAt(position);
     lastState = lastState.update(position: position);
     _stateController.add(lastState);
   }
@@ -411,6 +455,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _subtitleStreamIndex ?? -1;
     _subtitleStreamIndex = model.index;
+    _chosenSubtitle = model.index;
     await _restartAtCurrentPosition('subtitle track ${model.index}');
     return model.index;
   }
@@ -452,6 +497,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     _mediaSourceId = mediaSourceId;
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
+    _chosenSubtitle = subtitleStreamIndex;
     _image = image;
   }
 
@@ -463,13 +509,65 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     _ignoreOtherItemsUntil = DateTime.now().add(const Duration(seconds: 30));
     _playNowOptions = _buildPlayNowOptions(resumeAt);
     _setAnchor(resumeAt);
+    _holdStartAt(resumeAt);
     lastState = lastState.update(buffering: true, completed: false, error: false);
     _stateController.add(lastState);
     _log.info('Restarting on "$deviceName" ($reason, resume at ${resumeAt.inSeconds}s)');
     // Stop and let the receiver settle before PlayNow, else the old stream's
     // late stop event flips the receiver UI onto the new video.
     await stopReceiverAndWait(const Duration(seconds: 5));
+    _armSubtitlesOff();
     await sendCommand('PlayNow', _playNowOptions!);
+  }
+
+  /// The receiver started the current item by itself and the app has worked
+  /// out the tracks it would have played it with - remembered languages, no
+  /// audio description unless chosen. Once the receiver says what it plays,
+  /// a difference is put right with one restart; the app's track list must
+  /// not say one thing while the TV plays another.
+  void checkReceiverTracks() {
+    _trackCheckItem = '${_itemStub['Id']}';
+    _wantedAudio = _audioStreamIndex;
+    _wantedSubtitle = _subtitleStreamIndex;
+    _matchReceiverTracks();
+  }
+
+  void _matchReceiverTracks() {
+    final item = _trackCheckItem;
+    if (item == null || _closed || _reportedTracksItem != item || _itemStub['Id'] != item) return;
+    _trackCheckItem = null;
+    final audioWrong = _wantedAudio != null && _wantedAudio != _reportedAudio;
+    final wantedSubtitle = _wantedSubtitle ?? -1;
+    final reportedSubtitle = _reportedSubtitle ?? -1;
+    final subtitleWrong = _wantedSubtitle != null && wantedSubtitle != reportedSubtitle;
+    if (!audioWrong && !subtitleWrong) return;
+    _log.info('Receiver picked audio $_reportedAudio / subtitle $_reportedSubtitle for the item it moved on to; '
+        'the app plays it with $_wantedAudio / $_wantedSubtitle');
+    _audioStreamIndex = _wantedAudio ?? _audioStreamIndex;
+    _subtitleStreamIndex = _wantedSubtitle ?? _subtitleStreamIndex;
+    _chosenSubtitle = _subtitleStreamIndex;
+    unawaited(_restartAtCurrentPosition('tracks the receiver picked by itself'));
+  }
+
+  void _armSubtitlesOff() {
+    _clearSubtitlesTimer?.cancel();
+    _clearSubtitlesOnStart = _playNowOptions?['subtitleStreamIndex'] == -1;
+  }
+
+  /// The item with subtitles off has started: make the TV drop any subtitle
+  /// track it turned on by itself, and once more a little later in case it
+  /// picks one only after the first frames.
+  void _clearAutoSubtitles() {
+    _clearSubtitlesOnStart = false;
+    Future<void> send() async {
+      if (_closed || (_chosenSubtitle ?? -1) != -1) return;
+      _log.info('Turning off any subtitle the receiver chose by itself');
+      await sendCommand('SetSubtitleStreamIndex', {'index': -1});
+    }
+
+    unawaited(send());
+    _clearSubtitlesTimer?.cancel();
+    _clearSubtitlesTimer = Timer(const Duration(seconds: 4), () => unawaited(send()));
   }
 
   /// Sends Stop and waits until the receiver confirms the stream stopped, or
@@ -572,6 +670,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     if (_closed) return;
     _closed = true;
     _playNowTimer?.cancel();
+    _clearSubtitlesTimer?.cancel();
     _startWatchdog?.cancel();
     _positionTicker?.cancel();
     _advanceWatchdog?.cancel();
@@ -676,6 +775,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     }
 
     final reportedItem = report.itemId;
+    if (_clearSubtitlesOnStart && reportedItem != null && !stopped && !identifyReply) _clearAutoSubtitles();
     if (reportedItem != null) {
       _nowPlayingItemId = reportedItem;
       if (_nowPlayingWaiter?.isCompleted == false) _nowPlayingWaiter!.complete(reportedItem);
@@ -684,12 +784,20 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     }
     if (report.audioStreamIndex != null) _audioStreamIndex = report.audioStreamIndex;
     if (report.subtitleStreamIndex != null) _subtitleStreamIndex = report.subtitleStreamIndex;
+    if (!stopped && !identifyReply && reportedItem != null && report.audioStreamIndex != null) {
+      _reportedTracksItem = reportedItem;
+      _reportedAudio = report.audioStreamIndex;
+      _reportedSubtitle = report.subtitleStreamIndex;
+      _matchReceiverTracks();
+    }
     if (report.volumeLevel != null) _volumeLevel = report.volumeLevel;
 
     // The receiver's report is the authoritative position — re-anchor to it.
     // Except in a stop: that one carries no position (zero), and taking it
     // made the end of every episode look like someone stopping the TV halfway.
-    final position = stopped && (report.position ?? Duration.zero) <= Duration.zero ? null : report.position;
+    var position = stopped && (report.position ?? Duration.zero) <= Duration.zero ? null : report.position;
+    // The stop of the stream being replaced says nothing about the new one.
+    if (position != null && _startingAt != null && (stopped || _stillStarting(position, reportedItem))) position = null;
     if (position != null) _setAnchor(position);
     // `playbackstop` carries no live state, so without this the ticker keeps
     // dead-reckoning a stream that no longer exists — the phone "finishes"
@@ -871,6 +979,36 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   /// came back.
   @visibleForTesting
   Duration resumeAnswerWait = const Duration(seconds: 8);
+
+  void _holdStartAt(Duration position) {
+    // Near the start there is nothing to tell apart from the receiver's 0:00.
+    _startingAt = position > const Duration(seconds: 10) ? position : null;
+    _startHeldSince = null;
+  }
+
+  /// Whether [position] is the receiver still on its way to [_startingAt].
+  bool _stillStarting(Duration position, String? reportedItem) {
+    final target = _startingAt;
+    if (target == null) return false;
+    // Another item (the next in the queue) starts where it starts.
+    final current = _itemStub['Id'];
+    if (reportedItem != null && current != null && reportedItem != current) {
+      _startingAt = null;
+      return false;
+    }
+    if (position >= target - const Duration(seconds: 10)) {
+      _startingAt = null;
+      return false;
+    }
+    final since = _startHeldSince ??= DateTime.now();
+    if (DateTime.now().difference(since) >= startHoldLimit) {
+      _log.info('Receiver stayed at ${position.inSeconds}s instead of ${target.inSeconds}s - taking its position');
+      _startingAt = null;
+      return false;
+    }
+    _log.fine('Receiver at ${position.inSeconds}s on its way to ${target.inSeconds}s - keeping the start position');
+    return true;
+  }
 
   void _setAnchor(Duration position) {
     _anchorPosition = position;

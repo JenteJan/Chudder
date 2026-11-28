@@ -1,20 +1,26 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/audio_model.dart';
-import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/music_player_bar_content.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/full_screen_player_launcher.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/video_player_bar_content.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 
 double floatingPlayerHeight(BuildContext context) => switch (AdaptiveLayout.viewSizeOf(context)) {
       ViewSize.phone => 75,
@@ -51,25 +57,13 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> with Fu
     final isDesktop = AdaptiveLayout.of(context).isDesktop;
 
     final itemActions = [
-      // Desktop has the hover volume control next to play/pause (click =
-      // mute toggle, hover = vertical slider) — a second mute button here
-      // would be a duplicate.
-      if (item is! AudioModel && !isDesktop)
-        ItemActionButton(
-            label: Text(context.localized.audio(1)),
-            icon: Consumer(
-              builder: (context, ref, child) {
-                // The volume the user hears - the phone's, or the cast
-                // device's - not the player's own, which here is always 100.
-                final heard = ref.watch(videoPlayerSettingsProvider.select((value) => value.internalVolume));
-                return Icon(heard == 0 ? IconsaxPlusBold.volume_cross : IconsaxPlusBold.volume_high);
-              },
-            ),
-            action: () => ref.read(videoPlayerSettingsProvider.notifier).toggleMute()),
+      // No mute here: the video bar carries the full player's volume button
+      // itself (a mute on a phone and a TV, the hover slider with a mouse),
+      // and the music bar has its own.
       ItemActionButton(
         label: Text(isFavourite ? context.localized.removeAsFavorite : context.localized.addAsFavorite),
         icon: Icon(
-          color: isFavourite ? Colors.red : null,
+          color: isFavourite ? kFavouriteRed : null,
           isFavourite ? IconsaxPlusBold.heart : IconsaxPlusLinear.heart,
         ),
         action: () async {
@@ -109,44 +103,123 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> with Fu
           return false;
         },
         direction: DismissDirection.vertical,
-        child: InkWell(
-          onLongPress: () => FladderSnack.show("Swipe up/down to open/close the player", context: context),
-          child: Container(
-            height: floatingPlayerHeight(context),
-            clipBehavior: Clip.hardEdge,
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              borderRadius: FladderTheme.defaultShape.borderRadius,
-            ),
-            // The bar itself runs the width of the page, under the side bar
-            // as everything does; what is in it keeps clear of the bar, or
-            // the thumbnail and its title sat under the settings entry.
-            child: Padding(
-              padding: EdgeInsetsDirectional.only(start: AdaptiveLayout.of(context).sideBarWidth),
-              child: LayoutBuilder(builder: (context, constraints) {
+        child: _PlayerBarSurface(
+          height: floatingPlayerHeight(context),
+          onLongPress: () => FladderSnack.show(context.localized.playerBarSwipeHint, context: context),
+          // The bar itself runs the width of the page, under the side bar
+          // as everything does; what is in it keeps clear of the bar, or
+          // the thumbnail and its title sat under the settings entry.
+          sideBarWidth: AdaptiveLayout.of(context).sideBarWidth,
+          // The bar's controls are the player's, on the app's surface: drawn
+          // as the full player draws its own (each its own capsule in glass,
+          // the transport sharing one), cast and volume with them rather
+          // than as the chrome's icon buttons they fell back to.
+          child: PlayerControlPlace(
+            overMedia: false,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
                 return switch (item) {
-                  AudioModel audioItem => MusicFloatingPlayerBarContent(
-                      constraints: constraints,
-                      item: audioItem,
-                      itemActions: itemActions,
-                      showExpandButton: showExpandButton,
-                      onShowExpandButton: _setShowExpandButton,
-                      openFullScreenPlayer: _openFullScreenPlayer,
-                    ),
-                  _ => VideoFloatingPlayerBarContent(
-                      constraints: constraints,
-                      item: item,
-                      itemActions: itemActions,
-                      showExpandButton: showExpandButton,
-                      onShowExpandButton: _setShowExpandButton,
-                      openFullScreenPlayer: _openFullScreenPlayer,
-                    ),
+                AudioModel audioItem => MusicFloatingPlayerBarContent(
+                    constraints: constraints,
+                    item: audioItem,
+                    itemActions: itemActions,
+                    showExpandButton: showExpandButton,
+                    onShowExpandButton: _setShowExpandButton,
+                    openFullScreenPlayer: _openFullScreenPlayer,
+                  ),
+                _ => VideoFloatingPlayerBarContent(
+                    constraints: constraints,
+                    item: item,
+                    itemActions: itemActions,
+                    showExpandButton: showExpandButton,
+                    onShowExpandButton: _setShowExpandButton,
+                    openFullScreenPlayer: _openFullScreenPlayer,
+                  ),
                 };
-              }),
+              },
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The bar's own surface, in the chosen look: the app's card in Classic and
+/// Spotlight (whose controls are what stays quiet until landed on), a
+/// frosted capsule in Glass - see-through to the page under it, a hairline
+/// round it, and the content kept clear of the round ends.
+class _PlayerBarSurface extends StatelessWidget {
+  const _PlayerBarSurface({
+    required this.height,
+    required this.sideBarWidth,
+    required this.onLongPress,
+    required this.child,
+  });
+
+  final double height;
+  final double sideBarWidth;
+  final VoidCallback onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = ButtonLookData.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final glass = look.look == ButtonLook.glass;
+    final radius = glass
+        ? BorderRadius.circular(height / 2)
+        : FladderTheme.defaultShape.borderRadius.resolve(Directionality.of(context));
+    // Far enough in that the thumbnail and the last control sit inside the
+    // round ends rather than under them.
+    final ends = glass ? height * 0.18 : 0.0;
+
+    Widget surface = Container(
+      height: height,
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(
+        // Glass is the frosted panel's own see-through fill over a blur of
+        // the page (added below); the opaque grey it had read as no glass.
+        color: glass ? LookPanel.fillFor(look.look, colors) : colors.surfaceContainerLow,
+        borderRadius: radius,
+        border: glass && look.secondaryBorder != null ? Border.all(color: look.secondaryBorder!) : null,
+      ),
+      child: Padding(
+        // Glass's capsule starts after the side bar (below), the others run
+        // under it and keep their content clear of it.
+        padding: EdgeInsetsDirectional.only(start: (glass ? 0 : sideBarWidth) + ends, end: ends),
+        // The progress line along the bottom stays on the capsule's straight
+        // edge: the round ends curved up through it and cut it off.
+        child: glass ? PlayerBarRoundEnds(inset: height / 2 - ends, child: child) : child,
+      ),
+    );
+    if (glass) {
+      // The page under the bar, frosted. The bar's own ticking content sits
+      // in a boundary of its own, so its repaints don't redo the blur's
+      // layer work; the blur over a strip this size is cheap.
+      surface = ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: LookPanel.blurSigma, sigmaY: LookPanel.blurSigma),
+          child: RepaintBoundary(child: surface),
+        ),
+      );
+    }
+    // The long press is a finger's hint about the swipes; it is no stop for
+    // the remote, which used to land on the whole bar before its controls.
+    final bar = InkWell(
+      canRequestFocus: false,
+      onLongPress: onLongPress,
+      borderRadius: radius,
+      child: surface,
+    );
+    // A capsule floats: run under the side bar, its round end sat under the
+    // rail (the avatar drawn over it) and its other end met the window's
+    // edge. It stands clear of both, as far from either side.
+    if (!glass || sideBarWidth == 0) return bar;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: sideBarWidth + 4, end: 8),
+      child: bar,
     );
   }
 }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -16,12 +15,16 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/input_handler.dart';
 import 'package:chudder/util/list_padding.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/throttler.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
 import 'package:chudder/widgets/shared/elevated_icon.dart';
 import 'package:chudder/widgets/shared/progress_floating_button.dart';
 import 'package:chudder/widgets/shared/selectable_icon_button.dart';
+import 'package:chudder/widgets/shared/subtle_icon_button.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 class PhotoViewerControls extends ConsumerStatefulWidget {
   final EdgeInsets padding;
   final PhotoModel photo;
@@ -190,9 +193,7 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
                                         if (widget.loadingMoreItems)
                                           const SizedBox.square(
                                             dimension: 16,
-                                            child: CircularProgressIndicator(
-                                              strokeCap: StrokeCap.round,
-                                            ),
+                                            child: LookSpinner(),
                                           ),
                                         Text(
                                           "$totalItemCount",
@@ -240,8 +241,12 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
                               const EdgeInsets.all(8.0).add(EdgeInsets.only(left: padding.left, right: padding.right)),
                           child: Row(
                             children: [
-                              ElevatedIconButton(
-                                onPressed: widget.openOptions,
+                              // The same button as the favourite across from
+                              // it: a bare icon beside a filled one read as
+                              // two kinds of control.
+                              SubtleIconButton(
+                                onTap: widget.openOptions,
+                                tooltip: context.localized.moreOptions,
                                 icon: IconsaxPlusLinear.more_square,
                               ),
                               const Spacer(),
@@ -250,12 +255,7 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
                                 selected: false,
                                 icon:
                                     widget.photo.userData.isFavourite ? IconsaxPlusBold.heart : IconsaxPlusLinear.heart,
-                                backgroundColor: Theme.of(context)
-                                    .colorScheme
-                                    .onPrimary
-                                    .harmonizeWith(Colors.red)
-                                    .withValues(alpha: 0.25),
-                                iconColor: widget.photo.userData.isFavourite ? Colors.red : null,
+                                iconColor: widget.photo.userData.isFavourite ? kFavouriteRed : null,
                               ),
                               ProgressFloatingButton(
                                 controller: timerController,

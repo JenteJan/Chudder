@@ -7,6 +7,7 @@ import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/syncing/download_failure.dart';
@@ -22,20 +23,23 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/syncing/downloaded_item_view.dart';
 import 'package:chudder/services/battery_optimization.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/size_formatting.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 /// The one line that matters most right now, and the one thing to do about
 /// it: a failure to retry, a download held back for Wi-Fi, the progress of
 /// what is running - or, with nothing going on, how much is on the device.
 class DownloadsStatusCard extends ConsumerWidget {
-  const DownloadsStatusCard({required this.queue, required this.overview, super.key});
+  const DownloadsStatusCard({required this.overview, super.key});
 
-  final Map<String, DownloadStream> queue;
   final DownloadsOverview? overview;
 
   @override
@@ -45,6 +49,8 @@ class DownloadsStatusCard extends ConsumerWidget {
     final localized = context.localized;
     final connection = ref.watch(connectivityStatusProvider);
     final requireWifi = ref.watch(clientSettingsProvider.select((value) => value.requireWifi));
+    // The card follows the progress itself, so the page round it need not.
+    final queue = ref.watch(downloadQueueProvider);
 
     final streams = queue.values.toList();
     final failed = streams.where((stream) => stream.needsRetry).toList();
@@ -76,10 +82,11 @@ class DownloadsStatusCard extends ConsumerWidget {
         icon: IconsaxPlusBold.danger,
         title: localized.downloadsFailedCount(failed.length),
         subtitle: reason,
-        action: FilledButton.icon(
-          onPressed: () => ref.read(syncProvider.notifier).retryAllFailed(),
+        action: LookButton(
+          role: LookRole.primary,
+          onTap: () => ref.read(syncProvider.notifier).retryAllFailed(),
           icon: const Icon(IconsaxPlusLinear.refresh),
-          label: Text(localized.retry),
+          child: Text(localized.retry),
         ),
         extra: extra,
       );
@@ -93,8 +100,9 @@ class DownloadsStatusCard extends ConsumerWidget {
         icon: IconsaxPlusBold.wifi,
         title: localized.downloadsWaitingForWifi(waiting.length),
         subtitle: localized.downloadsWaitingForWifiDesc,
-        action: FilledButton.tonal(
-          onPressed: () =>
+        action: LookButton(
+          role: LookRole.secondary,
+          onTap: () =>
               ref.read(clientSettingsProvider.notifier).update((value) => value.copyWith(requireWifi: false)),
           child: Text(localized.downloadsUseMobileData),
         ),
@@ -135,11 +143,12 @@ class DownloadsStatusCard extends ConsumerWidget {
         ].join("  ·  "),
         progress: progress,
         action: active.any((stream) => stream.canPause)
-            ? IconButton.filledTonal(
-                tooltip: localized.pauseAll,
-                onPressed: () => ref.read(syncProvider.notifier).pauseAll(),
-                icon: const Icon(IconsaxPlusBold.pause),
-              )
+            ? LookIconButton(
+              role: LookRole.secondary,
+              tooltip: localized.pauseAll,
+              onTap: () => ref.read(syncProvider.notifier).pauseAll(),
+              icon: const Icon(IconsaxPlusBold.pause),
+            )
             : null,
         extra: extra,
       );
@@ -152,10 +161,11 @@ class DownloadsStatusCard extends ConsumerWidget {
         foreground: colors.onSurface,
         icon: IconsaxPlusBold.pause,
         title: localized.downloadsPausedCount(paused.length),
-        action: FilledButton.tonalIcon(
-          onPressed: () => ref.read(syncProvider.notifier).resumeAll(),
+        action: LookButton(
+          role: LookRole.secondary,
+          onTap: () => ref.read(syncProvider.notifier).resumeAll(),
           icon: const Icon(IconsaxPlusBold.play),
-          label: Text(localized.resumeAll),
+          child: Text(localized.resumeAll),
         ),
         extra: extra,
       );
@@ -312,8 +322,9 @@ class _BackgroundHealthState extends State<_BackgroundHealth> with WidgetsBindin
     return _StatusLine(
       icon: IconsaxPlusLinear.battery_disable,
       text: context.localized.downloadsBatteryRestricted,
-      action: TextButton(
-        onPressed: () => BatteryOptimization.openBatteryOptimizationSettings(),
+      action: LookButton(
+        role: LookRole.plain,
+        onTap: () => BatteryOptimization.openBatteryOptimizationSettings(),
         child: Text(context.localized.downloadsAllowBackground),
       ),
     );
@@ -353,88 +364,99 @@ class DownloadQueueRow extends ConsumerWidget {
 
     final actions = <Widget>[
       if (current.canPause)
-        IconButton(
+        LookIconButton(
           tooltip: localized.downloadPause,
-          onPressed: () => ref.read(syncProvider.notifier).pauseTask(current),
+          onTap: () => ref.read(syncProvider.notifier).pauseTask(current),
           icon: const Icon(IconsaxPlusLinear.pause),
         ),
       if (current.status == TaskStatus.paused)
-        IconButton(
+        LookIconButton(
           tooltip: localized.downloadResume,
-          onPressed: () => ref.read(syncProvider.notifier).resumeTask(current),
+          onTap: () => ref.read(syncProvider.notifier).resumeTask(current),
           icon: const Icon(IconsaxPlusLinear.play),
         ),
       if (current.isFailed || current.status == TaskStatus.notFound)
-        IconButton(
+        LookIconButton(
           tooltip: localized.retry,
-          onPressed: () => ref.read(syncProvider.notifier).retryDownload(current.id),
+          onTap: () => ref.read(syncProvider.notifier).retryDownload(current.id),
           icon: const Icon(IconsaxPlusLinear.refresh),
         ),
     ];
 
     final failure = current.isFailed ? parseDownloadFailure(current.error).detail : '';
 
+    // The pause / resume / retry / stop buttons sit beside the row's own
+    // button rather than inside it: inside, a remote could never land on them
+    // (the row keeps the selection to itself) and hovering one lit the row.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: FocusButton(
-        onTap: label != null ? () => showSyncItemDetails(context, label!.root, ref) : null,
-        borderRadius: FladderTheme.smallShape.borderRadius,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            spacing: 12,
-            children: [
-              SizedBox(
-                width: 48,
-                height: 72,
-                child: ClipRRect(
-                  borderRadius: FladderTheme.smallShape.borderRadius,
-                  child: FladderImage(image: (label?.root.images ?? file?.images)?.primary, decodeHeight: 144),
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 2,
+      child: Row(
+        spacing: 4,
+        children: [
+          Expanded(
+            child: FocusButton(
+              onTap: label != null ? () => showSyncItemDetails(context, label!.root, ref) : null,
+              borderRadius: FladderTheme.smallShape.borderRadius,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  spacing: 12,
                   children: [
-                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
-                    if (episodeLabel != null)
-                      Text(episodeLabel,
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
-                    Text(
-                      state,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(color: stateColor),
-                    ),
-                    if (failure.isNotEmpty)
-                      Text(failure,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                    if (current.status == TaskStatus.running || current.status == TaskStatus.paused)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(3),
-                          child: LinearProgressIndicator(
-                            value: current.progress >= 0 ? current.progress : null,
-                            minHeight: 4,
-                          ),
-                        ),
+                    SizedBox(
+                      width: 48,
+                      height: 72,
+                      child: ClipRRect(
+                        borderRadius: FladderTheme.smallShape.borderRadius,
+                        child: FladderImage(image: (label?.root.images ?? file?.images)?.primary, decodeHeight: 144),
                       ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 2,
+                        children: [
+                          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
+                          if (episodeLabel != null)
+                            Text(episodeLabel,
+                                maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                          Text(
+                            state,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(color: stateColor),
+                          ),
+                          if (failure.isNotEmpty)
+                            Text(failure,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                          if (current.status == TaskStatus.running || current.status == TaskStatus.paused)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(3),
+                                child: LinearProgressIndicator(
+                                  value: current.progress >= 0 ? current.progress : null,
+                                  minHeight: 4,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
-              ...actions,
-              IconButton(
-                tooltip: localized.downloadStop,
-                onPressed: () => stopDownload(context, ref, current.id),
-                icon: const Icon(IconsaxPlusLinear.stop_circle),
-              ),
-            ],
+            ),
           ),
-        ),
+          ...actions,
+          LookIconButton(
+            tooltip: localized.downloadStop,
+            onTap: () => stopDownload(context, ref, current.id),
+            icon: const Icon(IconsaxPlusLinear.stop_circle),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
     );
   }
@@ -493,7 +515,7 @@ class DownloadedRow extends ConsumerWidget {
       await showItemActionsSheet(context, ref, item, actions: [
         if (nextModel != null)
           ItemActionButton(
-            icon: const Icon(IconsaxPlusLinear.play),
+            icon: const ChudderPlayIcon(),
             label: Text(localized.downloadsPlay),
             action: () => nextModel.play(context, ref, preferDownloaded: true),
           ),
@@ -518,6 +540,9 @@ class DownloadedRow extends ConsumerWidget {
     }
 
     return FocusButton(
+      // The first row takes a remote's focus as the page opens: nothing on
+      // the page was marked, only the side bar's entry.
+      autoFocus: FocusProvider.autoFocusOf(context) && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
       onTap: activity != null ? null : () => showSyncItemDetails(context, entry.root, ref),
       onLongPress: model != null && activity == null ? openMenu : null,
       onSecondaryTapDown: model != null && activity == null ? (_) => openMenu() : null,
@@ -546,20 +571,38 @@ class DownloadedRow extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  if (what.isNotEmpty) Text(what, style: theme.textTheme.bodySmall),
+                  // One line each: a narrow column wrapped them, and the row's
+                  // fixed height ran out (43 px over on a tablet).
+                  // What plays next sits in the line about the show: under
+                  // the play button it was an orphan caption that pushed the
+                  // button off the line the others sit on.
+                  if (what.isNotEmpty || nextLabel != null)
+                    Text(
+                      [what, if (nextLabel != null) '${localized.upNext}: $nextLabel']
+                          .where((part) => part.isNotEmpty)
+                          .join('  ·  '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
                   if (quality.isNotEmpty)
                     Text(
                       quality,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                     ),
-                  if (progress > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6, right: 24),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(value: progress.clamp(0.0, 1.0), minHeight: 3),
-                      ),
-                    ),
+                  // The bar's room is kept when there is no bar, so the
+                  // titles of a row of these line up.
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, right: 24),
+                    child: progress > 0
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(value: progress.clamp(0.0, 1.0), minHeight: 3),
+                          )
+                        : const SizedBox(height: 3),
+                  ),
                 ],
               ),
             ),
@@ -576,17 +619,11 @@ class DownloadedRow extends ConsumerWidget {
                 ),
               )
             else if (nextModel != null)
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 2,
-                children: [
-                  IconButton.filledTonal(
-                    tooltip: localized.play(nextModel.name),
-                    onPressed: () => nextModel.play(context, ref, preferDownloaded: true),
-                    icon: const Icon(IconsaxPlusBold.play),
-                  ),
-                  if (nextLabel != null) Text(nextLabel, style: theme.textTheme.labelSmall),
-                ],
+              LookIconButton(
+                role: LookRole.secondary,
+                tooltip: localized.play(nextModel.name),
+                onTap: () => nextModel.play(context, ref, preferDownloaded: true),
+                icon: const ChudderPlayIcon(),
               ),
           ],
         ),

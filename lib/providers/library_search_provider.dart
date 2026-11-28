@@ -8,7 +8,6 @@ import 'package:chopper/chopper.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/settings/language_preferences_model.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -45,7 +44,11 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/providers/library_index_provider.dart';
 import 'package:chudder/util/search_relevance.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 final librarySearchProvider =
     StateNotifierProvider.family.autoDispose<LibrarySearchNotifier, LibrarySearchModel, Key>((ref, id) {
   return LibrarySearchNotifier(ref);
@@ -1088,7 +1091,10 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     if (state.selectedPosters.isNotEmpty) {
       itemsToPlay = shuffle ? state.selectedPosters.random() : state.selectedPosters;
     } else {
-      itemsToPlay = await showLoadingOverlay(context, callBack: _loadAllItems(shuffle: shuffle));
+      final loaded = await showLoadingOverlay(context, callBack: _loadAllItems(shuffle: shuffle));
+      // Cancelled: nothing to say.
+      if (loaded == null) return;
+      itemsToPlay = loaded;
     }
 
     //Only try to load video items
@@ -1125,7 +1131,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       if (state.selectedPosters.isNotEmpty) {
         itemsToPlay = shuffle ? state.selectedPosters.random() : state.selectedPosters;
       } else {
-        itemsToPlay = await showLoadingOverlay(context, callBack: _loadAllItems(shuffle: shuffle));
+        final loaded = await showLoadingOverlay(context, callBack: _loadAllItems(shuffle: shuffle));
+        if (loaded == null) return;
+        itemsToPlay = loaded;
       }
 
       itemsToPlay = itemsToPlay.where((element) => FladderItemType.musicPlayable.contains(element.type)).toList();
@@ -1236,8 +1244,10 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   ) async {
     await ref.read(videoPlayerProvider.notifier).init();
 
+    var cancelled = false;
     final result = await showLoadingOverlay(
       context,
+      onCancel: () => cancelled = true,
       callBack: Future(() async {
         final initialQueue = await queueSource.fetchQueue(
           ref.read,
@@ -1260,7 +1270,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     );
 
     if (result == null) {
-      return false;
+      // Cancelled is not "nothing found": the caller says nothing then.
+      return cancelled;
     }
 
     final model = result.$1;
@@ -1354,39 +1365,61 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     }
   }
 
-  Future<T> showLoadingOverlay<T>(
+  /// Runs [callBack] under a small "fetching" panel the viewer can cancel.
+  /// Null when they did: the work is let go, [onCancel] told and the panel
+  /// closed.
+  Future<T?> showLoadingOverlay<T>(
     BuildContext context, {
     required Future<T> callBack,
+    VoidCallback? onCancel,
   }) async {
     state = state.copyWith(fetchingItems: true);
     BuildContext? dialogContext;
-    var cancelAble = CancelableOperation<T>.fromFuture(callBack);
+    final cancelAble = CancelableOperation<T>.fromFuture(callBack);
+    void cancel() {
+      if (cancelAble.isCompleted || cancelAble.isCanceled) return;
+      onCancel?.call();
+      cancelAble.cancel();
+    }
+
+    var finished = false;
+    // By its route: once back has closed the panel, a pop would take the
+    // page under it.
+    void closeShown() {
+      final shown = dialogContext;
+      final route = shown != null && shown.mounted ? ModalRoute.of(shown) : null;
+      if (route != null && route.isActive) route.navigator?.removeRoute(route);
+    }
+
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) {
         dialogContext = context;
-        return Center(
-          child: Container(
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+        // Work that was done before the panel was first built.
+        if (finished) WidgetsBinding.instance.addPostFrameCallback((_) => closeShown());
+        // The app's panel and its one close. A cancelled operation's value
+        // never completes, so the close only cancels: the wait below then
+        // ends and closes the panel once - closing it here too popped the
+        // page under it.
+        return PopScope(
+          // Back is the close.
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) cancel();
+          },
+          child: Center(
+            child: LookPanel(
+              padding: const EdgeInsetsDirectional.fromSTEB(24, 12, 12, 12),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 16,
                 children: [
-                  const CircularProgressIndicator(),
+                  const SizedBox.square(dimension: 24, child: LookSpinner()),
                   Text(context.localized.fetchingLibrary, style: Theme.of(context).textTheme.titleMedium),
-                  IconButton(
-                    onPressed: () {
-                      cancelAble.cancel();
-                      context.pop();
-                    },
-                    icon: const Icon(IconsaxPlusLinear.close_square),
-                  )
+                  LookCloseButton(
+                    autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+                    onTap: cancel,
+                  ),
                 ],
               ),
             ),
@@ -1396,12 +1429,11 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     );
 
     try {
-      return await cancelAble.value;
+      return await cancelAble.valueOrCancellation();
     } finally {
+      finished = true;
       state = state.copyWith(fetchingItems: false);
-      if (dialogContext != null && Navigator.of(dialogContext!).canPop()) {
-        Navigator.of(dialogContext!).pop();
-      }
+      closeShown();
     }
   }
 

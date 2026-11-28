@@ -1,0 +1,165 @@
+// The mini bar and the cast remote, by remote. A d-pad never gets the
+// floating window (it cannot be dragged), so the bar is what a TV shows.
+
+import 'package:flutter/material.dart';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/video_player/components/cast_remote_layout.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/video_player_bar_content.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
+
+import 'dpad_fakes.dart';
+import 'dpad_walk.dart';
+
+EpisodeModel _episode(int episode) => EpisodeModel(
+  seriesName: 'Show',
+  season: 1,
+  episode: episode,
+  episodeEnd: null,
+  name: 'Episode $episode',
+  id: 'show-1-$episode',
+  overview: const OverviewModel(),
+  parentId: 'show',
+  playlistId: null,
+  images: null,
+  childCount: null,
+  primaryRatio: null,
+  userData: const UserData(),
+  parentImages: null,
+  mediaStreams: MediaStreamsModel(versionStreams: const []),
+  canDownload: null,
+  canDelete: null,
+);
+
+void _focusInside(WidgetTester tester, Finder finder) {
+  final focus = find.descendant(of: finder, matching: find.byType(Focus)).first;
+  tester.widget<Focus>(focus).focusNode?.requestFocus();
+}
+
+void main() {
+  for (final width in [1920.0, 700.0]) {
+    testWidgets('the mini bar at $width: every control, the ⋯ included, by remote', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final episodes = [for (var e = 1; e <= 3; e++) _episode(e)];
+      final PlaybackModel playing = DirectPlaybackModel(
+        item: episodes[1],
+        media: const Media(url: 'episode'),
+        queue: episodes,
+      );
+      await pumpDpad(
+        tester,
+        size: Size(width, 600),
+        overrides: [
+          ...playerFakes,
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          playBackModel.overrideWith((ref) => playing),
+          mediaPlaybackProvider.overrideWith(
+            (ref) => MediaPlaybackModel(
+              state: VideoPlayerState.minimized,
+              playing: true,
+              position: const Duration(minutes: 3),
+              duration: const Duration(minutes: 22),
+            ),
+          ),
+        ],
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(
+            height: 105,
+            child: LayoutBuilder(
+              builder: (context, constraints) => VideoFloatingPlayerBarContent(
+                key: const Key('bar'),
+                constraints: constraints,
+                item: episodes[1],
+                itemActions: [
+                  ItemActionButton(label: const Text('Favourite'), icon: const Icon(Icons.favorite), action: () {}),
+                  ItemActionButton(label: const Text('Stop'), icon: const Icon(Icons.close), action: () {}),
+                ],
+                showExpandButton: false,
+                onShowExpandButton: (_) {},
+                openFullScreenPlayer: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      _focusInside(tester, find.byType(PlayerPlayButton));
+      await tester.pump();
+
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(within: find.byType(VideoPlayerBarControls));
+      if (width < 1000) expect(find.byType(MinimizedOverflowButton), findsOneWidget);
+    });
+  }
+
+  for (final upright in [true, false]) {
+    testWidgets('the cast remote ${upright ? 'upright' : 'on its side'}: one row of buttons, all reachable', (
+      tester,
+    ) async {
+      final size = upright ? const Size(400, 860) : const Size(1280, 720);
+      // The remote's own glyphs: one subtitle glyph for every button made
+      // the fixture's row read as five of the same thing.
+      Widget value(String label, Widget icon, String? shown) => PlayerValueButton(
+        icon: icon,
+        label: label,
+        value: shown,
+        stacked: upright,
+        onPressed: () {},
+      );
+      await pumpDpad(
+        tester,
+        size: size,
+        overrides: playerFakes,
+        child: CastRemoteLayout(
+          deviceName: 'Living room TV',
+          title: 'Episode 2',
+          subtitle: 'Show · S1 E2',
+          progress: const SizedBox(height: 20),
+          transport: [
+            const MinimizedSeekButton(forward: false),
+            PlayerPlayButton(playing: false, onPressed: () {}, autofocus: true),
+            const MinimizedSeekButton(forward: true),
+          ],
+          trackButtons: [
+            value('Subtitles', const Icon(IconsaxPlusLinear.subtitle), 'Off'),
+            value('Audio', const Icon(IconsaxPlusLinear.audio_square), 'English'),
+            value('Quality', const Icon(IconsaxPlusLinear.speedometer), 'Auto'),
+            value('Queue', const PlayerGlyph.queue(), upright ? 'Queue' : null),
+            value('More', const PlayerGlyph.more(), upright ? 'More' : null),
+          ],
+          volume: null,
+          onMinimize: () {},
+          onDevice: () {},
+        ),
+      );
+      // The device is a plain icon and name now, not a chip.
+      expect(find.byType(ActionChip), findsNothing);
+      expect(find.text('Living room TV'), findsOneWidget);
+
+      // One row, the icons on one line whether a button has a value or not.
+      final tops = {
+        for (final label in ['Subtitles', 'Audio', 'Quality', 'Queue', 'More'])
+          tester.getTopLeft(find.byTooltip(label)).dy,
+      };
+      expect(tops, hasLength(1));
+
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(within: find.byType(CastRemoteLayout));
+    });
+  }
+}

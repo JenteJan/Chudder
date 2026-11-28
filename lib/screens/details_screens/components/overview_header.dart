@@ -1,7 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import 'package:collection/collection.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -10,26 +11,25 @@ import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.d
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' show PersonKind;
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
-import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/watched_state.dart';
 import 'package:chudder/screens/details_screens/components/media_stream_information.dart';
 import 'package:chudder/screens/details_screens/person_detail_screen.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/media/components/chip_button.dart';
 import 'package:chudder/screens/shared/media/components/media_header.dart';
+import 'package:chudder/screens/shared/media/components/track_picker_button.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/title_line_breaking.dart';
 import 'package:chudder/util/humanize_duration.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/subtitle_names.dart';
 import 'package:chudder/util/position_provider.dart';
 import 'package:chudder/util/string_extensions.dart';
+import 'package:chudder/widgets/shared/separated_wrap.dart';
 import 'package:chudder/widgets/shared/clickable_text.dart';
-import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
-import 'package:chudder/widgets/shared/item_actions.dart';
 
 /// What the header's row of buttons stands at once the play button and the
 /// stream pickers have arrived - reserved from the first frame so their arrival
@@ -38,7 +38,7 @@ const double _actionRowHeight = 48;
 
 /// One row of genre chips. Held open while a page is still fetching the item
 /// whose genres they are, so that their arrival does not shove the page down.
-const double _genreRowHeight = 36;
+const double _genreRowHeight = lookChipHeight;
 
 /// One line of credits - "Directed by A, Written by B". Held open on a page
 /// whose credits arrive after the page itself does.
@@ -171,6 +171,10 @@ class OverviewHeader extends ConsumerWidget {
   final String? productionYear;
   final Widget? summary;
   final Duration? runTime;
+
+  /// How far into it the viewer is, in percent: with [runTime] it gives
+  /// when it would end if played now ("ends at 23:41") on the facts line.
+  final double? progress;
   final String? officialRating;
   final double? communityRating;
   final List<Studio> studios;
@@ -249,6 +253,7 @@ class OverviewHeader extends ConsumerWidget {
     this.productionYear,
     this.summary,
     this.runTime,
+    this.progress,
     this.officialRating,
     this.communityRating,
     this.genres = const [],
@@ -267,25 +272,35 @@ class OverviewHeader extends ConsumerWidget {
     super.key,
   });
 
+  /// "ends at 23:41": when it would end if played from where it was left,
+  /// started now. Nothing without a running time and a [progress].
+  String? _endsAt(BuildContext context) {
+    final total = runTime;
+    final watched = progress;
+    // Without a progress there is nothing it is the ending of: a show's page
+    // with no episode chosen.
+    if (total == null || total <= Duration.zero || watched == null) return null;
+    final left = total * (1 - (watched / 100).clamp(0.0, 1.0));
+    return context.localized.endsAt(DateTime.now().add(left));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mainStyle = Theme.of(context).textTheme.titleLarge?.copyWith(
-          fontWeight: FontWeight.bold,
-        );
-    final subStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
-          fontSize: 18,
-        );
+    final mainStyle = Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold);
+    final subStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 18);
 
-    final fullHeight =
-        (MediaQuery.sizeOf(context).height - (MediaQuery.paddingOf(context).top + 50)).clamp(50, 1250).toDouble();
+    final fullHeight = (MediaQuery.sizeOf(context).height - (MediaQuery.paddingOf(context).top + 50))
+        .clamp(50, 1250)
+        .toDouble();
 
     final isPhone = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
 
     final crossAlignment = !isPhone ? CrossAxisAlignment.start : CrossAxisAlignment.stretch;
 
-    // A phone's action row stands every control at the play button's own
-    // height, so the pickers under it read as one row of the same thing.
-    final streamHeight = isPhone ? 44.0 : 40.0;
+    // Every control in the action row stands at the play button's own
+    // height, so the pickers beside or under it read as one row of the same
+    // thing.
+    const streamHeight = lookActionHeight;
 
     // Roughly what one of these is once it has a resolution or a language in
     // it. Held from the start so that filling them in changes their labels
@@ -301,145 +316,32 @@ class OverviewHeader extends ConsumerWidget {
     // A picker is only a picker when there is something to pick. One version
     // of a film is a fact, not a choice: it goes on the metadata line as
     // "4K HDR" instead of standing in the row as a button that does nothing.
-    // The same for a single audio track, and for subtitles when there are
-    // none.
+    // The same for subtitles when there are none. A single audio track stays
+    // in the row, greyed out (see [TrackPickerButton.offers]).
     final streams = mediaStreamHelper?.mediaStream;
     final hasVersionChoice = (streams?.versionStreams.length ?? 0) > 1;
-    final hasAudioChoice = (streams?.audioStreams.length ?? 0) > 1;
-    final hasSubtitles = (streams?.subStreams.isNotEmpty ?? false) || mediaStreamHelper?.onFindSubtitles != null;
     final versionLabel = streams?.currentVersionStream?.detailedResolutionLabel;
-    final qualityFact =
-        !hasVersionChoice && versionLabel != null && !versionLabel.contains('Unknown') ? versionLabel : null;
+    final qualityFact = !hasVersionChoice && versionLabel != null && !versionLabel.contains('Unknown')
+        ? versionLabel
+        : null;
 
+    final pickerKinds = [
+      for (final kind in TrackPickerKind.values)
+        if (TrackPickerButton.offers(kind, streams, canFind: mediaStreamHelper?.onFindSubtitles != null)) kind,
+    ];
     final streamPickers = <Widget>[
-      if (hasVersionChoice)
-        ConstrainedBox(
-          constraints: BoxConstraints(minWidth: streamMinWidth, minHeight: streamHeight, maxHeight: streamHeight),
-          child: EnumBox(
-            // The picker's own context, not this header's: asked to bring the
-            // whole header to the focus line, the page could only scroll to the
-            // top, and the row sat parked at the bottom edge of the screen.
-            focusAlignment: 1.0,
-            subtle: true,
-            currentWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                Icon(
-                  IconsaxPlusLinear.video_square,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                ),
-                Text(
-                  mediaStreamHelper?.mediaStream.currentVersionStream?.detailedResolutionLabel ?? "",
-                ),
-              ],
+      for (final kind in TrackPickerKind.values)
+        if (TrackPickerButton.offers(kind, streams, canFind: mediaStreamHelper?.onFindSubtitles != null))
+          ConstrainedBox(
+            constraints: BoxConstraints(minWidth: streamMinWidth, minHeight: streamHeight, maxHeight: streamHeight),
+            child: TrackPickerButton(
+              kind: kind,
+              streams: streams!,
+              onChanged: mediaStreamHelper!.onItemChanged,
+              onFindSubtitles: mediaStreamHelper!.onFindSubtitles,
+              onManageSubtitles: mediaStreamHelper!.onManageSubtitles,
             ),
-            itemBuilder: (context) => mediaStreamHelper!.mediaStream.versionStreams
-                .mapIndexed((index, e) => ItemActionButton(
-                      selected: mediaStreamHelper!.mediaStream.currentVersionStream == e,
-                      label: Text(e.name),
-                      action: () {
-                        final newItem = mediaStreamHelper!.mediaStream.copyWith(
-                          versionStreamIndex: e.index,
-                        );
-                        mediaStreamHelper!.onItemChanged?.call(newItem);
-                      },
-                    ))
-                .toList(),
           ),
-        ),
-      if (hasAudioChoice)
-        ConstrainedBox(
-          constraints: BoxConstraints(minWidth: streamMinWidth, minHeight: streamHeight, maxHeight: streamHeight),
-          child: EnumBox(
-            // The picker's own context, not this header's: asked to bring the
-            // whole header to the focus line, the page could only scroll to the
-            // top, and the row sat parked at the bottom edge of the screen.
-            focusAlignment: 1.0,
-            subtle: true,
-            currentWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                Icon(
-                  IconsaxPlusLinear.audio_square,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                ),
-                Text(
-                  mediaStreamHelper?.mediaStream.currentAudioStream?.shortTitle ?? "",
-                ),
-              ],
-            ),
-            itemBuilder: (context) => [AudioStreamModel.no(), ...mediaStreamHelper!.mediaStream.audioStreams]
-                .mapIndexed((index, e) => ItemActionButton(
-                      selected: mediaStreamHelper!.mediaStream.currentAudioStream == e,
-                      label: Text(e.displayTitle),
-                      action: () {
-                        final newItem = mediaStreamHelper!.mediaStream.copyWith(
-                          defaultAudioStreamIndex: e.index,
-                        );
-                        mediaStreamHelper!.onItemChanged?.call(newItem);
-                      },
-                    ))
-                .toList(),
-          ),
-        ),
-      if (hasSubtitles)
-        ConstrainedBox(
-          constraints: BoxConstraints(minWidth: streamMinWidth, minHeight: streamHeight, maxHeight: streamHeight),
-          child: EnumBox(
-            // The picker's own context, not this header's: asked to bring the
-            // whole header to the focus line, the page could only scroll to the
-            // top, and the row sat parked at the bottom edge of the screen.
-            focusAlignment: 1.0,
-            subtle: true,
-            currentWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 8,
-              children: [
-                Icon(
-                  IconsaxPlusLinear.subtitle,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                ),
-                Text(
-                  (mediaStreamHelper?.mediaStream.currentSubStream?.shortTitle ?? context.localized.off).toUpperCase(),
-                ),
-              ],
-            ),
-            itemBuilder: (context) => [
-              // Actions first: a film with a dozen tracks makes this menu taller
-              // than the window, and at the bottom they were out of sight.
-              if (mediaStreamHelper!.onFindSubtitles != null)
-                ItemActionButton(
-                  icon: const Icon(IconsaxPlusLinear.search_normal_1),
-                  label: Text(context.localized.subtitleFindMore),
-                  action: mediaStreamHelper!.onFindSubtitles,
-                ),
-              if (mediaStreamHelper!.onManageSubtitles != null &&
-                  mediaStreamHelper!.mediaStream.subStreams.any((sub) => sub.isExternal))
-                ItemActionButton(
-                  icon: const Icon(IconsaxPlusLinear.document_text),
-                  label: Text(context.localized.subtitleManage),
-                  action: mediaStreamHelper!.onManageSubtitles,
-                ),
-              if (mediaStreamHelper!.onFindSubtitles != null || mediaStreamHelper!.onManageSubtitles != null)
-                ItemActionDivider(),
-              ...[SubStreamModel.no(), ...mediaStreamHelper!.mediaStream.subStreams].map((e) => ItemActionButton(
-                    selected: mediaStreamHelper!.mediaStream.currentSubStream == e,
-                    label: Text(_subtitleLabel(mediaStreamHelper!.mediaStream.subStreams, e)),
-                    action: () {
-                      final newItem = mediaStreamHelper!.mediaStream.copyWith(
-                        defaultSubStreamIndex: e.index,
-                      );
-                      mediaStreamHelper!.onItemChanged?.call(newItem);
-                    },
-                  )),
-            ],
-          ),
-        )
     ];
 
     // Each one a pill in its own right, on every layout, so the row of them
@@ -521,7 +423,7 @@ class OverviewHeader extends ConsumerWidget {
                     ],
                   ),
                 ),
-              )
+              ),
             ],
           )
         : Column(
@@ -534,14 +436,9 @@ class OverviewHeader extends ConsumerWidget {
               if (nameOnArtwork)
                 ExcludeFocus(
                   child: Center(
-                    child: MediaHeader(
-                      name: name,
-                      logo: image?.logo,
-                      onTap: onTitleClicked,
-                      alignment: logoAlignment,
-                    ),
+                    child: MediaHeader(name: name, logo: image?.logo, onTap: onTitleClicked, alignment: logoAlignment),
                   ),
-                )
+                ),
             ],
           );
 
@@ -608,43 +505,59 @@ class OverviewHeader extends ConsumerWidget {
         crossAxisAlignment: crossAlignment,
         spacing: 10,
         children: [
-          MetadataLabels(
-            officialRating: officialRating,
-            productionYear: productionYear,
-            runTime: runTime,
-            // The rating sites' row shows the server's score itself when it
-            // has nothing better, so the plain line does not repeat it.
-            communityRating: ratings == null ? communityRating : null,
-            extraLabels: [?qualityFact, ...infoLabels],
-            alignment: isPhone ? WrapAlignment.center : WrapAlignment.start,
+          // Once a minute, for the "ends at" it carries.
+          _EveryMinute(
+            builder: (context) => MetadataLabels(
+              officialRating: officialRating,
+              productionYear: productionYear,
+              runTime: runTime,
+              // The rating sites' row shows the server's score itself when it
+              // has nothing better, so the plain line does not repeat it.
+              communityRating: ratings == null ? communityRating : null,
+              extraLabels: [?qualityFact, ...infoLabels, ?_endsAt(context)],
+              alignment: isPhone ? WrapAlignment.center : WrapAlignment.start,
+            ),
           ),
           ?ratings,
           if (genres.isNotEmpty || studios.isNotEmpty || reserveGenres)
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: _genreRowHeight),
-              child: Wrap(
-                runSpacing: 8,
-                spacing: 8,
-                runAlignment: WrapAlignment.center,
-                alignment: isPhone ? WrapAlignment.center : WrapAlignment.start,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ...genres.take(6).map(
-                        (genre) => ChipButton(
-                          onPressed: onGenreClicked != null ? () => onGenreClicked!(genre) : null,
-                          label: genre.name.capitalize(),
-                        ),
-                      ),
-                  // The studio after the genres, with a mark of its own so it
-                  // is not mistaken for one. It opens the studio's page.
-                  ...studios.take(3).map(
-                        (studio) => ChipButton(
-                          icon: IconsaxPlusLinear.buildings,
-                          onPressed: onStudioClicked != null ? () => onStudioClicked!(studio) : null,
-                          label: studio.name,
-                        ),
-                      ),
-                ],
+            // One row that scrolls sideways rather than wrapping: a film with
+            // four genres and two studios took three rows of chips before
+            // the play button. Centred on a phone while they fit.
+            LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: constraints.maxWidth, minHeight: _genreRowHeight),
+                  child: Row(
+                    spacing: 8,
+                    mainAxisAlignment: isPhone ? MainAxisAlignment.center : MainAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      // Once each: a server that lists a genre twice (its own
+                      // and a provider's spelling) drew two "Drama" chips.
+                      ...{for (final genre in genres) genre.name.toLowerCase(): genre}.values
+                          .take(6)
+                          .map(
+                            (genre) => ChipButton(
+                              onPressed: onGenreClicked != null ? () => onGenreClicked!(genre) : null,
+                              label: genre.name.capitalize(),
+                            ),
+                          ),
+                      // The studio after the genres, with a mark of its own so it
+                      // is not mistaken for one. It opens the studio's page.
+                      ...studios
+                          .take(3)
+                          .map(
+                            (studio) => ChipButton(
+                              icon: IconsaxPlusLinear.buildings,
+                              onPressed: onStudioClicked != null ? () => onStudioClicked!(studio) : null,
+                              label: studio.name,
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
               ),
             ),
           if (people.isNotEmpty || reserveCredits)
@@ -654,8 +567,9 @@ class OverviewHeader extends ConsumerWidget {
               // which a phone cannot fit on one line and everything else can -
               // so a phone holds the pair and only ever has to fill them.
               constraints: BoxConstraints(
-                minHeight:
-                    reserveCredits ? (isPhone ? _creditsRowHeight * 2 + _creditsRowSpacing : _creditsRowHeight) : 0,
+                minHeight: reserveCredits
+                    ? (isPhone ? _creditsRowHeight * 2 + _creditsRowSpacing : _creditsRowHeight)
+                    : 0,
               ),
               child: CreditsLine(
                 people: people,
@@ -698,16 +612,43 @@ class OverviewHeader extends ConsumerWidget {
             if (streamOptionsButtons.isNotEmpty || centerButtons != null || reserveStreamLine)
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: reserveStreamLine ? streamHeight : 0),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  runAlignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    ...streamOptionsButtons,
-                    ?centerButtons,
-                  ],
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Across the same width as the play row above it when the
+                    // pickers fit on one line: centred under a full-width row
+                    // they looked like a second row that had come loose.
+                    final count = streamOptionsButtons.length + (centerButtons != null ? 1 : 0);
+                    final needed =
+                        streamOptionsButtons.length * streamMinWidth +
+                        (centerButtons != null ? streamHeight : 0) +
+                        8 * (count - 1);
+                    if (streamOptionsButtons.isNotEmpty && needed <= constraints.maxWidth) {
+                      return Row(
+                        spacing: 8,
+                        children: [
+                          // Subtitles usually read "Off": a language beside
+                          // it got the larger share, where an even split cut
+                          // "English" to "Engli...".
+                          for (final (index, picker) in streamOptionsButtons.indexed)
+                            Expanded(
+                              flex: pickerKinds.length > 1 && pickerKinds[index] == TrackPickerKind.subtitle ? 2 : 3,
+                              child: picker,
+                            ),
+                          // At its own size: a flexible share left the
+                          // pickers beside it a third of the line each.
+                          ?centerButtons,
+                        ],
+                      );
+                    }
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      runAlignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [...streamOptionsButtons, ?centerButtons],
+                    );
+                  },
                 ),
               ),
           ],
@@ -717,9 +658,9 @@ class OverviewHeader extends ConsumerWidget {
           child: FocusRow(
             ensureVisibleAlignment: 1.0,
             // Held at the height it will have once everything has arrived.
-// The play button and the stream pickers are not known on the
-// first frame, and a row that grows when they turn up pushes the
-// whole page down under the reader.
+            // The play button and the stream pickers are not known on the
+            // first frame, and a row that grows when they turn up pushes the
+            // whole page down under the reader.
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: _actionRowHeight),
               child: Align(
@@ -728,12 +669,7 @@ class OverviewHeader extends ConsumerWidget {
                   spacing: 8,
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    mainButton,
-                    ...streamOptionsButtons,
-                    centerButtons,
-                    menuButton,
-                  ].nonNulls.toList(),
+                  children: [mainButton, ...streamOptionsButtons, centerButtons, menuButton].nonNulls.toList(),
                 ),
               ),
             ),
@@ -759,9 +695,7 @@ class OverviewHeader extends ConsumerWidget {
       // clear only pushed the logo and the play button down for nothing.
       padding: EdgeInsets.only(top: offsetForArtwork ? detailArtworkHeight(context) * 0.74 : 0),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          minHeight: minHeight ?? (offsetForArtwork ? 0 : fullHeight),
-        ),
+        constraints: BoxConstraints(minHeight: minHeight ?? (offsetForArtwork ? 0 : fullHeight)),
         child: Padding(
           padding: padding ?? EdgeInsets.zero,
           child: Column(
@@ -785,6 +719,46 @@ class OverviewHeader extends ConsumerWidget {
 /// Plain text with a dot between each, in a slightly quieter colour than the
 /// title. These used to be a row of little bordered boxes, which read as a row
 /// of buttons - and a runtime is not something you press.
+/// Rebuilds [builder] once a minute: a clock on the page ("ends at") that
+/// would otherwise keep the time the page was opened at.
+class _EveryMinute extends StatefulWidget {
+  const _EveryMinute({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  State<_EveryMinute> createState() => _EveryMinuteState();
+}
+
+class _EveryMinuteState extends State<_EveryMinute> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  /// On the minute, so the clock turns over when the phone's does.
+  void _schedule() {
+    final now = DateTime.now();
+    _timer = Timer(Duration(seconds: 60 - now.second), () {
+      if (!mounted) return;
+      setState(() {});
+      _schedule();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
+}
+
 class MetadataLabels extends StatelessWidget {
   final bool? favourite;
   final String? officialRating;
@@ -818,19 +792,20 @@ class MetadataLabels extends StatelessWidget {
     final playState = playLabel;
     final colors = Theme.of(context).colorScheme;
     final textColor = colors.onSurface.withValues(alpha: 0.78);
-    final style = Theme.of(context)
-        .textTheme
-        .bodyLarge
-        ?.copyWith(color: textColor, fontWeight: FontWeight.w500, shadows: shadows);
+    final style = Theme.of(
+      context,
+    ).textTheme.bodyLarge?.copyWith(color: textColor, fontWeight: FontWeight.w500, shadows: shadows);
 
     Widget text(String value, {IconData? icon, Color? iconColor}) => Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 5,
-          children: [
-            if (icon != null) Icon(icon, size: 17, color: iconColor ?? textColor, shadows: shadows),
-            SelectableText(value, style: style, maxLines: 1),
-          ],
-        );
+      mainAxisSize: MainAxisSize.min,
+      spacing: 5,
+      children: [
+        if (icon != null) Icon(icon, size: 17, color: iconColor ?? textColor, shadows: shadows),
+        // Gives way rather than overflowing when one label is wider than
+        // the line on its own.
+        Flexible(child: SelectableText(value, style: style, maxLines: 1)),
+      ],
+    );
 
     final items = <Widget>[
       // An age rating keeps a hairline box: on its own it is a code, and the
@@ -851,32 +826,26 @@ class MetadataLabels extends StatelessWidget {
       if (runTime != null && (runTime?.inSeconds ?? 0) > 1) text(runTime.humanize.toString()),
       ...extraLabels.where((label) => label.isNotEmpty).map(text),
       if (communityRating != null && communityRating != 0.0)
-        text(
-          communityRating!.toStringAsFixed(1),
-          icon: IconsaxPlusBold.star_1,
-          iconColor: const Color(0xFFF5C518),
-        ),
+        text(communityRating!.toStringAsFixed(1), icon: IconsaxPlusBold.star_1, iconColor: const Color(0xFFF5C518)),
       if (favourite != null)
         Icon(
           favourite == true ? IconsaxPlusBold.heart : IconsaxPlusLinear.heart,
           size: 17,
-          color: favourite == true ? const Color(0xFFE0304A) : textColor,
+          color: favourite == true ? kFavouriteRed : textColor,
         ),
       if (playState case PartiallyPlayed(:final label)) text(label, icon: IconsaxPlusLinear.timer_1),
       if (playState case Played()) Icon(Icons.check_rounded, size: 18, color: colors.primary),
       ...additionalLabels,
     ];
 
-    return Wrap(
+    // A dot only between two labels on the same line: a line that breaks
+    // never ends on one ("4K HDR10 ·") nor starts on one.
+    return SeparatedWrap(
       spacing: 8,
       runSpacing: 6,
-      direction: Axis.horizontal,
       alignment: alignment,
-      runAlignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: items.addInBetween(
-        Text('·', style: style?.copyWith(color: textColor.withValues(alpha: 0.5))),
-      ),
+      separator: () => Text('·', style: style?.copyWith(color: textColor.withValues(alpha: 0.5))),
+      children: items,
     );
   }
 }
@@ -895,9 +864,9 @@ class CreditsLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final labelStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: colors.onSurface.withValues(alpha: 0.55),
-        );
+    final labelStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium?.copyWith(color: colors.onSurface.withValues(alpha: 0.55));
     final nameStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
 
     List<Person> ofKind(PersonKind kind) => people.where((person) => person.type == kind).take(3).toList();
@@ -926,9 +895,9 @@ class CreditsLine extends StatelessWidget {
                     style: nameStyle,
                     onTap: onPersonTap != null
                         ? () => onPersonTap!(person)
-                        : () => Navigator.of(context).push(
-                              MaterialPageRoute(builder: (context) => PersonDetailScreen(person: person)),
-                            ),
+                        : () => Navigator.of(
+                            context,
+                          ).push(MaterialPageRoute(builder: (context) => PersonDetailScreen(person: person))),
                   ),
                 ),
               ],
@@ -945,44 +914,31 @@ class SimpleLabel extends StatelessWidget {
   final Widget? label;
   final Color? color;
   final Color? iconColor;
-  const SimpleLabel({
-    this.icon,
-    this.iconWidget,
-    this.label,
-    this.color,
-    this.iconColor,
-    super.key,
-  });
+  const SimpleLabel({this.icon, this.iconWidget, this.label, this.color, this.iconColor, super.key});
 
   @override
   Widget build(BuildContext context) {
-    final backgroundColor = (color ?? Theme.of(context).colorScheme.surfaceBright)
-        .harmonizeWith(Theme.of(context).colorScheme.primaryContainer);
+    final backgroundColor = (color ?? Theme.of(context).colorScheme.surfaceBright).harmonizeWith(
+      Theme.of(context).colorScheme.primaryContainer,
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         borderRadius: FladderTheme.smallShape.borderRadius,
         color: backgroundColor.withAlpha(200),
-        border: Border.all(
-          color: backgroundColor.withAlpha(255),
-        ),
+        border: Border.all(color: backgroundColor.withAlpha(255)),
       ),
       child: DefaultTextStyle(
-        style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-              color: iconColor ?? Theme.of(context).colorScheme.onSurface,
-            ),
+        style: Theme.of(
+          context,
+        ).textTheme.bodyMedium!.copyWith(color: iconColor ?? Theme.of(context).colorScheme.onSurface),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           spacing: 4,
           children: [
-            if (icon != null)
-              Icon(
-                icon,
-                size: 21,
-                color: iconColor ?? Theme.of(context).colorScheme.onSurface,
-              ),
+            if (icon != null) Icon(icon, size: 21, color: iconColor ?? Theme.of(context).colorScheme.onSurface),
             ?iconWidget,
-            ?label
+            ?label,
           ],
         ),
       ),
@@ -1105,15 +1061,4 @@ class _StickyArtworkHeaderState extends State<_StickyArtworkHeader> {
       ),
     );
   }
-}
-
-/// A subtitle's name in the picker, with the end of its file name when
-/// another track has the same one - two downloads of one language were two
-/// identical lines.
-String _subtitleLabel(List<SubStreamModel> all, SubStreamModel sub) {
-  final twins = all.where((other) => other.displayTitle == sub.displayTitle).length > 1;
-  if (!twins || !sub.isExternal || sub.fileName.isEmpty) return sub.displayTitle;
-  final suffixes = distinctSubtitleSuffixes(all.map((s) => s.fileName).toList());
-  final suffix = suffixes.elementAtOrNull(all.indexOf(sub)) ?? sub.fileName;
-  return '${sub.displayTitle} · ${shortSubtitleName(suffix, max: 28)}';
 }

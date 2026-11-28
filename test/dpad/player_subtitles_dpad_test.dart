@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
@@ -18,11 +19,17 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
-import 'package:chudder/screens/video_player/components/track_option_row.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/video_player_quality_controls.dart';
+import 'package:chudder/util/bitrate_helper.dart';
+import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 
@@ -30,37 +37,59 @@ import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
 
 SubStreamModel _sub(int index, String language, {bool external = false}) => SubStreamModel(
-      name: language,
-      id: '$index',
-      title: language,
-      displayTitle: '${language.toUpperCase()} - SUBRIP${external ? ' - External' : ''}',
-      language: language,
-      codec: 'subrip',
-      isDefault: false,
-      isExternal: external,
-      index: index,
-      path: external ? '/films/film.$language.srt' : null,
-    );
+  name: language,
+  id: '$index',
+  title: language,
+  displayTitle: '${language.toUpperCase()} - SUBRIP${external ? ' - External' : ''}',
+  language: language,
+  codec: 'subrip',
+  isDefault: false,
+  isExternal: external,
+  index: index,
+  path: external ? '/films/film.$language.srt' : null,
+);
 
-MediaStreamsModel get _streams => MediaStreamsModel(
+AudioStreamModel _audio(int index, String layout) => AudioStreamModel(
+  displayTitle: 'English - EAC3 - $layout',
+  name: '',
+  codec: 'eac3',
+  isDefault: index == 0,
+  isExternal: false,
+  index: index,
+  language: 'eng',
+  channelLayout: layout,
+  sampleRate: null,
+  channels: null,
+  bitRate: null,
+  bitDepth: null,
+  profile: null,
+  spatialFormat: null,
+);
+
+MediaStreamsModel get _streams => _streamsWith();
+
+MediaStreamsModel _streamsWith({List<AudioStreamModel> audio = const []}) => MediaStreamsModel(
+  defaultAudioStreamIndex: audio.isEmpty ? 1 : 0,
+  defaultSubStreamIndex: 3,
+  versionStreams: [
+    VersionStreamModel(
+      name: 'main',
+      index: 0,
+      id: 'source',
       defaultAudioStreamIndex: 1,
       defaultSubStreamIndex: 3,
-      versionStreams: [
-        VersionStreamModel(
-          name: 'main',
-          index: 0,
-          id: 'source',
-          defaultAudioStreamIndex: 1,
-          defaultSubStreamIndex: 3,
-          videoStreams: const [],
-          audioStreams: const [],
-          subStreams: [_sub(2, 'eng'), _sub(3, 'eng', external: true), _sub(4, 'dut', external: true)],
-        ),
-      ],
-    );
+      videoStreams: const [],
+      audioStreams: audio,
+      subStreams: [_sub(2, 'eng'), _sub(3, 'eng', external: true), _sub(4, 'dut', external: true)],
+    ),
+  ],
+);
 
-PlaybackModel get _playing {
-  final streams = _streams;
+PlaybackModel get _playing => _playingWith(_streams);
+
+PlaybackModel get _playingWithAudio => _playingWith(_streamsWith(audio: [_audio(0, '5.1'), _audio(1, 'stereo')]));
+
+PlaybackModel _playingWith(MediaStreamsModel streams) {
   return DirectPlaybackModel(
     item: MovieModel(
       originalTitle: 'Film',
@@ -104,35 +133,74 @@ final _cues = SubtitleCueList([
     SubtitleCue(Duration(seconds: 10 + i * 3), Duration(seconds: 12 + i * 3), 'Line number $i of the film'),
 ]);
 
-List<Override> _overrides(SubtitleTiming timing) => [
-      ...playerFakes,
-      playBackModel.overrideWith((ref) => _playing),
-      subtitleTimingProvider.overrideWith((ref) => _Timing(ref, timing)),
-    ];
+List<Override> _overrides(SubtitleTiming timing, {PlaybackModel? playing}) => [
+  ...playerFakes,
+  playBackModel.overrideWith((ref) => playing ?? _playing),
+  subtitleTimingProvider.overrideWith((ref) => _Timing(ref, timing)),
+];
 
 /// The bar the way the player holds it: over a player that has the focus.
 Widget get _overPlayer => const Stack(
-      children: [
-        Focus(autofocus: true, child: SizedBox.expand()),
-        SubtitleTimingBar(controlsVisible: true),
-      ],
-    );
+  children: [
+    Focus(autofocus: true, child: SizedBox.expand()),
+    SubtitleTimingBar(controlsVisible: true),
+  ],
+);
+
+/// The options sheet the way a test holds it: in a dialog of its own.
+Future<void> _openOptions(WidgetTester tester, {void Function(WidgetRef ref)? onRef}) async {
+  SharedPreferences.setMockInitialValues({});
+  await openDpad(
+    tester,
+    (context) => showDialog(
+      context: context,
+      // As wide as the player's side panel holds it: a bare dialog let it
+      // run the whole window, which the player never does.
+      builder: (context) => Dialog(
+        child: SizedBox(
+          width: 452,
+          child: Consumer(
+            builder: (context, ref, _) {
+              onRef?.call(ref);
+              return VideoOptions(controller: ScrollController(), minimizePlayer: () {});
+            },
+          ),
+        ),
+      ),
+    ),
+    overrides: [
+      ..._overrides(const SubtitleTiming()),
+      // The walk slides the brightness, which is stored.
+      sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+    ],
+  );
+}
+
+Future<List<Override>> _withPreferences([List<Override> more = const []]) async {
+  SharedPreferences.setMockInitialValues({});
+  return [
+    ..._overrides(const SubtitleTiming()),
+    sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+    ...more,
+  ];
+}
 
 void main() {
   testWidgets('the subtitle picker: every track, its menu and the extras by remote', (tester) async {
     await openDpad(tester, (context) => showSubSelection(context), overrides: _overrides(const SubtitleTiming()));
+    final picker = find.byType(PlayerSidePanel);
     final walk = await walkDpad(tester);
-    walk.expectStartsInside(find.byType(SimpleDialog));
-    walk.expectAllReachable(within: find.byType(SimpleDialog));
+    walk.expectStartsInside(picker);
+    walk.expectAllReachable(within: picker);
 
     // Right from a track is its own menu, and left goes back to it.
     var checked = 0;
-    for (final row in find.byType(TrackOptionRow).evaluate().toList()) {
-      final widget = row.widget as TrackOptionRow;
+    for (final row in find.byType(LookChoiceRow).evaluate().toList()) {
+      final widget = row.widget as LookChoiceRow;
       if (widget.menu == null) continue;
       final rowFinder = find.byWidget(widget);
-      final button = find.descendant(of: rowFinder, matching: find.byType(FocusButton));
-      final menu = find.descendant(of: rowFinder, matching: find.byType(PopupMenuButton<String>));
+      final button = find.descendant(of: rowFinder, matching: find.byType(FocusButton)).first;
+      final menu = find.descendant(of: rowFinder, matching: find.byType(LookMenuButton));
       await expectPress(tester, from: button, key: LogicalKeyboardKey.arrowRight, to: menu);
       await expectPress(tester, from: menu, key: LogicalKeyboardKey.arrowLeft, to: button);
       checked++;
@@ -140,62 +208,113 @@ void main() {
     expect(checked, 3, reason: 'every track here has something to do with it');
   });
 
+  testWidgets('the subtitle picker: tags, and the two actions under the tracks', (tester) async {
+    await openDpad(tester, (context) => showSubSelection(context), overrides: _overrides(const SubtitleTiming()));
+    expect(find.widgetWithText(LookChoiceRow, 'Off'), findsOneWidget);
+    // Two of the files sit next to the video.
+    expect(find.text('EXTERNAL'), findsNWidgets(2));
+    expect(find.textContaining('Inside the video file'), findsOneWidget);
+    expect(find.text('Find subtitles'), findsOneWidget);
+    expect(find.text('Subtitle timing'), findsOneWidget);
+    expect(find.text('In time with the file'), findsOneWidget, reason: 'the timing says its value');
+    // The header keeps refresh and the subtitle look.
+    expect(find.byTooltip('Refresh subtitles'), findsOneWidget);
+  });
+
   testWidgets('holding OK on a track opens its menu, as a second way to it', (tester) async {
     await openDpad(tester, (context) => showSubSelection(context), overrides: _overrides(const SubtitleTiming()));
-    final row = find.byWidgetPredicate((widget) => widget is TrackOptionRow && widget.menu != null).first;
+    final row = find.byWidgetPredicate((widget) => widget is LookChoiceRow && widget.menu != null).first;
     focusNodeIn(find.descendant(of: row, matching: find.byType(FocusButton)).first).requestFocus();
     await tester.pump();
-    expect(find.byType(PopupMenuItem<String>), findsNothing);
+    expect(find.byType(LookSheet), findsNothing);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
     await tester.pump(const Duration(milliseconds: 600));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.byType(PopupMenuItem<String>), findsWidgets);
+    // The track's own menu - the shared list of what can be done with it - in
+    // a sheet on a remote.
+    expect(find.byType(LookSheet), findsOneWidget);
+    expect(find.descendant(of: find.byType(LookSheet), matching: find.byType(FocusButton)), findsWidgets);
   });
 
   testWidgets('the options sheet: every row by remote', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    await _openOptions(tester);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(VideoOptions));
+  });
+
+  testWidgets('the options sheet: a grid of values, every row kept', (tester) async {
+    await _openOptions(tester);
+    // The grid: icon and value, no titles.
+    expect(find.byType(PlayerQuickTile), findsNWidgets(4), reason: 'subtitles, audio, speed, scale - no quality here');
+    expect(find.text('1×'), findsOneWidget);
+    expect(find.text('Contain'), findsOneWidget);
+    for (final kept in [
+      'Reduce banding',
+      'Show details',
+      'Info',
+      'Add as favorite',
+      'Add to playlist',
+      'Add to collection',
+      'Playback information',
+      'Screen brightness',
+      // The picture's own switches: nothing the menu had may go.
+      'Enable ambient blur',
+      'Fill',
+    ]) {
+      expect(find.text(kept), findsOneWidget, reason: kept);
+    }
+    // A button of their own.
+    expect(find.textContaining('SyncPlay'), findsNothing);
+    expect(find.textContaining('Cast'), findsNothing);
+    expect(find.text('Playback rate'), findsNothing, reason: 'the speed is a tile now');
+    // Only when the bar has shed it.
+    expect(find.text('Volume'), findsNothing);
+  });
+
+  testWidgets('the options sheet: the volume row when the bar has none', (tester) async {
+    final overrides = await _withPreferences();
     await openDpad(
       tester,
       (context) => showDialog(
         context: context,
-        builder: (context) => Dialog(child: VideoOptions(controller: ScrollController(), minimizePlayer: () {})),
+        builder: (context) => Dialog(
+          child: SizedBox(width: 452, child: VideoOptions(minimizePlayer: () {}, showVolume: true)),
+        ),
       ),
-      overrides: [
-        ..._overrides(const SubtitleTiming()),
-        // The walk slides the brightness, which is stored.
-        sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
-      ],
+      overrides: overrides,
     );
+    expect(find.text('Volume'), findsOneWidget);
+  });
+
+  testWidgets('the menu opened from the player: starts on the grid, every stop by remote', (tester) async {
+    final overrides = await _withPreferences();
+    await openDpad(tester, (context) => showVideoPlayerOptions(context, () {}), overrides: overrides);
+    final panel = find.byType(PlayerSidePanel);
+    expect(panel, findsOneWidget, reason: 'a television opens it from the side');
+    expect(find.text('Film'), findsWidgets, reason: 'the header names what plays');
     final walk = await walkDpad(tester);
-    walk.expectAllReachable(within: find.byType(VideoOptions));
-    expect(find.byType(OptionRow), findsWidgets);
+    walk.expectStartsInside(find.byType(PlayerQuickTile).first);
+    walk.expectAllReachable(within: panel);
+  });
+
+  testWidgets('a tile opens its picker in place of the menu', (tester) async {
+    final overrides = await _withPreferences();
+    await openDpad(tester, (context) => showVideoPlayerOptions(context, () {}), overrides: overrides);
+    await tester.tap(find.text('Contain'));
+    await tester.pumpAndSettle();
+    expect(find.byType(VideoOptions), findsNothing);
+    expect(find.text('The whole picture, bars where it does not fill'), findsOneWidget);
   });
 
   testWidgets('the options sheet in HDR: the brightness row too, and it takes', (tester) async {
-    SharedPreferences.setMockInitialValues({});
     WindowsHdr.active.value = true;
     addTearDown(() {
       WindowsHdr.active.value = false;
       WindowsHdr.paperWhiteNits.value = HdrBrightness.asMastered.paperWhiteNits;
     });
     late WidgetRef widgetRef;
-    await openDpad(
-      tester,
-      (context) => showDialog(
-        context: context,
-        builder: (context) => Dialog(
-          child: Consumer(builder: (context, ref, _) {
-            widgetRef = ref;
-            return VideoOptions(controller: ScrollController(), minimizePlayer: () {});
-          }),
-        ),
-      ),
-      overrides: [
-        ..._overrides(const SubtitleTiming()),
-        sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
-      ],
-    );
+    await _openOptions(tester, onRef: (ref) => widgetRef = ref);
     expect(find.text('HDR brightness'), findsOneWidget);
     expect(find.text('As mastered'), findsOneWidget, reason: 'the default');
     final walk = await walkDpad(tester);
@@ -208,53 +327,102 @@ void main() {
   });
 
   testWidgets('the options sheet in SDR has no HDR row', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    await openDpad(
-      tester,
-      (context) => showDialog(
-        context: context,
-        builder: (context) => Dialog(child: VideoOptions(controller: ScrollController(), minimizePlayer: () {})),
-      ),
-      overrides: [
-        ..._overrides(const SubtitleTiming()),
-        sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
-      ],
-    );
+    await _openOptions(tester);
     expect(find.text('HDR brightness'), findsNothing);
   });
 
-  testWidgets('the options sheet: the debanding switch by remote, and OK flips it', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+  testWidgets('the options sheet: the debanding switch by remote, OK flips it, ? explains it', (tester) async {
     late WidgetRef widgetRef;
-    await openDpad(
-      tester,
-      (context) => showDialog(
-        context: context,
-        builder: (context) => Dialog(
-          child: Consumer(builder: (context, ref, _) {
-            widgetRef = ref;
-            return VideoOptions(controller: ScrollController(), minimizePlayer: () {});
-          }),
-        ),
-      ),
-      overrides: [
-        ..._overrides(const SubtitleTiming()),
-        sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
-      ],
-    );
-    final row = find.widgetWithText(OptionRow, 'Reduce banding');
-    expect(row, findsOneWidget);
+    await _openOptions(tester, onRef: (ref) => widgetRef = ref);
+    final row = find.ancestor(of: find.text('Reduce banding'), matching: find.byType(FocusButton)).first;
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(VideoOptions));
 
     expect(widgetRef.read(videoPlayerSettingsProvider).debanding, isFalse, reason: 'off by default');
-    final button = find.descendant(of: row, matching: find.byType(FocusButton)).first;
-    await tester.ensureVisible(button);
-    focusNodeIn(button).requestFocus();
+    await tester.ensureVisible(row);
+    focusNodeIn(row).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(widgetRef.read(videoPlayerSettingsProvider).debanding, isTrue);
+
+    expect(find.textContaining('Smooths the stepped bands'), findsNothing);
+    await expectPress(tester, from: row, key: LogicalKeyboardKey.arrowRight, to: find.byTooltip('What debanding does'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Smooths the stepped bands'), findsOneWidget);
+  });
+
+  testWidgets('the speed picker: the steps, the slider, and a step takes', (tester) async {
+    late WidgetRef widgetRef;
+    await openDpad(tester, (context) {
+      widgetRef = context as WidgetRef;
+      showSpeedPicker(context);
+    }, overrides: _overrides(const SubtitleTiming()));
+    final panel = find.byType(PlayerSidePanel);
+    for (final step in ['0.5×', '0.75×', '1×', '1.25×', '1.5×', '2×']) {
+      expect(find.widgetWithText(LookChoiceRow, step), findsOneWidget, reason: step);
+    }
+    expect(find.byType(FladderSlider), findsOneWidget, reason: 'odd rates are still a drag away');
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(panel);
+    walk.expectAllReachable(within: panel);
+    await tester.tap(find.widgetWithText(LookChoiceRow, '1.5×'));
+    await tester.pumpAndSettle();
+    expect(widgetRef.read(playbackRateProvider), 1.5);
+    expect(panel, findsNothing, reason: 'a step closes the picker');
+  });
+
+  testWidgets('the scale picker: the seven fits by name with a line each', (tester) async {
+    final overrides = await _withPreferences();
+    late WidgetRef widgetRef;
+    await openDpad(tester, (context) {
+      widgetRef = context as WidgetRef;
+      showScalePicker(context);
+    }, overrides: overrides);
+    final panel = find.byType(PlayerSidePanel);
+    expect(find.byType(LookChoiceRow), findsNWidgets(7));
+    expect(find.text('Fills the screen, crops the edges'), findsOneWidget);
+    expect(find.text('Its own size, smaller only when it does not fit'), findsOneWidget);
+    expect(find.text('ScaleDown'), findsNothing, reason: 'never the raw name');
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(panel);
+    walk.expectAllReachable(within: panel);
+    await tester.tap(find.text('Fills the screen, crops the edges'));
+    await tester.pumpAndSettle();
+    expect(widgetRef.read(videoPlayerSettingsProvider).videoFit, BoxFit.cover);
+  });
+
+  testWidgets('the quality picker: Auto and the bitrates in words, by remote', (tester) async {
+    final playing = (_playing as DirectPlaybackModel).copyWith(
+      bitRateOptions: {Bitrate.original: false, Bitrate.auto: true, Bitrate.b8Mbps: false, Bitrate.b720Kbps: false},
+    );
+    await openDpad(
+      tester,
+      (context) => openQualityOptions(context),
+      overrides: _overrides(const SubtitleTiming(), playing: playing),
+    );
+    final panel = find.byType(PlayerSidePanel);
+    expect(find.widgetWithText(LookChoiceRow, '8 Mbps'), findsOneWidget);
+    expect(find.widgetWithText(LookChoiceRow, '720 kbps'), findsOneWidget);
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(panel);
+    walk.expectAllReachable(within: panel);
+  });
+
+  testWidgets('the audio picker: every track by remote, codec and channels under the language', (tester) async {
+    await openDpad(
+      tester,
+      (context) => showAudioSelection(context),
+      overrides: _overrides(const SubtitleTiming(), playing: _playingWithAudio),
+    );
+    final panel = find.byType(PlayerSidePanel);
+    expect(find.text('Dolby Digital+ · 5.1'), findsOneWidget);
+    expect(find.text('DEFAULT'), findsOneWidget);
+    expect(find.text('English'), findsNWidgets(3), reason: 'the language only - in the header and both rows');
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(panel);
+    walk.expectAllReachable(within: panel);
   });
 
   test('debanding is stored, and settings from before it read as off', () {
@@ -279,11 +447,13 @@ void main() {
     await pumpDpad(
       tester,
       child: _overPlayer,
-      overrides: _overrides(SubtitleTiming(
-        open: true,
-        pinned: true,
-        match: SubtitleLineMatch(heardAt: const Duration(seconds: 25), wasPlaying: true, cues: _cues),
-      )),
+      overrides: _overrides(
+        SubtitleTiming(
+          open: true,
+          pinned: true,
+          match: SubtitleLineMatch(heardAt: const Duration(seconds: 25), wasPlaying: true, cues: _cues),
+        ),
+      ),
     );
     final walk = await walkDpad(tester);
     walk.expectStartsInside(find.byType(SubtitleTimingBar));
@@ -295,16 +465,23 @@ void main() {
     await pumpDpad(
       tester,
       child: _overPlayer,
-      overrides: _overrides(SubtitleTiming(
-        open: true,
-        pinned: true,
-        match:
-            SubtitleLineMatch(heardAt: const Duration(seconds: 25), wasPlaying: true, cues: _cues).withPicked(picked),
-      )),
+      overrides: _overrides(
+        SubtitleTiming(
+          open: true,
+          pinned: true,
+          match: SubtitleLineMatch(
+            heardAt: const Duration(seconds: 25),
+            wasPlaying: true,
+            cues: _cues,
+          ).withPicked(picked),
+        ),
+      ),
     );
     final now = find.widgetWithText(FilledButton, 'Now');
     expect(
-        FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<FilledButton>(), tester.widget(now));
+      FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<FilledButton>(),
+      tester.widget(now),
+    );
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(SubtitleTimingBar));
     // Back steps out of tapping, to the list of lines.

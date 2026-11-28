@@ -2,7 +2,9 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:flutter/foundation.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path/path.dart' as p;
@@ -137,15 +139,17 @@ class _FilePickerBarState extends ConsumerState<FilePickerBar> {
                           )
                         ],
                       ),
-                    TextButton(
-                      onPressed: () => setState(() => inputField = true),
+                    LookButton(
+                      role: LookRole.plain,
+                      onTap: () => setState(() => inputField = true),
                       child: Text(
                         "enter a url",
                         style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: contentColor),
                       ),
                     ),
-                    FilledButton(
-                      onPressed: dragStart
+                    LookButton(
+                      role: LookRole.primary,
+                      onTap: dragStart
                           ? null
                           : () async {
                               final extensions = widget.extensions.toList();

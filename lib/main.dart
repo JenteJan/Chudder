@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:auto_route/auto_route.dart' show DeepLink;
 
+import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/providers/navigation_history_provider.dart';
 import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 import 'package:chudder/bootstrap/app_bootstrap.dart';
@@ -151,28 +152,31 @@ class _FladderApp extends ConsumerWidget {
                     // which the root's own pop would go straight past.
                     onBack: autoRouter.maybePopTop,
                     onForward: () => ref.read(navigationHistoryProvider).goForward(autoRouter),
-                    child: Stack(
-                      children: [
-                        // The side bar over the pages that are not Home -
-                        // always the same wrapper, whether or not the bar
-                        // is up, so the navigator inside it is never rebuilt.
-                        PersistentNavigationChrome(
-                          router: autoRouter,
-                          child: child ?? Container(),
-                        ),
-                        // An Overlay of its own: this sits above the
-                        // navigator, whose Overlay is the only one the app
-                        // has, and the mini bar's volume control unrolls
-                        // its slider into an OverlayPortal. Over a details
-                        // page, hovering the volume button found no Overlay
-                        // and the bar failed to build.
-                        Overlay(
-                          initialEntries: [
-                            OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter)),
-                          ],
-                        ),
-                        WindowChromeOverlay(router: autoRouter),
-                      ],
+                    // Every bottom sheet closes on a pull down past its top.
+                    child: SheetOverscrollDismiss(
+                      child: Stack(
+                        children: [
+                          // The side bar over the pages that are not Home -
+                          // always the same wrapper, whether or not the bar
+                          // is up, so the navigator inside it is never rebuilt.
+                          PersistentNavigationChrome(
+                            router: autoRouter,
+                            child: child ?? Container(),
+                          ),
+                          // An Overlay of its own: this sits above the
+                          // navigator, whose Overlay is the only one the app
+                          // has, and the mini bar's volume control unrolls
+                          // its slider into an OverlayPortal. Over a details
+                          // page, hovering the volume button found no Overlay
+                          // and the bar failed to build.
+                          Overlay(
+                            initialEntries: [
+                              OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter)),
+                            ],
+                          ),
+                          WindowChromeOverlay(router: autoRouter),
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -22,17 +22,17 @@ import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/screens/shared/media/track_list.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
 import 'package:chudder/screens/shared/nested_sliver_appbar.dart';
-import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/screens/dashboard/dashboard_rows.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/sliver_list_padding.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
 import 'package:chudder/widgets/shared/button_group.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pinch_poster_zoom.dart';
 import 'package:chudder/widgets/shared/poster_size_slider.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
@@ -121,6 +121,7 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
     final isOffline = ref.watch(offlineStateProvider);
 
     return NestedScaffold(
+      topScrim: true,
       background: ValueListenableBuilder<ItemBaseModel?>(
         valueListenable: selectedPoster,
         builder: (_, value, _) {
@@ -167,32 +168,28 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
                           children: musicItems
                               .map(
                                 (item) => Expanded(
-                                  child: FocusButton(
-                                    onTap: isOffline ? null : () => item.onTap(),
-                                    onFocusChanged: (focused) {
-                                      if (focused) {
-                                        context.ensureVisible();
-                                      }
-                                    },
-                                    child: Opacity(
-                                      opacity: isOffline ? 0.5 : 1.0,
-                                      child: AspectRatio(
-                                        aspectRatio: 1.0,
-                                        child: Container(
-                                          decoration: BoxDecoration(
-                                            borderRadius: FladderTheme.defaultPosterDecoration.borderRadius,
-                                            color: Theme.of(context).colorScheme.surface,
-                                          ),
-                                          child: Column(
-                                            spacing: 4,
-                                            crossAxisAlignment: CrossAxisAlignment.center,
-                                            mainAxisAlignment: MainAxisAlignment.center,
-                                            children: [
-                                              item.icon,
-                                              Text(item.label),
-                                            ],
-                                          ),
-                                        ),
+                                  // A tile in the look, dimmed with nothing
+                                  // to open while offline.
+                                  child: AspectRatio(
+                                    aspectRatio: 1.0,
+                                    child: LookButton(
+                                      role: LookRole.tile,
+                                      onTap: isOffline ? null : () => item.onTap(),
+                                      height: null,
+                                      padding: EdgeInsets.zero,
+                                      onFocusChanged: (focused) {
+                                        if (focused) {
+                                          context.ensureVisible();
+                                        }
+                                      },
+                                      child: Column(
+                                        spacing: 4,
+                                        crossAxisAlignment: CrossAxisAlignment.center,
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          item.icon,
+                                          Text(item.label),
+                                        ],
                                       ),
                                     ),
                                   ),

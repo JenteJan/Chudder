@@ -169,13 +169,16 @@ ScrollPosition? _verticalScrollableAt(BuildContext rail, Offset globalPosition) 
 abstract final class SideNavigationRail {
   static const double expandedWidth = 200.0;
 
+  /// Folded to its icons: room for a 48 circle round each, and a margin.
+  static const double collapsedWidth = 72.0;
+
   /// How wide the bar is, for the page beside it to keep clear of.
   static double widthFor(BuildContext context, {required bool expanded}) {
     final textDirection = Directionality.of(context);
     final padding = MediaQuery.paddingOf(context);
     final startInset = EdgeInsetsDirectional.fromSTEB(padding.left, 0, padding.right, 0).resolve(textDirection).left;
     // -0.1 offset to fix single visible pixel line
-    return (expanded ? expandedWidth : 90.0 + startInset) - 0.1;
+    return (expanded ? expandedWidth : collapsedWidth + startInset) - 0.1;
   }
 }
 
@@ -245,7 +248,7 @@ class SideNavigationRailOverlay extends ConsumerWidget {
           top: isDesktop ? directionalPadding.top : null,
         )
         .resolve(textDirection);
-    final collapsedWidth = 90.0 + startInset;
+    final collapsedWidth = SideNavigationRail.collapsedWidth + startInset;
 
     final fullScreenChildRoute = fullScreenRoutes.contains(context.router.current.name);
 

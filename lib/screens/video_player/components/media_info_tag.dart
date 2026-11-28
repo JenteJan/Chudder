@@ -16,6 +16,17 @@ class MediaInfoTag extends StatelessWidget {
 
   final MediaStreamsModel streams;
 
+  /// "HDR10 4K", what of it is known, or null when neither is: a channel's
+  /// stream knows neither, and the tag read "null null".
+  static String? textOf(MediaStreamsModel? streams) {
+    if (streams == null) return null;
+    final text = [streams.displayProfile?.value, streams.resolution?.value]
+        .nonNulls
+        .where((part) => part.isNotEmpty)
+        .join(' ');
+    return text.isEmpty ? null : text;
+  }
+
   static const rainbow = [
     Color(0xFFFF3B30),
     Color(0xFFFF9500),
@@ -34,7 +45,7 @@ class MediaInfoTag extends StatelessWidget {
       valueListenable: WindowsHdr.active,
       builder: (context, active, _) {
         if (!active || profile == null || profile == DisplayProfile.sdr) {
-          return Text(streams.mediaInfoTag ?? '');
+          return Text(textOf(streams) ?? '');
         }
         final style = DefaultTextStyle.of(context).style.copyWith(fontWeight: FontWeight.w700);
         return Row(
@@ -46,7 +57,7 @@ class MediaInfoTag extends StatelessWidget {
               shaderCallback: (bounds) => const LinearGradient(colors: rainbow).createShader(bounds),
               child: Text(profile.value, style: style),
             ),
-            Text(' ${resolution?.value}'),
+            if (resolution?.value case final value? when value.isNotEmpty) Text(' $value'),
           ],
         );
       },

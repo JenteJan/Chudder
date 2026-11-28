@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/position_provider.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 bool hasMultipleItemsOf(List<ItemAction> items) => items.length > 1;
@@ -41,103 +44,74 @@ class EnumBox<T> extends StatelessWidget {
     final textStyle = Theme.of(context).textTheme.titleMedium;
     const padding = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
     final itemList = itemBuilder(context);
-    final useBottomSheet = AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer;
+    final look = ButtonLookData.of(context);
+    final hasMultipleItems = hasMultipleItemsOf(itemList);
 
-    final foreGroundColor = subtle
-        ? Theme.of(context).colorScheme.onSurface.withValues(alpha: hasMultipleItemsOf(itemList) ? 0.8 : 0.45)
-        : Theme.of(context).colorScheme.onPrimaryContainer;
+    // A secondary control in the look, the same for the pickers on a details
+    // page as for a setting's value; one with nothing else to pick has no tap,
+    // and the look's button dims it rather than show a picker that does
+    // nothing.
 
-    final hasMultipleItems = itemList.length > 1;
-
-    final labelWidget = Padding(
-      padding: padding,
-      child: Material(
-        textStyle: textStyle?.copyWith(fontWeight: subtle ? FontWeight.w500 : FontWeight.bold, color: foreGroundColor),
-        color: Colors.transparent,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Flexible(
-              child: currentWidget != null
-                  ? DefaultTextStyle.merge(
-                      style: textStyle?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: foreGroundColor,
-                      ),
-                      child: currentWidget!,
-                    )
-                  : Text(current ?? "", textAlign: TextAlign.start),
-            ),
-            const SizedBox(width: 6),
-            if (itemList.length > 1)
-              Icon(
-                Icons.keyboard_arrow_down,
-                size: subtle ? 18 : null,
-                color: foreGroundColor,
-              )
-          ],
-        ),
-      ),
+    // The label takes its colour from the button, so it follows the look's
+    // focus too: dark on spotlight's lit fill, as everything there is.
+    final labelWidget = Builder(
+      builder: (context) {
+        final color = DefaultTextStyle.of(context).style.color;
+        final style = textStyle?.copyWith(fontWeight: subtle ? FontWeight.w500 : FontWeight.bold, color: color);
+        return DefaultTextStyle.merge(
+          style: style,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              Flexible(
+                child: currentWidget != null
+                    ? DefaultTextStyle.merge(
+                        // The same weight as a plain label: the details
+                        // pickers' values were bold beside the w500 of every
+                        // other control in their row.
+                        style: style,
+                        child: currentWidget!,
+                      )
+                    : Text(current ?? "", textAlign: TextAlign.start, style: style),
+              ),
+              const SizedBox(width: 6),
+              if (hasMultipleItems)
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: subtle ? lookActionIconSize : null,
+                  color: color,
+                )
+            ],
+          ),
+        );
+      },
     );
     final position = PositionProvider.of(context);
+    final outer = look.radiusFor(LookRole.secondary).topLeft;
+    const inner = Radius.circular(4);
     final borderRadius = BorderRadius.horizontal(
-      left: position == null || position.isFirst ? const Radius.circular(16) : const Radius.circular(4),
-      right: position == null || position.isLast ? const Radius.circular(16) : const Radius.circular(4),
+      left: position == null || position.isFirst ? outer : inner,
+      right: position == null || position.isLast ? outer : inner,
     );
-    return Container(
-      decoration: BoxDecoration(
-        color: subtle
-            ? Colors.transparent
-            : Theme.of(context).colorScheme.primaryContainer.withAlpha(hasMultipleItems ? 255 : 100),
-        borderRadius: borderRadius,
-        border: BoxBorder.all(
-          color: subtle
-              ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.18)
-              : Theme.of(context).colorScheme.primaryContainer,
-          strokeAlign: BorderSide.strokeAlignInside,
-          width: 1,
-        ),
-      ),
-      clipBehavior: Clip.hardEdge,
-      child: useBottomSheet
-          ? FocusButton(
-              child: labelWidget,
-              darkOverlay: false,
-              autoFocus: autoFocus,
-              borderRadius: borderRadius,
-              onFocusChanged: onFocusChanged ??
-                  (value) {
-                    if (value) {
-                      context.ensureVisible(alignment: focusAlignment);
-                    }
-                  },
-              onTap: hasMultipleItems
-                  ? () => showBottomSheetPill(
-                        context: context,
-                        content: (context, scrollController) => ListView(
-                          shrinkWrap: true,
-                          controller: scrollController,
-                          children: [
-                            const SizedBox(height: 6),
-                            ...itemList.map(
-                              (e) => e.toListItem(context),
-                            ),
-                          ],
-                        ),
-                      )
-                  : null,
-            )
-          : PopupMenuButton(
-              tooltip: '',
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              enabled: hasMultipleItems,
-              itemBuilder: (context) => itemList.map((e) => e.toPopupMenuItem()).toList(),
-              padding: padding,
-              child: labelWidget,
-              requestFocus: true,
-            ),
+    // One button for every input: a remote's sheet or a mouse's menu, with
+    // the same hover wash and the look's focus mark. The mouse's used to be a
+    // bare popup button with a square wash and no ring for the keyboard.
+    return LookButton(
+      role: LookRole.secondary,
+      autofocus: autoFocus,
+      radius: borderRadius,
+      height: null,
+      padding: padding,
+      onFocusChanged: onFocusChanged ??
+          (value) {
+            if (value) {
+              context.ensureVisible(alignment: focusAlignment);
+            }
+          },
+      onTap: !hasMultipleItems ? null : () => showItemActions(context, itemList),
+      child: labelWidget,
     );
   }
 }
@@ -179,4 +153,39 @@ class EnumSelection<T> extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Offers [items] from the control at [context]: a menu just below it with a
+/// mouse, the app's bottom sheet of rows otherwise (a finger, a remote). The
+/// one way a picker, a ⋯ button or a links button opens its choices.
+///
+/// [title] heads the sheet (a menu needs none: it opens on what it is for).
+Future<void> showItemActions(
+  BuildContext context,
+  List<ItemAction> items, {
+  bool useIcons = false,
+  String? title,
+}) async {
+  if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer) {
+    await showBottomSheetPill(
+      context: context,
+      title: title,
+      content: (context, scrollController) => ListView(
+        shrinkWrap: true,
+        controller: scrollController,
+        children: items.listTileItems(context, useIcons: useIcons),
+      ),
+    );
+    return;
+  }
+  final box = context.findRenderObject() as RenderBox?;
+  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+  if (box == null || overlay == null) return;
+  final topLeft = box.localToGlobal(Offset(0, box.size.height + 4), ancestor: overlay);
+  final bottomRight = box.localToGlobal(box.size.bottomRight(const Offset(0, 4)), ancestor: overlay);
+  await showLookMenu(
+    context: context,
+    position: RelativeRect.fromRect(Rect.fromPoints(topLeft, bottomRight), Offset.zero & overlay.size),
+    items: items.popupMenuItems(useIcons: useIcons),
+  );
 }

@@ -416,6 +416,13 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
     final seasonEpisodes =
         activeSeason == null ? allEpisodes : allEpisodes.where((e) => e.season == activeSeason).toList();
 
+    // A season picked - opened from a season, or chosen in the row - with no
+    // episode in hand: the header names the season and counts its episodes,
+    // so a season's page says which season it is.
+    final pickedSeason = !focused && seasonChosen && selectedSeason != null
+        ? details?.seasons?.firstWhereOrNull((season) => season.season == selectedSeason)
+        : null;
+
     // What the top-right menu and the download button act on: the episode when
     // you are looking at one, the show otherwise.
     final actionItem = selectedEpisode ?? details;
@@ -457,7 +464,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
               ? Padding(padding: padding, child: const OfflineEmptyState())
               : _ShowSkeleton(padding: padding))
           : Padding(
-              padding: const EdgeInsets.only(bottom: 64),
+              padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -465,7 +472,10 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                   OverviewHeader(
                     name: details.name,
                     image: details.images,
-                    poster: DetailPoster.fitsBeside(context) ? DetailPoster(item: details) : null,
+                    // The season's own poster on a season, when it has one.
+                    poster: DetailPoster.fitsBeside(context)
+                        ? DetailPoster(item: details, image: pickedSeason?.images?.primary)
+                        : null,
                     // The episode once we know which one, and the show itself
                     // until then — opened from a show's own poster there is no
                     // episode in hand and the list takes a moment, and a play
@@ -564,7 +574,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                     padding: padding,
                     // Naming the episode is what tells you the page has moved;
                     // the show's own title stays put above it.
-                    subTitle: selectedEpisode?.detailedName(detailsContext.localized),
+                    subTitle: selectedEpisode?.detailedName(detailsContext.localized) ?? pickedSeason?.name,
                     onTitleClicked: focused ? () => _selectEpisode(null) : null,
                     originalTitle: details.originalTitle.isEmpty ? null : details.originalTitle,
                     productionYear: focused
@@ -573,7 +583,17 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                             : null)
                         : details.overview.yearAired?.toString(),
                     runTime: focused ? selectedEpisode.overview.runTime : details.overview.runTime,
-                    infoLabels: focused ? const [] : _showFacts(context, details, allEpisodes),
+                    // A show's own running time is an episode's length, so it
+                    // only says when something ends once an episode is chosen.
+                    progress: focused ? selectedEpisode.userData.progress : null,
+                    infoLabels: focused
+                        ? const []
+                        : pickedSeason != null
+                            ? [
+                                if (seasonEpisodes.isNotEmpty)
+                                  context.localized.detailsEpisodeCount(seasonEpisodes.length),
+                              ]
+                            : _showFacts(context, details, allEpisodes),
                     studios: details.overview.studios,
                     onStudioClicked: (studio) => studio.navigateTo(context),
                     ratings: focused
@@ -793,10 +813,10 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                                 "${detailsContext.localized.discover} ${detailsContext.localized.related.toLowerCase()}",
                             contentPadding: padding,
                           )
-                      ].addPadding(const EdgeInsets.symmetric(vertical: 16)),
+                      ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
                     ),
                   ),
-                ].addPadding(const EdgeInsets.symmetric(vertical: 16)),
+                ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
               ),
             ),
     );
@@ -823,7 +843,7 @@ class _ShowSkeleton extends ConsumerWidget {
     final headerOffset = detailArtworkHeight(context) * (isPhone ? 0.74 : 1.0);
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 64),
+      padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -854,7 +874,7 @@ class _ShowSkeleton extends ConsumerWidget {
             aspectRatio: seasonMetrics.ratio,
             height: seasonMetrics.height,
           ),
-        ].addPadding(const EdgeInsets.symmetric(vertical: 16)),
+        ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
       ),
     );
   }

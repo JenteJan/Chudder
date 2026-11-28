@@ -34,7 +34,9 @@ import 'package:chudder/util/box_fit_extension.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/wrappers/pip_manager.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 @RoutePage()
 class PlayerSettingsPage extends ConsumerStatefulWidget {
@@ -126,10 +128,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 label: Text(context.localized.videoScalingFillScreenTitle),
                 subLabel: Text(context.localized.videoScalingFillScreenDesc),
                 onTap: () => provider.setFillScreen(!videoSettings.fillScreen),
-                trailing: Switch(
-                  value: videoSettings.fillScreen,
-                  onChanged: (value) => provider.setFillScreen(value),
-                ),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.fillScreen),
               ),
               AnimatedFadeSize(
                 child: videoSettings.fillScreen
@@ -148,20 +147,14 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             "Audio and casting always use the bar.",
           ),
           onTap: () => provider.setMinimizedVideoAsWindow(!videoSettings.minimizedVideoAsWindow),
-          trailing: Switch(
-            value: videoSettings.minimizedVideoAsWindow,
-            onChanged: (value) => provider.setMinimizedVideoAsWindow(value),
-          ),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.minimizedVideoAsWindow),
         ),
         if (pipPlatformSupported)
           SettingsListTile(
             label: Text(context.localized.pictureInPictureAutoTitle),
             subLabel: Text(context.localized.pictureInPictureSubtitle),
             onTap: () => provider.setEnablePictureInPicture(!videoSettings.enablePictureInPicture),
-            trailing: Switch(
-              value: videoSettings.enablePictureInPicture,
-              onChanged: (value) => provider.setEnablePictureInPicture(value),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enablePictureInPicture),
           ),
         if (pipPlatformSupported)
           SettingsListTile(
@@ -171,10 +164,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               "stopped. On, the sound carries on with the media controls. Music always carries on.",
             ),
             onTap: () => provider.setPlayVideoInBackground(!videoSettings.playVideoInBackground),
-            trailing: Switch(
-              value: videoSettings.playVideoInBackground,
-              onChanged: (value) => provider.setPlayVideoInBackground(value),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.playVideoInBackground),
           ),
         SettingsListTileEnum(
           label: Text(context.localized.videoScaling),
@@ -268,23 +258,29 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               },
             ),
           ),
-        SettingsListTile(
-          label: Text(context.localized.skipForwardLength),
-          trailing: IntInputField(
-            suffix: context.localized.seconds(10),
-            controller: TextEditingController(text: userSettings!.skipForwardDuration.inSeconds.toString()),
-            onSubmitted: (value) {
-              if (value != null) {
-                ref.read(userProvider.notifier).setForwardSpeed(value);
-              }
-            },
+        // Both lengths are the account's: with no user settings yet (the
+        // server did not answer) there is nothing to show or set.
+        if (userSettings != null)
+          SettingsListTile(
+            label: Text(context.localized.skipForwardLength),
+            trailing: IntInputField(
+              suffix: context.localized.seconds(10),
+              controller: TextEditingController(text: userSettings.skipForwardDuration.inSeconds.toString()),
+              onSubmitted: (value) {
+                if (value != null) {
+                  ref.read(userProvider.notifier).setForwardSpeed(value);
+                }
+              },
+            ),
           ),
-        ),
         if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.touch)
+          // Set as the rows around it are, not a heading of its own size.
           ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
             title: Text(
               context.localized.keyboardShortCuts,
-              style: Theme.of(context).textTheme.titleLarge,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             children: VideoHotKeys.values
                 .map(
@@ -324,38 +320,26 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             label: Text(context.localized.enableDoubleTapSeekTitle),
             subLabel: Text(context.localized.enableDoubleTapSeekDesc),
             onTap: () => provider.setEnableDoubleTapSeek(!videoSettings.enableDoubleTapSeek),
-            trailing: Switch(
-              value: videoSettings.enableDoubleTapSeek,
-              onChanged: (value) => provider.setEnableDoubleTapSeek(value),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableDoubleTapSeek),
           ),
           SettingsListTile(
             label: Text(context.localized.enableEdgeGesturesTitle),
             subLabel: Text(context.localized.enableEdgeGesturesDesc),
             onTap: () => provider.setEnableEdgeGestures(!videoSettings.enableEdgeGestures),
-            trailing: Switch(
-              value: videoSettings.enableEdgeGestures,
-              onChanged: (value) => provider.setEnableEdgeGestures(value),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableEdgeGestures),
           ),
           SettingsListTile(
             label: Text(context.localized.reverseEdgeGesturesTitle),
             subLabel: Text(context.localized.reverseEdgeGesturesDesc),
             onTap: () => provider.setReverseEdgeGestures(!videoSettings.reverseEdgeGestures),
-            trailing: Switch(
-              value: videoSettings.reverseEdgeGestures,
-              onChanged: (value) => provider.setReverseEdgeGestures(value),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.reverseEdgeGestures),
           ),
         ],
         SettingsListTile(
           label: Text(context.localized.enableSpeedBoostTitle),
           subLabel: Text(context.localized.enableSpeedBoostDesc),
           onTap: () => provider.setEnableSpeedBoost(!videoSettings.enableSpeedBoost),
-          trailing: Switch(
-            value: videoSettings.enableSpeedBoost,
-            onChanged: (value) => provider.setEnableSpeedBoost(value),
-          ),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableSpeedBoost),
         ),
         if (videoSettings.enableSpeedBoost)
           Padding(
@@ -365,7 +349,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               children: [
                 Text(
                   context.localized.speedBoostRateTitle,
-                  style: Theme.of(context).textTheme.titleLarge,
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
                 if (context.localized.speedBoostRateDesc.isNotEmpty)
                   Padding(
@@ -415,32 +399,23 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           onTap: () => ref
               .read(languagePreferencesProvider.notifier)
               .setAskToRemember(!ref.read(languagePreferencesProvider).askToRemember),
-          trailing: Switch(
-            value: ref.watch(languagePreferencesProvider.select((value) => value.askToRemember)),
-            onChanged: ref.read(languagePreferencesProvider.notifier).setAskToRemember,
-          ),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(languagePreferencesProvider.select((value) => value.askToRemember))),
         ),
         SettingsListTile(
           label: Text(context.localized.rememberAudioSelections),
           subLabel: Text(context.localized.rememberAudioSelectionsDesc),
           onTap: () => ref.read(userProvider.notifier).setRememberAudioSelections(),
-          trailing: Switch(
-            value: ref.watch(userProvider.select(
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(userProvider.select(
               (value) => value?.userConfiguration?.rememberAudioSelections ?? true,
-            )),
-            onChanged: (_) => ref.read(userProvider.notifier).setRememberAudioSelections(),
-          ),
+            ))),
         ),
         SettingsListTile(
           label: Text(context.localized.rememberSubtitleSelections),
           subLabel: Text(context.localized.rememberSubtitleSelectionsDesc),
           onTap: () => ref.read(userProvider.notifier).setRememberSubtitleSelections(),
-          trailing: Switch(
-            value: ref.watch(userProvider.select(
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(userProvider.select(
               (value) => value?.userConfiguration?.rememberSubtitleSelections ?? true,
-            )),
-            onChanged: (_) => ref.read(userProvider.notifier).setRememberSubtitleSelections(),
-          ),
+            ))),
         ),
         SettingsListTile(
           label: Text(context.localized.subtitleTimingStepSetting),
@@ -450,14 +425,11 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                   videoSettings.currentShortcuts[VideoHotKeys.subtitlesLater]?.label ?? '',
                 )
               : context.localized.subtitleTimingStepSettingDesc),
-          trailing: SegmentedButton<int>(
-            showSelectedIcon: false,
-            segments: [
-              for (final ms in const [50, 100, 250, 500]) ButtonSegment(value: ms, label: Text('${ms / 1000}')),
-            ],
-            selected: {videoSettings.subtitleDelayStepMs},
-            onSelectionChanged: (value) =>
-                ref.read(videoPlayerSettingsProvider.notifier).setSubtitleDelayStep(value.first),
+          trailing: LookChoiceChips<int>(
+            spacing: 6,
+            options: {for (final ms in const [50, 100, 250, 500]) ms: '${ms / 1000}'},
+            selected: videoSettings.subtitleDelayStepMs,
+            onSelected: (ms) => ref.read(videoPlayerSettingsProvider.notifier).setSubtitleDelayStep(ms),
           ),
         ),
       ],
@@ -495,6 +467,9 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               )
             ],
           ),
+        // The blur's only home now the player's ⋯ menu has let it go; shown
+        // wherever the player can draw it - not on the web, and not on the
+        // native player, which hands the app no picture to blur.
         if (!kIsWeb && currentPlayer != PlayerOptions.nativePlayer)
           Column(children: [
             SettingsListTileCheckbox(
@@ -519,30 +494,21 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               label: Text(context.localized.settingsPlayerVideoHWAccelTitle),
               subLabel: Text(context.localized.settingsPlayerVideoHWAccelDesc),
               onTap: () => provider.setHardwareAccel(!videoSettings.hardwareAccel),
-              trailing: Switch(
-                value: videoSettings.hardwareAccel,
-                onChanged: (value) => provider.setHardwareAccel(value),
-              ),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.hardwareAccel),
             ),
             if (!kIsWeb)
               SettingsListTile(
                 label: Text(context.localized.settingsPlayerNativeLibassAccelTitle),
                 subLabel: Text(context.localized.settingsPlayerNativeLibassAccelDesc),
                 onTap: () => provider.setUseLibass(!videoSettings.useLibass),
-                trailing: Switch(
-                  value: videoSettings.useLibass,
-                  onChanged: (value) => provider.setUseLibass(value),
-                ),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.useLibass),
               ),
             if (!kIsWeb)
               SettingsListTile(
                 label: Text(context.localized.playerSettingsDebandingTitle),
                 subLabel: Text(context.localized.playerSettingsDebandingDesc),
                 onTap: () => provider.setDebanding(!videoSettings.debanding),
-                trailing: Switch(
-                  value: videoSettings.debanding,
-                  onChanged: (value) => provider.setDebanding(value),
-                ),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.debanding),
               ),
           ],
           if (currentPlayer == PlayerOptions.nativePlayer)
@@ -550,10 +516,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               label: Text(context.localized.mediaTunnelingTitle),
               subLabel: Text(context.localized.mediaTunnelingDesc),
               onTap: () => provider.setMediaTunneling(!videoSettings.enableTunneling),
-              trailing: Switch(
-                value: videoSettings.enableTunneling,
-                onChanged: (value) => provider.setMediaTunneling(value),
-              ),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableTunneling),
             ),
           if (ref.read(argumentsStateProvider).leanBackMode)
             SettingsListTileEnum(
@@ -586,10 +549,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               label: Text(context.localized.settingsPlayerPlayPauseFadeTitle),
               subLabel: Text(context.localized.settingsPlayerPlayPauseFadeDesc),
               onTap: () => provider.setEnablePlayPauseFade(!videoSettings.enablePlayPauseFade),
-              trailing: Switch(
-                value: videoSettings.enablePlayPauseFade,
-                onChanged: (value) => provider.setEnablePlayPauseFade(value),
-              ),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enablePlayPauseFade),
             ),
           if (currentPlayer == PlayerOptions.libMPV)
             SettingsListTile(
@@ -638,20 +598,43 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             label: Text(context.localized.settingsRecommendNextTitle),
             subLabel: Text(context.localized.settingsRecommendNextDesc),
             onTap: () => provider.setRecommendNextItem(!videoSettings.recommendNextItem),
-            trailing: Switch(
-              value: videoSettings.recommendNextItem,
-              onChanged: (value) => provider.setRecommendNextItem(value),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.recommendNextItem),
           ),
           if (currentPlayer == PlayerOptions.libMPV) SettingsLabelDivider(label: context.localized.audio(1)),
+          if (currentPlayer == PlayerOptions.libMPV && VideoPlayerSettingsModel.volumeBoostSupported)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(context.localized.volumeLimitTitle, style: Theme.of(context).textTheme.titleMedium),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(context.localized.volumeLimitDesc, style: Theme.of(context).textTheme.bodyMedium),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FladderSlider(
+                          min: 100,
+                          max: VideoPlayerSettingsModel.boostedVolumeMax,
+                          value: videoSettings.maxVolume,
+                          divisions: 10,
+                          onChanged: (value) => provider.setVolumeLimit(value),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text("${videoSettings.maxVolume.round()}%", style: Theme.of(context).textTheme.bodyLarge),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           SettingsListTile(
             label: Text(context.localized.playerSettingsReplayGainTitle),
             subLabel: Text(context.localized.playerSettingsReplayGainDesc),
             onTap: () => provider.setEnableReplayGain(!videoSettings.enableReplayGain),
-            trailing: Switch(
-              value: videoSettings.enableReplayGain,
-              onChanged: (value) => provider.setEnableReplayGain(value),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableReplayGain),
           ),
           if (videoSettings.enableReplayGain)
             SettingsListTileEnum(
@@ -672,10 +655,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               label: Text(context.localized.settingsPlayerCrossfadeTitle),
               subLabel: Text(context.localized.settingsPlayerCrossfadeDesc),
               onTap: () => provider.setEnableCrossfade(!videoSettings.enableCrossfade),
-              trailing: Switch(
-                value: videoSettings.enableCrossfade,
-                onChanged: (value) => provider.setEnableCrossfade(value),
-              ),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableCrossfade),
             ),
           if (currentPlayer == PlayerOptions.libMPV && crossfadeSupported && videoSettings.enableCrossfade)
             Padding(
@@ -685,7 +665,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 children: [
                   Text(
                     context.localized.settingsPlayerCrossfadeDurationTitle,
-                    style: Theme.of(context).textTheme.titleLarge,
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -723,13 +703,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 provider.setEnableAdvancedVideoOptions(!videoSettings.enableAdvancedVideoOptions);
                 ref.read(videoPlayerProvider.notifier).init();
               },
-              trailing: Switch(
-                value: videoSettings.enableAdvancedVideoOptions,
-                onChanged: (value) {
-                  provider.setEnableAdvancedVideoOptions(value);
-                  ref.read(videoPlayerProvider.notifier).init();
-                },
-              ),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableAdvancedVideoOptions),
             ),
         ],
         if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb && !ref.read(argumentsStateProvider).htpcMode)

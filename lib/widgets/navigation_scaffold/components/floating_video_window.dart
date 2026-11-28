@@ -3,9 +3,11 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:chudder/models/item_base_model.dart';
@@ -15,15 +17,26 @@ import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/minimized_video_surfaces.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/layout_hold.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/fade_and_drop.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/full_screen_player_launcher.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/minimized_segment_skip.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+
+import 'package:chudder/widgets/shared/look_spinner.dart';
 
 /// Where the user dragged the window to (top-left corner, logical pixels).
 /// Null until they move it — it then starts in the bottom-right corner. Kept
@@ -39,10 +52,10 @@ final floatingVideoWindowScaleProvider = StateProvider<double>((ref) => 1.0);
 /// as "small" on a desktop covers half a phone, so it's a share of the screen
 /// with a cap rather than a constant.
 double floatingVideoWindowWidth(BuildContext context, double available) => switch (AdaptiveLayout.viewSizeOf(context)) {
-      ViewSize.phone => min(available * 0.55, 320),
-      ViewSize.tablet => min(available * 0.45, 520),
-      _ => min(available * 0.4, 640),
-    };
+  ViewSize.phone => min(available * 0.55, 320),
+  ViewSize.tablet => min(available * 0.45, 520),
+  _ => min(available * 0.4, 640),
+};
 
 /// Switches the current playback between window and bar, overriding the
 /// setting until the app closes. Null follows
@@ -69,7 +82,8 @@ bool useFloatingVideoWindow(BuildContext context, WidgetRef ref) {
 }
 
 /// The minimized video player: a small window floating over the app that can be
-/// dragged anywhere, showing play/pause, stop and mute when hovered.
+/// dragged anywhere, showing the full player's controls at its size when
+/// hovered (or tapped, on touch).
 class FloatingVideoWindow extends ConsumerStatefulWidget {
   const FloatingVideoWindow({super.key});
 
@@ -95,6 +109,38 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   bool _showControls = false;
   Timer? _hideControls;
 
+  /// The pointer is over the window.
+  bool _hovering = false;
+
+  /// The volume slider is unrolled. It floats above the window, outside it,
+  /// so reaching for it leaves the window - and the controls, the button it
+  /// hangs off included, must not fade from under it.
+  bool _held = false;
+
+  void _holdControls(bool open) {
+    _held = open;
+    // The slider reports its panel closing from its own dispose too, while
+    // the tree is locked; the controls follow a frame later then.
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _applyHold());
+      return;
+    }
+    _applyHold();
+  }
+
+  void _applyHold() {
+    final open = _held;
+    if (!mounted) return;
+    if (open) {
+      _hideControls?.cancel();
+      _setControlsVisible(true);
+    } else if (!_hovering && AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer) {
+      _setControlsVisible(false);
+    } else if (!_hovering) {
+      _setControlsVisible(true, autoHide: true);
+    }
+  }
+
   /// Top-left of the window. Null until placed (see [_defaultPosition]) and
   /// allowed past the edges mid-drag, where [_springBack] pulls it in again.
   Offset? _position;
@@ -108,6 +154,9 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   /// How far the user may scale the window either side of the layout's own
   /// size for this screen.
   static const _minScale = 0.6;
+
+  /// The smallest width a pinch or a resize may reach.
+  double get _smallest => max(_baseWidth * _minScale, _minWidth);
   static const _maxScale = 2.0;
 
   /// Range the top-left may settle in, refreshed every build from the current
@@ -120,6 +169,9 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   double _width = 0;
   double _widthLimit = 0;
 
+  /// The smallest the window may be, for its controls' one layout.
+  double _minWidth = 0;
+
   /// The box the picture is in, so the full-screen player can grow out of
   /// it and shrink back into it.
   final GlobalKey _videoKey = GlobalKey(debugLabel: 'floatingVideoWindow');
@@ -129,16 +181,18 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   /// re-blur the shadow for a size a pixel or two different from the last;
   /// now the window keeps its size through the drag - clamped to fit, never
   /// off screen - and eases to the new one once the drag is over.
-  late final LayoutHold _hold = LayoutHold(onSettled: (wanted) {
-    if (!mounted) return;
-    if (wanted == _baseWidth) {
-      // Nothing to ease to; only the stand-in to take down.
-      setState(() {});
-      return;
-    }
-    _settleTween = Tween(begin: _baseWidth, end: wanted);
-    _settle.forward(from: 0);
-  });
+  late final LayoutHold _hold = LayoutHold(
+    onSettled: (wanted) {
+      if (!mounted) return;
+      if (wanted == _baseWidth) {
+        // Nothing to ease to; only the stand-in to take down.
+        setState(() {});
+        return;
+      }
+      _settleTween = Tween(begin: _baseWidth, end: wanted);
+      _settle.forward(from: 0);
+    },
+  );
 
   /// Whether the app window itself is being dragged or resized, by the
   /// desktop's own events: the layout only notices a resize, and a move
@@ -178,10 +232,8 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   void onWindowResized() => _appWindowSettled();
 
   /// The ease from the held size to the settled one, so it never snaps.
-  late final AnimationController _settle = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 250),
-  )..addListener(() => setState(() {}));
+  late final AnimationController _settle = AnimationController(vsync: this, duration: const Duration(milliseconds: 250))
+    ..addListener(() => setState(() {}));
   late final CurvedAnimation _settleCurve = CurvedAnimation(parent: _settle, curve: Curves.easeOutCubic);
   Tween<double>? _settleTween;
 
@@ -197,10 +249,8 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   int _resizeAx = 1;
   int _resizeAy = 1;
 
-  late final AnimationController _spring = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 600),
-  )..addListener(() {
+  late final AnimationController _spring = AnimationController(vsync: this, duration: const Duration(milliseconds: 600))
+    ..addListener(() {
       if (_springTween != null) setState(() => _position = _springTween!.evaluate(_springCurve));
     });
   Tween<Offset>? _springTween;
@@ -247,10 +297,8 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
     return tween != null && _settle.isAnimating ? tween.evaluate(_settleCurve) : settled;
   }
 
-  Offset _clamp(Offset offset) => Offset(
-        offset.dx.clamp(_bounds.left, _bounds.right),
-        offset.dy.clamp(_bounds.top, _bounds.bottom),
-      );
+  Offset _clamp(Offset offset) =>
+      Offset(offset.dx.clamp(_bounds.left, _bounds.right), offset.dy.clamp(_bounds.top, _bounds.bottom));
 
   /// Pulls back against a drag that has left [_bounds], so the window lags
   /// further and further behind the pointer instead of following it out.
@@ -283,17 +331,21 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   void _updateGesture(ScaleUpdateDetails details) {
     var width = _width;
     if (details.pointerCount > 1) {
-      width =
-          (_gestureStartWidth * details.scale).clamp(_baseWidth * _minScale, min(_baseWidth * _maxScale, _widthLimit));
+      width = (_gestureStartWidth * details.scale).clamp(
+        _smallest,
+        max(_smallest, min(_baseWidth * _maxScale, _widthLimit)),
+      );
       ref.read(floatingVideoWindowScaleProvider.notifier).state = width / _baseWidth;
     }
     // Anchored on the grab point rather than the corner, so the window grows
     // out from between the fingers instead of sliding away from them.
     final free = details.focalPoint - Offset(_grabFraction.dx * width, _grabFraction.dy * width / _ratio);
-    setState(() => _position = Offset(
-          _resist(free.dx, _bounds.left, _bounds.right),
-          _resist(free.dy, _bounds.top, _bounds.bottom),
-        ));
+    setState(
+      () => _position = Offset(
+        _resist(free.dx, _bounds.left, _bounds.right),
+        _resist(free.dy, _bounds.top, _bounds.bottom),
+      ),
+    );
   }
 
   void _endGesture([ScaleEndDetails? details]) {
@@ -333,13 +385,12 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
     final delta = details.globalPosition - _resizeAnchor;
     // Each axis the handle can move in contributes a width; a corner takes
     // whichever the user pulled further, so a diagonal drag doesn't fight back.
-    final grows = [
-      if (_resizeAx != 0) _resizeAx * delta.dx,
-      if (_resizeAy != 0) _resizeAy * delta.dy * _ratio,
-    ];
+    final grows = [if (_resizeAx != 0) _resizeAx * delta.dx, if (_resizeAy != 0) _resizeAy * delta.dy * _ratio];
     final grow = grows.isEmpty ? 0.0 : grows.reduce(max);
-    final width =
-        (_resizeStartRect.width + grow).clamp(_baseWidth * _minScale, min(_baseWidth * _maxScale, _widthLimit));
+    final width = (_resizeStartRect.width + grow).clamp(
+      _smallest,
+      max(_smallest, min(_baseWidth * _maxScale, _widthLimit)),
+    );
     final height = width / _ratio;
 
     // The side opposite the handle stays put; an edge handle grows both ways
@@ -393,7 +444,7 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   /// rather than fractional: a FractionallySizedBox fills its parent and
   /// centres its child, which lands the strips in the middle of the window
   /// instead of on its edges.
-  List<Widget> _resizeHandles({required double width, required double height}) {
+  List<Widget> _resizeHandles({required double width, required double height, bool bottomEdge = true}) {
     final edge = Size(_edgeGrab, height);
     final side = Size(width, _edgeGrab);
     const corner = Size.square(_cornerGrab);
@@ -412,20 +463,18 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
         ax: 1,
         ay: 0,
       ),
-      _resizeHandle(
-        alignment: Alignment.topCenter,
-        size: side,
-        cursor: SystemMouseCursors.resizeUpDown,
-        ax: 0,
-        ay: -1,
-      ),
-      _resizeHandle(
-        alignment: Alignment.bottomCenter,
-        size: side,
-        cursor: SystemMouseCursors.resizeUpDown,
-        ax: 0,
-        ay: 1,
-      ),
+      _resizeHandle(alignment: Alignment.topCenter, size: side, cursor: SystemMouseCursors.resizeUpDown, ax: 0, ay: -1),
+      // With the controls up the bottom edge is the scrubber's (the corners
+      // still resize): the strip lay over the line and took every click and
+      // drag meant for it.
+      if (bottomEdge)
+        _resizeHandle(
+          alignment: Alignment.bottomCenter,
+          size: side,
+          cursor: SystemMouseCursors.resizeUpDown,
+          ax: 0,
+          ay: 1,
+        ),
       // Corners last: they overlap the edges and must win.
       _resizeHandle(
         alignment: Alignment.topLeft,
@@ -471,13 +520,125 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
     // controls and they fade out again on their own.
     if (value && autoHide) {
       _hideControls = Timer(const Duration(seconds: 3), () {
-        if (mounted) setState(() => _showControls = false);
+        if (mounted && !_held) setState(() => _showControls = false);
       });
     }
     if (_showControls != value) {
       setState(() => _showControls = value);
     }
   }
+
+  /// The window's picture and everything on it, kept from the last build
+  /// while nothing it depends on has changed: a drag moves the window every
+  /// frame, and rebuilt each time, the controls and their rows (laid out
+  /// afresh for what fits) were rebuilt along with it.
+  Widget _pictureFor({
+    required double width,
+    required double height,
+    required bool standIn,
+    required ItemBaseModel? item,
+    required bool pointer,
+  }) {
+    final key = (width, height, _showControls, standIn, item?.id, pointer);
+    if (_picture != null && _pictureKey == key) return _picture!;
+    _pictureKey = key;
+    // Its own layer: dragging it, or the app window being resized around it,
+    // moves the layer without painting the video, the shadow or the controls
+    // again.
+    return _picture = RepaintBoundary(
+      child: Material(
+        key: _videoKey,
+        elevation: 12,
+        color: Colors.black,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: FladderTheme.defaultShape.borderRadius,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // FilterQuality stays at the default: medium
+            // mipmaps the texture, which for a video means
+            // regenerating them every frame.
+            if (standIn)
+              // Dimmed well past what a paused frame
+              // looks like, so it reads as a stand-in
+              // on purpose rather than the film stopping.
+              Stack(
+                fit: StackFit.expand,
+                children: [
+                  FladderImage(
+                    image: _placeholderFor(item),
+                    fit: BoxFit.cover,
+                    disableBlur: true,
+                    placeHolder: const ColoredBox(color: Colors.black),
+                  ),
+                  ColoredBox(color: Colors.black.withValues(alpha: 0.55)),
+                ],
+              )
+            else
+              ref
+                      .read(videoPlayerProvider)
+                      .videoWidget(
+                        const ValueKey("floating_window_video"),
+                        // The window is cut to the video's own
+                        // shape, so cover and contain agree -
+                        // and cover hides a rounding gap.
+                        BoxFit.cover,
+                      ) ??
+                  const SizedBox.shrink(),
+            IgnorePointer(
+              ignoring: !_showControls,
+              // Gone once faded out: at rest the window is the picture
+              // and its progress line, nothing under them building.
+              child: FadeAndDrop(
+                visible: _showControls,
+                duration: const Duration(milliseconds: 125),
+                child: _FloatingVideoWindowControls(
+                  onExpand: openFullScreenPlayer,
+                  width: width,
+                  height: height,
+                  onHold: _holdControls,
+                ),
+              ),
+            ),
+            // The full width, as the full player's bar: an inset to keep the
+            // knob off the rounded corners left the line short of the edges.
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: _FloatingVideoWindowProgress(controlsUp: _showControls, onHold: _holdControls),
+            ),
+            // Surfaces by itself during the outro, like the
+            // big player's card - this window is our own UI,
+            // so unlike PiP it can actually take the tap.
+            _FloatingNextUp(height: height, showControls: _showControls),
+            // Stays when the controls come up, unlike the
+            // next-up button: the controls have no skip of
+            // their own, so hiding it would leave nothing
+            // to aim for once the pointer arrives.
+            _FloatingSegmentSkip(
+              width: width,
+              height: height,
+              lift: _showControls ? _Metrics(height, touch: !pointer).button : 0,
+              hidden: false,
+            ),
+            // A hairline round the edge, there at rest too: on a dark
+            // page the shadow alone does not lift the window off it,
+            // and a dark film's edge vanished into the page.
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: FladderTheme.defaultShape.borderRadius,
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget? _picture;
+  Object? _pictureKey;
 
   @override
   Widget build(BuildContext context) {
@@ -486,7 +647,8 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        _ratio = ref.watch(
+        _ratio =
+            ref.watch(
               playBackModel.select((value) {
                 final video = value?.mediaStreams?.videoStreams.firstOrNull;
                 if (video == null || video.width <= 0 || video.height <= 0) return null;
@@ -503,13 +665,11 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
         // insets - a 2x scale on a short window would otherwise run off it.
         _widthLimit = max(
           120.0,
-          min(
-            constraints.maxWidth - _margin * 2,
-            (constraints.maxHeight - padding.vertical - _margin * 2) * _ratio,
-          ),
+          min(constraints.maxWidth - _margin * 2, (constraints.maxHeight - padding.vertical - _margin * 2) * _ratio),
         );
+        _minWidth = _FloatingVideoWindowControls.minWidth(_ratio, touch: !pointer);
         final scale = ref.watch(floatingVideoWindowScaleProvider).clamp(_minScale, _maxScale);
-        final width = _width = min(_baseWidth * scale, _widthLimit);
+        final width = _width = min(max(_baseWidth * scale, _minWidth), max(_widthLimit, _minWidth));
         final height = width / _ratio;
 
         final minX = padding.left + _margin;
@@ -556,8 +716,14 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
                 maintainSize: true,
                 child: MouseRegion(
                   cursor: SystemMouseCursors.move,
-                  onEnter: (_) => _setControlsVisible(true),
-                  onExit: (_) => _setControlsVisible(false),
+                  onEnter: (_) {
+                    _hovering = true;
+                    _setControlsVisible(true);
+                  },
+                  onExit: (_) {
+                    _hovering = false;
+                    if (!_held) _setControlsVisible(false);
+                  },
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onScaleStart: _startGesture,
@@ -571,83 +737,17 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        // Its own layer: dragging it, or the app window being
-                        // resized around it, moves the layer without painting
-                        // the video, the shadow or the controls again.
-                        RepaintBoundary(
-                          child: Material(
-                            key: _videoKey,
-                            elevation: 12,
-                            color: Colors.black,
-                            clipBehavior: Clip.antiAlias,
-                            borderRadius: FladderTheme.defaultShape.borderRadius,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                // FilterQuality stays at the default: medium
-                                // mipmaps the texture, which for a video means
-                                // regenerating them every frame.
-                                if (standIn)
-                                  // Dimmed well past what a paused frame
-                                  // looks like, so it reads as a stand-in
-                                  // on purpose rather than the film stopping.
-                                  Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      FladderImage(
-                                        image: _placeholderFor(item),
-                                        fit: BoxFit.cover,
-                                        disableBlur: true,
-                                        placeHolder: const ColoredBox(color: Colors.black),
-                                      ),
-                                      ColoredBox(color: Colors.black.withValues(alpha: 0.55)),
-                                    ],
-                                  )
-                                else
-                                  ref.read(videoPlayerProvider).videoWidget(
-                                            const ValueKey("floating_window_video"),
-                                            // The window is cut to the video's own
-                                            // shape, so cover and contain agree -
-                                            // and cover hides a rounding gap.
-                                            BoxFit.cover,
-                                          ) ??
-                                      const SizedBox.shrink(),
-                                IgnorePointer(
-                                  ignoring: !_showControls,
-                                  child: AnimatedOpacity(
-                                    opacity: _showControls ? 1 : 0,
-                                    duration: const Duration(milliseconds: 125),
-                                    child: _FloatingVideoWindowControls(
-                                      onExpand: openFullScreenPlayer,
-                                      width: width,
-                                      height: height,
-                                    ),
-                                  ),
-                                ),
-                                const Align(
-                                  alignment: Alignment.bottomCenter,
-                                  child: _FloatingVideoWindowProgress(),
-                                ),
-                                // Surfaces by itself during the outro, like the
-                                // big player's card - this window is our own UI,
-                                // so unlike PiP it can actually take the tap.
-                                _FloatingNextUp(height: height, showControls: _showControls),
-                                // Stays put when the controls come up, unlike the
-                                // next-up button: the control row has no skip of
-                                // its own, so hiding it would leave nothing to
-                                // aim for once the pointer arrives.
-                                _FloatingSegmentSkip(width: width, height: height),
-                              ],
-                            ),
-                          ),
-                        ),
+                        // Built again only when what it shows changes - its
+                        // size, the controls, the stand-in - not for every
+                        // frame of a drag, which only moves it.
+                        _pictureFor(width: width, height: height, standIn: standIn, item: item, pointer: pointer),
                         // Outside the Material on purpose: its rounded clip would
                         // cut the corner handles down to the arc, leaving the very
                         // corner - where you aim to resize - dead.
                         //
                         // Pointer only: a pinch covers this on touch, and a strip
                         // wide enough for a fingertip would cover the buttons.
-                        if (pointer) ..._resizeHandles(width: width, height: height),
+                        if (pointer) ..._resizeHandles(width: width, height: height, bottomEdge: !_showControls),
                       ],
                     ),
                   ),
@@ -661,8 +761,21 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   }
 }
 
+/// The window's controls: the full player's pieces at the window's size.
+///
+/// One layout at every size: minimize top left, the ⋯ and stop top right;
+/// -10, play and +30 across the middle (no skips on a phone); the time on the
+/// left of the bottom and volume and full screen on its right. What does not
+/// fit is shed rarest first into the ⋯: the time, volume, -10/+30. Play, stop,
+/// minimize and full screen never go. SyncPlay, cast and previous/next are
+/// left to the full player.
 class _FloatingVideoWindowControls extends ConsumerWidget {
-  const _FloatingVideoWindowControls({required this.onExpand, required this.width, required this.height});
+  const _FloatingVideoWindowControls({
+    required this.onExpand,
+    required this.width,
+    required this.height,
+    required this.onHold,
+  });
 
   final VoidCallback onExpand;
 
@@ -671,106 +784,296 @@ class _FloatingVideoWindowControls extends ConsumerWidget {
   final double width;
   final double height;
 
+  /// Something floating outside the window (the volume slider) is open, and
+  /// the controls should stay up while it is, though the pointer has left.
+  final ValueChanged<bool> onHold;
+
+  /// Whether the window takes the player's shape: a row of buttons along the
+  /// top and one along the bottom, playback in the middle. A phone's window
+  /// (about 125 high) has room for the two rows though not for a third
+  /// between them, and then playback sits between the corner buttons rather
+  /// than under them. Only a window too short for two rows puts everything
+  /// in one.
+  /// The narrowest the window may be for a picture of [ratio]: tall enough
+  /// for the corner rows with play between them, and wide enough for the top
+  /// row's minimize, ⋯ and close. The window has one layout at every size;
+  /// rather than a second one for a window too small for it, it cannot be
+  /// made that small.
+  static double minWidth(double ratio, {required bool touch}) {
+    var height = 60.0;
+    while (!tallEnough(height, touch: touch) && height < 400) {
+      height += 2;
+    }
+    final m = _Metrics(height, touch: touch);
+    return max(height * ratio, m.pad * 2 + m.button * 3 + 24);
+  }
+
+  static bool tallEnough(double height, {required bool touch}) {
+    final m = _Metrics(height, touch: touch);
+    // Play may tuck a little into the rows' empty middles, not more.
+    return height - m.pad * 2 - m.button * 2 >= m.play * 0.75;
+  }
+
+  /// Whether playback has a band of its own between the two rows; without
+  /// one it stays clear of the corner buttons sideways instead.
+  static bool _bandBetween(double height, _Metrics m) => height - m.pad * 2 - m.button * 2 >= m.play + 8;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
-    final volume = ref.watch(videoPlayerSettingsProvider.select((value) => value.volume));
-    final nextVideo = ref.watch(playBackModel.select((value) => value?.nextVideo));
+    final duration = ref.watch(mediaPlaybackProvider.select((value) => value.duration));
+    final volume = ref.watch(videoPlayerSettingsProvider.select((value) => value.internalVolume));
+    // On a phone the window is small, and a skip either side of play
+    // crowded it; the full player has them.
+    final skips = !playerOnPhone(context, ref);
+    final notifier = ref.read(videoPlayerProvider.notifier);
 
     final touch = AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer;
-    final pad = (height * 0.06).clamp(6.0, 14.0);
-    var gap = (width * 0.035).clamp(6.0, 18.0);
-    final smallest = touch ? 26.0 : 20.0;
+    final m = _Metrics(height, touch: touch);
+    final rowWidth = max(0.0, width - m.pad * 2);
+    // Glass gives every corner button a capsule of its own, the full
+    // player's size, kept apart from the next. A small window has no room for
+    // that: the capsules collided (play over the cast row, the skips and the
+    // ⋯ squeezed out). There glass keeps its transport capsule and lays the
+    // corner buttons bare, at the size the other looks give them, so the same
+    // shedding into the ⋯ holds.
+    final capsuleSide = playerIconSide(context, m.icon);
+    final compact =
+        playerControlCapsule(context) &&
+        (height - m.pad * 2 - capsuleSide * 2 < m.play + 8 || rowWidth < (capsuleSide + 8) * 7);
+    final capsules = playerControlCapsule(context) && !compact;
+    // What a corner button takes in a row: a capsule and the room between
+    // capsules, or bare and close.
+    final gap = capsules ? playerControlGap(context, 0) : 0.0;
+    final stride = (capsules ? capsuleSide : m.button) + gap;
 
-    // Diameters, derived from the window and then made to fit it. Touch wants
-    // ~44px targets, but not at the cost of buttons landing on top of another.
-    var main = (height * 0.34).clamp(touch ? 34.0 : 26.0, 62.0);
-    var play = main * 1.25;
-
-    // How much room is left above the centre row for a corner button. Sizing
-    // the two independently is what made them overlap on a phone.
-    final clearance = (height - play) / 2 - pad;
-    // Too short to stack: put everything in one row instead of overlapping.
-    final compact = clearance < smallest;
-
-    final transportCount = nextVideo != null ? 4 : 3;
-    final buttons = transportCount + (compact ? 2 : 0);
-    final row = main * (buttons - 1) + play + gap * (buttons - 1);
-    if (row > width - pad * 2) {
-      // Gaps shrink with the buttons; shrinking only the buttons leaves the
-      // row still too wide, which is how five of them overflowed.
-      final shrink = (width - pad * 2) / row;
-      main *= shrink;
-      play *= shrink;
-      gap *= shrink;
-    }
-    final corner = compact ? main : min((height * 0.22).clamp(smallest, 40.0), clearance);
-
-    final dock = _WindowControl(
-      tooltip: "Dock to the bottom bar",
-      icon: Icons.keyboard_arrow_down_rounded,
-      size: corner,
-      onPressed: () => ref.read(floatingVideoWindowOverrideProvider.notifier).state = false,
-    );
+    void dock() => ref.read(floatingVideoWindowOverrideProvider.notifier).state = false;
     // Top right is where a window's close button lives, and closing this one
-    // means stopping playback - which is clearer than a square icon in the
-    // middle of the transport row.
-    final close = _WindowControl(
-      tooltip: context.localized.stop,
-      icon: Icons.close_rounded,
-      size: corner,
-      onPressed: () => ref.read(videoPlayerProvider).stop(),
-    );
-    final transport = [
-      _WindowControl(
-        tooltip: "Expand player",
-        icon: Icons.open_in_full_rounded,
-        size: main,
-        onPressed: onExpand,
-      ),
-      _WindowControl(
-        tooltip: playing ? "Pause" : "Play",
-        icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-        size: play,
-        primary: true,
-        onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-      ),
-      if (nextVideo != null)
-        _WindowControl(
-          tooltip: "${context.localized.upNext}: ${nextVideo.detailedName(context.localized) ?? nextVideo.title}",
-          icon: Icons.skip_next_rounded,
-          size: main,
-          onPressed: () => ref.read(videoPlayerProvider).loadNextVideo(),
-        ),
-      _WindowControl(
-        tooltip: volume == 0 ? "Unmute" : context.localized.mute,
-        icon: volumeIcon(volume),
-        size: main,
-        onPressed: () => ref.read(videoPlayerSettingsProvider.notifier).toggleMute(),
-      ),
-    ];
+    // means stopping playback.
+    void stop() => ref.read(videoPlayerProvider).stop();
 
-    return Container(
-      color: Colors.black.withValues(alpha: 0.55),
-      padding: EdgeInsets.all(pad),
-      child: Stack(
+    final dockControl = ShedControl(
+      width: stride,
+      priority: 0,
+      child: PlayerIconButton(
+        tooltip: context.localized.playerDockToBar,
+        iconSize: m.icon,
+        onPressed: dock,
+        icon: const Icon(IconsaxPlusLinear.arrow_down),
+      ),
+    );
+    final closeControl = ShedControl(
+      width: stride,
+      priority: 0,
+      child: PlayerIconButton(
+        tooltip: context.localized.stop,
+        iconSize: m.icon,
+        onPressed: stop,
+        icon: const Icon(LookCloseButton.glyph),
+      ),
+    );
+    ShedControl seek({required bool forward}) => ShedControl(
+      width: MinimizedSeekButton.widthFor(m.seek),
+      priority: 6,
+      group: #seek,
+      child: MinimizedSeekButton(forward: forward, size: m.seek, overMedia: true),
+      menuEntry: ItemActionButton(
+        label: Text(forward ? context.localized.seekForward : context.localized.seekBack),
+        icon: forward
+            ? Transform.flip(flipX: true, child: const Icon(IconsaxPlusBroken.refresh))
+            : const Icon(IconsaxPlusBroken.refresh),
+        action: () => seekMinimized(ref, (forward ? 1 : -1) * playerSkipSeconds(ref, forward: forward)),
+      ),
+    );
+    final seekBack = skips ? seek(forward: false) : null;
+    final seekForward = skips ? seek(forward: true) : null;
+    final play = ShedControl(
+      // Glass's capsule round the transport rides on play, which never goes.
+      width: m.play + m.gap + MinimizedControlGroup.extraWidth(context),
+      priority: 0,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: m.gap / 2),
+        child: PlayerPlayButton(size: m.play, playing: playing, onPressed: () => notifier.userPlayOrPause()),
+      ),
+    );
+    // The full player's volume button: hovering unrolls the slider above it,
+    // scrolling over either changes it, a click mutes. The slider floats
+    // outside the window, so the window is told to keep its controls up
+    // while it is open.
+    final volumeControl = ShedControl(
+      width: stride,
+      priority: 10,
+      child: VideoVolumeSlider(collapsed: true, onPanelVisible: onHold),
+      // Folded into the ⋯ it still sets a level, not only a mute.
+      menuEntry: minimizedVolumeEntry(context, volume),
+    );
+    final expandControl = ShedControl(
+      width: stride,
+      priority: 0,
+      child: PlayerIconButton(
+        tooltip: context.localized.playerExpand,
+        iconSize: m.icon,
+        onPressed: onExpand,
+        icon: const Icon(IconsaxPlusLinear.maximize_4),
+      ),
+    );
+
+    Widget overflow(List<ItemActionButton> entries) => MinimizedOverflowButton(
+      entries: entries,
+      size: m.icon,
+      buttonSize: m.button,
+      overMedia: true,
+      onMenuVisible: onHold,
+    );
+    // The transport, grouped as the full player's: one capsule in glass.
+    // No previous or next here: going through a series is the full player's
+    // (and the next-up card's, at the end of an episode).
+    final transport = {?seekBack?.child, play.child, ?seekForward?.child};
+
+    // One layout at every size, as the full player's: minimize top left, the
+    // ⋯ and close top right, playback in the middle, the time and the rest
+    // along the bottom with full screen in its corner. What does not fit goes
+    // into the ⋯. (A window too short for this used to put everything in one
+    // row; the window can no longer be made that small - see [minWidth].)
+    final Widget body;
+    {
+      final middleWidth = _bandBetween(height, m) ? rowWidth : max(0.0, rowWidth - stride * 2 - 8);
+      final middle = shedControls([?seekBack, play, ?seekForward], middleWidth, overflowWidth: 0);
+      final othersShed = middle.menu.isNotEmpty;
+      final bottom = shedControls([volumeControl, expandControl], rowWidth, overflowWidth: othersShed ? 0 : stride);
+      final menu = [...middle.menu, ...bottom.menu];
+      final bottomUsed = bottom.kept.length == 2 ? volumeControl.width + expandControl.width : expandControl.width;
+      final time = "${duration.readAbleDuration} / ${duration.readAbleDuration}";
+      final showTime = rowWidth - bottomUsed >= time.length * 7.0 + 8;
+      // As the player: minimize and stop in the top corners, playback in the
+      // middle, the time and the rest along the bottom. SyncPlay and cast are
+      // the full player's: in a window this size they were two more buttons
+      // crowding the corner, for what is set up once from the player.
+      body = Stack(
         children: [
-          if (!compact) ...[
-            Align(alignment: Alignment.topLeft, child: dock),
-            Align(alignment: Alignment.topRight, child: close),
-          ],
-          Center(
+          Align(
+            alignment: Alignment.topCenter,
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              spacing: gap,
+              children: [dockControl.child, const Spacer(), if (menu.isNotEmpty) overflow(menu), closeControl.child],
+            ),
+          ),
+          Center(
+            child: Row(mainAxisSize: MainAxisSize.min, children: [...groupTransport(middle.kept, transport)]),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Row(
               spacing: gap,
               children: [
-                if (compact) dock,
-                ...transport,
-                if (compact) close,
+                // The rest of the row, the time at its start: at most the room
+                // left of the buttons (the estimate above runs a little short
+                // for some fonts), so the buttons stay in the right corner.
+                Expanded(
+                  child: showTime
+                      ? Align(
+                          // Its own height only: a bare Align took all the
+                          // height the window had and stood the whole row in
+                          // the middle of the picture.
+                          heightFactor: 1,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: _WindowTime(duration: duration),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                ...bottom.kept,
               ],
             ),
           ),
         ],
+      );
+    }
+
+    // Laid bare, the corner buttons are drawn as one group's: no capsule each.
+    final controls = compact ? PlayerControlPlace(grouped: true, child: body) : body;
+    // White on the dimmed picture, whatever the app's own theme: the
+    // controls sit on video, not on a surface - and so do their marks, a
+    // ring for the picture rather than the app's own colours (a light
+    // theme's dark ring was all but lost on the scrim).
+    //
+    // And under the full player's own controls theme, which puts them on the
+    // picture: volume then draws as the player's controls
+    // rather than the chrome's icon buttons - it was a Material icon
+    // button, a different size and colour from the row it sat in.
+    //
+    // Behind them the full player's scrim, darkest along the edges the
+    // corner buttons sit on.
+    return MediaControlsTheme(
+      child: PlayerControlsTheme(
+        // A tooltip goes above what it names: under play it covered the
+        // time, and under a bottom button it fell off the window.
+        child: TooltipTheme(
+          data: TooltipTheme.of(context).copyWith(preferBelow: false),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0, 0.38, 0.62, 1],
+                colors: [
+                  Colors.black.withValues(alpha: 0.7),
+                  Colors.black.withValues(alpha: 0.3),
+                  Colors.black.withValues(alpha: 0.3),
+                  Colors.black.withValues(alpha: 0.75),
+                ],
+              ),
+            ),
+            child: Padding(padding: EdgeInsets.all(m.pad), child: controls),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sizes for a window [height] tall. The icon controls are the bars' size
+/// whatever the window's: volume is the full player's own and comes out at
+/// that size anyway, and a row whose buttons shrank with the window but for
+/// that one was the mismatch it had. Play, the padding and
+/// the gap round play still follow the window.
+class _Metrics {
+  _Metrics(double height, {required bool touch})
+    : pad = (height * 0.06).clamp(6.0, 14.0),
+      play = (height * 0.3).clamp(36.0, 44.0),
+      gap = (height * 0.04).clamp(4.0, 10.0);
+
+  final double pad;
+
+  /// A glyph's size, the skips' included.
+  final double icon = minimizedIconSize;
+  final double seek = minimizedIconSize;
+
+  /// A plain button's square, glyph and padding.
+  final double button = minimizedButtonSize;
+  final double play;
+
+  /// Either side of play.
+  final double gap;
+}
+
+class _WindowTime extends ConsumerWidget {
+  const _WindowTime({required this.duration});
+
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // By the second: the clock shows no finer.
+    final position = ref.watch(mediaPlaybackProvider.select((value) => Duration(seconds: value.position.inSeconds)));
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Text(
+        "${position.readAbleDuration} / ${duration.readAbleDuration}",
+        maxLines: 1,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.85)),
       ),
     );
   }
@@ -785,10 +1088,10 @@ const _nextUpWindow = Duration(seconds: 32);
 /// countdown drawn around it, and the next episode starts by itself when the
 /// credits run out.
 ///
-/// Built from the same round translucent control as the window's other
-/// buttons rather than the slim text strip - that strip exists because a PiP
-/// window can't take a tap, and this one can. It steps aside while the
-/// controls are up, since those carry their own skip button.
+/// Built from the look's own button over the picture rather than the slim
+/// text strip - that strip exists because a PiP window can't take a tap, and
+/// this one can. It steps aside while the controls are up, since those carry
+/// their own skip button.
 class _FloatingNextUp extends ConsumerStatefulWidget {
   const _FloatingNextUp({required this.height, required this.showControls});
 
@@ -824,11 +1127,13 @@ class _FloatingNextUpState extends ConsumerState<_FloatingNextUp> {
 
     if (nextVideo == null || autoNext == AutoNextType.off) return const SizedBox.shrink();
 
-    final remaining = ref.watch(mediaPlaybackProvider.select((s) {
-      if (s.duration < const Duration(seconds: 40)) return null;
-      final left = s.duration - s.position;
-      return left < _nextUpWindow ? left : null;
-    }));
+    final remaining = ref.watch(
+      mediaPlaybackProvider.select((s) {
+        if (s.duration < const Duration(seconds: 40)) return null;
+        final left = s.duration - s.position;
+        return left < _nextUpWindow ? left : null;
+      }),
+    );
     // The listener above still has to run, so bail out on the widget rather
     // than before watching.
     if (remaining == null || widget.showControls) return const SizedBox.shrink();
@@ -860,24 +1165,22 @@ class _FloatingNextUpState extends ConsumerState<_FloatingNextUp> {
               children: [
                 SizedBox.square(
                   dimension: ring - stroke,
-                  child: CircularProgressIndicator(
-                    strokeWidth: stroke,
-                    // Drains as the credits run out - the ring is the
-                    // countdown the text strip used to spell out.
-                    value: (remaining.inMilliseconds / _nextUpWindow.inMilliseconds).clamp(0.0, 1.0),
-                    color: Theme.of(context).colorScheme.primary,
-                    backgroundColor: Colors.black.withValues(alpha: 0.35),
-                  ),
+                  child: LookSpinner(color: Theme.of(context).colorScheme.primary),
                 ),
                 // The episode's name lives in the tooltip: at this size the
                 // strip's line of text was unreadable anyway.
-                _WindowControl(
-                  tooltip:
-                      "${context.localized.upNext}: ${nextVideo.detailedName(context.localized) ?? nextVideo.title}",
-                  icon: Icons.skip_next_rounded,
-                  size: size,
-                  primary: true,
-                  onPressed: () => ref.read(videoPlayerProvider).loadNextVideo(),
+                MediaControlsTheme(
+                  child: LookButton(
+                    role: LookRole.secondary,
+                    overMedia: true,
+                    tooltip:
+                        "${context.localized.upNext}: ${nextVideo.detailedName(context.localized) ?? nextVideo.title}",
+                    width: size,
+                    height: size,
+                    padding: EdgeInsets.zero,
+                    onTap: () => ref.read(videoPlayerProvider).loadNextVideo(),
+                    child: Icon(IconsaxPlusLinear.next, size: size * 0.52),
+                  ),
                 ),
               ],
             ),
@@ -888,68 +1191,46 @@ class _FloatingNextUpState extends ConsumerState<_FloatingNextUp> {
   }
 }
 
-/// The window's skip-intro (or recap, commercial, preview) button: the same
-/// translucent language as the round controls, stretched into a pill so it can
-/// carry the segment's name - the plain skip glyph on its own would read as
-/// the next-episode button sitting in the opposite corner.
+/// The window's skip-intro (or recap, commercial, preview) button, in the
+/// full player's style, in the bottom-left corner. It stays when the controls
+/// come up - the controls have no skip of their own - and rises above their
+/// bottom row so it does not cover the time.
 class _FloatingSegmentSkip extends StatelessWidget {
-  const _FloatingSegmentSkip({required this.width, required this.height});
+  const _FloatingSegmentSkip({required this.width, required this.height, required this.lift, this.hidden = false});
 
   final double width;
   final double height;
 
+  /// How far to stand above the bottom edge for the controls' bottom row.
+  final double lift;
+
+  /// The controls' single row is up and carries the skip itself.
+  final bool hidden;
+
   @override
   Widget build(BuildContext context) {
-    final touch = AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer;
     final pad = (height * 0.06).clamp(6.0, 14.0);
-    final tall = (height * 0.22).clamp(touch ? 26.0 : 20.0, 40.0);
+    final scale = (height / 200).clamp(0.7, 1.0);
 
+    if (hidden) return const SizedBox.shrink();
     return MinimizedSegmentSkip(
-      builder: (context, segment, skip, dimmed) => Align(
-        alignment: Alignment.bottomLeft,
-        child: Padding(
-          // Clears the progress hairline along the bottom edge.
-          padding: EdgeInsets.only(left: pad, bottom: pad + 4),
-          child: AnimatedOpacity(
-            // Fades rather than leaves once the segment is well underway,
-            // like the fullscreen button - by then it is in the way more
-            // than it is useful, but it still works.
-            opacity: dimmed ? 0.45 : 1,
-            duration: const Duration(milliseconds: 500),
-            child: Material(
-              color: Colors.white.withValues(alpha: 0.18),
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: skip,
-                child: ConstrainedBox(
-                  // Never more than half the window: a long segment name
-                  // would otherwise run under the next-up button.
-                  constraints: BoxConstraints(minHeight: tall, maxWidth: width * 0.5),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: tall * 0.3, vertical: tall * 0.15),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: tall * 0.14,
-                      children: [
-                        Icon(Icons.fast_forward_rounded, size: tall * 0.52, color: Colors.white),
-                        Flexible(
-                          child: Text(
-                            context.localized.skipButtonLabel(segment.type.label(context)),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  color: Colors.white,
-                                  fontSize: (tall * 0.32).clamp(10.0, 14.0),
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+      builder: (context, segment, skip, dimmed) => AnimatedPadding(
+        duration: const Duration(milliseconds: 125),
+        // Clears the progress line along the bottom edge.
+        padding: EdgeInsets.only(left: pad, bottom: pad + 4 + lift),
+        child: Align(
+          alignment: Alignment.bottomLeft,
+          child: MinimizedSkipButton(
+            segment: segment,
+            onSkip: skip,
+            dimmed: dimmed,
+            // The glyph alone in a window too narrow for the words.
+            compact: width < 260,
+            scale: scale,
+            // Never more than half the window: a long segment name would
+            // otherwise run under the next-up button.
+            maxWidth: width * 0.5,
+            overMedia: true,
           ),
         ),
       ),
@@ -957,62 +1238,92 @@ class _FloatingSegmentSkip extends StatelessWidget {
   }
 }
 
-/// Round translucent button of [size] across, sized off the window rather than
-/// the theme so it scales with it.
-class _WindowControl extends StatelessWidget {
-  const _WindowControl({
-    required this.icon,
-    required this.tooltip,
-    required this.size,
-    required this.onPressed,
-    this.primary = false,
-  });
+/// The full player's progress line along the window's bottom edge: 2 px
+/// while the controls are down, 4 px with its knob while they are up.
+class _FloatingVideoWindowProgress extends ConsumerStatefulWidget {
+  const _FloatingVideoWindowProgress({required this.controlsUp, required this.onHold});
 
-  final IconData icon;
-  final String tooltip;
+  final bool controlsUp;
 
-  /// Diameter of the button, not of the glyph inside it.
-  final double size;
-  final VoidCallback onPressed;
-  final bool primary;
+  /// Keeps the controls up while a drag is on (the pointer may leave the
+  /// window on the way).
+  final ValueChanged<bool> onHold;
+
+  /// How tall the grab strip is with the controls up: more than the line, so
+  /// it is easy to hit, and no more, so a drag a little higher still moves
+  /// the window.
+  static const double grabHeight = 22;
+
+  @override
+  ConsumerState<_FloatingVideoWindowProgress> createState() => _FloatingVideoWindowProgressState();
+}
+
+class _FloatingVideoWindowProgressState extends ConsumerState<_FloatingVideoWindowProgress> {
+  /// Where a drag has the knob, as a fraction, until it lets go.
+  double? _dragging;
+
+  double _fractionAt(double dx) {
+    final width = (context.size?.width ?? 1).clamp(1.0, double.infinity);
+    return (dx / width).clamp(0.0, 1.0);
+  }
+
+  void _seek(double fraction) {
+    final duration = ref.read(mediaPlaybackProvider).duration;
+    if (duration <= Duration.zero) return;
+    ref.read(videoPlayerProvider.notifier).userSeek(duration * fraction);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      waitDuration: const Duration(milliseconds: 500),
-      child: Material(
-        color: Colors.white.withValues(alpha: primary ? 0.22 : 0.12),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onPressed,
-          child: SizedBox.square(
-            dimension: size,
-            child: Icon(icon, size: size * 0.52, color: Colors.white),
-          ),
-        ),
+    final playback = ref.watch(
+      mediaPlaybackProvider.select(
+        (value) =>
+            (position: value.position, duration: value.duration, buffer: value.buffer, buffering: value.buffering),
       ),
     );
-  }
-}
-
-class _FloatingVideoWindowProgress extends ConsumerWidget {
-  const _FloatingVideoWindowProgress();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(mediaPlaybackProvider.select((value) => (
-          position: value.position,
-          duration: value.duration,
-        )));
-    return LinearProgressIndicator(
-      minHeight: 3,
-      backgroundColor: Colors.black.withValues(alpha: 0.25),
-      color: Theme.of(context).colorScheme.primary,
-      value: playback.duration.inMilliseconds > 0
-          ? (playback.position.inMilliseconds / playback.duration.inMilliseconds).clamp(0, 1)
-          : 0,
+    final segments = ref.watch(playBackModel.select((value) => value?.mediaSegments?.segments)) ?? const [];
+    final dragging = _dragging;
+    final line = MinimizedProgressLine(
+      // Under a drag the knob follows the finger or the mouse; the film seeks
+      // where it is let go.
+      position: dragging == null ? playback.position : playback.duration * dragging,
+      duration: playback.duration,
+      buffer: playback.buffer,
+      buffering: playback.buffering,
+      segments: segments,
+      thickness: widget.controlsUp ? 4 : 2,
+      knob: widget.controlsUp,
+    );
+    if (!widget.controlsUp) return line;
+    // With the controls up the line can be scrubbed, as the full player's
+    // bar: a click seeks there, a drag along it moves the knob. It used to
+    // show the knob and do nothing, the window taking the drag as a move.
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (details) => _seek(_fractionAt(details.localPosition.dx)),
+        // Deeper than the window's own drag, so it wins a drag that starts here.
+        onHorizontalDragStart: (details) {
+          widget.onHold(true);
+          setState(() => _dragging = _fractionAt(details.localPosition.dx));
+        },
+        onHorizontalDragUpdate: (details) => setState(() => _dragging = _fractionAt(details.localPosition.dx)),
+        onHorizontalDragEnd: (_) {
+          final at = _dragging;
+          setState(() => _dragging = null);
+          widget.onHold(false);
+          if (at != null) _seek(at);
+        },
+        onHorizontalDragCancel: () {
+          setState(() => _dragging = null);
+          widget.onHold(false);
+        },
+        child: SizedBox(
+          height: _FloatingVideoWindowProgress.grabHeight,
+          child: Align(alignment: Alignment.bottomCenter, child: line),
+        ),
+      ),
     );
   }
 }

@@ -13,6 +13,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 List<Widget> buildClientSettingsVisual(
   BuildContext context,
@@ -22,6 +23,14 @@ List<Widget> buildClientSettingsVisual(
 ) {
   final clientSettings = ref.watch(clientSettingsProvider);
   Locale currentLocale = WidgetsBinding.instance.platformDispatcher.locale;
+  final shownLocale = clientSettings.selectedLocale ?? currentLocale;
+  // The supported language the app is shown in: the exact one, else the
+  // first of its language (the system's "nl_BE" is shown as "nl").
+  final shownSupported = AppLocalizations.supportedLocales.contains(shownLocale)
+      ? shownLocale
+      : AppLocalizations.supportedLocales
+          .where((locale) => locale.languageCode == shownLocale.languageCode)
+          .firstOrNull;
   return settingsListGroup(
     context,
     SettingsLabelDivider(label: context.localized.settingsVisual),
@@ -43,6 +52,8 @@ List<Widget> buildClientSettingsVisual(
           return [
             ...AppLocalizations.supportedLocales.map(
               (entry) => ItemActionButton(
+                // The language shown now is marked, as every picker's choice is.
+                selected: entry == shownSupported,
                 label: Localizations.override(
                   context: context,
                   locale: entry,
@@ -61,37 +72,25 @@ List<Widget> buildClientSettingsVisual(
         label: Text(context.localized.settingsBlurredPlaceholderTitle),
         subLabel: Text(context.localized.settingsBlurredPlaceholderDesc),
         onTap: () => ref.read(clientSettingsProvider.notifier).setBlurPlaceholders(!clientSettings.blurPlaceHolders),
-        trailing: Switch(
-          value: clientSettings.blurPlaceHolders,
-          onChanged: (value) => ref.read(clientSettingsProvider.notifier).setBlurPlaceholders(value),
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.blurPlaceHolders),
       ),
       SettingsListTile(
         label: Text(context.localized.settingsBlurEffectsTitle),
         subLabel: Text(context.localized.settingsBlurEffectsDesc),
         onTap: () => ref.read(clientSettingsProvider.notifier).setBlurEffects(!clientSettings.enableBlurEffects),
-        trailing: Switch(
-          value: clientSettings.enableBlurEffects,
-          onChanged: (value) => ref.read(clientSettingsProvider.notifier).setBlurEffects(value),
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.enableBlurEffects),
       ),
       SettingsListTile(
         label: Text(context.localized.settingsBlurEpisodesTitle),
         subLabel: Text(context.localized.settingsBlurEpisodesDesc),
         onTap: () => ref.read(clientSettingsProvider.notifier).setBlurEpisodes(!clientSettings.blurUpcomingEpisodes),
-        trailing: Switch(
-          value: clientSettings.blurUpcomingEpisodes,
-          onChanged: (value) => ref.read(clientSettingsProvider.notifier).setBlurEpisodes(value),
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.blurUpcomingEpisodes),
       ),
       SettingsListTile(
         label: Text(context.localized.settingsEnableOsMediaControls),
         subLabel: Text(context.localized.settingsEnableOsMediaControlsDesc),
         onTap: () => ref.read(clientSettingsProvider.notifier).setMediaKeys(!clientSettings.enableMediaKeys),
-        trailing: Switch(
-          value: clientSettings.enableMediaKeys,
-          onChanged: (value) => ref.read(clientSettingsProvider.notifier).setMediaKeys(value),
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.enableMediaKeys),
       ),
       if (AdaptiveLayout.viewSizeOf(context) == ViewSize.television)
         SettingsListTile(
@@ -99,10 +98,7 @@ List<Widget> buildClientSettingsVisual(
           subLabel: Text(context.localized.enableNewTVLayoutDesc),
           onTap: () =>
               ref.read(clientSettingsProvider.notifier).setExpandedTVLayout(!clientSettings.useTVExpandedLayout),
-          trailing: Switch(
-            value: clientSettings.useTVExpandedLayout,
-            onChanged: (value) => ref.read(clientSettingsProvider.notifier).setExpandedTVLayout(value),
-          ),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.useTVExpandedLayout),
         ),
       SettingsListTileEnum(
         label: Text(context.localized.enableBackgroundPostersTitle),
@@ -123,11 +119,7 @@ List<Widget> buildClientSettingsVisual(
         onTap: () => ref
             .read(clientSettingsProvider.notifier)
             .update((cb) => cb.copyWith(usePosterForLibrary: !clientSettings.usePosterForLibrary)),
-        trailing: Switch(
-          value: clientSettings.usePosterForLibrary,
-          onChanged: (value) =>
-              ref.read(clientSettingsProvider.notifier).update((cb) => cb.copyWith(usePosterForLibrary: value)),
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.usePosterForLibrary),
       ),
       SettingsListTile(
         label: Text(context.localized.settingsNextUpCutoffDays),
@@ -161,12 +153,7 @@ List<Widget> buildClientSettingsVisual(
         onTap: () => ref.read(clientSettingsProvider.notifier).update(
               (current) => current.copyWith(pinchPosterZoom: !current.pinchPosterZoom),
             ),
-        trailing: Switch(
-          value: clientSettings.pinchPosterZoom,
-          onChanged: (value) => ref.read(clientSettingsProvider.notifier).update(
-                (current) => current.copyWith(pinchPosterZoom: value),
-              ),
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.pinchPosterZoom),
       ),
       Column(
         children: [

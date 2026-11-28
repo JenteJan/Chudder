@@ -5,9 +5,15 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/directory_browser_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 class ControlLibraryLocationEditor extends StatelessWidget {
   final VirtualFolderInfo library;
   final List<String> locations;
@@ -37,8 +43,9 @@ class ControlLibraryLocationEditor extends StatelessWidget {
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ),
-              IconButton(
-                onPressed: () {
+              LookIconButton(
+                tooltip: context.localized.addFolder,
+                onTap: () {
                   showAdaptiveDialog(
                     context: context,
                     barrierDismissible: true,
@@ -69,13 +76,11 @@ class ControlLibraryLocationEditor extends StatelessWidget {
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ),
-                  IconButton.filled(
+                  LookIconButton(
+                    role: LookRole.danger,
+                    tooltip: context.localized.delete,
+                    onTap: onRemove != null ? () => onRemove!(folder) : null,
                     icon: const Icon(IconsaxPlusLinear.trash),
-                    style: IconButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.errorContainer,
-                      foregroundColor: Theme.of(context).colorScheme.error,
-                    ),
-                    onPressed: onRemove != null ? () => onRemove!(folder) : null,
                   )
                 ],
               ),
@@ -105,7 +110,7 @@ class DirectorySelectionDialog extends ConsumerWidget {
     final isLoading = browserState.loading;
     final hasParentDirectory =
         parentFolder != null && parentFolder.isNotEmpty == true && paths.contains(parentFolder) == false;
-    return Dialog(
+    return LookDialog(
       child: PullToRefresh(
         onRefresh: () async => ref.read(directoryBrowserProvider.notifier).fetchFolders(startDirectory),
         child: (context) => Padding(
@@ -119,24 +124,16 @@ class DirectorySelectionDialog extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          context.localized.selectFolderToAdd,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
+                        child: Text(context.localized.selectFolderToAdd, style: LookPanel.titleStyle(context)),
                       ),
                       if (isLoading)
                         const SizedBox(
                           width: 24,
                           height: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: LookSpinner(),
                         )
                       else
-                        IconButton(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                          },
-                          icon: const Icon(Icons.close),
-                        )
+                        const LookDialogCloseButton()
                     ],
                   ),
                   if (currentPath != null)
@@ -153,8 +150,7 @@ class DirectorySelectionDialog extends ConsumerWidget {
                     ),
                   const Divider(),
                   if (hasParentDirectory) ...[
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
+                    LookTile(
                       title: Row(
                         spacing: 8,
                         children: [
@@ -162,17 +158,15 @@ class DirectorySelectionDialog extends ConsumerWidget {
                           Text(context.localized.systemRootFolder),
                         ],
                       ),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       onTap: isLoading ? null : () => ref.read(directoryBrowserProvider.notifier).moveToRoot(),
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
+                    LookTile(
                       title: Row(
                         spacing: 8,
-                        children: [
-                          const Icon(IconsaxPlusLinear.arrow_left_1),
-                          Text(parentFolder),
-                        ],
+                        children: [const Icon(IconsaxPlusLinear.arrow_left_1), Text(parentFolder)],
                       ),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       onTap: isLoading
                           ? null
                           : () => ref.read(directoryBrowserProvider.notifier).fetchFolders(parentFolder),
@@ -185,8 +179,7 @@ class DirectorySelectionDialog extends ConsumerWidget {
                       shrinkWrap: true,
                       children: [
                         ...paths.map(
-                          (path) => ListTile(
-                            contentPadding: EdgeInsets.zero,
+                          (path) => LookTile(
                             title: Row(
                               spacing: 8,
                               children: [
@@ -194,20 +187,22 @@ class DirectorySelectionDialog extends ConsumerWidget {
                                 Expanded(child: Text(path)),
                               ],
                             ),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                             onTap: () => ref.read(directoryBrowserProvider.notifier).fetchFolders(path),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  FilledButton(
-                    onPressed: !isLoading && onSelect != null && currentPath != null
+                  const SizedBox(height: 8),
+                  LookDialogAction(
+                    label: context.localized.select,
+                    onTap: !isLoading && onSelect != null && currentPath != null
                         ? () {
                             onSelect?.call(currentPath);
                             Navigator.of(context).pop();
                           }
                         : null,
-                    child: Text(context.localized.select),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -220,7 +215,7 @@ class DirectorySelectionDialog extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Center(
-                      child: CircularProgressIndicator(),
+                      child: LookSpinner(),
                     ),
                   ),
                 ),

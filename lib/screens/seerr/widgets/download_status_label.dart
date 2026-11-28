@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
 
 class DownloadStatusLabel extends StatelessWidget {
   final SeerrDashboardPosterModel poster;
@@ -88,21 +89,6 @@ class DownloadStatusLabel extends StatelessWidget {
       );
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: poster.displayStatusColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Text(
-        poster.displayStatusLabel(context),
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: Colors.white,
-        ),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-      ),
-    );
+    return SeerrStatusBadge(color: poster.displayStatusColor, label: poster.displayStatusLabel(context));
   }
 }

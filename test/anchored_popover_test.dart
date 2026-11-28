@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
@@ -56,13 +57,16 @@ Future<_PageDelegate> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final delegate = _PageDelegate(page);
+  // The chip's search field reads its keyboard settings from the providers.
   await tester.pumpWidget(
-    MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: AdaptiveLayout(
-        data: _layout(input),
-        child: Router(routerDelegate: delegate, backButtonDispatcher: RootBackButtonDispatcher()),
+    ProviderScope(
+      child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: AdaptiveLayout(
+          data: _layout(input),
+          child: Router(routerDelegate: delegate, backButtonDispatcher: RootBackButtonDispatcher()),
+        ),
       ),
     ),
   );

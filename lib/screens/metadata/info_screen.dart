@@ -8,15 +8,23 @@ import 'package:chudder/models/information_model.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/items/information_provider.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/clipboard_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/clickable_text.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 Future<void> showInfoScreen(BuildContext context, ItemBaseModel item) async {
   return showDialogAdaptive(
     context: context,
-    builder: (context) => ItemInfoScreen(
-      item: item,
+    // As wide as its lines read well, not the whole television.
+    builder: (context) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 960),
+      child: ItemInfoScreen(
+        item: item,
+      ),
     ),
   );
 }
@@ -72,14 +80,17 @@ class ItemInfoScreenState extends ConsumerState<ItemInfoScreen> {
                         softWrap: false,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleLarge,
+                        style: LookPanel.titleStyle(context),
                       ),
                     ),
-                    IconButton(
-                        onPressed: () => context.copyToClipboard(info.model.toString()),
-                        icon: const Icon(Icons.copy_all_rounded)),
-                    IconButton(
-                      onPressed: () => ref.read(provider.notifier).getItemInformation(widget.item),
+                    LookIconButton(
+                      tooltip: MaterialLocalizations.of(context).copyButtonLabel,
+                      onTap: () => context.copyToClipboard(info.model.toString()),
+                      icon: const Icon(Icons.copy_all_rounded),
+                    ),
+                    LookIconButton(
+                      tooltip: context.localized.refresh,
+                      onTap: () => ref.read(provider.notifier).getItemInformation(widget.item),
                       icon: const Icon(IconsaxPlusLinear.refresh),
                     ),
                   ],
@@ -122,7 +133,7 @@ class ItemInfoScreenState extends ConsumerState<ItemInfoScreen> {
                       AnimatedOpacity(
                         opacity: info.loading ? 1 : 0,
                         duration: const Duration(milliseconds: 250),
-                        child: const Center(child: CircularProgressIndicator(strokeCap: StrokeCap.round)),
+                        child: const Center(child: LookSpinner()),
                       )
                     ],
                   ),
@@ -132,7 +143,10 @@ class ItemInfoScreenState extends ConsumerState<ItemInfoScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.close))
+                LookDialogAction.cancel(
+                  label: context.localized.close,
+                  onTap: () => Navigator.of(context).pop(),
+                )
               ],
             )
           ],
@@ -186,9 +200,11 @@ class ItemInfoScreenState extends ConsumerState<ItemInfoScreen> {
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
-                IconButton(
-                    onPressed: () => context.copyToClipboard(InformationModel.mapToString(map)),
-                    icon: const Icon(Icons.copy_all_rounded))
+                LookIconButton(
+                  tooltip: MaterialLocalizations.of(context).copyButtonLabel,
+                  onTap: () => context.copyToClipboard(InformationModel.mapToString(map)),
+                  icon: const Icon(Icons.copy_all_rounded),
+                )
               ],
             ),
             const SizedBox(height: 6),

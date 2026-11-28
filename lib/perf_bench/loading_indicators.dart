@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
+
 /// Loading indicators a person can actually see right now: an indeterminate
-/// [ProgressIndicator] or one of [names] (the app's own placeholders), laid
-/// out, painted by every ancestor, ticking, and on screen.
+/// [ProgressIndicator], the app's [LookSpinner], or one of [names] (the app's
+/// own placeholders), laid out, painted by every ancestor, ticking, and on screen.
 ///
 /// Walks the element tree, so it is only asked when everything else already
 /// says the step is done.
@@ -24,7 +26,9 @@ List<String> visibleLoadingIndicators(Set<String> names, {int limit = 5}) {
     if (widget is Visibility && !widget.visible) return;
     if (widget is SliverVisibility && !widget.visible) return;
     final isIndicator =
-        (widget is ProgressIndicator && widget.value == null) || names.contains(widget.runtimeType.toString());
+        (widget is ProgressIndicator && widget.value == null) ||
+        widget is LookSpinner ||
+        names.contains(widget.runtimeType.toString());
     if (isIndicator) {
       // Visibility.of also covers the children an IndexedStack is not
       // showing, which since Flutter 3.47 it hides through a scope rather

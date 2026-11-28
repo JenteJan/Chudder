@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/shared/filled_button_await.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 Future<void> openUserCreateDialog(BuildContext context) {
   return showAdaptiveDialog(
@@ -43,10 +45,9 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
   @override
   Widget build(BuildContext context) {
     final viewModels = ref.watch(viewsProvider.select((value) => value.views));
-    return Dialog(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+    return LookDialog(
       child: Padding(
-        padding: const EdgeInsets.all(8.0),
+        padding: const EdgeInsets.all(16),
         child: AnimatedSize(
           duration: const Duration(milliseconds: 200),
           alignment: Alignment.topCenter,
@@ -54,7 +55,7 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(context.localized.createNewUser, style: Theme.of(context).textTheme.headlineSmall),
+              Text(context.localized.createNewUser, style: LookPanel.titleStyle(context)),
               Flexible(
                 child: ListView(
                   shrinkWrap: true,
@@ -83,10 +84,11 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
                     ),
                     const Divider(),
                     //Enable access to all libraries toggle
-                    SwitchListTile(
-                      title: Text(context.localized.enableAccessAllLibraries),
+                    LookTile.toggle(
                       value: enableAllLibraries,
-                      onChanged: (value) {
+                      title: Text(context.localized.enableAccessAllLibraries),
+                      onTap: () {
+                        final value = !enableAllLibraries;
                         setState(() {
                           enableAllLibraries = value;
                         });
@@ -100,10 +102,11 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
                         child: Text(context.localized.assignLibraries, style: Theme.of(context).textTheme.titleMedium),
                       ),
                       ...viewModels.map(
-                        (library) => SwitchListTile(
-                          title: Text(library.name),
+                        (library) => LookTile.toggle(
                           value: selectedLibraries.any((element) => element.id == library.id),
-                          onChanged: (value) {
+                          title: Text(library.name),
+                          onTap: () {
+                            final value = !(selectedLibraries.any((element) => element.id == library.id));
                             setState(() {
                               if (value == true) {
                                 selectedLibraries.add(library);
@@ -118,8 +121,9 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
                   ].addInBetween(const SizedBox(height: 12)),
                 ),
               ),
-              FilledButtonAwait(
-                onPressed: () async {
+              LookDialogAction(
+                label: context.localized.createUser,
+                onTap: () async {
                   await ref.read(userProvider.notifier).createNewUser(
                         nameController.text,
                         password.text,
@@ -128,7 +132,6 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
                       );
                   Navigator.of(context).pop();
                 },
-                child: Text(context.localized.createUser),
               ),
             ],
           ),

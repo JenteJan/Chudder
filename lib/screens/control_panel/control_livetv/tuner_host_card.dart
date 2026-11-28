@@ -21,6 +21,8 @@ class TunerHostCard extends StatelessWidget {
     return FocusButton(
       onTap: onEdit,
       onLongPress: onDelete,
+      // The card's own corners, so the ring follows them.
+      borderRadius: BorderRadius.circular(8),
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(8),

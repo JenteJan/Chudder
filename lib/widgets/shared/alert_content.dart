@@ -36,8 +36,11 @@ class ActionContent extends StatelessWidget {
               const Divider(
                 height: 4,
               ),
+            // The gap between the buttons is the row's own: most callers
+            // had none, the rest a SizedBox of their own.
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
+              spacing: 8,
               children: actions,
             )
           ],

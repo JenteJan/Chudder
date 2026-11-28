@@ -1,8 +1,12 @@
 import 'package:chudder/models/book_model.dart';
 import 'package:chudder/providers/book_viewer_provider.dart';
 import 'package:chudder/providers/items/book_details_provider.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/modal_side_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,21 +16,22 @@ Future<void> showBookViewerChapters(
     BuildContext context, StateNotifierProvider<BookDetailsProviderNotifier, BookProviderModel> provider,
     {Function(BookModel book)? onPressed}) async {
   if (AdaptiveLayout.of(context).isDesktop) {
+    // The side sheet's header names it, in every panel's title.
     return showModalSideSheet(context,
+        header: Text(context.localized.chapter(2)),
         content: BookViewerChapters(
           provider: provider,
           onPressed: onPressed,
         ));
   } else {
-    return showModalBottomSheet(
+    return showLookModalBottomSheet(
       context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (context) => BookViewerChapters(
-        provider: provider,
-        onPressed: onPressed,
+      builder: (context) => LookSheet(
+        title: context.localized.chapter(2),
+        child: BookViewerChapters(
+          provider: provider,
+          onPressed: onPressed,
+        ),
       ),
     );
   }
@@ -43,19 +48,8 @@ class BookViewerChapters extends ConsumerWidget {
     final chapters = ref.watch(provider.select((value) => value.chapters));
 
     return Column(
-      mainAxisSize: MainAxisSize.max,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              "Chapters",
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          ),
-        ),
-        const Divider(),
         Flexible(
           child: ListView(
             shrinkWrap: true,
@@ -91,15 +85,11 @@ class BookViewerChapters extends ConsumerWidget {
                                       color: Theme.of(context).colorScheme.primary,
                                     ),
                                   )
-                                : FilledButton(
-                                    onPressed: () => onPressed?.call(book),
-                                    style: ElevatedButton.styleFrom(
-                                      padding: EdgeInsets.zero,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                    ),
-                                    child: const Icon(Icons.read_more_rounded),
+                                : LookIconButton(
+                                    role: LookRole.primary,
+                                    tooltip: context.localized.read(book.name),
+                                    onTap: () => onPressed?.call(book),
+                                    icon: const Icon(Icons.read_more_rounded),
                                   ),
                           ),
                         ),
@@ -107,9 +97,6 @@ class BookViewerChapters extends ConsumerWidget {
                     ),
                   );
                 },
-              ),
-              SizedBox(
-                height: MediaQuery.of(context).padding.bottom,
               ),
             ],
           ),

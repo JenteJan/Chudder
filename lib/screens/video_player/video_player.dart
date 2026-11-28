@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
@@ -14,15 +15,19 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/flying_video.dart';
+import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
 import 'package:chudder/screens/video_player/components/video_player_guide_wrapper.dart';
 import 'package:chudder/screens/video_player/components/video_player_next_wrapper.dart';
 import 'package:chudder/screens/video_player/video_player_controls.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/widgets/shared/ambient_blur.dart';
 import 'package:chudder/widgets/shared/back_intent_dpad.dart';
+import 'package:chudder/widgets/shared/fade_and_drop.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 
 /// How the picture fits the screen.
@@ -32,8 +37,18 @@ import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 /// (a setting made on a tablet, or synced from another device, then follows
 /// the phone into portrait). Landscape follows the saved fit, and the
 /// "fill screen" switch fills it.
-BoxFit playerFit({required bool portrait, required bool fillScreen, required BoxFit saved}) {
-  if (portrait) return BoxFit.contain;
+///
+/// One exception upright: a film wider than 16:9 in the upright player's
+/// band ([widerThanBand]) is letterboxed in it, and the pinch that fills a
+/// landscape screen fills the band - a 2.39:1 film cropped to 16:9, never a
+/// thin slice.
+BoxFit playerFit({
+  required bool portrait,
+  required bool fillScreen,
+  required BoxFit saved,
+  bool widerThanBand = false,
+}) {
+  if (portrait) return widerThanBand && fillScreen ? BoxFit.cover : BoxFit.contain;
   return fillScreen ? BoxFit.cover : saved;
 }
 
@@ -211,6 +226,8 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
+      // A pull that minimized the last player is not where this one starts.
+      ref.read(portraitPullProvider.notifier).state = 0;
       ref.read(isVideoPlayerRouteOpenProvider.notifier).state = true;
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
       final orientations = ref.read(videoPlayerSettingsProvider.select((value) => value.allowedOrientations));
@@ -230,7 +247,9 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
 
     final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillScreen));
     final videoFit = ref.watch(videoPlayerSettingsProvider.select((value) => value.videoFit));
-    final padding = MediaQuery.of(context).padding;
+    // The padding alone: the whole MediaQuery rebuilt the player - the video
+    // widget with it - for every change to any of it.
+    final padding = MediaQuery.paddingOf(context);
 
     final playerController = ref.watch(videoPlayerProvider.select((value) => value));
 
@@ -280,11 +299,18 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
       return Size(video.width.toDouble(), video.height.toDouble());
     }));
     final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
-    final fit = playerFit(portrait: portrait, fillScreen: fillScreen, saved: videoFit);
+    final split = portraitSplitFor(context, ref);
+    final fit = playerFit(
+      portrait: portrait,
+      fillScreen: fillScreen,
+      saved: videoFit,
+      widerThanBand: split && videoSize != null && videoSize.width / videoSize.height > portraitBandMinAspect + 0.01,
+    );
 
     final player = FlyingVideo(
       videoSize: videoSize,
       fit: fit,
+      band: split ? (area) => portraitVideoRect(area, padding, videoSize) : null,
       padding: fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
       child: playerController.videoWidget(const Key("VideoPlayer"), FlyingVideo.textureFit(fit)) ??
           const SizedBox.shrink(),
@@ -308,75 +334,123 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
       child: BackIntentDpad(
         child: Material(
           type: MaterialType.transparency,
-          child: Theme(
-            data: ThemesData.of(context).dark,
-            child: FadeTransition(
-              opacity: _entrance,
-              child: GestureDetector(
-                onScaleUpdate: (details) {
-                  lastScale = details.scale;
-                },
-                onScaleEnd: (details) {
-                  if (lastScale < 1.0) {
-                    ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
-                  } else if (lastScale > 1.0) {
-                    ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: context);
-                  }
-                  lastScale = 0.0;
-                },
-                child: Stack(children: [
-                  Positioned.fill(
-                    child: FadeTransition(
-                      opacity: _backdrop,
-                      child: const ColoredBox(color: Colors.black),
-                    ),
-                  ),
-                  // What is about to play, while a group's load has nothing
-                  // to show yet: joining a group that is playing was a black
-                  // screen for as long as the file took to open.
-                  const Positioned.fill(child: _LoadingBackdrop()),
-                  // Only once the picture has landed: it is a second copy of
-                  // the texture with a blur over it, and it would be paid for
-                  // under a flight that covers it anyway.
-                  if (!kIsWeb &&
-                      _settled &&
-                      ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
-                    AmbientBlur(
-                      child: playerController.videoWidget(
-                            const Key("VideoPlayerBlur"),
-                            BoxFit.cover,
-                          ) ??
-                          const SizedBox.shrink(),
-                    ),
-                  switch (currentPlaybackModel) {
-                    TvPlaybackModel _ => VideoPlayerGuideWrapper(
-                        key: const Key("VideoPlayerGuideWrapper"),
-                        child: player,
+          // The app's theme is kept for the panel under the picture on a phone
+          // held upright, which is a page of the app and follows its theme.
+          child: PlayerAppTheme(
+            theme: Theme.of(context),
+            child: Theme(
+              data: ThemesData.of(context).dark,
+              child: FadeTransition(
+                opacity: _entrance,
+                child: GestureDetector(
+                  onScaleUpdate: (details) {
+                    lastScale = details.scale;
+                  },
+                  onScaleEnd: (details) {
+                    if (lastScale < 1.0) {
+                      ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
+                    } else if (lastScale > 1.0) {
+                      ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: context);
+                    }
+                    lastScale = 0.0;
+                  },
+                  child: Stack(children: [
+                    Positioned.fill(
+                      child: FadeTransition(
+                        opacity: _backdrop,
+                        child: _PullBackdrop(split: split),
                       ),
-                    _ => VideoPlayerNextWrapper(
-                        video: player,
-                        controls: _WithThePicture(
-                          reveal: _controls,
-                          settled: _settled,
-                          child: const DesktopControls(),
-                        ),
-                        overlays: [
-                          if (errorPlaying)
-                            _WithThePicture(
-                              reveal: _controls,
-                              settled: _settled,
-                              child: const _VideoErrorWidget(),
+                    ),
+                    Positioned.fill(
+                      child: _PullShift(
+                        split: split,
+                        child: Stack(children: [
+                          // What is about to play, while a group's load has nothing
+                          // to show yet: joining a group that is playing was a black
+                          // screen for as long as the file took to open.
+                          const Positioned.fill(child: _LoadingBackdrop()),
+                          // Only once the picture has landed: it is a second copy of
+                          // the texture with a blur over it, and it would be paid for
+                          // under a flight that covers it anyway.
+                          if (!kIsWeb &&
+                              _settled &&
+                              ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
+                            AmbientBlur(
+                              child: playerController.videoWidget(
+                                    const Key("VideoPlayerBlur"),
+                                    BoxFit.cover,
+                                  ) ??
+                                  const SizedBox.shrink(),
                             ),
-                        ],
+                          switch (currentPlaybackModel) {
+                            // Live TV's guide and its dialogs are over the
+                            // picture too: nothing opened from them frosts.
+                            TvPlaybackModel _ => LookPanelBlur(
+                                blur: false,
+                                child: VideoPlayerGuideWrapper(
+                                  key: const Key("VideoPlayerGuideWrapper"),
+                                  child: player,
+                                ),
+                              ),
+                            _ => VideoPlayerNextWrapper(
+                                video: player,
+                                controls: _WithThePicture(
+                                  reveal: _controls,
+                                  settled: _settled,
+                                  child: const PlayerControlsTheme(child: DesktopControls()),
+                                ),
+                                overlays: [
+                                  if (errorPlaying)
+                                    _WithThePicture(
+                                      reveal: _controls,
+                                      settled: _settled,
+                                      child: const _VideoErrorWidget(),
+                                    ),
+                                ],
+                              ),
+                          }
+                        ]),
                       ),
-                  }
-                ]),
+                    ),
+                  ]),
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// The black behind the picture, thinning as a phone held upright pulls the
+/// player down towards its floating window. Its own small widget, so a drag
+/// repaints one box rather than rebuilding the whole player every frame; an
+/// alpha colour, not an Opacity over a full-screen box.
+class _PullBackdrop extends ConsumerWidget {
+  const _PullBackdrop({required this.split});
+
+  final bool split;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pull = split ? ref.watch(portraitPullProvider) : 0.0;
+    final alpha = 1 - (pull / (portraitPullToMinimize * 3)).clamp(0.0, 0.7);
+    return ColoredBox(color: Colors.black.withValues(alpha: alpha));
+  }
+}
+
+/// The player moved down by the pull; [child] is built once, outside it.
+class _PullShift extends ConsumerWidget {
+  const _PullShift({required this.split, required this.child});
+
+  final bool split;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pull = split ? ref.watch(portraitPullProvider) : 0.0;
+    return Transform.translate(offset: Offset(0, pull), child: child);
   }
 }
 
@@ -431,7 +505,7 @@ class _VideoErrorWidget extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            "Error playing file",
+            context.localized.playerErrorPlaying,
             style: Theme.of(context).textTheme.headlineMedium,
           ),
         ],
@@ -450,11 +524,16 @@ class _LoadingBackdrop extends ConsumerWidget {
       final images = model?.item.images;
       return images?.backDrop?.firstOrNull ?? images?.primary;
     }));
+    // The artwork only while a load is showing it: at rest it was a whole
+    // backdrop decoded under the picture at opacity 0 for the length of the film.
     return IgnorePointer(
-      child: AnimatedOpacity(
-        opacity: loading && image != null ? 0.6 : 0,
+      child: FadeAndDrop(
+        visible: loading && image != null,
+        opacity: 0.6,
         duration: const Duration(milliseconds: 200),
-        child: image == null ? const SizedBox.shrink() : FladderImage(image: image, fit: BoxFit.cover),
+        builder: (context) => image == null
+            ? const SizedBox.shrink()
+            : FladderImage(image: image, fit: BoxFit.cover, decodeToLayout: true),
       ),
     );
   }

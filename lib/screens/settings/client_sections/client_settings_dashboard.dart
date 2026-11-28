@@ -10,6 +10,7 @@ import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 List<Widget> buildClientSettingsDashboard(BuildContext context, WidgetRef ref) {
   final clientSettings = ref.watch(clientSettingsProvider);
@@ -59,12 +60,7 @@ List<Widget> buildClientSettingsDashboard(BuildContext context, WidgetRef ref) {
         onTap: () => ref
             .read(clientSettingsProvider.notifier)
             .update((current) => current.copyWith(showAllCollectionTypes: !current.showAllCollectionTypes)),
-        trailing: Switch(
-          value: clientSettings.showAllCollectionTypes,
-          onChanged: (value) => ref
-              .read(clientSettingsProvider.notifier)
-              .update((current) => current.copyWith(showAllCollectionTypes: value)),
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.showAllCollectionTypes),
       ),
     ],
   );

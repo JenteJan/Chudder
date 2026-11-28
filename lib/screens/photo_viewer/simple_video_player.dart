@@ -16,7 +16,9 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/lib_mdk.dart'
     if (dart.library.html) 'package:chudder/stubs/web/lib_mdk_web.dart';
@@ -219,9 +221,9 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
                               ),
                             ),
                             const SizedBox(width: 16),
-                            IconButton(
-                              color: Theme.of(context).colorScheme.onSurface,
-                              onPressed: () async {
+                            LookIconButton(
+                              tooltip: context.localized.playPause,
+                              onTap: () async {
                                 await player.playOrPause();
                                 if (AdaptiveLayout.isDesktop(context)) return;
                                 if (player.lastState.playing) {

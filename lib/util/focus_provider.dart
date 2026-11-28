@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:chudder/screens/shared/flat_button.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 
@@ -61,6 +62,13 @@ class FocusButton extends StatefulWidget {
   final BorderRadiusGeometry? borderRadius;
   final KeyEventResult Function(FocusNode node, KeyEvent event)? onKeyEvent;
 
+  /// Whether the mouse brings up the ring, as a remote's selection does. A
+  /// card's (a poster, a still, a person) does: it is a thing you pick, and
+  /// its hover brings up the controls on it too. A button's does not -
+  /// hovered it takes a soft wash in its own shape, as every Material button
+  /// does, and the ring stays the remote's mark.
+  final bool ringOnHover;
+
   const FocusButton({
     this.child,
     this.autoFocus = false,
@@ -77,6 +85,7 @@ class FocusButton extends StatefulWidget {
     this.onFocusChanged,
     this.borderRadius,
     this.onKeyEvent,
+    this.ringOnHover = false,
     super.key,
   });
 
@@ -87,6 +96,10 @@ class FocusButton extends StatefulWidget {
 class FocusButtonState extends State<FocusButton> {
   late FocusNode focusNode = widget.focusNode ?? FocusNode();
   ValueNotifier<bool> onHover = ValueNotifier(false);
+
+  /// Held by the remote or the keyboard, apart from [onHover], which the
+  /// mouse sets too: the ring is drawn for this one.
+  final ValueNotifier<bool> _focused = ValueNotifier(false);
   Timer? _longPressTimer;
   bool _longPressTriggered = false;
   bool _keyDownActive = false;
@@ -171,6 +184,7 @@ class FocusButtonState extends State<FocusButton> {
     if (widget.focusNode == null) {
       focusNode.dispose();
     }
+    _focused.dispose();
     super.dispose();
   }
 
@@ -196,9 +210,11 @@ class FocusButtonState extends State<FocusButton> {
     // until the next press makes a real change, which is late and looks like
     // the selection appearing from nowhere. Only ever switched on here: off is
     // for the notifier's other job, the mouse leaving.
-    if (focusNode.hasFocus && !onHover.value) {
+    if (focusNode.hasFocus && (!onHover.value || !_focused.value)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && focusNode.hasFocus && !onHover.value) onHover.value = true;
+        if (!mounted || !focusNode.hasFocus) return;
+        onHover.value = true;
+        _focused.value = true;
       });
     }
 
@@ -210,7 +226,8 @@ class FocusButtonState extends State<FocusButton> {
       cursor: SystemMouseCursors.click,
       onEnter: (event) => onHover.value = true,
       onExit: (event) {
-        onHover.value = false;
+        // Still marked while it holds the selection.
+        onHover.value = focusNode.hasFocus;
         if (widget.onHover != null) {
           widget.onHover?.call(false);
         }
@@ -230,6 +247,7 @@ class FocusButtonState extends State<FocusButton> {
             lastMainFocus = focusNode;
           }
           onHover.value = value;
+          _focused.value = value;
         },
         onKeyEvent: _handleKey,
         // Everything under here is built once and left alone: being hovered
@@ -239,6 +257,8 @@ class FocusButtonState extends State<FocusButton> {
         // of them is ever hovered or selected.
         child: _FocusHighlight(
           highlight: onHover,
+          focused: _focused,
+          ringOnHover: widget.ringOnHover,
           forced: widget.forceFocusOutline,
           ring: widget.visualizeFocus,
           wash: widget.darkOverlay && widget.visualizeFocus,
@@ -291,6 +311,8 @@ class FocusButtonState extends State<FocusButton> {
 class _FocusHighlight extends StatefulWidget {
   const _FocusHighlight({
     required this.highlight,
+    required this.focused,
+    required this.ringOnHover,
     required this.forced,
     required this.ring,
     required this.wash,
@@ -299,6 +321,12 @@ class _FocusHighlight extends StatefulWidget {
   });
 
   final ValueListenable<bool> highlight;
+
+  /// The remote's selection rather than the mouse: the ring.
+  final ValueListenable<bool> focused;
+
+  /// Whether a hover alone draws the ring too, or only a wash.
+  final bool ringOnHover;
 
   /// Shown whatever [highlight] says.
   final bool forced;
@@ -317,10 +345,17 @@ class _FocusHighlightState extends State<_FocusHighlight> with SingleTickerProvi
 
   bool get _visible => widget.forced || widget.highlight.value;
 
+  /// Whether the mark is the ring rather than the hover wash. Kept while the
+  /// mark fades out after the remote leaves: switched at once, the fading
+  /// ring became a grey wash that flashed over every card the remote left.
+  bool _ring = false;
+
   @override
   void initState() {
     super.initState();
+    _ring = widget.focused.value;
     widget.highlight.addListener(_changed);
+    widget.focused.addListener(_focusChanged);
     // Already marked when it is first built: there, not fading in.
     if (_visible) _start(1);
   }
@@ -332,13 +367,35 @@ class _FocusHighlightState extends State<_FocusHighlight> with SingleTickerProvi
       oldWidget.highlight.removeListener(_changed);
       widget.highlight.addListener(_changed);
     }
+    if (oldWidget.focused != widget.focused) {
+      oldWidget.focused.removeListener(_focusChanged);
+      widget.focused.addListener(_focusChanged);
+    }
     _animate();
   }
 
   void _start(double value) {
-    final controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: value);
+    final controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: value)
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.dismissed && _ring != widget.focused.value && mounted) {
+          setState(() => _ring = widget.focused.value);
+        }
+      });
     _controller = controller;
     _shown = CurvedAnimation(parent: controller, curve: Curves.easeInOut);
+  }
+
+  /// The mark changes kind - wash to ring - without fading.
+  void _focusChanged() {
+    if (!mounted) return;
+    final focused = widget.focused.value;
+    // Gained: the ring. Lost under the mouse: the wash it still hovers with.
+    // Lost otherwise: the ring fades out as a ring (see [_ring]).
+    if (focused) {
+      setState(() => _ring = true);
+    } else if (widget.highlight.value) {
+      setState(() => _ring = false);
+    }
   }
 
   void _changed() {
@@ -365,6 +422,7 @@ class _FocusHighlightState extends State<_FocusHighlight> with SingleTickerProvi
   @override
   void dispose() {
     widget.highlight.removeListener(_changed);
+    widget.focused.removeListener(_focusChanged);
     _shown?.dispose();
     _controller?.dispose();
     super.dispose();
@@ -377,13 +435,18 @@ class _FocusHighlightState extends State<_FocusHighlight> with SingleTickerProvi
       return CustomPaint(child: widget.child);
     }
     final colors = Theme.of(context).colorScheme;
+    final ringNow = widget.forced || widget.ringOnHover || _ring;
     return CustomPaint(
       foregroundPainter: _FocusHighlightPainter(
         shown: shown,
         radius: widget.borderRadius.resolve(Directionality.of(context)),
-        ring: widget.ring ? focusRingColor(colors) : null,
-        wash: widget.wash ? focusRingColor(colors) : null,
+        ring: widget.ring && ringNow ? focusRingColor(colors) : null,
+        // A hovered button: the state layer every Material button shows. A
+        // focused one wears the ring alone: a wash under it fogged the
+        // artwork of the very card the remote was on, so it looked dimmed.
+        wash: !ringNow ? colors.onSurface : null,
         edge: focusRingEdgeColor(colors),
+        glow: ringNow && ButtonLookData.of(context).focusMark == FocusMark.glow,
       ),
       child: widget.child,
     );
@@ -397,7 +460,12 @@ class _FocusHighlightPainter extends CustomPainter {
     required this.ring,
     required this.wash,
     required this.edge,
+    this.glow = false,
   }) : super(repaint: shown);
+
+  /// Glass's mark: a soft light just inside the ring, so a focused card has
+  /// the look's character and reads from across a room.
+  final bool glow;
 
   final Animation<double> shown;
   final BorderRadius radius;
@@ -415,13 +483,28 @@ class _FocusHighlightPainter extends CustomPainter {
     }
     final ring = this.ring;
     if (ring != null) {
+      if (glow) {
+        canvas.drawRRect(
+          radius.toRRect(Offset.zero & size).deflate(kFocusRingTotal + 3),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 6
+            ..color = ring.withValues(alpha: 0.35 * opacity)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        );
+      }
       FocusRingPainter(opacity: opacity, radius: radius, ring: ring, edge: edge).paint(canvas, size);
     }
   }
 
   @override
   bool shouldRepaint(_FocusHighlightPainter old) =>
-      old.shown != shown || old.radius != radius || old.ring != ring || old.wash != wash || old.edge != edge;
+      old.shown != shown ||
+      old.radius != radius ||
+      old.ring != ring ||
+      old.wash != wash ||
+      old.edge != edge ||
+      old.glow != glow;
 }
 
 /// What a button shows only while it is hovered or selected, faded in and out.

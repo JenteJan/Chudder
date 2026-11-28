@@ -18,6 +18,7 @@ import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 class SeerrRequestBannerCard extends ConsumerWidget {
@@ -91,6 +92,7 @@ class SeerrRequestBannerCard extends ConsumerWidget {
     return AspectRatio(
       aspectRatio: 1.2,
       child: FocusButton(
+        ringOnHover: true,
         onTap: onTap != null ? () => onTap?.call(poster) : () => handleTapAction(),
         onLongPress: () => _showBottomSheet(context, itemActions, ref),
         onSecondaryTapDown: (tap) => _showContextMenu(context, itemActions, ref, tap.globalPosition),
@@ -233,7 +235,7 @@ class SeerrRequestBannerCard extends ConsumerWidget {
   Future<void> _showContextMenu(
       BuildContext context, List<ItemAction> itemActions, WidgetRef ref, Offset globalPos) async {
     final position = RelativeRect.fromLTRB(globalPos.dx, globalPos.dy, globalPos.dx, globalPos.dy);
-    await showMenu(
+    await showLookMenu(
       context: context,
       position: position,
       items: itemActions.popupMenuItems(

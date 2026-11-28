@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/photos_model.dart';
 import 'package:chudder/models/items/watched_state.dart';
@@ -9,6 +10,7 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/util/humanize_duration.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/status_card.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 
 class SelectedPosterOverlay extends StatelessWidget {
   final ItemBaseModel poster;
@@ -62,11 +64,11 @@ class FavouriteOverlay extends StatelessWidget {
     return const Row(
       children: [
         StatusCard(
-          color: Colors.red,
+          color: kFavouriteRed,
           child: Icon(
             IconsaxPlusBold.heart,
             size: 21,
-            color: Colors.red,
+            color: kFavouriteRed,
           ),
         ),
       ],
@@ -200,8 +202,7 @@ class VideoDurationOverlay extends StatelessWidget {
                       ),
                 ),
                 const SizedBox(width: 2),
-                Icon(
-                  Icons.play_arrow_rounded,
+                ChudderPlayIcon(
                   color: Theme.of(context).colorScheme.onSurface,
                 ),
               ],

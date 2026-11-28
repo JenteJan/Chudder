@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/models/subtitles/subtitle_match.dart';
@@ -12,15 +10,16 @@ import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/providers/user_provider.dart';
-import 'package:chudder/providers/watched_languages_provider.dart';
 import 'package:chudder/screens/settings/widgets/bazarr_connection_dialog.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/screens/subtitles/subtitle_finder_view.dart';
 import 'package:chudder/util/jellyfin_extension.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/subtitle_track_selection.dart';
+import 'package:chudder/widgets/shared/language_picker.dart';
+
+export 'package:chudder/widgets/shared/language_picker.dart'
+    show LanguagePicker, cultureLabel, likelyCultures, showLanguagePicker, subtitleCultures;
 
 /// Opens the subtitle finder for [itemId] and resolves with what was
 /// downloaded, or null when the viewer closed it without picking.
@@ -135,10 +134,7 @@ class _SubtitleFinderState extends ConsumerState<SubtitleFinder> {
   }
 
   Future<void> _moreLanguages(List<CultureDto> cultures) async {
-    final picked = await showTvDialog<String>(
-      context: context,
-      builder: (context) => LanguagePicker(cultures: cultures),
-    );
+    final picked = await showLanguagePicker(context, cultures: cultures, selected: ref.read(subtitleFinderProvider(_key)).language);
     if (picked == null || !mounted) return;
     setState(() {
       if (!_extra.contains(picked)) _extra.add(picked);
@@ -336,7 +332,8 @@ class _SubtitleFinderState extends ConsumerState<SubtitleFinder> {
 }
 
 /// Asks which language to have Bazarr translate a subtitle into: the
-/// profile's subtitle language first, any other from the full list.
+/// language picker, with the profile's subtitle language and the app's on
+/// top.
 Future<TranslateFix?> askTranslation(BuildContext context, WidgetRef ref) async {
   final cultures = ref.read(culturesProvider);
   final preference = ref.read(userProvider)?.userConfiguration?.subtitleLanguagePreference?.trim();
@@ -347,238 +344,15 @@ Future<TranslateFix?> askTranslation(BuildContext context, WidgetRef ref) async 
   final suggestions =
       {preferred, locale}.nonNulls.where((c) => c.twoLetterISOLanguageName?.isNotEmpty == true).toList();
 
-  final picked = await showTvDialog<CultureDto>(
-    context: context,
-    builder: (context) => SimpleDialog(
-      title: Text(context.localized.subtitleFixTranslateTitle),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-          child: Text(context.localized.subtitleFixTranslateBody),
-        ),
-        for (final culture in suggestions)
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(context).pop(culture),
-            child: ListTile(leading: const Icon(Icons.translate_rounded), title: Text(cultureLabel(culture))),
-          ),
-        SimpleDialogOption(
-          onPressed: () async {
-            final code = await showTvDialog<String>(
-              context: context,
-              builder: (context) => LanguagePicker(cultures: cultures),
-            );
-            if (!context.mounted) return;
-            Navigator.of(context)
-                .pop(code == null ? null : cultures.firstWhereOrNull((c) => c.matchesLanguageCode(code)));
-          },
-          child: ListTile(
-            leading: const Icon(Icons.language_rounded),
-            title: Text(context.localized.subtitleFinderMoreLanguages),
-          ),
-        ),
-      ],
-    ),
+  final code = await showLanguagePicker(
+    context,
+    cultures: cultures,
+    title: context.localized.subtitleFixTranslateTitle,
+    intro: context.localized.subtitleFixTranslateBody,
+    suggestions: suggestions,
   );
+  if (code == null) return null;
+  final picked = cultures.firstWhereOrNull((c) => c.matchesLanguageCode(code));
   final two = picked?.twoLetterISOLanguageName?.toLowerCase();
   return two == null || two.isEmpty ? null : TranslateFix(two);
-}
-
-/// A language's everyday name: "Dutch" for "Dutch; Flemish", "Spanish"
-/// for "Spanish; Castilian".
-String cultureLabel(CultureDto culture) {
-  final name = culture.displayName ?? culture.name ?? culture.threeLetterISOLanguageName ?? '';
-  return name.split(RegExp(r'[;(]')).first.trim();
-}
-
-/// Languages people write subtitles in: the ones with a two-letter code.
-/// The full ISO 639-2 list also carries Afrihili and Middle Dutch.
-List<CultureDto> subtitleCultures(List<CultureDto> cultures) {
-  final list = cultures
-      .where((c) => c.threeLetterISOLanguageName?.isNotEmpty == true && c.twoLetterISOLanguageName?.isNotEmpty == true)
-      .toList()
-    ..sort((a, b) => cultureLabel(a).toLowerCase().compareTo(cultureLabel(b).toLowerCase()));
-  return list;
-}
-
-/// Every language worth subtitling in, searchable by name or code, with
-/// the keyboard as well as the pointer: type, Enter takes the top match,
-/// Down walks into the list.
-class LanguagePicker extends ConsumerStatefulWidget {
-  const LanguagePicker({required this.cultures, this.title, this.offLabel, super.key});
-  final List<CultureDto> cultures;
-
-  /// A first choice that is no language at all, answered with an empty
-  /// string - subtitles off, say.
-  final String? offLabel;
-
-  /// Over the search field; "more languages" when not given.
-  final String? title;
-
-  @override
-  ConsumerState<LanguagePicker> createState() => _LanguagePickerState();
-}
-
-/// The languages most likely to be picked from [cultures]: those of what has
-/// been played here, most played first; then the account's own preferences
-/// and the app's language, while that tally is still short.
-List<CultureDto> likelyCultures(WidgetRef ref, List<CultureDto> cultures, Locale? locale, {int max = 6}) {
-  final user = ref.read(userProvider)?.userConfiguration;
-  final codes = [
-    ...ref.read(watchedLanguagesProvider).likely(max: max),
-    user?.audioLanguagePreference,
-    user?.subtitleLanguagePreference,
-    locale?.languageCode,
-  ];
-  final found = <CultureDto>[];
-  for (final code in codes) {
-    final normalized = normalizeLanguage(code ?? '');
-    if (normalized.isEmpty) continue;
-    final culture = cultures.firstWhereOrNull((c) =>
-        c.twoLetterISOLanguageName?.toLowerCase() == normalized ||
-        normalizeLanguage(c.threeLetterISOLanguageName ?? '') == normalized);
-    if (culture != null && !found.contains(culture)) found.add(culture);
-    if (found.length >= max) break;
-  }
-  return found;
-}
-
-/// What the picker's list holds: a heading, "off", or a language.
-sealed class _PickerEntry {
-  const _PickerEntry();
-}
-
-class _Heading extends _PickerEntry {
-  const _Heading(this.text);
-  final String text;
-}
-
-class _Off extends _PickerEntry {
-  const _Off(this.label);
-  final String label;
-}
-
-class _Language extends _PickerEntry {
-  const _Language(this.culture);
-  final CultureDto culture;
-}
-
-class _LanguagePickerState extends ConsumerState<LanguagePicker> {
-  String _query = '';
-  late final List<CultureDto> _all = subtitleCultures(widget.cultures);
-  final FocusNode _firstResult = FocusNode();
-
-  late final List<CultureDto> _likely = likelyCultures(ref, _all, Localizations.maybeLocaleOf(context));
-
-  @override
-  void dispose() {
-    _firstResult.dispose();
-    super.dispose();
-  }
-
-  List<CultureDto> get _matches {
-    final query = _query.trim().toLowerCase();
-    if (query.isEmpty) return _all;
-    final starts = <CultureDto>[];
-    final contains = <CultureDto>[];
-    for (final c in _all) {
-      final label = cultureLabel(c).toLowerCase();
-      if (label.startsWith(query) || c.matchesLanguageCode(query)) {
-        starts.add(c);
-      } else if (label.contains(query)) {
-        contains.add(c);
-      }
-    }
-    // The likely ones first among what matches, too.
-    final matches = [...starts, ...contains];
-    return [...matches.where(_likely.contains), ...matches.whereNot(_likely.contains)];
-  }
-
-  List<_PickerEntry> _entries(List<CultureDto> list) => [
-        if (widget.offLabel case final offLabel?) _Off(offLabel),
-        if (_query.trim().isEmpty && _likely.isNotEmpty) ...[
-          _Heading(context.localized.languagePickerLikely),
-          for (final culture in _likely) _Language(culture),
-          _Heading(context.localized.languagePickerAll),
-        ],
-        for (final culture in list) _Language(culture),
-      ];
-
-  void _pick(CultureDto culture) => Navigator.of(context).pop(culture.threeLetterISOLanguageName!.toLowerCase());
-
-  @override
-  Widget build(BuildContext context) {
-    final list = _matches;
-    final entries = _entries(list);
-    final first = entries.indexWhere((entry) => entry is! _Heading);
-    return AlertDialog(
-      title: Text(widget.title ?? context.localized.subtitleFinderMoreLanguages),
-      contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
-      content: SizedBox(
-        width: 380,
-        height: 440,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              // The app's own field: down walks into the list from it on a
-              // remote as well as at a keyboard, and select types with the
-              // on-screen keyboard.
-              child: CallbackShortcuts(
-                bindings: {
-                  const SingleActivator(LogicalKeyboardKey.arrowDown): () => _firstResult.requestFocus(),
-                },
-                child: OutlinedTextField(
-                  autoFocus: true,
-                  placeHolder: context.localized.search,
-                  onChanged: (value) => setState(() => _query = value),
-                  onSubmitted: (_) {
-                    if (list.isNotEmpty) _pick(list.first);
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: first < 0
-                  ? Center(child: Text(context.localized.noResults))
-                  : ListView.builder(
-                      itemCount: entries.length,
-                      itemBuilder: (context, index) => switch (entries[index]) {
-                        _Heading(:final text) => Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                            child: Text(
-                              text,
-                              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                                    color: Theme.of(context).colorScheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                          ),
-                        _Off(:final label) => ListTile(
-                            focusNode: index == first ? _firstResult : null,
-                            dense: true,
-                            title: Text(label),
-                            onTap: () => Navigator.of(context).pop(''),
-                          ),
-                        _Language(:final culture) => ListTile(
-                            focusNode: index == first ? _firstResult : null,
-                            dense: true,
-                            title: Text(cultureLabel(culture)),
-                            trailing: Opacity(
-                              opacity: 0.6,
-                              child: Text(culture.threeLetterISOLanguageName!.toUpperCase()),
-                            ),
-                            onTap: () => _pick(culture),
-                          ),
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.cancel)),
-      ],
-    );
-  }
 }

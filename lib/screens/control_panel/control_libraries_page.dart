@@ -128,6 +128,7 @@ class ControlLibrariesPage extends ConsumerWidget {
                 ItemActionButton(
                   label: Text(context.localized.delete),
                   icon: const Icon(IconsaxPlusLinear.trash),
+                  danger: true,
                   action: () async {
                     await showDefaultAlertDialog(
                       context,

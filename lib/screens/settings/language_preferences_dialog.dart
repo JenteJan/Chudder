@@ -10,12 +10,20 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
-import 'package:chudder/screens/subtitles/subtitle_finder.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/language_names.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
 import 'package:chudder/widgets/shared/alert_content.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/language_picker.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 /// Everything the app keeps about languages on this device: how to play a
 /// film by the language it was made in, and the choices remembered per show,
@@ -50,11 +58,8 @@ String _describe(
   return '$audioText · $subtitleText';
 }
 
-Future<String?> _pickLanguage(BuildContext context, List<CultureDto> cultures, String title) async {
-  final code = await showTvDialog<String>(
-    context: context,
-    builder: (context) => LanguagePicker(cultures: cultures, title: title),
-  );
+Future<String?> _pickLanguage(BuildContext context, List<CultureDto> cultures, String title, {String? selected}) async {
+  final code = await showLanguagePicker(context, cultures: cultures, title: title, selected: selected);
   if (code == null) return null;
   final normalized = normalizeLanguage(code);
   return normalized.isEmpty ? null : normalized;
@@ -72,6 +77,7 @@ class _LanguagePreferencesView extends ConsumerWidget {
 
   Future<void> _editRule(BuildContext context, WidgetRef ref, LanguageRule rule) async {
     final edited = await showTvDialog<LanguageRule>(
+      barrierColor: nestedDialogBarrier,
       context: context,
       builder: (context) => _RuleEditor(rule: rule),
     );
@@ -96,17 +102,8 @@ class _LanguagePreferencesView extends ConsumerWidget {
       });
     final hasAnyRule = rules.any((rule) => rule.language == LanguageRule.anyLanguage);
 
-    Widget header(String title, String description) => Padding(
-          padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 2,
-            children: [
-              Text(title, style: theme.textTheme.titleMedium?.copyWith(color: scheme.primary)),
-              Text(description, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-            ],
-          ),
-        );
+    Widget header(String title, String description) =>
+        LookSectionLabel(title, description: description, padding: const EdgeInsets.fromLTRB(4, 16, 4, 6));
 
     Widget empty(String text) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
@@ -117,16 +114,16 @@ class _LanguagePreferencesView extends ConsumerWidget {
       constraints: const BoxConstraints(maxWidth: 640),
       child: TvDialogSurface(
         child: ActionContent(
-          title: Text(context.localized.languagePreferences, style: theme.textTheme.titleLarge),
+          title: Text(context.localized.languagePreferences, style: LookPanel.titleStyle(context)),
           child: ListView(
             shrinkWrap: true,
             children: [
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              LookTile.toggle(
                 value: preferences.askToRemember,
-                onChanged: notifier.setAskToRemember,
                 title: Text(context.localized.languageAskToRemember),
                 subtitle: Text(context.localized.languageAskToRememberDesc),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                onTap: () => notifier.setAskToRemember(!preferences.askToRemember),
               ),
               header(context.localized.languageRulesTitle, context.localized.languageRulesDesc),
               if (rules.isEmpty) empty(context.localized.languageRulesEmpty),
@@ -150,22 +147,27 @@ class _LanguagePreferencesView extends ConsumerWidget {
                   onRemove: () => notifier.removeRule(rule.language),
                   removeLabel: context.localized.languageRuleRemove,
                 ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _addRule(context, ref, cultures),
-                    icon: const Icon(IconsaxPlusLinear.add, size: 18),
-                    label: Text(context.localized.languageRuleAdd),
-                  ),
-                  if (!hasAnyRule)
-                    TextButton.icon(
-                      onPressed: () => _editRule(context, ref, const LanguageRule(language: LanguageRule.anyLanguage)),
-                      icon: const Icon(IconsaxPlusLinear.global, size: 18),
-                      label: Text(context.localized.languageRuleAddAny),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _IconLabelButton(
+                      role: LookRole.secondary,
+                      icon: IconsaxPlusLinear.add,
+                      label: context.localized.languageRuleAdd,
+                      onTap: () => _addRule(context, ref, cultures),
                     ),
-                ],
+                    if (!hasAnyRule)
+                      _IconLabelButton(
+                        role: LookRole.plain,
+                        icon: IconsaxPlusLinear.global,
+                        label: context.localized.languageRuleAddAny,
+                        onTap: () => _editRule(context, ref, const LanguageRule(language: LanguageRule.anyLanguage)),
+                      ),
+                  ],
+                ),
               ),
               header(context.localized.languageRememberedTitle, context.localized.languageRememberedDesc),
               if (remembered.isEmpty) empty(context.localized.languageRememberedEmpty),
@@ -193,10 +195,11 @@ class _LanguagePreferencesView extends ConsumerWidget {
               if (remembered.length > 1 && userId != null)
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: () => notifier.forgetAllOf(userId),
-                    icon: const Icon(IconsaxPlusLinear.refresh_left_square, size: 18),
-                    label: Text(context.localized.languageRememberedResetAll),
+                  child: _IconLabelButton(
+                    role: LookRole.plain,
+                    icon: IconsaxPlusLinear.refresh_left_square,
+                    label: context.localized.languageRememberedResetAll,
+                    onTap: () => notifier.forgetAllOf(userId),
                   ),
                 ),
               const SizedBox(height: 12),
@@ -216,9 +219,9 @@ class _LanguagePreferencesView extends ConsumerWidget {
             ],
           ),
           actions: [
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.localized.done),
+            LookDialogAction(
+              label: context.localized.done,
+              onTap: () => Navigator.of(context).pop(),
             ),
           ],
         ),
@@ -227,6 +230,8 @@ class _LanguagePreferencesView extends ConsumerWidget {
   }
 }
 
+/// A rule or a remembered choice: the row edits it (a rule), the button
+/// beside it - right from the row on a remote - takes it away.
 class _PreferenceTile extends StatelessWidget {
   const _PreferenceTile({
     required this.icon,
@@ -246,25 +251,43 @@ class _PreferenceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Material(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          onTap: onTap,
-          leading: Icon(icon, color: scheme.primary),
-          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(subtitle),
-          trailing: IconButton(
-            tooltip: removeLabel,
-            onPressed: onRemove,
-            icon: const Icon(IconsaxPlusLinear.trash),
-          ),
-        ),
+    return LookActionRow(
+      leading: Icon(icon),
+      title: title,
+      subtitle: subtitle,
+      chevron: onTap != null,
+      // A remembered choice has nothing to edit, but is still a stop to read
+      // it by and to go right from.
+      onTap: onTap ?? () {},
+      beside: LookButton(
+        role: LookRole.plain,
+        tooltip: removeLabel,
+        width: 40,
+        height: 40,
+        padding: EdgeInsets.zero,
+        onTap: onRemove,
+        child: const Icon(IconsaxPlusLinear.trash, size: 20),
       ),
+    );
+  }
+}
+
+/// A button with an icon before its words, in the look.
+class _IconLabelButton extends StatelessWidget {
+  const _IconLabelButton({required this.role, required this.icon, required this.label, required this.onTap});
+
+  final LookRole role;
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return LookButton(
+      role: role,
+      onTap: onTap,
+      icon: Icon(icon),
+      child: Text(label),
     );
   }
 }
@@ -303,25 +326,23 @@ class _RuleEditorState extends ConsumerState<_RuleEditor> {
     final any = _rule.language == LanguageRule.anyLanguage;
     final languageLabel = any ? context.localized.languageAnyOther : languageName(_rule.language, cultures);
 
-    Widget label(String text) => Padding(
-          padding: const EdgeInsets.only(top: 8, bottom: 6),
-          child: Text(text, style: theme.textTheme.labelLarge?.copyWith(color: scheme.primary)),
-        );
+    Widget label(String text) => LookSectionLabel(text, padding: const EdgeInsets.only(top: 12, bottom: 6));
 
-    Widget languageButton(String? code, String placeholder, ValueChanged<String> onPicked) => OutlinedButton.icon(
-          onPressed: () async {
-            final picked = await _pickLanguage(context, cultures, placeholder);
+    Widget languageButton(String? code, String placeholder, ValueChanged<String> onPicked) => _IconLabelButton(
+          role: LookRole.secondary,
+          icon: IconsaxPlusLinear.language_square,
+          label: code == null ? placeholder : languageName(code, cultures),
+          onTap: () async {
+            final picked = await _pickLanguage(context, cultures, placeholder, selected: code);
             if (picked != null) onPicked(picked);
           },
-          icon: const Icon(IconsaxPlusLinear.language_square, size: 18),
-          label: Text(code == null ? placeholder : languageName(code, cultures)),
         );
 
     final dubbed = !_rule.keepOriginalAudio;
     final canSave = (!dubbed || _rule.audioLanguage != null) &&
         (_rule.subtitles != SubtitleRuleMode.language || _rule.subtitleLanguage != null);
 
-    return AlertDialog(
+    return LookAlertDialog(
       icon: const Icon(IconsaxPlusLinear.language_square),
       title: Text(any ? context.localized.languageAnyOther : context.localized.languageRuleFor(languageLabel)),
       content: ConstrainedBox(
@@ -336,7 +357,7 @@ class _RuleEditorState extends ConsumerState<_RuleEditor> {
                 style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
               ),
               label(context.localized.audio(1)),
-              _Choices<bool>(
+              LookChoiceChips<bool>(
                 selected: _rule.keepOriginalAudio,
                 options: {
                   true: context.localized.languageKeepOriginal,
@@ -361,7 +382,7 @@ class _RuleEditorState extends ConsumerState<_RuleEditor> {
                 ),
               ],
               label(context.localized.subtitles),
-              _Choices<SubtitleRuleMode>(
+              LookChoiceChips<SubtitleRuleMode>(
                 selected: _rule.subtitles,
                 options: {
                   SubtitleRuleMode.server: context.localized.languageAsServer,
@@ -388,37 +409,19 @@ class _RuleEditorState extends ConsumerState<_RuleEditor> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.cancel)),
-        FilledButton(
-          onPressed: canSave ? () => Navigator.of(context).pop(_rule) : null,
-          child: Text(context.localized.save),
+        LookDialogAction.cancel(
+          label: context.localized.cancel,
+          onTap: () => Navigator.of(context).pop(),
         ),
-      ],
-    );
-  }
-}
-
-/// One of a few choices, as chips that wrap onto a second line on a narrow
-/// screen instead of squeezing their words.
-class _Choices<T> extends StatelessWidget {
-  const _Choices({required this.selected, required this.options, required this.onSelected});
-
-  final T selected;
-  final Map<T, String> options;
-  final ValueChanged<T> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final option in options.entries)
-          ChoiceChip(
-            label: Text(option.value),
-            selected: option.key == selected,
-            onSelected: (_) => onSelected(option.key),
-          ),
+        // Always pressable, only doing nothing until a language is picked: a
+        // button with nothing to do leaves the focus tree, and a remote on it
+        // when it changed lost its place.
+        LookDialogAction(
+          label: context.localized.save,
+          onTap: () {
+            if (canSave) Navigator.of(context).pop(_rule);
+          },
+        ),
       ],
     );
   }

@@ -12,6 +12,8 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/modal_side_sheet.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 Future<void> showSeerrRequestsSheet({
   required BuildContext context,
@@ -36,6 +38,8 @@ Future<void> showSeerrRequestsSheet({
   } else {
     await showBottomSheetPill(
       context: context,
+      // The side sheet's title on a phone too.
+      title: context.localized.manageRequest,
       content: (context, scrollController) => _SeerrRequestsSheet(
         poster: poster,
         requests: requests,
@@ -111,36 +115,34 @@ class _SeerrRequestsSheet extends ConsumerWidget {
                 spacing: 8,
                 children: [
                   Expanded(
-                    child: ElevatedButton.icon(
-                        icon: const Icon(IconsaxPlusBold.close_circle),
-                        label: Text(myRequest ? context.localized.delete : context.localized.decline),
-                        onPressed: requestId != null && isPending
-                            ? () {
-                                onDecline(requestId);
-                                Navigator.of(context).pop();
-                              }
-                            : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Theme.of(context).colorScheme.errorContainer,
-                          foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
-                        )),
+                    // Red in every state, as the look draws danger, and
+                    // dimmed by it once the request is no longer pending.
+                    child: LookButton(
+                      role: LookRole.danger,
+                      height: null,
+                      onTap: requestId != null && isPending
+                          ? () {
+                              onDecline(requestId);
+                              Navigator.of(context).pop();
+                            }
+                          : null,
+                      icon: const Icon(IconsaxPlusBold.close_circle),
+                      child: Text(myRequest ? context.localized.delete : context.localized.decline),
+                    ),
                   ),
                   if (!myRequest)
                     Expanded(
-                      child: FilledButton.icon(
+                      child: LookButton(
+                        role: LookRole.primary,
                         autofocus: index == 0 && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-                        icon: const Icon(IconsaxPlusBold.tick_circle),
-                        label: Text(context.localized.approve),
-                        onPressed: isPending && requestId != null
+                        onTap: isPending && requestId != null
                             ? () {
                                 onApprove(requestId);
                                 Navigator.of(context).pop();
                               }
                             : null,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                          foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
-                        ),
+                        icon: const Icon(IconsaxPlusBold.tick_circle),
+                        child: Text(context.localized.approve),
                       ),
                     ),
                 ],

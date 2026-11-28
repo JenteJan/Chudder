@@ -6,6 +6,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/banner_play_button.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/app_in_use.dart';
@@ -97,7 +98,7 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
             constraints: BoxConstraints(maxHeight: widget.maxHeight),
             child: Card(
               elevation: 4,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              shape: RoundedRectangleBorder(borderRadius: lookCardRadius(context)),
               surfaceTintColor: overlayColor,
               color: overlayColor,
               child: MouseRegion(
@@ -130,10 +131,10 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
                             key: Key(currentItem.id),
                             clipBehavior: Clip.hardEdge,
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: lookCardRadius(context),
                             ),
                             foregroundDecoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: lookCardRadius(context),
                               border: Border.all(
                                   color: Colors.white.withValues(alpha: 0.10),
                                   strokeAlign: BorderSide.strokeAlignInside),
@@ -147,6 +148,8 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
                               ),
                             ),
                             child: FocusButton(
+                              ringOnHover: true,
+                              borderRadius: lookCardRadius(context),
                               onTap: () => currentItem.navigateTo(context),
                               onLongPress: AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch
                                   ? () async {
@@ -241,6 +244,7 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 IconButton.filledTonal(
+                                  style: lookTonalIconStyle(context),
                                   onPressed: () => nextSlide(),
                                   icon: const Icon(IconsaxPlusLinear.arrow_right_3),
                                 )

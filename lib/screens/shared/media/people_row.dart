@@ -115,18 +115,21 @@ class _PersonCardState extends State<PersonCard> {
   @override
   Widget build(BuildContext context) {
     final person = widget.person;
-    return FocusScale(
-      highlight: _highlight,
-      child: AspectRatio(
-        aspectRatio: widget.aspectRatio,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: AspectRatio(
-                  aspectRatio: 1,
+    return AspectRatio(
+      aspectRatio: widget.aspectRatio,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: AspectRatio(
+                aspectRatio: 1,
+                // Only the picture lifts on a pad, from its foot: the caption
+                // under it stays on the row's line.
+                child: FocusScale(
+                  highlight: _highlight,
+                  alignment: Alignment.bottomCenter,
                   child: PersonAvatar(
                     person: person,
                     onTap: widget.onTap,
@@ -142,22 +145,22 @@ class _PersonCardState extends State<PersonCard> {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
-            ClickableText(
-              text: person.name,
-              maxLines: 1,
-              highlight: _highlight,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            ClickableText(
-              opacity: 0.55,
-              text: person.role,
-              maxLines: 1,
-              highlight: _highlight,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 6),
+          ClickableText(
+            text: person.name,
+            maxLines: 1,
+            highlight: _highlight,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+          ),
+          ClickableText(
+            opacity: 0.55,
+            text: person.role,
+            maxLines: 1,
+            highlight: _highlight,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ],
       ),
     );
   }
@@ -183,6 +186,7 @@ class PersonAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return FocusButton(
+      ringOnHover: true,
       onTap: onTap,
       onHover: onHover,
       onFocusChanged: onFocusChanged,

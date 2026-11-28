@@ -9,8 +9,8 @@ import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
 import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/adaptive_fab.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
@@ -19,6 +19,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_a
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/settings_user_icon.dart';
 import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 final topBarNode = FocusScopeNode(debugLabel: 'topBarScope');
 
@@ -45,7 +46,6 @@ class TopNavigationBar extends ConsumerWidget {
     final barHeight = 55.0;
 
     final height = barHeight + (MediaQuery.paddingOf(context).top + 12);
-    final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
 
     final useBlurredBackground = ref.watch(clientSettingsProvider.select(
           (value) => value.backgroundImage == BackgroundType.blurred && value.enableBlurEffects,
@@ -160,7 +160,11 @@ class TopNavigationBar extends ConsumerWidget {
                                   mainAxisSize: MainAxisSize.min,
                                   spacing: 8,
                                   children: [
-                                    const PlaybackChromeActions(background: false),
+                                    // With their backing, as everywhere else in the
+                                    // chrome: the bar's fade is gone a little way down
+                                    // and the page scrolls up under the pair, where bare
+                                    // icons were lost on a poster.
+                                    const PlaybackChromeActions(),
                                     // The screen's own action, where it has one.
                                     if (currentIndex >= 0 &&
                                         currentIndex < destinations.length &&
@@ -183,40 +187,30 @@ class TopNavigationBar extends ConsumerWidget {
                                         final icon = isActive ? destination.selectedIcon : destination.icon;
                                         return Padding(
                                           padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                                          child: FocusButton(
+                                          // A navigation entry in the look: its
+                                          // selected ground and colour, its wash,
+                                          // its focus mark.
+                                          child: LookButton(
+                                            role: LookRole.nav,
+                                            selected: isActive,
                                             onTap: () {
                                               _lastContentFocus = null;
                                               destination.action?.call();
                                             },
-                                            darkOverlay: false,
-                                            borderRadius: buttonShape.borderRadius,
-                                            child: Container(
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    Theme.of(context).colorScheme.primary.withAlpha(isActive ? 50 : 0),
-                                                borderRadius: buttonShape.borderRadius,
-                                              ),
-                                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                                              child: IconTheme(
-                                                data: Theme.of(context).iconTheme.copyWith(
-                                                      color: isActive
-                                                          ? Theme.of(context).colorScheme.primary
-                                                          : Theme.of(context).iconTheme.color,
-                                                    ),
-                                                child: Row(
-                                                  spacing: 8,
-                                                  children: [
-                                                    ?icon,
-                                                    Text(
-                                                      destination.label,
-                                                      style: Theme.of(context).textTheme.titleMedium!.copyWith(
-                                                            color: isActive
-                                                                ? Theme.of(context).colorScheme.primary
-                                                                : Theme.of(context).textTheme.titleMedium!.color,
-                                                          ),
-                                                    ),
-                                                  ],
-                                                ),
+                                            height: null,
+                                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                            child: Builder(
+                                              builder: (context) => Row(
+                                                spacing: 8,
+                                                children: [
+                                                  ?icon,
+                                                  Text(
+                                                    destination.label,
+                                                    style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                                                          color: DefaultTextStyle.of(context).style.color,
+                                                        ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
                                           ),
@@ -230,7 +224,10 @@ class TopNavigationBar extends ConsumerWidget {
                             NavigationButton(
                               label: context.localized.settings,
                               selected: settingsTabShown(context.router.root),
-                              selectedIcon: const Icon(IconsaxPlusBold.setting_3),
+                              // The avatar either way: the entry now draws its
+                              // selected glyph, and a gear in place of the
+                              // user's picture is not what selected means here.
+                              selectedIcon: const ExcludeFocusTraversal(child: SettingsUserIcon()),
                               horizontal: true,
                               expanded: false,
                               icon: const ExcludeFocusTraversal(child: SettingsUserIcon()),

@@ -1,89 +1,74 @@
 import 'package:flutter/material.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
-import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/video_player/components/player_option_labels.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/map_bool_helper.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
 
-Future<void> openQualityOptions(BuildContext context) async {
-  return showDialog(
-    context: context,
-    builder: (context) => const TvDialogFrame(child: _QualityOptionsDialogue()),
+/// The stream's quality: Auto, the file as it is, or a cap on the bitrate.
+/// [anchorKey] is the button it came from, for the menu above it on a desk.
+Future<void> openQualityOptions(BuildContext context, {GlobalKey? anchorKey}) {
+  final options = ProviderScope.containerOf(context, listen: false).read(playBackModel)?.bitRateOptions;
+  final current = options?.enabledFirst.keys.firstOrNull;
+  return showPlayerChoice(
+    context,
+    title: context.localized.qualityOptionsTitle,
+    subtitle: current == null ? null : qualityLabel(context, current),
+    anchorKey: anchorKey,
+    builder: (context) => const _QualityOptions(),
   );
 }
 
-class _QualityOptionsDialogue extends ConsumerWidget {
-  const _QualityOptionsDialogue();
+class _QualityOptions extends ConsumerWidget {
+  const _QualityOptions();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playbackModel = ref.watch(playBackModel);
     final qualityOptions = playbackModel?.bitRateOptions;
+    final picker = ModalRoute.of(context);
 
-    return Dialog(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.only(left: 16, right: 4),
-            child: Row(
-              children: [
-                Text(
-                  context.localized.qualityOptionsTitle,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const Spacer(),
-                const TvDialogClose(),
-              ],
-            ),
+    return ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        ...?qualityOptions?.entries.map(
+          (entry) => LookChoiceRow(
+            title: qualityLabel(context, entry.key),
+            selected: entry.value,
+            onTap: () async {
+              final newModel = await playbackModel?.setQualityOption(
+                qualityOptions.map((key, value) => MapEntry(key, key == entry.key)),
+              );
+              ref.read(playBackModel.notifier).update((state) => newModel);
+              if (newModel != null) {
+                final player = ref.read(videoPlayerProvider);
+                if (player.isCasting) {
+                  // The receiver negotiates its own stream; hand it the new
+                  // bitrate cap instead of rebuilding a local stream.
+                  await player.applyCastQuality(newModel);
+                } else {
+                  await ref.read(playbackModelHelper).shouldReload(newModel);
+                }
+              }
+              // The await above (esp. a cast reload) can outlast the picker;
+              // close only the picker, and only if it is still there.
+              if (picker != null && picker.isActive) {
+                if (picker.isCurrent) {
+                  picker.navigator?.pop();
+                } else {
+                  picker.navigator?.removeRoute(picker);
+                }
+              }
+            },
           ),
-          const SizedBox(height: 6),
-          const Divider(),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              children: qualityOptions?.entries
-                      .map(
-                        (entry) => RadioGroup(
-                            groupValue: true,
-                            onChanged: (value) async {
-                              final newModel = await playbackModel?.setQualityOption(
-                                qualityOptions.map(
-                                  (key, value) => MapEntry(key, key == entry.key ? true : false),
-                                ),
-                              );
-                              ref.read(playBackModel.notifier).update((state) => newModel);
-                              if (newModel != null) {
-                                final player = ref.read(videoPlayerProvider);
-                                if (player.isCasting) {
-                                  // The receiver negotiates its own stream;
-                                  // hand it the new bitrate cap instead of
-                                  // rebuilding a local stream.
-                                  await player.applyCastQuality(newModel);
-                                } else {
-                                  await ref.read(playbackModelHelper).shouldReload(newModel);
-                                }
-                              }
-                              // The await above (esp. a cast reload) can outlast
-                              // the dialog; don't touch the router once it's gone.
-                              if (context.mounted) context.router.maybePop();
-                            },
-                            child: RadioListTile(
-                              value: entry.value,
-                              title: Text(entry.key.label(context)),
-                            )),
-                      )
-                      .toList() ??
-                  [],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

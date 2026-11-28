@@ -13,9 +13,12 @@ import 'package:chudder/screens/control_panel/control_livetv/tuner_host_card.dar
 import 'package:chudder/screens/control_panel/control_livetv/tuner_host_edit_dialog.dart';
 import 'package:chudder/screens/control_panel/widgets/control_panel_card.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 
 @RoutePage()
@@ -56,10 +59,11 @@ class ControlLiveTvPage extends ConsumerWidget {
                   ),
                 Padding(
                   padding: const EdgeInsets.all(16.0),
-                  child: ElevatedButton.icon(
-                    onPressed: () => _addTunerHost(context, ref),
+                  child: LookButton(
+                    role: LookRole.secondary,
+                    onTap: () => _addTunerHost(context, ref),
                     icon: const Icon(IconsaxPlusLinear.add),
-                    label: Text(context.localized.addTunerDevice),
+                    child: Text(context.localized.addTunerDevice),
                   ),
                 ),
               ],
@@ -132,22 +136,12 @@ class ControlLiveTvPage extends ConsumerWidget {
   }
 
   Future<void> _deleteTunerHost(BuildContext context, WidgetRef ref, TunerHostInfo tunerHost) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.localized.deleteTunerHost),
-        content: Text(context.localized.deleteTunerHostConfirm(tunerHost.friendlyName ?? tunerHost.url ?? '')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.localized.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.localized.delete),
-          ),
-        ],
-      ),
+    final confirmed = await showLookConfirm(
+      context,
+      danger: true,
+      title: context.localized.deleteTunerHost,
+      message: context.localized.deleteTunerHostConfirm(tunerHost.friendlyName ?? tunerHost.url ?? ''),
+      confirmLabel: context.localized.delete,
     );
 
     if (confirmed == true && tunerHost.id != null && context.mounted) {
@@ -182,22 +176,12 @@ class ControlLiveTvPage extends ConsumerWidget {
   }
 
   Future<void> _deleteListingProvider(BuildContext context, WidgetRef ref, ListingsProviderInfo provider) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.localized.deleteEpgProvider),
-        content: Text(context.localized.deleteEpgProviderConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.localized.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.localized.delete),
-          ),
-        ],
-      ),
+    final confirmed = await showLookConfirm(
+      context,
+      danger: true,
+      title: context.localized.deleteEpgProvider,
+      message: context.localized.deleteEpgProviderConfirm,
+      confirmLabel: context.localized.delete,
     );
 
     if (confirmed == true && provider.id != null && context.mounted) {

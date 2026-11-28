@@ -6,10 +6,11 @@ import 'package:flutter/services.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
 
-import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/shared/focus_ring.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 /// A small panel that hangs directly under whatever opens it.
 ///
@@ -551,10 +552,11 @@ class PopoverHeader extends StatelessWidget {
               ),
             ),
             if (onClear != null)
-              TextButton.icon(
-                onPressed: onClear,
-                icon: const Icon(IconsaxPlusLinear.close_circle, size: 16),
-                label: Text(context.localized.clear),
+              LookButton(
+                role: LookRole.plain,
+                onTap: onClear,
+                icon: const Icon(LookCloseButton.glyph),
+                child: Text(context.localized.clear),
               ),
           ],
         ),
@@ -590,58 +592,48 @@ class PopoverOption extends StatefulWidget {
 }
 
 class _PopoverOptionState extends State<PopoverOption> {
-  bool _focused = false;
-
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final touch = AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch;
-    final radius = FladderTheme.smallShape.borderRadius;
-    final foreground = widget.selected ? colors.onPrimaryContainer : colors.onSurface;
-    final tick = widget.selected
-        ? Icon(IconsaxPlusBold.tick_circle, size: 20, color: foreground)
-        : widget.multiSelect
-            ? Icon(IconsaxPlusLinear.tick_circle, size: 20, color: foreground.withValues(alpha: 0.35))
-            : null;
 
+    // The look's row: its selected tint, its wash under the mouse and the
+    // remote's mark - ring, glow or lit - in the row's own corners.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      child: FocusRing(
-        visible: _focused,
-        borderRadius: radius,
-        child: Material(
-          color: widget.selected ? colors.primaryContainer : Colors.transparent,
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: widget.onTap,
-            focusColor: Colors.transparent,
-            onFocusChange: (value) => setState(() => _focused = value),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: touch ? 48 : 38),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: Row(
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      child: IconTheme.merge(
-                        data: IconThemeData(color: foreground, size: 20),
-                        child: DefaultTextStyle.merge(
-                          style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: foreground),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          child: widget.label,
-                        ),
-                      ),
+      child: LookButton(
+        role: LookRole.row,
+        selected: widget.selected,
+        onTap: widget.onTap,
+        height: null,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Builder(builder: (context) {
+          final foreground = DefaultTextStyle.of(context).style.color ?? Theme.of(context).colorScheme.onSurface;
+          final tick = widget.selected
+              ? Icon(IconsaxPlusBold.tick_circle, size: 20, color: foreground)
+              : widget.multiSelect
+                  ? Icon(IconsaxPlusLinear.tick_circle, size: 20, color: foreground.withValues(alpha: 0.35))
+                  : null;
+          return ConstrainedBox(
+            constraints: BoxConstraints(minHeight: touch ? 48 : 38),
+            child: Row(
+              spacing: 12,
+              children: [
+                Expanded(
+                  child: IconTheme.merge(
+                    data: IconThemeData(color: foreground, size: 20),
+                    child: DefaultTextStyle.merge(
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: foreground),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      child: widget.label,
                     ),
-                    ?tick,
-                  ],
+                  ),
                 ),
-              ),
+                ?tick,
+              ],
             ),
-          ),
-        ),
+          );
+        }),
       ),
     );
   }

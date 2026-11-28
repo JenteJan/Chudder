@@ -75,6 +75,9 @@ class SpecialFeatureModel extends ItemStreamModel with SpecialFeatureModelMappab
   String label(AppLocalizations l10n) => name;
 
   @override
+  String actionButtonLabel(AppLocalizations l10n) => playButtonLabel(l10n);
+
+  @override
   String playButtonLabel(AppLocalizations l10n) {
     final string = name.maxLength();
     return progress != 0 ? l10n.resume(string) : l10n.play(string);

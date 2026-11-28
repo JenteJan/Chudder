@@ -7,6 +7,8 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_item.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
+import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -56,12 +58,13 @@ void main() {
 
   testWidgets('select on a file lists what can be done with it', (tester) async {
     await open(tester);
-    final row = find.ancestor(of: find.text('A film.nl.srt'), matching: find.byType(ListTile));
+    final row = find.ancestor(of: find.text('A film.nl.srt'), matching: find.byType(FocusButton)).first;
     focusNodeIn(row).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
-    final actions = find.byType(SimpleDialog);
+    // The track's actions, the same list as the player's, in a sheet on a remote.
+    final actions = find.byType(LookSheet);
     expect(find.descendant(of: actions, matching: find.text('Remove')), findsOneWidget);
     expect(find.descendant(of: actions, matching: find.text('Replace with a better one')), findsOneWidget);
     expect(find.descendant(of: actions, matching: find.text('Shift timing…')), findsOneWidget);

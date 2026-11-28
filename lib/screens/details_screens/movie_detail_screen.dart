@@ -31,6 +31,7 @@ import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/widgets/shared/defer_until_settled.dart';
+import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/subtle_icon_button.dart';
 import 'package:chudder/util/studio_navigation.dart';
 import 'package:chudder/util/widget_extensions.dart';
@@ -141,7 +142,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
       backDrops: details?.images,
       content: (detailsContext, padding) => details != null
           ? Padding(
-              padding: const EdgeInsets.only(bottom: 64),
+              padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -197,6 +198,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                     originalTitle: details.originalTitle.isEmpty ? null : details.originalTitle,
                     productionYear: details.premiereDate.year.toString(),
                     runTime: details.overview.runTime,
+                    progress: details.userData.progress,
                     reserveGenres: loading,
                     genres: details.overview.genreItems,
                     onGenreClicked: (genre) {
@@ -302,7 +304,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                         contentPadding: padding,
                       ),
                     ),
-                ].addPadding(const EdgeInsets.symmetric(vertical: 16)),
+                ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
               ),
             )
           : Container(),

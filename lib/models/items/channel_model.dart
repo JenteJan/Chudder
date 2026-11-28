@@ -93,6 +93,9 @@ class ChannelModel extends ItemBaseModel {
   WatchedState watchedState(AppLocalizations l10n) => const Unplayed();
 
   @override
+  String actionButtonLabel(AppLocalizations l10n) => playButtonLabel(l10n);
+
+  @override
   String playButtonLabel(AppLocalizations l10n) => l10n.watchChannel(name);
 
   @override

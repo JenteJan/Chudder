@@ -8,10 +8,14 @@ import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 Future<void> showSavedFilters(
   BuildContext context,
@@ -120,7 +124,7 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
 
     final smallSize = AdaptiveLayout.viewSizeOf(context) <= ViewSize.phone;
 
-    return Dialog(
+    return LookDialog(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -129,7 +133,7 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
           children: [
             Text(
               "${context.localized.filter(filters.length)} for $libraryNames",
-              style: Theme.of(context).textTheme.titleLarge,
+              style: LookPanel.titleStyle(context),
             ),
             if (filters.isNotEmpty) ...[
               const Divider(),
@@ -153,20 +157,18 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
                                 spacing: 8,
                                 children: [
                                   Expanded(
-                                    child: OutlinedTextField(
-                                      fillColor: Colors.transparent,
-                                      controller: TextEditingController(text: filter.name),
+                                    child: _FilterNameField(
+                                      name: filter.name,
                                       onSubmitted: (value) => provider.updateFilterName(
                                         filter.copyWith(name: value),
                                       ),
                                     ),
                                   ),
                                   if (smallSize)
-                                    PopupMenuButton(
-                                      icon: const Icon(IconsaxPlusLinear.more),
-                                      itemBuilder: (context) => filterActions(filter, isCurrentFilter)
-                                          .map((e) => e.toPopupMenuItem(useIcons: true))
-                                          .toList(),
+                                    // The look's menu button, with a mark a remote sees.
+                                    LookMenuButton(
+                                      role: LookRole.plain,
+                                      items: (_) => filterActions(filter, isCurrentFilter),
                                     )
                                   else
                                     ...filterActions(filter, isCurrentFilter).map((e) => e.toButton()),
@@ -200,16 +202,15 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
                               onSubmitted: (value) => provider.saveFiltersNew(value),
                             ),
                           ),
-                          FilledButton(
-                            onPressed: controller.text.isEmpty
+                          LookButton(
+                            role: LookRole.primary,
+                            onTap: controller.text.isEmpty
                                 ? null
                                 : () {
                                     provider.saveFiltersNew(controller.text);
                                   },
-                            child: Row(
-                              spacing: 8,
-                              children: [Text(context.localized.save), const Icon(IconsaxPlusLinear.save_2)],
-                            ),
+                            icon: const Icon(IconsaxPlusLinear.save_2),
+                            child: Text(context.localized.save),
                           )
                         ],
                       ),
@@ -222,4 +223,36 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A saved filter's name, editable. Its controller lives with the field: one
+/// made in the list's build was a new controller on every rebuild, never
+/// disposed, and it threw away what was being typed.
+class _FilterNameField extends StatefulWidget {
+  const _FilterNameField({required this.name, required this.onSubmitted});
+
+  final String name;
+  final ValueChanged<String> onSubmitted;
+
+  @override
+  State<_FilterNameField> createState() => _FilterNameFieldState();
+}
+
+class _FilterNameFieldState extends State<_FilterNameField> {
+  late final TextEditingController _controller = TextEditingController(text: widget.name);
+
+  @override
+  void didUpdateWidget(_FilterNameField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.name != widget.name && _controller.text != widget.name) _controller.text = widget.name;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => OutlinedTextField(controller: _controller, onSubmitted: widget.onSubmitted);
 }

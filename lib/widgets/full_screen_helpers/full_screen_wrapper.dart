@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_helper_desktop.dart'
     if (dart.library.html) 'package:chudder/widgets/full_screen_helpers/full_screen_helper_web.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -72,11 +75,19 @@ class FullScreenButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (ref.watch(argumentsStateProvider.select((value) => value.htpcMode))) return const SizedBox.shrink();
     final fullScreen = ref.watch(windowModeProvider) == WindowMode.fullScreen;
-    return IconButton(
-      onPressed: () => fullScreenHelper.toggleFullScreen(ref),
-      icon: Icon(
-        fullScreen ? IconsaxPlusLinear.screenmirroring : IconsaxPlusLinear.maximize_4,
-      ),
+    final icon = Icon(fullScreen ? IconsaxPlusLinear.screenmirroring : IconsaxPlusLinear.maximize_4);
+    // In a player it is one of the player's controls, drawn as they are.
+    if (PlayerControlPlace.maybeOf(context) != null) {
+      return PlayerIconButton(
+        tooltip: context.localized.fullScreen,
+        onPressed: () => fullScreenHelper.toggleFullScreen(ref),
+        icon: icon,
+      );
+    }
+    return LookIconButton(
+      tooltip: context.localized.fullScreen,
+      onTap: () => fullScreenHelper.toggleFullScreen(ref),
+      icon: icon,
     );
   }
 }

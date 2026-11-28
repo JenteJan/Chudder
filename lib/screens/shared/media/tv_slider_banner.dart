@@ -10,6 +10,7 @@ import 'package:chudder/screens/details_screens/components/item_toggle_buttons.d
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/screens/shared/media/components/media_header.dart';
 import 'package:chudder/screens/shared/media/components/media_play_button.dart';
+import 'package:chudder/screens/shared/media/components/page_dots.dart';
 import 'package:chudder/screens/shared/media/components/small_detail_widgets.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -117,6 +118,7 @@ class _FocusedFullBannerState extends ConsumerState<TVSliderBanner> {
       child: SizedBox(
         height: widget.maxHeight * 1.3,
         child: FocusButton(
+          ringOnHover: true,
           onTap: () => isDpad ? _currentItem.play(context, ref) : _currentItem.navigateTo(context),
           onLongPress: () => _showBottomSheet(context, ref),
           onSecondaryTapDown: (details) => _showContextMenu(context, ref),
@@ -373,26 +375,18 @@ class _NavigationIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const double size = 12.0;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: List.generate(items.length, (index) {
-        final selected = index == currentIndex;
-        return InkWell(
-          onTap: () => onTap?.call(index),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 125),
-            width: selected ? size * 2 : size,
-            height: size,
-            decoration: BoxDecoration(
-              color: Colors.white.withAlpha(selected ? 225 : 100),
-              borderRadius: BorderRadius.circular(64),
-            ),
-          ),
-        );
-      }),
+    return PageDots(
+      count: items.length,
+      current: currentIndex,
+      onTap: onTap,
+      // White on the picture, at the strengths the dots always had.
+      color: Colors.white,
+      size: 12,
+      activeLength: 24,
+      gap: 8,
+      restAlpha: 100 / 255,
+      activeAlpha: 225 / 255,
+      duration: const Duration(milliseconds: 125),
     );
   }
 }

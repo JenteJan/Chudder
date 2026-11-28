@@ -11,8 +11,10 @@ import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/seerr_user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_request_popup.dart';
+import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -20,6 +22,8 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 class SeerrPosterCard extends ConsumerStatefulWidget {
@@ -34,11 +38,16 @@ class SeerrPosterCard extends ConsumerStatefulWidget {
   final double? artRatio;
   final Function(bool value)? onFocusChanged;
 
+  /// Whether the poster says it is a film or a series: off in a row that
+  /// holds only one of the two, whose title already says so.
+  final bool showType;
+
   const SeerrPosterCard({
     required this.poster,
     this.aspectRatio,
     this.artRatio,
     this.onFocusChanged,
+    this.showType = true,
     super.key,
   });
 
@@ -117,6 +126,7 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
     ];
 
     Widget picture = FocusButton(
+      ringOnHover: true,
       onTap: handleTapAction,
       // Same as a library poster: ask for what the page will need while
       // the pointer is still here, so it opens complete.
@@ -165,32 +175,14 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
               child: Row(
                 children: [
                   Expanded(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      onPressed: () => openSeerrRequestPopup(context, poster),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            IconsaxPlusBold.add_square,
-                            color: Theme.of(context).colorScheme.onPrimary,
-                            size: 21,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            context.localized.request,
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                  color: Theme.of(context).colorScheme.onPrimary,
-                                ),
-                          ),
-                        ],
-                      ),
+                    // The look's main button over the poster.
+                    child: LookButton(
+                      role: LookRole.primary,
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      onTap: () => openSeerrRequestPopup(context, poster),
+                      icon: const Icon(IconsaxPlusBold.add_square),
+                      child: Text(context.localized.request, maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
                   ),
                 ],
@@ -204,45 +196,38 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
             alignment: Alignment.topRight,
             child: Padding(
               padding: const EdgeInsets.all(6.0),
+              child: SeerrStatusBadge(
+                color: poster.displayStatusColor,
+                icon: seerrStatusIcon(poster),
+                tooltip: poster.displayStatusLabel(context),
+              ),
+            ),
+          ),
+        // Film or series, only where the row mixes them: under "Popular
+        // movies" it said the row's title again on every poster.
+        if (widget.showType)
+          Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.all(6.0),
               child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: poster.displayStatusColor,
+                  color: Colors.black.withValues(alpha: 0.6),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(3.0),
-                  child: Icon(
-                    switch (poster.mediaStatus) {
-                      SeerrMediaStatus.available => IconsaxPlusLinear.import_3,
-                      _ => Icons.remove_rounded,
-                    },
-                    size: 18,
-                  ),
+                child: Text(
+                  poster.type == SeerrMediaType.movie
+                      ? context.localized.mediaTypeMovie(1)
+                      : context.localized.mediaTypeSeries(1),
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                 ),
               ),
             ),
           ),
-        Align(
-          alignment: Alignment.topLeft,
-          child: Padding(
-            padding: const EdgeInsets.all(6.0),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                poster.type == SeerrMediaType.movie
-                    ? context.localized.mediaTypeMovie(1)
-                    : context.localized.mediaTypeSeries(1),
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    ),
-              ),
-            ),
-          ),
-        )
       ],
     );
 
@@ -302,7 +287,7 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
   Future<void> _showContextMenu(
       BuildContext context, List<ItemAction> itemActions, WidgetRef ref, Offset globalPos) async {
     final position = RelativeRect.fromLTRB(globalPos.dx, globalPos.dy, globalPos.dx, globalPos.dy);
-    await showMenu(
+    await showLookMenu(
       context: context,
       position: position,
       items: itemActions.popupMenuItems(

@@ -16,13 +16,16 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/media/external_urls.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
 
 Future<void> openSeerrRequestPopup(
   BuildContext context,
@@ -161,19 +164,9 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
                                       Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                            decoration: BoxDecoration(
-                                              color: model.displayStatusColor.withAlpha(200),
-                                              borderRadius: FladderTheme.smallShape.borderRadius,
-                                            ),
-                                            child: Text(
-                                              model.displayStatusLabel(context),
-                                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                            ),
+                                          SeerrStatusBadge(
+                                            color: model.displayStatusColor,
+                                            label: model.displayStatusLabel(context),
                                           ),
                                         ],
                                       ),
@@ -341,10 +334,11 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
                 ],
               ),
             ),
-            ElevatedButton(
+            LookButton(
+              role: LookRole.secondary,
               autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
               focusNode: _closeButtonFocusNode,
-              onPressed: () => context.pop(),
+              onTap: () => context.pop(),
               child: Text(context.localized.close),
             )
           ],

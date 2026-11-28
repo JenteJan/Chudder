@@ -1,8 +1,6 @@
 import 'dart:developer';
 
 import 'package:flutter/material.dart';
-import 'package:chudder/providers/user_provider.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -10,16 +8,28 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/settings/syncplay_settings_provider.dart';
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/shared/chudder_icon.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:chudder/theme.dart';
-import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/shared/fladder_slider.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
+import 'package:chudder/widgets/syncplay/syncplay_button.dart';
+import 'package:chudder/widgets/syncplay/syncplay_extensions.dart';
 
-/// Bottom sheet for managing SyncPlay groups
+import 'package:chudder/widgets/shared/look_spinner.dart';
+/// The SyncPlay sheet's content: in a group, the group - its name and state,
+/// who is in it, the playback offset, and leaving; outside one, the groups to
+/// join and one press to start your own.
+///
+/// Laid out as a plain column; whatever holds it (the player's side panel,
+/// the app's bottom sheet - see [showSyncPlaySheet]) scrolls it, under a
+/// [SyncPlaySheetHeader].
 class SyncPlayGroupSheet extends ConsumerStatefulWidget {
   const SyncPlayGroupSheet({super.key});
 
@@ -39,15 +49,18 @@ class _SyncPlayGroupSheetState extends ConsumerState<SyncPlayGroupSheet> {
     });
   }
 
+  /// One press, no name to type: the group is called after whoever made it,
+  /// because the name's job is to tell whoever is joining which group is
+  /// yours. A remote used to have to get past a text field to do this.
   Future<void> _createGroup() async {
-    final name = await _showCreateGroupDialog();
-    if (name == null || name.isEmpty) return;
+    final name = syncPlayOwnGroupName(context, ref);
 
     ref.read(syncPlayGroupsProvider.notifier).setLoading(true);
 
     final group = await ref.read(syncPlayProvider.notifier).createGroup(name);
     if (group != null && mounted) {
-      FladderSnack.show(context.localized.syncPlayCreatedGroup(group.groupName ?? ''), context: context);
+      // No message of its own: the group confirms the join, and that says
+      // "Joined" - two in a row was one too many.
       Navigator.of(context).pop();
     } else {
       if (mounted) {
@@ -57,84 +70,15 @@ class _SyncPlayGroupSheetState extends ConsumerState<SyncPlayGroupSheet> {
     }
   }
 
-  Future<String?> _showCreateGroupDialog() async {
-    // A remote must not open into the text field. Arrows are deliberately left
-    // to the field while an editable holds focus, so autofocusing it meant the
-    // pad went dead the moment the dialog appeared and neither button could be
-    // reached. At a keyboard the field is still where you want to start.
-    final onTelevision = ref.read(argumentsStateProvider).htpcMode || ref.read(argumentsStateProvider).leanBackMode;
-
-    // Prefilled so a group can be created from a sofa without summoning an
-    // on-screen keyboard and spelling a name out one letter at a time: the
-    // create button is already where focus lands, so it is one press.
-    //
-    // The account's own name rather than a generic suggestion, because the
-    // name's job is to tell whoever is joining which group is yours. Selected
-    // rather than left after the caret, so typing at a real keyboard replaces
-    // it instead of appending to it.
-    final suggestion = ref.read(userProvider)?.name.trim() ?? '';
-    final defaultName = suggestion.isNotEmpty ? suggestion : context.localized.syncPlayGroupNameHint;
-    final controller = TextEditingController(text: defaultName)
-      ..selection = TextSelection(baseOffset: 0, extentOffset: defaultName.length);
-
-    try {
-      return await showDialog<String>(
-        context: context,
-        builder: (context) => TvDialogFrame(
-          child: AlertDialog(
-            title: Text(context.localized.syncPlayCreateGroup),
-            content: TextField(
-              controller: controller,
-              autofocus: !onTelevision,
-              textInputAction: TextInputAction.done,
-              decoration: InputDecoration(
-                labelText: context.localized.syncPlayGroupName,
-                hintText: context.localized.syncPlayGroupNameHint,
-              ),
-              onSubmitted: (value) {
-                if (value.trim().isEmpty) return;
-                Navigator.of(context).pop(value.trim());
-              },
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(context.localized.cancel),
-              ),
-              // Follows the field so an emptied name greys it out rather than
-              // letting the press look like it worked and quietly do nothing.
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (context, value, child) {
-                  final name = value.text.trim();
-                  return FilledButton(
-                    // Where a remote starts, so there is somewhere to move
-                    // from - and with the name already filled in, the one
-                    // press it needs.
-                    autofocus: onTelevision,
-                    onPressed: name.isEmpty ? null : () => Navigator.of(context).pop(name),
-                    child: Text(context.localized.create),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
-  }
-
   Future<void> _joinGroup(GroupInfoDto group) async {
     ref.read(syncPlayGroupsProvider.notifier).setLoading(true);
 
-    final success = await ref.read(syncPlayProvider.notifier).joinGroup(
-          group.groupId ?? '',
-          knownParticipants: group.participants?.toList(),
-        );
+    final success = await ref
+        .read(syncPlayProvider.notifier)
+        .joinGroup(group.groupId ?? '', knownParticipants: group.participants?.toList());
     if (success && mounted) {
-      FladderSnack.show(context.localized.syncPlayJoinedGroup(group.groupName ?? ''), context: context);
+      // The group's own confirmation says "Joined"; saying it here as well
+      // showed it twice.
       Navigator.of(context).pop();
     } else {
       if (mounted) {
@@ -157,112 +101,63 @@ class _SyncPlayGroupSheetState extends ConsumerState<SyncPlayGroupSheet> {
     final syncPlayState = ref.watch(syncPlayProvider);
     final groupsState = ref.watch(syncPlayGroupsProvider);
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8).add(MediaQuery.paddingOf(context)),
-        child: Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: FladderTheme.largeShape.borderRadius,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Drag handle
-              if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Container(
-                    height: 8,
-                    width: 35,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.onSurface,
-                      borderRadius: FladderTheme.largeShape.borderRadius,
-                    ),
-                  ),
-                )
-              else
-                const SizedBox(height: 8),
-
-              // Header
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Icon(
-                      IconsaxPlusLinear.people,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        context.localized.syncPlay,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                    ),
-                    if (syncPlayState.isInGroup)
-                      TextButton.icon(
-                        onPressed: _leaveGroup,
-                        icon: const Icon(IconsaxPlusLinear.logout),
-                        label: Text(context.localized.leave),
-                      )
-                    else
-                      IconButton(
-                        onPressed: _createGroup,
-                        icon: const Icon(IconsaxPlusLinear.add),
-                        tooltip: context.localized.create,
-                      ),
-                    const TvDialogClose(),
-                  ],
-                ),
-              ),
-
-              const Divider(),
-
-              // Content
-              Flexible(
-                child: _SyncPlaySheetContent(
-                  syncPlayState: syncPlayState,
-                  groupsState: groupsState,
-                  onCreateGroup: _createGroup,
-                  onJoinGroup: _joinGroup,
-                ),
-              ),
-            ],
-          ),
-        ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (syncPlayState.isInGroup)
+            _ActiveGroupView(state: syncPlayState, onLeave: _leaveGroup)
+          else
+            _GroupsView(groupsState: groupsState, onCreateGroup: _createGroup, onJoinGroup: _joinGroup),
+        ],
       ),
     );
   }
 }
 
-/// Content area of the SyncPlay group sheet (loading, error, empty, list, or active group).
-class _SyncPlaySheetContent extends ConsumerWidget {
-  const _SyncPlaySheetContent({
-    required this.syncPlayState,
-    required this.groupsState,
-    required this.onCreateGroup,
-    required this.onJoinGroup,
-  });
+/// The name a group made with one press gets: "Jente's group".
+String syncPlayOwnGroupName(BuildContext context, WidgetRef ref) {
+  final user = ref.read(userProvider)?.name.trim() ?? '';
+  return user.isEmpty ? context.localized.syncPlayGroupFallback : context.localized.syncPlayUsersGroup(user);
+}
 
-  final SyncPlayState syncPlayState;
+/// The sheet's header, in the player's side panel and in the app's bottom
+/// sheet alike: SyncPlay, and how many are in the group (or what a group is
+/// for, outside one).
+class SyncPlaySheetHeader extends ConsumerWidget {
+  const SyncPlaySheetHeader({this.showClose = true, super.key});
+
+  /// Off in the bottom sheet, which is closed its own way.
+  final bool showClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inGroup = ref.watch(syncPlayProvider.select((s) => s.isInGroup));
+    final count = ref.watch(syncPlayProvider.select((s) => s.participants.length));
+    return PlayerSidePanelHeader(
+      title: context.localized.syncPlay,
+      subtitle: inGroup ? context.localized.syncPlayParticipants(count) : context.localized.syncPlayCreateGroupHint,
+      showClose: showClose,
+    );
+  }
+}
+
+/// Outside a group: the groups there are, and one button to start your own.
+class _GroupsView extends ConsumerWidget {
+  const _GroupsView({required this.groupsState, required this.onCreateGroup, required this.onJoinGroup});
+
   final SyncPlayGroupsState groupsState;
   final VoidCallback onCreateGroup;
   final void Function(GroupInfoDto) onJoinGroup;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (syncPlayState.isInGroup) {
-      return _ActiveGroupView(state: syncPlayState);
-    }
+    final theme = Theme.of(context);
     if (groupsState.isLoading) {
       return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(32),
-          child: CircularProgressIndicator(),
-        ),
+        child: Padding(padding: EdgeInsets.all(32), child: LookSpinner()),
       );
     }
     if (groupsState.error != null) {
@@ -272,79 +167,80 @@ class _SyncPlaySheetContent extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                IconsaxPlusLinear.warning_2,
-                size: 48,
-                color: Theme.of(context).colorScheme.error,
-              ),
+              Icon(IconsaxPlusLinear.warning_2, size: 48, color: theme.colorScheme.error),
               const SizedBox(height: 16),
-              Text(
-                context.localized.syncPlayFailedToLoadGroups,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+              Text(context.localized.syncPlayFailedToLoadGroups, style: theme.textTheme.titleMedium),
               const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => ref.read(syncPlayGroupsProvider.notifier).loadGroups(),
-                child: Text(context.localized.retry),
+              LookButton(
+                role: LookRole.secondary,
+                autofocus: true,
+                height: _buttonHeight,
+                onTap: () => ref.read(syncPlayGroupsProvider.notifier).loadGroups(),
+                icon: const Icon(IconsaxPlusLinear.refresh, size: 18),
+                child: Text(context.localized.retry, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
         ),
       );
     }
-    // Kept to a single row - roughly the height of one group tile - so an
-    // empty sheet doesn't loom larger than a sheet with something in it.
-    if (groupsState.groups == null || groupsState.groups!.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Row(
-          children: [
-            Icon(
-              IconsaxPlusLinear.people,
-              size: 22,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+
+    final groups = groupsState.groups ?? const <GroupInfoDto>[];
+    final userName = ref.watch(userProvider.select((user) => user?.name.trim() ?? ''));
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (groups.isEmpty)
+          // Kept to a single quiet line, so an empty sheet doesn't loom larger
+          // than a sheet with something in it.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+            child: Row(
+              spacing: 12,
+              children: [
+                Icon(IconsaxPlusLinear.people, size: 22, color: theme.colorScheme.onSurfaceVariant),
+                Expanded(
+                  child: Text(
+                    context.localized.syncPlayNoActiveGroups,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                context.localized.syncPlayNoActiveGroups,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-              ),
+          )
+        else
+          for (final (index, group) in groups.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _GroupListTile(group: group, onTap: () => onJoinGroup(group), autofocus: index == 0),
             ),
-            const SizedBox(width: 8),
-            FilledButton.tonalIcon(
-              autofocus: true,
-              onPressed: onCreateGroup,
-              icon: const Icon(IconsaxPlusLinear.add, size: 18),
-              label: Text(context.localized.syncPlayCreateGroupButton),
-            ),
-          ],
+        const SizedBox(height: 14),
+        LookButton(
+          role: LookRole.secondary,
+          // Where a remote starts when there is nothing to join.
+          autofocus: groups.isEmpty,
+          height: _buttonHeight,
+          onTap: onCreateGroup,
+          icon: const Icon(IconsaxPlusLinear.add, size: 20),
+          child: Text(
+            userName.isEmpty
+                ? context.localized.syncPlayCreateGroupButton
+                : context.localized.syncPlayCreateUsersGroup(userName),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-      );
-    }
-    final groups = groupsState.groups!;
-    return ListView.builder(
-      shrinkWrap: true,
-      itemCount: groups.length,
-      padding: const EdgeInsets.only(bottom: 16),
-      itemBuilder: (context, index) {
-        final group = groups[index];
-        return _GroupListTile(
-          group: group,
-          onTap: () => onJoinGroup(group),
-          autofocus: index == 0,
-        );
-      },
+      ],
     );
   }
 }
 
 class _ActiveGroupView extends ConsumerWidget {
-  const _ActiveGroupView({required this.state});
+  const _ActiveGroupView({required this.state, required this.onLeave});
 
   final SyncPlayState state;
+  final VoidCallback onLeave;
 
   Future<void> _onResumePlayback(BuildContext context, WidgetRef ref) async {
     final ok = await ref.read(syncPlayProvider.notifier).rejoinPlayback();
@@ -352,12 +248,11 @@ class _ActiveGroupView extends ConsumerWidget {
       return;
     }
     if (!ok) {
-      log('unableToPlayMedia [_ActiveGroupView._onResumePlayback]: '
-          'rejoinPlayback returned false');
-      FladderSnack.show(
-        context.localized.unableToPlayMedia,
-        context: context,
+      log(
+        'unableToPlayMedia [_ActiveGroupView._onResumePlayback]: '
+        'rejoinPlayback returned false',
       );
+      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
       return;
     }
     Navigator.of(context).maybePop();
@@ -368,71 +263,209 @@ class _ActiveGroupView extends ConsumerWidget {
     final hasActivePlayback = state.hasActivePlayback;
     final playerRouteOpen = ref.watch(isVideoPlayerRouteOpenProvider);
     final showResume = hasActivePlayback && !playerRouteOpen;
+    final theme = Theme.of(context);
 
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GroupCard(state: state),
+        if (showResume) ...[
+          const SizedBox(height: 12),
+          LookButton(
+            role: LookRole.primary,
+            autofocus: true,
+            height: _buttonHeight,
+            onTap: () => _onResumePlayback(context, ref),
+            icon: const ChudderPlayIcon(size: 20),
+            child: Text(context.localized.syncPlayResumePlayback, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+        // Only while nothing is playing in the group: that is when it helps.
+        if (!hasActivePlayback)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+            child: Text(
+              context.localized.syncPlayInstructions,
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+        // Who is in it, without a heading: the header above already counts
+        // them, and the count said twice read as two different things.
+        const SizedBox(height: 16),
+        _Participants(names: state.participants),
+        _TimeOffsetControl(autofocus: !showResume),
+        const SizedBox(height: 20),
+        // The look's danger button: an outline with red words kept its red
+        // under the focus fill and read as a plain button there. As wide as
+        // its word, at the end: full width it was the loudest thing in a
+        // sheet whose job is calm status, and outweighed Resume.
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: LookButton(
+            role: LookRole.danger,
+            onTap: onLeave,
+            height: _buttonHeight,
+            icon: const Icon(IconsaxPlusLinear.logout, size: 18),
+            child: Text(context.localized.leave, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The group's name, and its state as a dot and a word.
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({required this.state});
+
+  final SyncPlayState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: _cardDecoration(context),
+      child: Row(
+        spacing: 12,
         children: [
-          // Group name
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
+          const _IconTile(size: 44, iconSize: 24),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  state.groupName ?? context.localized.syncPlayGroupFallback,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                 ),
-                child: Icon(
-                  IconsaxPlusBold.people,
-                  color: Theme.of(context).colorScheme.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                Row(
+                  spacing: 6,
                   children: [
+                    SyncPlayDot(color: state.groupState.dotColor(context)),
                     Text(
-                      state.groupName ?? context.localized.syncPlayGroupFallback,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Text(
-                      state.participants.isEmpty
-                          ? context.localized.syncPlayParticipants(0)
-                          : state.participants.join(', '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
+                      state.groupState.stateWord(context),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-          _StateIndicator(state: state),
-          if (showResume) ...[
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () => _onResumePlayback(context, ref),
-              icon: const Icon(IconsaxPlusBold.play),
-              label: Text(context.localized.syncPlayResumePlayback),
+              ],
             ),
-          ],
-          const SizedBox(height: 16),
-          const _TimeOffsetControl(),
-          const SizedBox(height: 16),
-          Text(
-            context.localized.syncPlayInstructions,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The people icon on a soft tile of the accent.
+class _IconTile extends StatelessWidget {
+  const _IconTile({required this.size, required this.iconSize});
+
+  final double size;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    // Round in the looks whose buttons are pills, the classic corner in
+    // classic.
+    final classic = ButtonLookData.of(context).look == ButtonLook.classic;
+    // On a row spotlight has lit, the accent on its light fill all but
+    // vanished: there the icon takes the row's dark ink.
+    final lit = lookButtonLit(context);
+    final ink = lit ? DefaultTextStyle.of(context).style.color ?? colors.onSurface : colors.primary;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: ink.withValues(alpha: lit ? 0.10 : 0.16),
+        borderRadius: BorderRadius.circular(classic ? 12 : size / 2),
+      ),
+      child: Icon(IconsaxPlusLinear.people, size: iconSize, color: ink),
+    );
+  }
+}
+
+/// The section headings' inset: the sheet's own padding already sets the
+/// content in from the edge.
+const _labelPadding = EdgeInsets.fromLTRB(4, 16, 4, 6);
+
+/// Every full-width button in the sheet.
+const double _buttonHeight = 46;
+
+/// What the sheet's cards stand on - the group card, a group to join, the
+/// offset's readout: in classic a step up from the panel's own grey (the
+/// panel is surfaceContainerHigh, and a card in that same grey vanished on
+/// it); otherwise the look's see-through secondary fill, with glass's
+/// hairline, so a card is a pane on the panel rather than an opaque slab.
+Color _cardFill(BuildContext context) {
+  final look = ButtonLookData.of(context);
+  return look.look == ButtonLook.classic ? Theme.of(context).colorScheme.surfaceContainerHighest : look.secondaryFill;
+}
+
+BoxDecoration _cardDecoration(BuildContext context, {BorderRadius? radius}) {
+  final look = ButtonLookData.of(context);
+  final border = look.secondaryBorder;
+  return BoxDecoration(
+    color: _cardFill(context),
+    borderRadius: radius ?? look.radiusFor(LookRole.tile),
+    border: border == null ? null : Border.all(color: border),
+  );
+}
+
+/// Who is in the group: a round initial each, the name under it.
+class _Participants extends StatelessWidget {
+  const _Participants({required this.names});
+
+  final List<String> names;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // A colour per name rather than per place, so someone keeps theirs as
+    // others come and go.
+    final fills = [
+      (colors.primaryContainer, colors.onPrimaryContainer),
+      (colors.secondaryContainer, colors.onSecondaryContainer),
+      (colors.tertiaryContainer, colors.onTertiaryContainer),
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 10,
+        children: [
+          for (final name in names)
+            SizedBox(
+              width: 56,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor: fills[name.hashCode.abs() % fills.length].$1,
+                    foregroundColor: fills[name.hashCode.abs() % fills.length].$2,
+                    child: Text(
+                      name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase(),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 12.5),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -442,112 +475,101 @@ class _ActiveGroupView extends ConsumerWidget {
 /// Manual playback-offset (extra time offset) trim for SyncPlay. Lets a viewer
 /// whose playback consistently sits ahead of / behind the group nudge back
 /// into alignment. Persisted and applied live to the running session.
+///
+/// Steps rather than a slider: a nudge is a press or two either way, the same
+/// by remote as by finger, and a slider held by a remote would move in steps
+/// anyway.
 class _TimeOffsetControl extends ConsumerWidget {
-  const _TimeOffsetControl();
+  const _TimeOffsetControl({this.autofocus = false});
+
+  /// The slider's old resolution: forty steps across the range.
+  static const step = 100;
+
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final offsetMs = ref.watch(syncPlaySettingsProvider.select((s) => s.timeOffsetMs));
+    final notifier = ref.read(syncPlaySettingsProvider.notifier);
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final classic = ButtonLookData.of(context).look == ButtonLook.classic;
+    // The steps are the look's secondary buttons; classic gives them the grey
+    // of the readout between them so the three read as one control.
+    Widget stepButton({
+      required IconData icon,
+      required String label,
+      required VoidCallback onTap,
+      bool autofocus = false,
+    }) =>
+        LookButton(
+          role: LookRole.secondary,
+          autofocus: autofocus,
+          onTap: onTap,
+          width: 48,
+          height: 44,
+          padding: EdgeInsets.zero,
+          fill: classic ? _cardFill(context) : null,
+          content: classic ? colors.onSurface : null,
+          child: Icon(icon, size: 20, semanticLabel: label),
+        );
+    final value = context.localized.syncPlayTimeOffsetValue(offsetMs);
 
+    // The buttons stay pressable at the ends of the range and at zero: one
+    // that greys out under a remote drops its focus on the floor.
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Icon(IconsaxPlusLinear.clock, size: 18, color: theme.colorScheme.onSurfaceVariant),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                context.localized.syncPlayTimeOffset,
-                style: theme.textTheme.titleSmall,
+        LookSectionLabel(
+          context.localized.syncPlayTimeOffset,
+          description: context.localized.syncPlayTimeOffsetDescription,
+          padding: _labelPadding.copyWith(bottom: 10),
+        ),
+        // In by the most a lit spotlight button grows, so the steps at the
+        // ends stay inside the sheet when landed on.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            spacing: 8,
+            children: [
+              stepButton(
+                autofocus: autofocus,
+                icon: IconsaxPlusLinear.minus,
+                label: context.localized.syncPlayTimeOffsetEarlier,
+                onTap: () => notifier.setTimeOffsetMs(offsetMs - _TimeOffsetControl.step),
               ),
-            ),
-            Text(
-              context.localized.syncPlayTimeOffsetValue(offsetMs),
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: offsetMs == 0 ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.primary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (offsetMs != 0)
-              Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: context.localized.syncPlayReset,
-                  onPressed: () => ref.read(syncPlaySettingsProvider.notifier).setTimeOffsetMs(0),
-                  icon: const Icon(IconsaxPlusLinear.refresh, size: 18),
+              Expanded(
+                child: Container(
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: _cardDecoration(context, radius: BorderRadius.circular(classic ? 12 : 22)),
+                  child: Text(
+                    offsetMs > 0 ? '+$value' : value,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: offsetMs == 0 ? colors.onSurfaceVariant : colors.primary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
               ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        FladderSlider(
-          min: SyncPlaySettingsModel.minTimeOffsetMs.toDouble(),
-          max: SyncPlaySettingsModel.maxTimeOffsetMs.toDouble(),
-          value: offsetMs.toDouble().clamp(
-                SyncPlaySettingsModel.minTimeOffsetMs.toDouble(),
-                SyncPlaySettingsModel.maxTimeOffsetMs.toDouble(),
+              stepButton(
+                icon: IconsaxPlusLinear.add,
+                label: context.localized.syncPlayTimeOffsetLater,
+                onTap: () => notifier.setTimeOffsetMs(offsetMs + _TimeOffsetControl.step),
               ),
-          divisions: 40,
-          onChanged: (value) => ref.read(syncPlaySettingsProvider.notifier).setTimeOffsetMs(value.round()),
-        ),
-        Text(
-          context.localized.syncPlayTimeOffsetDescription,
-          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              LookButton(
+                role: LookRole.plain,
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                onTap: () => notifier.setTimeOffsetMs(0),
+                child: Text(context.localized.syncPlayReset),
+              ),
+            ],
+          ),
         ),
       ],
-    );
-  }
-}
-
-class _StateIndicator extends StatelessWidget {
-  const _StateIndicator({required this.state});
-
-  final SyncPlayState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final (icon, label, color) = switch (state.groupState) {
-      SyncPlayGroupState.idle => (
-          IconsaxPlusLinear.pause_circle,
-          context.localized.syncPlayStateIdle,
-          Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      SyncPlayGroupState.waiting => (
-          IconsaxPlusLinear.timer_1,
-          context.localized.syncPlayStateWaiting,
-          Theme.of(context).colorScheme.tertiary,
-        ),
-      SyncPlayGroupState.paused => (
-          IconsaxPlusLinear.pause,
-          context.localized.syncPlayStatePaused,
-          Theme.of(context).colorScheme.secondary,
-        ),
-      SyncPlayGroupState.playing => (
-          IconsaxPlusLinear.play,
-          context.localized.syncPlayStatePlaying,
-          Theme.of(context).colorScheme.primary,
-        ),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(color: color),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -557,34 +579,58 @@ class _GroupListTile extends StatelessWidget {
   final VoidCallback onTap;
   final bool autofocus;
 
-  const _GroupListTile({
-    required this.group,
-    required this.onTap,
-    this.autofocus = false,
-  });
+  const _GroupListTile({required this.group, required this.onTap, this.autofocus = false});
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
+    final theme = Theme.of(context);
+    final look = ButtonLookData.of(context);
+    // A card of a row, on the same fill as the sheet's other cards, and its
+    // focus mark - a list tile had none a remote could see.
+    return LookButton(
+      role: LookRole.row,
       autofocus: autofocus,
-      leading: CircleAvatar(
-        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-        child: Icon(
-          IconsaxPlusLinear.people,
-          color: Theme.of(context).colorScheme.onPrimaryContainer,
-        ),
-      ),
-      title: Text(group.groupName ?? context.localized.syncPlayUnnamedGroup),
-      subtitle: Text(
-        (group.participants == null || group.participants!.isEmpty)
-            ? context.localized.syncPlayParticipants(0)
-            : group.participants!.join(', '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-      trailing: const Icon(IconsaxPlusLinear.arrow_right_3),
       onTap: onTap,
+      height: null,
+      fill: _cardFill(context),
+      border: look.secondaryBorder,
+      radius: look.radiusFor(LookRole.tile),
+      padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
+      child: Row(
+        spacing: 16,
+        children: [
+          const _IconTile(size: 40, iconSize: 22),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  group.groupName ?? context.localized.syncPlayUnnamedGroup,
+                  style: TextStyle(
+                    fontSize: theme.textTheme.bodyLarge?.fontSize,
+                    height: theme.textTheme.bodyLarge?.height,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+                Text(
+                  (group.participants == null || group.participants!.isEmpty)
+                      ? context.localized.syncPlayParticipants(0)
+                      : group.participants!.join(', '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: theme.textTheme.bodySmall?.height,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Icon(IconsaxPlusLinear.arrow_right_3),
+        ],
+      ),
     );
   }
 }

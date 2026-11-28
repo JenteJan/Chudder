@@ -184,6 +184,8 @@ class LibMPV extends BasePlayer {
 
     if (_player?.platform is mpv.NativePlayer) {
       final nativePlayer = _player!.platform as dynamic;
+      // mpv stops at 130% unless told otherwise; the volume boost goes to 200.
+      await nativePlayer.setProperty('volume-max', '${VideoPlayerSettingsModel.boostedVolumeMax.round()}');
       await nativePlayer.setProperty('force-seekable', 'yes');
       await nativePlayer.setProperty('gapless-audio', 'yes');
       await nativePlayer.setProperty('cache', 'yes');
@@ -414,7 +416,7 @@ class LibMPV extends BasePlayer {
     await incomingPlayer.open(mpv.Media(url), play: true);
 
     final generation = ++_crossfadeGeneration;
-    final fromVolume = oldPlayer.state.volume.clamp(0.0, 100.0);
+    final fromVolume = oldPlayer.state.volume.clamp(0.0, VideoPlayerSettingsModel.boostedVolumeMax);
 
     bool aborted = false;
     for (var i = 1; i <= steps; i++) {
@@ -743,7 +745,7 @@ class LibMPV extends BasePlayer {
         p.setVolume(next);
         if (next >= _preferredVolume) timer.cancel();
       } else {
-        final next = overdue ? 0.0 : (p.state.volume - stepSize).clamp(0.0, 100.0);
+        final next = overdue ? 0.0 : (p.state.volume - stepSize).clamp(0.0, VideoPlayerSettingsModel.boostedVolumeMax);
         p.setVolume(next);
         if (next <= 0.0) {
           timer.cancel();
@@ -1261,7 +1263,7 @@ class LibMPV extends BasePlayer {
     // keys, and the hand-over when Bluetooth headphones drop away.
     final fadingOut = (_fadeTimer?.isActive ?? false) && _musicPaused;
     _fadeTimer?.cancel();
-    _preferredVolume = volume.clamp(0.0, 100.0);
+    _preferredVolume = volume.clamp(0.0, VideoPlayerSettingsModel.boostedVolumeMax);
     if (fadingOut) await _player?.pause();
     await _player?.setVolume(_preferredVolume);
   }
@@ -1310,7 +1312,9 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
     super.initState();
     subtitle = widget.controller.player.state.subtitle;
     subscription = widget.controller.player.stream.subtitle.listen((value) {
-      if (mounted) {
+      // Only a change of text rebuilds the line: the stream can say the same
+      // lines again.
+      if (mounted && !const ListEquality<String>().equals(value, subtitle)) {
         setState(() {
           subtitle = value;
           _lastSubtitleList = null;

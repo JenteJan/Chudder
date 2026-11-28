@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/seerr_search_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme.dart';
@@ -17,7 +18,10 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/adaptive_range_input.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 String yearLabel(BuildContext context, (int? minYear, int? maxYear) yearRange) {
   final minYear = yearRange.$1;
   final maxYear = yearRange.$2;
@@ -58,7 +62,7 @@ Future<void> openSearchModeDialog(
   return showDialog(
     context: context,
     builder: (dialogContext) {
-      return AlertDialog(
+      return LookAlertDialog(
         title: Text(context.localized.search),
         content: SizedBox(
           width: MediaQuery.of(context).size.width * 0.65,
@@ -66,20 +70,14 @@ Future<void> openSearchModeDialog(
             shrinkWrap: true,
             children: SeerrSearchMode.values
                 .map(
-                  (mode) => CheckboxListTile(
+                  (mode) => LookTile.checkbox(
                     value: mode == selectedMode,
-                    onChanged: (_) {
+                    title: Row(spacing: 8, children: [Icon(mode.icon), Text(mode.label(context))]),
+                    onTap: () {
                       Navigator.pop(dialogContext);
                       notifier.setSearchMode(mode);
                       context.refreshData();
                     },
-                    title: Row(
-                      spacing: 8,
-                      children: [
-                        Icon(mode.icon),
-                        Text(mode.label(context)),
-                      ],
-                    ),
                   ),
                 )
                 .toList(),
@@ -210,7 +208,7 @@ Future<void> openSortDialog(
   return showDialog(
     context: context,
     builder: (dialogContext) {
-      return AlertDialog(
+      return LookAlertDialog(
         title: Text(context.localized.sortBy),
         content: SizedBox(
           width: MediaQuery.of(context).size.width * 0.65,
@@ -218,16 +216,16 @@ Future<void> openSortDialog(
             shrinkWrap: true,
             children: SeerrSortBy.values
                 .map(
-                  (sortBy) => CheckboxListTile(
+                  (sortBy) => LookTile.checkbox(
                     value: sortBy == filters.sortBy,
-                    onChanged: (_) {
+                    title: Text(sortBy.label(context)),
+                    onTap: () {
                       if (sortBy != filters.sortBy) {
                         notifier.setSortBy(sortBy);
                         Navigator.pop(dialogContext);
                         context.refreshData();
                       }
                     },
-                    title: Text(sortBy.label(context)),
                   ),
                 )
                 .toList(),
@@ -254,7 +252,7 @@ Future<void> openWatchRegionDialog(
   return showDialog(
     context: context,
     builder: (dialogContext) {
-      return AlertDialog(
+      return LookAlertDialog(
         title: Text(context.localized.countryRegion),
         content: SizedBox(
           width: MediaQuery.of(context).size.width * 0.65,
@@ -265,16 +263,16 @@ Future<void> openWatchRegionDialog(
                 final code = (region.iso31661 ?? 'US').toUpperCase();
                 final isSelected = code == currentRegion;
                 return Builder(builder: (context) {
-                  return CheckboxListTile(
-                    title: Text('${region.englishName ?? region.nativeName ?? region.iso31661 ?? ''} ($code)'),
+                  return LookTile.checkbox(
                     value: isSelected,
                     selected: isSelected,
-                    onFocusChange: (value) {
+                    title: Text('${region.englishName ?? region.nativeName ?? region.iso31661 ?? ''} ($code)'),
+                    onFocusChanged: (value) {
                       if (value) {
                         context.ensureVisible();
                       }
                     },
-                    onChanged: (value) async {
+                    onTap: () async {
                       await notifier.setWatchRegionWithoutSubmit(code);
                       Navigator.pop(dialogContext);
                       await rootContext.refreshData();
@@ -350,7 +348,7 @@ Future<void> _showRangeDialog({
     builder: (dialogContext) {
       return StatefulBuilder(
         builder: (context, setState) {
-          return AlertDialog(
+          return LookAlertDialog(
             title: Text(title),
             content: SizedBox(
               width: MediaQuery.of(context).size.width * 0.65,
@@ -379,23 +377,22 @@ Future<void> _showRangeDialog({
             ),
             actions: [
               if (onClear != null)
-                TextButton(
-                  onPressed: () {
+                _ClearFilterAction(
+                  onTap: () {
                     Navigator.pop(dialogContext);
                     unawaited(onClear());
                   },
-                  child: Text(context.localized.clear),
                 ),
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: Text(context.localized.cancel),
+              LookDialogAction.cancel(
+                label: context.localized.cancel,
+                onTap: () => Navigator.pop(dialogContext),
               ),
-              TextButton(
-                onPressed: () {
+              LookDialogAction(
+                label: context.localized.save,
+                onTap: () {
                   Navigator.pop(dialogContext);
                   unawaited(onSave(currentStart, currentEnd));
                 },
-                child: Text(context.localized.save),
               ),
             ],
           );
@@ -480,7 +477,7 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return LookAlertDialog(
       title: Text(context.localized.studio(1)),
       content: SizedBox(
         width: MediaQuery.of(context).size.width * 0.65,
@@ -500,7 +497,7 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
             if (_isSearching)
               const SizedBox(
                 height: 200,
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(child: LookSpinner()),
               )
             else if (_searchResults.isEmpty)
               Center(
@@ -513,9 +510,9 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
                   children: _searchResults.map(
                     (studio) {
                       final selected = _selectedStudio?.id == studio.id;
-                      return ListTile(
+                      return LookTile(
                         selected: selected,
-                        selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
+                        title: Text(studio.name),
                         trailing: studio.logoUrl != null
                             ? Container(
                                 width: 120,
@@ -535,7 +532,6 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
                                 ),
                               )
                             : const Icon(IconsaxPlusBold.building),
-                        title: Text(studio.name),
                         onTap: () {
                           setState(() => _selectedStudio = studio);
                         },
@@ -549,27 +545,44 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
       ),
       actions: [
         if (_selectedStudio != null)
-          TextButton(
-            onPressed: () {
+          _ClearFilterAction(
+            onTap: () {
               widget.notifier.setStudio(null);
               Navigator.pop(context);
               unawaited(widget.parentContext.refreshData());
             },
-            child: Text(context.localized.clear),
           ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.localized.cancel),
+        LookDialogAction.cancel(
+          label: context.localized.cancel,
+          onTap: () => Navigator.pop(context),
         ),
-        TextButton(
-          onPressed: () {
+        LookDialogAction(
+          label: context.localized.save,
+          onTap: () {
             widget.notifier.setStudio(_selectedStudio);
             Navigator.pop(context);
             unawaited(widget.parentContext.refreshData());
           },
-          child: Text(context.localized.save),
         ),
       ],
+    );
+  }
+}
+
+/// Clearing a filter in a filter dialog: a thing of its own, not a second
+/// cancel - the look's secondary button with an eraser, at the dialog
+/// buttons' size, so it does not read as the cancel beside it.
+class _ClearFilterAction extends StatelessWidget {
+  const _ClearFilterAction({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return LookDialogAction.secondary(
+      label: context.localized.clear,
+      icon: const Icon(IconsaxPlusLinear.eraser_1),
+      onTap: onTap,
     );
   }
 }

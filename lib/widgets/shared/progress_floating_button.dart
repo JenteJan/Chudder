@@ -10,6 +10,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:square_progress_indicator/square_progress_indicator.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/util/simple_duration_picker.dart';
 
 bool get _isDesktop {
@@ -182,7 +183,7 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
               strokeWidth: 4,
               value: timeLeft.inMilliseconds / timer._duration.inMilliseconds,
             ),
-            Icon(isActive ? IconsaxPlusBold.pause : IconsaxPlusBold.play)
+            (isActive ? const Icon(IconsaxPlusBold.pause) : const ChudderPlayIcon())
           ],
         ),
       ),

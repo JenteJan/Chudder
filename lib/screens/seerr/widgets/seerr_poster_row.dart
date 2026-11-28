@@ -68,6 +68,7 @@ class SeerrPosterRow extends ConsumerWidget {
     // height on a page and the artwork in both is whole - see
     // [posterCardMetrics].
     final type = posters.dominantType;
+    final mixed = posters.map((poster) => poster.type).toSet().length > 1;
     final metrics = posterCardMetrics(
       context,
       ref,
@@ -98,6 +99,7 @@ class SeerrPosterRow extends ConsumerWidget {
           poster: poster,
           aspectRatio: metrics.ratio,
           artRatio: type.posterArtRatio,
+          showType: mixed,
         );
       },
     );

@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
-import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
-/// An icon in the same quiet outline the stream pickers wear - see the
-/// `subtle` [EnumBox] - so a row of play, pickers and this reads as one row
-/// with one loud thing in it.
+/// An icon in the same quiet fill the stream pickers wear - see [EnumBox] -
+/// so a row of play, pickers and this reads as one row with one loud thing
+/// in it.
 class SubtleIconButton extends StatelessWidget {
   final IconData icon;
   final String? tooltip;
@@ -25,30 +26,24 @@ class SubtleIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(16);
-    final button = FocusButton(
+    // With nothing to do (a shuffle with nothing to shuffle) the look's button
+    // dims itself: it used to look exactly like the one beside it that would
+    // play.
+    return LookButton(
+      role: LookRole.secondary,
       onTap: onTap,
       onLongPress: onLongPress,
-      autoFocus: autoFocus,
-      borderRadius: radius,
-      darkOverlay: false,
+      autofocus: autoFocus,
+      tooltip: tooltip,
+      // Square, and the height of everything else in the action row on
+      // every layout. See [OverviewHeader].
+      height: lookActionHeight,
+      width: lookActionHeight,
+      padding: EdgeInsets.zero,
       onFocusChanged: (value) {
         if (value) context.ensureVisible(alignment: 1.0);
       },
-      child: Container(
-        // Square and a little taller on a phone, where it stands beside the
-        // play button rather than under it and every control in that row is
-        // the same height. See [OverviewHeader].
-        height: AdaptiveLayout.viewSizeOf(context) == ViewSize.phone ? 44 : 40,
-        width: 44,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: colors.onSurface.withValues(alpha: 0.18)),
-        ),
-        child: Icon(icon, size: 20, color: colors.onSurface.withValues(alpha: 0.8)),
-      ),
+      child: Icon(icon, size: lookActionIconSize),
     );
-    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
   }
 }

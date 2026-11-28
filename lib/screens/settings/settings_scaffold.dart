@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/user_icon.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/router_extension.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 class SettingsScaffold extends ConsumerWidget {
   final String label;
@@ -55,17 +57,23 @@ class SettingsScaffold extends ConsumerWidget {
                     SliverAppBar.large(
                       automaticallyImplyLeading: false,
                       leading: showBackButton
-                          ? BackButton(
-                              onPressed: () => backAction(context),
-                            )
+                          ? Center(child: LookBackButton(onTap: () => backAction(context)))
                           : null,
                       flexibleSpace: FlexibleSpaceBar(
                         titlePadding: EdgeInsets.only(left: padding.left, right: padding.right, bottom: 4)
                             .add(const EdgeInsets.symmetric(horizontal: 16)),
                         title: Row(
                           children: [
-                            Text(label, style: Theme.of(context).textTheme.headlineLarge),
-                            const Spacer(),
+                            // A long title (Control panel, at the large bar's
+                            // scale) ran past a phone's edge.
+                            Expanded(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.headlineLarge,
+                              ),
+                            ),
                             if (showUserIcon)
                               SizedBox.fromSize(
                                 size: const Size.fromRadius(14),
@@ -85,24 +93,37 @@ class SettingsScaffold extends ConsumerWidget {
                     )
                   else
                     SliverToBoxAdapter(
+                      // With no title bar over it (a television) the page
+                      // stands off the screen's top edge, as the list beside
+                      // it does; its first row touched the edge.
                       child: Padding(
-                        padding: MediaQuery.paddingOf(context).copyWith(bottom: 0),
+                        padding: MediaQuery.paddingOf(context).copyWith(bottom: 0).add(
+                              EdgeInsets.only(top: AdaptiveLayout.of(context).topBarHeight == 0 ? 24 : 0),
+                            ),
                         child: Row(
                           children: [
                             if (showBackButtonNested && !ref.read(argumentsStateProvider).htpcMode)
-                              BackButton(
-                                onPressed: () => backAction(context),
-                              )
+                              LookBackButton(onTap: () => backAction(context))
                           ],
                         ),
                       ),
                     ),
+                  // One gutter for everything on the page, in both layouts: the
+                  // two-pane one gave its items none, so a row, a banner and
+                  // its focus mark ran to the pane's very edge while the groups
+                  // stood in by a gutter of their own.
                   SliverPadding(
-                    padding: singleLayout ? padding.copyWith(top: 0, bottom: 0) : EdgeInsets.zero,
-                    sliver: SliverList.separated(
-                      itemBuilder: (context, index) => items[index],
-                      separatorBuilder: (context, index) => SizedBox(height: itemSpacing / 2),
-                      itemCount: items.length,
+                    padding: (singleLayout ? padding.copyWith(top: 0, bottom: 0) : EdgeInsets.zero)
+                        .add(EdgeInsets.symmetric(horizontal: gutterOf(context))),
+                    sliver: SettingsPageGutter(
+                      child: SliverList.separated(
+                        itemBuilder: (context, index) => items[index],
+                        // No space inside a group: its pieces are one card, and a gap
+                        // between them cut through its rounded outline.
+                        separatorBuilder: (context, index) =>
+                            SizedBox(height: _joins(items[index], items[index + 1]) ? 0 : itemSpacing / 2),
+                        itemCount: items.length,
+                      ),
                     ),
                   ),
                   // With actions, the row under the list is what clears the
@@ -129,6 +150,14 @@ class SettingsScaffold extends ConsumerWidget {
     );
   }
 
+  /// Whether [a] and [b] are pieces of one settings group.
+  static bool _joins(Widget a, Widget b) =>
+      (a is SettingsListGroupTitle || (a is SettingsListChild && !a.isLast)) && b is SettingsListChild && !b.isFirst;
+
+  /// The room at either side of a settings page's items: 16, and 24 on a
+  /// big window or a television.
+  static double gutterOf(BuildContext context) => AdaptiveLayout.viewSizeOf(context) >= ViewSize.desktop ? 24 : 16;
+
   void backAction(BuildContext context) {
     if (kIsWeb) {
       if (AdaptiveLayout.layoutModeOf(context) == LayoutMode.single && context.tabsRouter.activeIndex != 0) {
@@ -139,5 +168,36 @@ class SettingsScaffold extends ConsumerWidget {
     } else {
       context.router.popBack();
     }
+  }
+}
+
+/// The chosen page beside a settings list (the settings and the control
+/// panel alike): a gutter of its own, and no wider than a form reads well -
+/// on a wide screen its rows ran to 1500 px - set against the list rather
+/// than floating in the middle. One width for both, so moving between them
+/// the right edge stays where it was.
+class SettingsContentPane extends StatelessWidget {
+  const SettingsContentPane({required this.child, super.key});
+
+  final Widget child;
+
+  static const double maxWidth = 880;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 1600;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: MediaQuery.paddingOf(context).left,
+        end: wide ? 24 : 16,
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: maxWidth),
+          child: child,
+        ),
+      ),
+    );
   }
 }

@@ -23,6 +23,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/look_capture.dart';
+
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -81,6 +83,8 @@ Future<void> pumpDpad(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  // Real text and glyphs in the captures, when captures are on.
+  await loadLookCaptureFonts(tester);
   await tester.pumpWidget(dpadApp(child: child, overrides: overrides, size: size));
   await _settle(tester);
 }
@@ -279,6 +283,8 @@ String describeControl(Element element) {
 
 /// Walks every arrow from every stop reachable from the current focus.
 Future<DpadWalk> walkDpad(WidgetTester tester, {int maxStops = 250}) async {
+  // A picture of what the walk is about to cross, when captures are on.
+  await lookCaptureAfter(tester, 'walk');
   final start = FocusManager.instance.primaryFocus;
   final reached = <FocusNode>{};
   final moves = <String>[];

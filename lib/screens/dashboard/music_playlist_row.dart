@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
-import 'package:chudder/theme.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -13,6 +13,7 @@ import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/sticky_header_text.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 class MusicPlaylistRow extends ConsumerWidget {
@@ -67,7 +68,7 @@ class MusicPlaylistRow extends ConsumerWidget {
 
     Future<void> showContextMenu(BuildContext context, WidgetRef ref, Offset globalPos, ItemBaseModel playlist) async {
       final position = RelativeRect.fromLTRB(globalPos.dx, globalPos.dy, globalPos.dx, globalPos.dy);
-      await showMenu(
+      await showLookMenu(
         context: context,
         position: position,
         items: playlist
@@ -106,6 +107,7 @@ class MusicPlaylistRow extends ConsumerWidget {
               itemBuilder: (context, index) {
                 final playlist = playlists[index];
                 return FocusButton(
+                  ringOnHover: true,
                   onTap: () => playlist.navigateTo(context),
                   onFocusChanged: (focused) {
                     if (focused) {
@@ -114,7 +116,7 @@ class MusicPlaylistRow extends ConsumerWidget {
                   },
                   onLongPress: () => showBottomSheet(context, ref, playlist),
                   onSecondaryTapDown: (globalPos) => showContextMenu(context, ref, globalPos.localPosition, playlist),
-                  borderRadius: FladderTheme.smallShape.borderRadius,
+                  borderRadius: lookCardRadius(context),
                   overlays: [
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -124,27 +126,25 @@ class MusicPlaylistRow extends ConsumerWidget {
                           child: AspectRatio(
                             aspectRatio: 1,
                             child: FocusButton(
+                              ringOnHover: true,
                               onTap: () => onPlaylistPlayTap(playlist),
                               onFocusChanged: (focused) {
                                 if (focused) {
                                   context.ensureVisible();
                                 }
                               },
-                              borderRadius: FladderTheme.smallShape.borderRadius,
+                              borderRadius: lookCardRadius(context),
                               focusedOverlays: [
                                 Align(
                                   alignment: Alignment.center,
-                                  child: IconButton.filledTonal(
+                                  child: CardHoverPlay(
+                                    iconSize: 28,
                                     onPressed: () => onPlaylistPlayTap(playlist),
-                                    icon: const Icon(
-                                      IconsaxPlusBold.play,
-                                      size: 28,
-                                    ),
                                   ),
                                 ),
                               ],
                               child: ClipRRect(
-                                borderRadius: FladderTheme.smallShape.borderRadius,
+                                borderRadius: lookCardRadius(context),
                                 child: FladderImage(
                                   image: playlist.images?.primary,
                                   fit: BoxFit.cover,
@@ -179,7 +179,7 @@ class MusicPlaylistRow extends ConsumerWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.surface,
-                      borderRadius: FladderTheme.smallShape.borderRadius,
+                      borderRadius: lookCardRadius(context),
                     ),
                     padding: const EdgeInsets.all(8),
                   ),

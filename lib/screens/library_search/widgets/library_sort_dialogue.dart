@@ -4,6 +4,9 @@ import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 Future<(SortingOptions? sortOptions, SortingOrder? sortingOrder)?> openSortByDialogue(
   BuildContext context, {
@@ -18,44 +21,34 @@ Future<(SortingOptions? sortOptions, SortingOrder? sortingOrder)?> openSortByDia
     builder: (context) {
       return StatefulBuilder(
         builder: (context, state) {
-          return AlertDialog(
-            content: SizedBox(
-              width: MediaQuery.of(context).size.width * 0.65,
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text(context.localized.sortBy, style: Theme.of(context).textTheme.titleLarge),
+          // The dialog's title in every panel's type and the second group
+          // under the app's section label: two light headings inside the
+          // list were a second title system.
+          return LookAlertDialog(
+            title: Text(context.localized.sortBy),
+            contentScrolls: true,
+            contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+            content: ListView(
+              shrinkWrap: true,
+              children: [
+                ...SortingOptions.byUse.map(
+                  (e) => _CheckBoxListItem(
+                    value: e,
+                    current: newSortingOptions,
+                    onSelected: (value) => state(() => newSortingOptions = e),
+                    title: Text(e.label(context)),
                   ),
-                  const SizedBox(height: 8),
-                  ...SortingOptions.byUse.map(
-                    (e) => _CheckBoxListItem(
-                      value: e,
-                      current: newSortingOptions,
-                      onSelected: (value) => state(() => newSortingOptions = e),
-                      title: Text(e.label(context)),
-                    ),
+                ),
+                LookSectionLabel(context.localized.sortOrder, padding: const EdgeInsets.fromLTRB(12, 20, 12, 6)),
+                ...SortingOrder.values.map(
+                  (e) => _CheckBoxListItem(
+                    value: e,
+                    current: newSortOrder,
+                    onSelected: (value) => state(() => newSortOrder = e),
+                    title: Text(e.label(context)),
                   ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Divider(),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text(context.localized.sortOrder, style: Theme.of(context).textTheme.titleLarge),
-                  ),
-                  const SizedBox(height: 8),
-                  ...SortingOrder.values.map(
-                    (e) => _CheckBoxListItem(
-                      value: e,
-                      current: newSortOrder,
-                      onSelected: (value) => state(() => newSortOrder = e),
-                      title: Text(e.label(context)),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           );
         },
@@ -84,19 +77,16 @@ class _CheckBoxListItem<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CheckboxListTile(
+    return LookTile.radio(
       value: current == value,
-      onFocusChange: (value) {
-        if (value) {
+      markLeading: false,
+      onFocusChanged: (focused) {
+        if (focused) {
           context.ensureVisible();
         }
       },
-      onChanged: (newState) {
-        if (newState == true) {
-          onSelected(value);
-        }
-      },
-      title: title,
+      onTap: () => onSelected(value),
+      title: title ?? const SizedBox.shrink(),
     );
   }
 }

@@ -56,12 +56,23 @@ class _Player extends JellyfinReceiverPlayer {
       : super(transport, context, 'Living room');
 }
 
-String _report(String type, {required int position, bool paused = false, int runtime = 3600, String item = 'item-1'}) =>
+String _report(String type,
+        {required int position,
+        bool paused = false,
+        int runtime = 3600,
+        String item = 'item-1',
+        int? audio,
+        int? subtitle}) =>
     jsonEncode({
       'type': type,
       'data': {
         'ItemId': item,
-        'PlayState': {'IsPaused': paused, 'PositionTicks': position * 10000000},
+        'PlayState': {
+          'IsPaused': paused,
+          'PositionTicks': position * 10000000,
+          'AudioStreamIndex': ?audio,
+          'SubtitleStreamIndex': ?subtitle,
+        },
         'NowPlayingItem': {'Id': item, 'RunTimeTicks': runtime * 10000000},
       },
     });
@@ -337,6 +348,115 @@ void main() {
     expect(playNow['receiverName'], 'Living room');
   });
 
+  group('with subtitles off', () {
+    Iterable<Map<String, dynamic>> subtitleCommands() =>
+        transport.sent.where((message) => message['command'] == 'SetSubtitleStreamIndex');
+
+    test('the TV is told again once the item plays, as its player picks a track by itself', () async {
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      await _settle();
+      expect(subtitleCommands(), isEmpty, reason: 'nothing to clear before the item has started');
+
+      transport.receive(_report('playbackstart', position: 0));
+      await _settle();
+      expect(subtitleCommands().map((message) => (message['options'] as Map)['index']), [-1]);
+
+      transport.receive(_report('playbackprogress', position: 5));
+      await _settle();
+      expect(subtitleCommands(), hasLength(1), reason: 'once per load, not on every report');
+    });
+
+    test('the second telling still goes when the TV reports the track it picked', () async {
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      await _settle();
+      // The receiver turned a track on by itself and says so: that is its
+      // choice, not the app's, and subtitles are still meant to be off.
+      transport.receive(_report('playbackstart', position: 0, audio: 1, subtitle: 3));
+      await _settle();
+      expect(subtitleCommands(), hasLength(1));
+
+      await Future<void>.delayed(const Duration(milliseconds: 4200));
+      expect(subtitleCommands().map((message) => (message['options'] as Map)['index']), [-1, -1]);
+    });
+
+    test('a chosen subtitle is left alone', () async {
+      player = _Player(
+        transport,
+        JellyfinCastContext(
+          serverAddress: 'https://server',
+          accessToken: 'token',
+          userId: 'user',
+          deviceId: 'device',
+          serverId: 'server',
+          serverVersion: '',
+          itemStub: _stub('item-1'),
+          startPosition: Duration.zero,
+          subtitleStreamIndex: 5,
+        ),
+        onSessionEnded: () => sessionEnds++,
+      );
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(_report('playbackstart', position: 0));
+      await _settle();
+
+      expect(subtitleCommands(), isEmpty);
+    });
+  });
+
+  group('starting part-way in', () {
+    Future<void> startAt(int seconds) async {
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true, startPosition: Duration(seconds: seconds));
+    }
+
+    test('the receiver\'s 0:00 while it seeks there is not taken for the position', () async {
+      await startAt(744);
+      transport.receive(_report('playbackstart', position: 0));
+      transport.receive(_report('playbackprogress', position: 1));
+      await _settle();
+      expect(player.lastState.position.inSeconds, inInclusiveRange(744, 745));
+
+      transport.receive(_report('playbackprogress', position: 746));
+      await _settle();
+      expect(player.lastState.position.inSeconds, 746);
+    });
+
+    test('a track change keeps the place instead of restarting the episode', () async {
+      await startAt(744);
+      transport.receive(_report('playbackprogress', position: 750));
+      await _settle();
+
+      await player.setMaxBitrate(null);
+      transport.receive(_report('playbackstart', position: 0));
+      await _settle();
+      await player.setMaxBitrate(null);
+
+      final playNows = transport.sent.where((message) => message['command'] == 'PlayNow').toList();
+      final lastStart = (playNows.last['options'] as Map)['startPositionTicks'] as int;
+      expect(lastStart ~/ 10000000, inInclusiveRange(750, 765), reason: "where it was playing, not the receiver's 0:00");
+    });
+
+    test('a receiver that really is elsewhere is believed after a while', () async {
+      player.startHoldLimit = const Duration(milliseconds: 50);
+      await startAt(744);
+      transport.receive(_report('playbackprogress', position: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      transport.receive(_report('playbackprogress', position: 3));
+      await _settle();
+      expect(player.lastState.position.inSeconds, 3);
+    });
+
+    test('the next item in the queue starts at its own beginning', () async {
+      await startAt(744);
+      transport.receive(_report('playbackstart', position: 0, item: 'item-2'));
+      await _settle();
+      expect(player.lastState.position.inSeconds, 0);
+    });
+  });
+
   group('the queue', () {
     List<Map<String, dynamic>> playNowItems() => [
           for (final item in (transport.sent.firstWhere((m) => m['command'] == 'PlayNow')['options'] as Map)['items']
@@ -420,6 +540,48 @@ void main() {
       await _settle();
 
       expect(followed, ['item-5']);
+    });
+
+    test('an item the receiver moved on to is played with the app tracks, not the ones it picked', () async {
+      player.onReceiverChangedItem = (id) async {
+        // What the app works out for the next episode: the plain track.
+        player.updateItem(itemStub: _stub(id), audioStreamIndex: 2, subtitleStreamIndex: -1);
+        player.checkReceiverTracks();
+      };
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(_report('playbackstart', position: 1, audio: 2, subtitle: -1));
+      await _settle();
+      final before = transport.sent.where((message) => message['command'] == 'PlayNow').length;
+
+      // The file flags its described track (3) as the default; the receiver took it.
+      transport.receive(_report('playbackstart', position: 1, item: 'item-2', audio: 3, subtitle: -1));
+      await Future<void>.delayed(const Duration(seconds: 6)); // the restart waits out its Stop, 5 s against this fake
+
+      final playNows = transport.sent.where((message) => message['command'] == 'PlayNow').toList();
+      expect(playNows.length, before + 1, reason: 'one restart to put it right');
+      expect((playNows.last['options'] as Map)['audioStreamIndex'], 2);
+
+      // Its report of the track it now plays asks for nothing more.
+      transport.receive(_report('playbackprogress', position: 5, item: 'item-2', audio: 2, subtitle: -1));
+      await _settle();
+      expect(transport.sent.where((message) => message['command'] == 'PlayNow').length, before + 1);
+    });
+
+    test('an item the receiver moved on to with the right tracks is left alone', () async {
+      player.onReceiverChangedItem = (id) async {
+        player.updateItem(itemStub: _stub(id), audioStreamIndex: 2, subtitleStreamIndex: -1);
+        player.checkReceiverTracks();
+      };
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(_report('playbackstart', position: 1, audio: 2));
+      await _settle();
+      final before = transport.sent.where((message) => message['command'] == 'PlayNow').length;
+
+      transport.receive(_report('playbackstart', position: 1, item: 'item-2', audio: 2));
+      await _settle();
+      expect(transport.sent.where((message) => message['command'] == 'PlayNow').length, before);
     });
 
     test('reports of the item just left do not drag the app back', () async {

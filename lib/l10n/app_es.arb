@@ -757,7 +757,6 @@
             }
         }
     },
-    "aboutCreatedBy": "Creado por DonutWare",
     "aboutLicenses": "Licencias",
     "addedToCollection": "Añadido a la colección {collectionName}",
     "@addedToCollection": {

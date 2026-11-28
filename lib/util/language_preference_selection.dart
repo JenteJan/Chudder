@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/settings/language_preferences_model.dart';
+import 'package:chudder/util/streams_selection.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
 
 /// The language a film or episode was made in, as far as the file says: the
@@ -22,7 +23,9 @@ T? _inLanguage<T extends AudioAndSubStreamModel>(List<T> streams, String languag
   if (language.isEmpty) return null;
   final matching = streams.where((stream) => normalizeLanguage(stream.language) == language).toList();
   if (matching.isEmpty) return null;
-  return matching.firstWhereOrNull((stream) => stream.index == serverDefault && !_isCommentary(stream)) ??
+  bool plain(T stream) => !_isCommentary(stream) && !(stream is AudioStreamModel && isDescribedAudio(stream));
+  return matching.firstWhereOrNull((stream) => stream.index == serverDefault && plain(stream)) ??
+      matching.firstWhereOrNull(plain) ??
       matching.firstWhereOrNull((stream) => !_isCommentary(stream)) ??
       matching.first;
 }

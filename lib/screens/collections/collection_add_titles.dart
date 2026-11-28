@@ -6,6 +6,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -19,7 +20,12 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/alert_content.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// Whether the signed-in account may change collections: administrators, and
 /// anyone the server allows to manage them.
 bool canManageCollections(WidgetRef ref) {
@@ -209,16 +215,19 @@ class _AddTitlesState extends ConsumerState<_AddTitles> {
             : double.infinity,
       ),
       child: ActionContent(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 2,
-          children: [
-            Text(context.localized.collectionAddTitles, style: theme.textTheme.titleLarge),
-            Text(
-              widget.collection.name,
-              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            ),
-          ],
+        title: SizedBox(
+          width: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: [
+              Text(context.localized.collectionAddTitles, style: LookPanel.titleStyle(context)),
+              Text(
+                widget.collection.name,
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -242,7 +251,7 @@ class _AddTitlesState extends ConsumerState<_AddTitles> {
               child: loading
                   ? const Padding(
                       padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
+                      child: Center(child: LookSpinner()),
                     )
                   : list!.isEmpty
                       ? Padding(
@@ -270,14 +279,16 @@ class _AddTitlesState extends ConsumerState<_AddTitles> {
           ],
         ),
         actions: [
-          OutlinedButton.icon(
-            onPressed: _browseLibrary,
-            icon: const Icon(IconsaxPlusLinear.filter_search, size: 18),
-            label: Text(context.localized.collectionBrowseLibrary),
+          // The dialog's own buttons, at its size: browsing is a way on, not
+          // a cancel, so the look's secondary one with its icon.
+          LookDialogAction.secondary(
+            label: context.localized.collectionBrowseLibrary,
+            onTap: _browseLibrary,
+            icon: const Icon(IconsaxPlusLinear.filter_search),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.localized.done),
+          LookDialogAction(
+            label: context.localized.done,
+            onTap: () => Navigator.of(context).pop(),
           ),
         ],
       ),
@@ -286,7 +297,9 @@ class _AddTitlesState extends ConsumerState<_AddTitles> {
 }
 
 /// A title with its poster and year, and whether it is in the collection - a
-/// press puts it in or takes it out again.
+/// press puts it in or takes it out again. The look's row: its selected fill
+/// once the title is in, and the look's colours for its words and marks, so a
+/// lit spotlight row is dark on light like every other.
 class _TitleRow extends StatelessWidget {
   const _TitleRow({required this.item, required this.inside, required this.busy, required this.onToggle});
 
@@ -305,77 +318,68 @@ class _TitleRow extends StatelessWidget {
       item.type.label(context.localized),
     ].join(' · ');
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Material(
-        color: inside ? scheme.primaryContainer.withValues(alpha: 0.45) : scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: busy ? null : onToggle,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Row(
-              spacing: 12,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    width: 40,
-                    height: 60,
-                    color: scheme.surfaceContainerHighest,
-                    child: FladderImage(
-                      image: item.images?.primary,
-                      fit: BoxFit.cover,
-                      placeHolder: Icon(item.type.icon, size: 18),
-                    ),
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: LookButton(
+        role: LookRole.row,
+        selected: inside,
+        // A title is content, not a control: full strength at rest, where
+        // spotlight quiets its controls.
+        content: inside ? null : scheme.onSurface,
+        height: null,
+        padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+        // Pressable while it waits, doing nothing then (the toggle guards):
+        // a button with nothing to do gives up the remote's selection.
+        onTap: onToggle,
+        child: Builder(builder: (context) {
+          final ink = DefaultTextStyle.of(context).style.color ?? scheme.onSurface;
+          final quiet = lookRowQuiet(context);
+          return Row(
+            spacing: 12,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  width: 40,
+                  height: 60,
+                  color: scheme.surfaceContainerHighest,
+                  child: FladderImage(
+                    image: item.images?.primary,
+                    fit: BoxFit.cover,
+                    placeHolder: Icon(item.type.icon, size: 18),
                   ),
                 ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              Expanded(
+                child: LookRowText(title: item.name, subtitle: subtitle, subtitleLines: 1),
+              ),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 150),
+                child: busy
+                    ? SizedBox.square(
+                        key: const ValueKey('busy'),
+                        dimension: 20,
+                        child: LookSpinner(color: ink),
+                      )
+                    : Row(
+                        key: ValueKey(inside),
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          Icon(
+                            inside ? IconsaxPlusBold.tick_circle : IconsaxPlusLinear.add_circle,
+                            size: LookRowMetrics.iconSize,
+                            color: inside ? ink : quiet,
+                          ),
+                          Text(
+                            inside ? context.localized.collectionInIt : context.localized.add,
+                            style: theme.textTheme.labelLarge?.copyWith(color: inside ? ink : quiet),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 150),
-                  child: busy
-                      ? const SizedBox.square(
-                          key: ValueKey('busy'),
-                          dimension: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : inside
-                          ? Row(
-                              key: const ValueKey('in'),
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 6,
-                              children: [
-                                Icon(IconsaxPlusBold.tick_circle, size: 20, color: scheme.primary),
-                                Text(context.localized.collectionInIt,
-                                    style: theme.textTheme.labelLarge?.copyWith(color: scheme.primary)),
-                              ],
-                            )
-                          : Row(
-                              key: const ValueKey('out'),
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 6,
-                              children: [
-                                Icon(IconsaxPlusLinear.add_circle, size: 20, color: scheme.onSurfaceVariant),
-                                Text(context.localized.add, style: theme.textTheme.labelLarge),
-                              ],
-                            ),
-                ),
-                const SizedBox(width: 4),
-              ],
-            ),
-          ),
-        ),
+              ),
+            ],
+          );
+        }),
       ),
     );
   }

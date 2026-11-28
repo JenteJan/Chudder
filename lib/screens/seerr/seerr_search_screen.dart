@@ -16,6 +16,7 @@ import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/seerr/seerr_models.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -30,6 +31,7 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/grid_focus_traveler.dart';
 import 'package:chudder/widgets/shared/hide_on_scroll.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/scroll_position.dart';
 
@@ -378,8 +380,9 @@ class _SeerSearchScreenAppBar extends StatelessWidget {
                     child: state != ScrollState.top
                         ? Tooltip(
                             message: context.localized.scrollToTop,
-                            child: IconButton.filled(
-                              onPressed: () => scrollController.animateTo(0,
+                            child: LookIconButton(
+                              role: LookRole.secondary,
+                              onTap: () => scrollController.animateTo(0,
                                   duration: const Duration(milliseconds: 500), curve: Curves.easeInOutCubic),
                               icon: const Icon(
                                 IconsaxPlusLinear.arrow_up,

@@ -7,6 +7,9 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 /// Toggles an item's favorite state, with episode smarts: favoriting an
 /// episode asks — once per show — whether the user means the episode or the
@@ -33,15 +36,17 @@ Future<UserData?> setAsFavoriteWithPrompt(
   if (prefersShow == null) {
     prefersShow = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add to favorites'),
+      builder: (context) => LookAlertDialog(
+        title: Text(context.localized.favoritePromptTitle),
         content: Text(
-          'Favorite just this episode, or all of "${item.seriesName ?? 'this show'}"?\n\n'
-          'Your choice is remembered for this show.',
+          context.localized.favoritePromptBody(item.seriesName ?? context.localized.favoritePromptThisShow),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('This episode')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Whole show')),
+          LookDialogAction.cancel(
+            label: context.localized.favoritePromptEpisode,
+            onTap: () => Navigator.pop(context, false),
+          ),
+          LookDialogAction(label: context.localized.favoritePromptWholeShow, onTap: () => Navigator.pop(context, true)),
         ],
       ),
     );
@@ -56,11 +61,13 @@ Future<UserData?> setAsFavoriteWithPrompt(
 
   if (prefersShow) {
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final seriesName = item.seriesName;
+    final notice = seriesName == null
+        ? context.localized.favoritePromptShowAddedUnnamed
+        : context.localized.favoritePromptShowAdded(seriesName);
     final response = await ref.read(userProvider.notifier).setAsFavorite(true, seriesId);
     if (response?.isSuccessful == true) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text('Added "${item.seriesName ?? 'show'}" to favorites')),
-      );
+      messenger?.showSnackBar(SnackBar(content: Text(notice)));
     }
     return null;
   }

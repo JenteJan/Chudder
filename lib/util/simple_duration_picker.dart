@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 String timePickerString(BuildContext context, Duration? duration) {
   if (duration == null) return context.localized.never;
@@ -42,7 +44,7 @@ Future<Duration?> showSimpleDurationPicker({
   Duration? duration;
   await showDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => LookAlertDialog(
       title: Text(context.localized.selectTime),
       content: SimpleDurationPicker(
         initialValue: initialValue,
@@ -150,25 +152,25 @@ class SimpleDurationPicker extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.start,
           children: [
             if (showNever) ...{
-              TextButton(
-                onPressed: () => onChanged(Duration.zero),
-                child: Text(context.localized.never),
+              LookDialogAction.cancel(
+                label: context.localized.never,
+                onTap: () => onChanged(Duration.zero),
               ),
               const Spacer(),
             },
-            TextButton(
-              onPressed: () => onChanged(initialValue),
-              child: Text(context.localized.cancel),
+            LookDialogAction.cancel(
+              label: context.localized.cancel,
+              onTap: () => onChanged(initialValue),
             ),
             if (!showNever) const Spacer() else const SizedBox(width: 6),
-            FilledButton(
-              onPressed: () => onChanged(
+            LookDialogAction(
+              label: context.localized.set,
+              onTap: () => onChanged(
                 Duration(
                   minutes: int.tryParse(minuteTextController.text) ?? 0,
                   seconds: int.tryParse(secondsTextController.text) ?? 0,
                 ),
               ),
-              child: Text(context.localized.set),
             ),
           ],
         )

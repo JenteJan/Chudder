@@ -15,12 +15,16 @@ import 'package:chudder/providers/playlist_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/color_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
 import 'package:chudder/widgets/shared/custom_tooltip.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/simple_overflow_widget.dart';
 
 class SideNavigationButtons extends ConsumerWidget {
@@ -176,101 +180,110 @@ class SideNavigationButtons extends ConsumerWidget {
                           ),
                         ),
                   position: tooltipPosition,
-                  child: PopupMenuButton(
-                    iconColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.45),
-                    padding: EdgeInsets.zero,
-                    tooltip: "",
-                    icon: ExcludeFocus(
-                      child: NavigationButton(
-                        label: context.localized.other,
-                        selectedIcon: const Icon(IconsaxPlusLinear.arrow_square_down),
-                        icon: const Icon(IconsaxPlusLinear.arrow_square_down),
-                        expanded: shouldExpand,
-                        customIcon: usePostersForLibrary
-                            ? ClipRRect(
-                                borderRadius: FladderTheme.smallShape.borderRadius,
-                                child: const SizedBox.square(
-                                  dimension: 50,
-                                  child: Card(
-                                    child: Icon(IconsaxPlusLinear.arrow_square_down),
-                                  ),
+                  // The look's button round the entry, its menu the look's menu: the
+                  // popup button wore no focus mark and opened Material's slab.
+                  child: Builder(
+                    builder: (buttonContext) => LookButton(
+                      role: LookRole.plain,
+                      height: null,
+                      padding: EdgeInsets.zero,
+                      onTap: () => showLookMenu(
+                        context: buttonContext,
+                        position: lookMenuPositionOver(buttonContext),
+                        items: overFlowItems.sublist(overFlowItems.length - remainingCount).map(
+                          (e) {
+                            if (e is ViewModel) {
+                              return LookPopupMenuItem(
+                                onTap: () => e.navigateToView(context),
+                                child: Row(
+                                  spacing: 8,
+                                  children: [
+                                    usePostersForLibrary
+                                        ? e.createIcon(context, selected: false)
+                                        : Icon(e.collectionType.iconOutlined),
+                                    Text(e.name),
+                                  ],
                                 ),
-                              )
-                            : null,
-                        horizontal: true,
+                              );
+                            } else if (e is LibraryFiltersModel) {
+                              return LookPopupMenuItem(
+                                onTap: () => e.navigateTo(context),
+                                child: Row(
+                                  spacing: 8,
+                                  children: [
+                                    e.createIcon(
+                                          context,
+                                          usePostersForLibrary: usePostersForLibrary,
+                                          expandedSideBar: false,
+                                          selected: false,
+                                          views: views,
+                                        ) ??
+                                        const Icon(IconsaxPlusLinear.document_filter),
+                                    Text(e.name),
+                                  ],
+                                ),
+                              );
+                            } else if (e is PlaylistModel) {
+                              final derivePosterColor =
+                                  ref.read(clientSettingsProvider.select((value) => value.dynamicPosterColors));
+                              final backgroundColor = derivePosterColor
+                                  ? e.name.toColor.harmonizeWith(Theme.of(context).colorScheme.surface)
+                                  : Theme.of(context).colorScheme.surface;
+                              return LookPopupMenuItem(
+                                onTap: () => e.navigateTo(context),
+                                child: Row(
+                                  spacing: 8,
+                                  children: [
+                                    e.iconWidget(
+                                      context,
+                                      usePoster: usePostersForLibrary,
+                                      backgroundColor: backgroundColor,
+                                    ),
+                                    Text(e.name),
+                                  ],
+                                ),
+                              );
+                            } else if (e is MusicLibraryItem) {
+                              return LookPopupMenuItem(
+                                onTap: () => e.onTap(),
+                                child: Row(
+                                  spacing: 8,
+                                  children: [
+                                    e.icon,
+                                    Text(e.label),
+                                  ],
+                                ),
+                              );
+                            }
+                            return const PopupMenuItem(
+                              enabled: false,
+                              height: 0,
+                              child: SizedBox.shrink(),
+                            );
+                          },
+                        ).toList(),
+                      ),
+                      child: ExcludeFocus(
+                        child: NavigationButton(
+                          label: context.localized.other,
+                          selectedIcon: const Icon(IconsaxPlusLinear.arrow_square_down),
+                          icon: const Icon(IconsaxPlusLinear.arrow_square_down),
+                          expanded: shouldExpand,
+                          customIcon: usePostersForLibrary
+                              ? ClipRRect(
+                                  borderRadius: FladderTheme.smallShape.borderRadius,
+                                  child: const SizedBox.square(
+                                    dimension: 50,
+                                    child: Card(
+                                      child: Icon(IconsaxPlusLinear.arrow_square_down),
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          horizontal: true,
+                        ),
                       ),
                     ),
-                    itemBuilder: (context) => overFlowItems.sublist(overFlowItems.length - remainingCount).map(
-                      (e) {
-                        if (e is ViewModel) {
-                          return PopupMenuItem(
-                            onTap: () => e.navigateToView(context),
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                usePostersForLibrary
-                                    ? e.createIcon(context, selected: false)
-                                    : Icon(e.collectionType.iconOutlined),
-                                Text(e.name),
-                              ],
-                            ),
-                          );
-                        } else if (e is LibraryFiltersModel) {
-                          return PopupMenuItem(
-                            onTap: () => e.navigateTo(context),
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                e.createIcon(
-                                      context,
-                                      usePostersForLibrary: usePostersForLibrary,
-                                      expandedSideBar: false,
-                                      selected: false,
-                                      views: views,
-                                    ) ??
-                                    const Icon(IconsaxPlusLinear.document_filter),
-                                Text(e.name),
-                              ],
-                            ),
-                          );
-                        } else if (e is PlaylistModel) {
-                          final derivePosterColor =
-                              ref.watch(clientSettingsProvider.select((value) => value.dynamicPosterColors));
-                          final backgroundColor = derivePosterColor
-                              ? e.name.toColor.harmonizeWith(Theme.of(context).colorScheme.surface)
-                              : Theme.of(context).colorScheme.surface;
-                          return PopupMenuItem(
-                            onTap: () => e.navigateTo(context),
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                e.iconWidget(
-                                  context,
-                                  usePoster: usePostersForLibrary,
-                                  backgroundColor: backgroundColor,
-                                ),
-                                Text(e.name),
-                              ],
-                            ),
-                          );
-                        } else if (e is MusicLibraryItem) {
-                          return PopupMenuItem(
-                            onTap: () => e.onTap(),
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                e.icon,
-                                Text(e.label),
-                              ],
-                            ),
-                          );
-                        }
-                        return const PopupMenuItem(
-                          onTap: null,
-                          child: SizedBox.shrink(),
-                        );
-                      },
-                    ).toList(),
                   ),
                 ),
               ),

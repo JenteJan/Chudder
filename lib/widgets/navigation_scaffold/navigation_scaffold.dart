@@ -29,6 +29,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/floating_video_wi
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_drawer.dart';
+import 'package:chudder/widgets/navigation_scaffold/persistent_navigation_chrome.dart';
 import 'package:chudder/widgets/shared/animated_visibility.dart';
 import 'package:chudder/widgets/shared/hide_on_scroll.dart';
 import 'package:chudder/widgets/shared/status_banners.dart';
@@ -194,7 +195,12 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
 
     final mediaQuery = MediaQuery.of(context);
 
-    final paddingOf = mediaQuery.padding;
+    // Less the mini bar's share while it floats over a page above this one:
+    // this scaffold fits its own bar itself (see [RootPlayerBarInset]).
+    final rootBarInset = RootPlayerBarInset.of(context);
+    final paddingOf = mediaQuery.padding.copyWith(
+      bottom: (mediaQuery.padding.bottom - rootBarInset).clamp(0.0, double.infinity),
+    );
     final viewPaddingOf = mediaQuery.viewPadding;
 
     final bottomPadding = isDesktop ? 12.0 : paddingOf.bottom;
@@ -427,8 +433,20 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
               // height is already in the padding here, so adding it again is
               // what left a gap the size of a second title bar.
               top: (isDesktop ? defaultTitleBarHeight : paddingOf.top) + 6,
-              right: 8,
-              child: const PlaybackChromeActions(),
+              // On the page's own gutter, as the page's content ends: at 8 it
+              // sat nearer the edge than anything under it.
+              right: AdaptiveLayout.adaptivePadding(context).right,
+              // A soft dark base under the pair: glass's frosted circles and
+              // spotlight's bare icons lost their edges on bright poster art.
+              // Scrolled, the page's own scrim also comes up behind them (see
+              // NestedScaffold.topScrim).
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                  boxShadow: [BoxShadow(color: Color(0x73000000), blurRadius: 24, spreadRadius: -2)],
+                ),
+                child: PlaybackChromeActions(),
+              ),
             ),
           if (showAudioOverlay) audioOverlay,
           if (!AdaptiveLayout.of(context).isDesktop) const Align(alignment: Alignment.topCenter, child: StatusBanners())

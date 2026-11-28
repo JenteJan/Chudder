@@ -120,7 +120,7 @@ class RatingsRow extends ConsumerWidget {
       if (i > 0) children.add(separator);
       children.add(scores[i]);
     }
-    if (links.isNotEmpty) children.add(LinksMenuButton(links: links));
+    if (links.isNotEmpty) children.add(LinksMenuButton(links: links, compact: true));
 
     return Wrap(
       spacing: 10,

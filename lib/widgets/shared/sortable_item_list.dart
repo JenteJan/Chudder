@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/list_extensions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 class SortableItemList<T> extends StatelessWidget {
   final T? selected;
@@ -43,63 +48,82 @@ class SortableItemList<T> extends StatelessWidget {
           enabled: onReorder != null && bigDragHandles,
           child: MouseRegion(
             cursor: bigDragHandles ? SystemMouseCursors.grab : SystemMouseCursors.basic,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (included != null)
-                    Checkbox(
-                      value: included?.contains(item) ?? false,
-                      onChanged: (value) {
-                        final updatedIncluded = List<T>.from(included ?? []);
-                        if (value == true) {
-                          updatedIncluded.add(item);
-                        } else {
-                          updatedIncluded.remove(item);
-                        }
-                        onIncludeChange(updatedIncluded);
-                      },
-                    ),
-                  Expanded(child: itemBuilder(item)),
-                  if (items.length > 1 && onReorder != null)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(IconsaxPlusBold.arrow_up_1),
-                          onPressed: index > 0
-                              ? () {
-                                  final updatedList = List<T>.from(items);
-                                  final temp = updatedList[index - 1];
-                                  updatedList[index - 1] = updatedList[index];
-                                  updatedList[index] = temp;
-                                  onReorder?.call(updatedList);
-                                }
-                              : null,
+            // The measure of every list row ([LookRowMetrics]): inset from
+            // the panel's edge, 48 tall, the words where a choice row's start
+            // - the checkbox in the slot a choice keeps for its mark.
+            child: Padding(
+              padding: LookRowMetrics.inset,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: LookRowMetrics.minHeight + 16),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: included != null ? LookRowMetrics.gap - 8 : 0,
+                  children: [
+                    if (included == null) SizedBox(width: LookRowMetrics.padding.left),
+                    if (included != null)
+                      // The look's own checkbox, a stop of its own with the
+                      // look's focus mark, centred on a choice row's mark.
+                      Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          start: LookRowMetrics.padding.left + LookRowMetrics.leadingWidth / 2 - 20,
                         ),
-                        IconButton(
-                          icon: const Icon(IconsaxPlusBold.arrow_down),
-                          onPressed: index < items.length - 1
-                              ? () {
-                                  final updatedList = List<T>.from(items);
-                                  final temp = updatedList[index + 1];
-                                  updatedList[index + 1] = updatedList[index];
-                                  updatedList[index] = temp;
-                                  onReorder?.call(updatedList);
-                                }
-                              : null,
+                        child: LookButton(
+                          role: LookRole.plain,
+                          width: 40,
+                          height: 40,
+                          padding: EdgeInsets.zero,
+                          radius: BorderRadius.circular(40),
+                          onTap: () {
+                            final updatedIncluded = List<T>.from(included ?? []);
+                            if (!updatedIncluded.remove(item)) updatedIncluded.add(item);
+                            onIncludeChange(updatedIncluded);
+                          },
+                          child: LookStateMark(kind: LookMarkKind.checkbox, value: included?.contains(item) ?? false),
                         ),
-                        ReorderableDragStartListener(
-                          index: index,
-                          enabled: !bigDragHandles,
-                          child: const Icon(
-                            IconsaxPlusLinear.menu,
+                      ),
+                    Expanded(child: itemBuilder(item)),
+                    if (items.length > 1 && onReorder != null)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Both arrows stay pressable at the list's ends: a
+                          // disabled button drops the remote's focus, so the
+                          // end is guarded here instead.
+                          LookIconButton(
+                            onTap: () {
+                              if (index <= 0) return;
+                              final updatedList = List<T>.from(items);
+                              final temp = updatedList[index - 1];
+                              updatedList[index - 1] = updatedList[index];
+                              updatedList[index] = temp;
+                              onReorder?.call(updatedList);
+                            },
+                            // The line chevrons of the app's icon set, not
+                            // filled triangles from another family.
+                            icon: const Icon(IconsaxPlusLinear.arrow_up_2),
                           ),
-                        ),
-                      ],
-                    ),
-                ],
+                          LookIconButton(
+                            onTap: () {
+                              if (index >= items.length - 1) return;
+                              final updatedList = List<T>.from(items);
+                              final temp = updatedList[index + 1];
+                              updatedList[index + 1] = updatedList[index];
+                              updatedList[index] = temp;
+                              onReorder?.call(updatedList);
+                            },
+                            icon: const Icon(IconsaxPlusLinear.arrow_down_1),
+                          ),
+                          ReorderableDragStartListener(
+                            index: index,
+                            enabled: !bigDragHandles,
+                            child: const Icon(
+                              IconsaxPlusLinear.menu,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

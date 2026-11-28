@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/screens/shared/animated_fade_size.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 class DrawerListButton extends ConsumerStatefulWidget {
@@ -65,9 +68,11 @@ class _DrawerListButtonState extends ConsumerState<DrawerListButton> {
               ? AnimatedOpacity(
                   duration: const Duration(milliseconds: 125),
                   opacity: showPopupButton ? 1 : 0,
-                  child: PopupMenuButton(
-                    tooltip: "Options",
-                    itemBuilder: (context) => widget.actions.popupMenuItems(useIcons: true),
+                  child: LookMenuButton(
+                    role: LookRole.plain,
+                    size: 40,
+                    tooltip: context.localized.options,
+                    items: (context) => widget.actions,
                   ),
                 )
               : null,

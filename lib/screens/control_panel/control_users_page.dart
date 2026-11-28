@@ -12,15 +12,18 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/control_panel/widgets/auth_link_dialog.dart';
 import 'package:chudder/screens/control_panel/widgets/control_users_create.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
-import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
+import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/user_icon.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/humanize_duration.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 
@@ -38,96 +41,99 @@ class ControlUsersPage extends ConsumerWidget {
         label: context.localized.users,
         itemSpacing: 12,
         items: [
-          SettingsLabelDivider(label: context.localized.users),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Column(
-              spacing: 16,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: users.mapIndexed(
-                (index, user) {
-                  final userActions = [
-                    ItemActionButton(
-                      action: () {
-                        final server = currentUser?.credentials.url;
-                        final seerr = currentUser?.seerrCredentials?.serverUrl;
-                        openAuthLinkDialog(
-                          context,
-                          serverUrl: server ?? "",
-                          seerrUrl: seerr,
-                          user: user,
-                        );
-                      },
-                      label: Text(context.localized.generateLoginLink(user.name)),
-                      icon: const Icon(Icons.qr_code),
-                    ),
-                    ItemActionButton(
-                      action: user.id == ref.read(userProvider)?.id
-                          ? null
-                          : () {
-                              showDefaultAlertDialog(
-                                context,
-                                context.localized.deleteUserTitle(user.name),
-                                context.localized.deleteUserDesc(user.name),
-                                (context) async {
-                                  provider.deleteUser(user.id);
-                                  Navigator.of(context).pop();
-                                },
-                                context.localized.delete,
-                                (context) => context.pop(),
-                                context.localized.cancel,
-                              );
-                            },
-                      label: Text(context.localized.delete),
-                      icon: const Icon(IconsaxPlusBold.profile_delete),
-                    ),
-                  ];
-                  return FocusButton(
-                    autoFocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && index == 0,
-                    onTap: () => context.tabsRouter.navigate(ControlUserEditRoute(userId: user.id)),
-                    onLongPress: () {
-                      showBottomSheetPill(
-                        context: context,
-                        content: (context, controller) {
-                          return ListView(
-                            controller: controller,
-                            shrinkWrap: true,
-                            children: userActions.listTileItems(
-                              context,
-                              useIcons: true,
-                            ),
-                          );
-                        },
-                      );
-                    },
-                    onSecondaryTapDown: (globalPos) =>
-                        _showContextMenu(context, ref, globalPos.globalPosition, userActions),
-                    child: SizedBox(
-                      width: 200,
-                      child: _UserListItem(user: user),
-                    ),
-                  );
-                },
-              ).toList(),
-            ),
-          ),
-          const Divider(
-            indent: 32,
-            endIndent: 32,
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+          // The page's title says Users already: no second heading, the
+          // add button at the head of the list in its own width, on the
+          // page's gutter with the list.
+          Align(
+            alignment: AlignmentDirectional.centerStart,
             child: Builder(builder: (context) {
-              return FilledButton.icon(
-                onPressed: () async {
+              return LookButton(
+                role: LookRole.primary,
+                onTap: () async {
                   await openUserCreateDialog(context);
-                  context.refreshData();
+                  if (context.mounted) context.refreshData();
                 },
                 icon: const Icon(Icons.add),
-                label: Text(context.localized.createNewUser),
+                child: Text(context.localized.createNewUser),
               );
             }),
-          )
+          ),
+          ...settingsListGroup(
+            context,
+            null,
+            users.mapIndexed(
+              (index, user) {
+                final userActions = [
+                  ItemActionButton(
+                    action: () {
+                      final server = currentUser?.credentials.url;
+                      final seerr = currentUser?.seerrCredentials?.serverUrl;
+                      openAuthLinkDialog(
+                        context,
+                        serverUrl: server ?? "",
+                        seerrUrl: seerr,
+                        user: user,
+                      );
+                    },
+                    label: Text(context.localized.generateLoginLink(user.name)),
+                    icon: const Icon(Icons.qr_code),
+                  ),
+                  ItemActionButton(
+                    action: user.id == ref.read(userProvider)?.id
+                        ? null
+                        : () {
+                            showDefaultAlertDialog(
+                              context,
+                              context.localized.deleteUserTitle(user.name),
+                              context.localized.deleteUserDesc(user.name),
+                              (context) async {
+                                provider.deleteUser(user.id);
+                                Navigator.of(context).pop();
+                              },
+                              context.localized.delete,
+                              (context) => context.pop(),
+                              context.localized.cancel,
+                            );
+                          },
+                    label: Text(context.localized.delete),
+                    icon: const Icon(IconsaxPlusBold.profile_delete),
+                    danger: true,
+                  ),
+                ];
+                // A row of the look's settings group: its card in every look
+                // (glass's see-through pane, not an opaque slab) and the
+                // look's own focus mark.
+                return LookButton(
+                  role: LookRole.row,
+                  height: null,
+                  padding: EdgeInsets.zero,
+                  autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && index == 0,
+                  onFocusChanged: (value) {
+                    if (value) context.ensureVisible();
+                  },
+                  onTap: () => context.tabsRouter.navigate(ControlUserEditRoute(userId: user.id)),
+                  onLongPress: () {
+                    showBottomSheetPill(
+                      context: context,
+                      content: (context, controller) {
+                        return ListView(
+                          controller: controller,
+                          shrinkWrap: true,
+                          children: userActions.listTileItems(
+                            context,
+                            useIcons: true,
+                          ),
+                        );
+                      },
+                    );
+                  },
+                  onSecondaryTapDown: (globalPos) =>
+                      _showContextMenu(context, ref, globalPos.globalPosition, userActions),
+                  child: _UserListItem(user: user),
+                );
+              },
+            ).toList(),
+          ),
         ],
       ),
       onRefresh: () => provider.fetchUsers(),
@@ -137,7 +143,7 @@ class ControlUsersPage extends ConsumerWidget {
   Future<void> _showContextMenu(
       BuildContext context, WidgetRef ref, Offset globalPos, List<ItemAction> otherActions) async {
     final position = RelativeRect.fromLTRB(globalPos.dx, globalPos.dy, globalPos.dx, globalPos.dy);
-    await showMenu(
+    await showLookMenu(
       context: context,
       position: position,
       items: otherActions.popupMenuItems(useIcons: true),
@@ -151,65 +157,45 @@ class _UserListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 50, maxHeight: 75),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(8.0),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.start,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            AspectRatio(
-              aspectRatio: 1.0,
-              child: Column(
-                spacing: 4,
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: UserIcon(
-                      labelStyle: Theme.of(context).textTheme.headlineMedium,
-                      user: user,
-                    ),
-                  ),
-                ],
-              ),
+    final theme = Theme.of(context);
+    // The colour the row gave its content (dark on a lit row).
+    final content = DefaultTextStyle.of(context).style.color ?? theme.colorScheme.onSurface;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+      child: Row(
+        spacing: 12,
+        children: [
+          SizedBox.square(
+            dimension: 48,
+            child: UserIcon(
+              size: const Size.square(48),
+              labelStyle: theme.textTheme.titleLarge,
+              user: user,
             ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Flexible(
-                    child: Text(
-                      user.name,
-                      maxLines: 2,
-                      softWrap: true,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  Flexible(
-                    child: Text(
-                      maxLines: 2,
-                      softWrap: true,
-                      overflow: TextOverflow.ellipsis,
-                      "${context.localized.lastActivity} ${user.lastUsed.timeAgo(context) ?? ""}",
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          ],
-        ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  user.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(color: content),
+                ),
+                Text(
+                  "${context.localized.lastActivity} ${user.lastUsed.timeAgo(context) ?? ""}",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: content.withValues(alpha: 0.7)),
+                ),
+              ],
+            ),
+          ),
+          // It opens the user's page.
+          Icon(IconsaxPlusLinear.arrow_right_3, size: 20, color: content.withValues(alpha: 0.6)),
+        ],
       ),
     );
   }

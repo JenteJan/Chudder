@@ -13,10 +13,14 @@ import 'package:chudder/screens/metadata/edit_screens/edit_fields.dart';
 import 'package:chudder/screens/metadata/edit_screens/edit_image_content.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 enum MetaEditOptions {
   general,
@@ -55,15 +59,17 @@ Future<ItemBaseModel?> showEditItemPopup(
   var shouldRefresh = false;
   await showDialogAdaptive(
     context: context,
-    builder: (context) {
-      return EditDialogSwitcher(
+    // As wide as a form reads well, not the whole television.
+    builder: (context) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 960),
+      child: EditDialogSwitcher(
         id: itemId,
         itemUpdated: (newItem) => updatedItem = newItem,
         refreshOnClose: (refresh) => shouldRefresh = refresh,
         options: options,
         targets: targets,
-      );
-    },
+      ),
+    ),
   );
   if (shouldRefresh == true) {
     context.refreshData();
@@ -149,15 +155,17 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
                   currentItem?.detailedName(context.localized) ?? currentItem?.name ?? "",
                   overflow: TextOverflow.ellipsis,
                   maxLines: 2,
-                  style: Theme.of(context).textTheme.titleLarge,
+                  style: LookPanel.titleStyle(context),
                 ),
               ),
-              IconButton(
-                  autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-                  onPressed: () => refreshEditor(),
-                  icon: const Icon(
+              LookIconButton(
+                tooltip: context.localized.refresh,
+                autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+                onTap: () => refreshEditor(),
+                icon: const Icon(
                     IconsaxPlusLinear.refresh,
-                  ))
+                  ),
+              )
             ],
           ),
         ),
@@ -169,6 +177,9 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
               enableFilter: true,
               requestFocusOnTap: true,
               menuHeight: 360,
+              // Its list is an overlay of its own that cannot frost: glass
+              // takes its nearly solid pane and hairline, not Material's slab.
+              menuStyle: LookPanel.anchorMenuStyle(Theme.of(context)),
               label: Text(context.localized.editing),
               initialSelection: currentId,
               dropdownMenuEntries: widget.targets
@@ -183,22 +194,11 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
           ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: SegmentedButton(
-            segments: widgets.keys
-                .map(
-                  (value) => ButtonSegment(
-                    value: value,
-                    label: Text(value.label(context)),
-                  ),
-                )
-                .toList(),
-            selected: {widgets.keys.elementAt(selectedTabIndex)},
-            showSelectedIcon: false,
-            onSelectionChanged: (newSelection) {
-              setState(() {
-                selectedTabIndex = widgets.keys.toList().indexOf(newSelection.first);
-              });
-            },
+          child: LookChoiceChips<MetaEditOptions>(
+            scrollable: true,
+            options: {for (final value in widgets.keys) value: value.label(context)},
+            selected: widgets.keys.elementAt(selectedTabIndex),
+            onSelected: (value) => setState(() => selectedTabIndex = widgets.keys.toList().indexOf(value)),
           ),
         ),
         Flexible(
@@ -212,32 +212,26 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
             mainAxisSize: MainAxisSize.max,
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              ElevatedButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.close)),
-              const SizedBox(width: 16),
-              FilledButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final response = await FladderSnack.showResponse(
-                          ref.read(editItemProvider.notifier).saveInformation(widgets.keys.toSet()),
-                          successTitle: context.localized.metaDataSavedFor(
-                            currentItem?.detailedName(context.localized) ?? currentItem?.name ?? "",
-                          ),
-                        );
-                        if (response.isSuccess) {
-                          widget.itemUpdated(response.data);
-                          widget.refreshOnClose(true);
-                        }
-                        Navigator.of(context).pop();
-                      },
-                child: saving
-                    ? SizedBox(
-                        width: 21,
-                        height: 21,
-                        child: CircularProgressIndicator(
-                            backgroundColor: Theme.of(context).colorScheme.onPrimary, strokeCap: StrokeCap.round),
-                      )
-                    : Text(context.localized.save),
+              LookDialogAction.cancel(label: context.localized.close, onTap: () => Navigator.of(context).pop()),
+              const SizedBox(width: 8),
+              // Shows its own spinner while it saves; pressable all along (a
+              // second press does nothing) so the remote stays on it.
+              LookDialogAction(
+                label: context.localized.save,
+                onTap: () async {
+                  if (saving) return;
+                  final response = await FladderSnack.showResponse(
+                    ref.read(editItemProvider.notifier).saveInformation(widgets.keys.toSet()),
+                    successTitle: context.localized.metaDataSavedFor(
+                      currentItem?.detailedName(context.localized) ?? currentItem?.name ?? "",
+                    ),
+                  );
+                  if (response.isSuccess) {
+                    widget.itemUpdated(response.data);
+                    widget.refreshOnClose(true);
+                  }
+                  if (context.mounted) Navigator.of(context).pop();
+                },
               ),
             ],
           ),

@@ -14,14 +14,21 @@ import 'package:chudder/screens/settings/client_sections/client_settings_backup.
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
-import 'package:chudder/screens/video_player/components/track_option_row.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/settings_sync/sync_engine.dart';
 import 'package:chudder/util/settings_sync/sync_model.dart';
 import 'package:chudder/util/settings_transfer.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 /// "5 min ago" and the like.
 String syncWhen(BuildContext context, DateTime? time) {
@@ -103,7 +110,7 @@ List<Widget> buildClientSettingsSync(BuildContext context, WidgetRef ref) {
         label: Text(context.localized.syncShareMemories),
         subLabel: Text('${context.localized.syncShareMemoriesDesc}\n${context.localized.syncSharedDesc}'),
         onTap: () => notifier.setShareMemories(!setup.shareMemories),
-        trailing: Switch(value: setup.shareMemories, onChanged: notifier.setShareMemories),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: setup.shareMemories),
       ),
     ],
   );
@@ -229,12 +236,15 @@ class SyncProfilesDialog extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref, SyncProfile profile) async {
     final sure = await showTvDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => LookAlertDialog(
         title: Text(context.localized.syncDelete),
         content: Text(context.localized.syncDeleteConfirm(profile.name)),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(context.localized.cancel)),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(context.localized.syncDelete)),
+          LookDialogAction.cancel(label: context.localized.cancel, onTap: () => Navigator.of(context).pop(false)),
+          LookDialogAction.danger(
+            label: context.localized.syncDelete,
+            onTap: () => Navigator.of(context).pop(true),
+          ),
         ],
       ),
     );
@@ -248,7 +258,7 @@ class SyncProfilesDialog extends ConsumerWidget {
     final notifier = ref.read(settingsSyncProvider.notifier);
     final profiles = sync.record?.profiles ?? const <SyncProfile>[];
     final theme = Theme.of(context);
-    return AlertDialog(
+    return LookAlertDialog(
       icon: const Icon(IconsaxPlusLinear.profile_2user),
       title: Text(context.localized.syncProfiles),
       contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
@@ -282,15 +292,17 @@ class SyncProfilesDialog extends ConsumerWidget {
                   onRename: () => _rename(context, ref, profile),
                   onDelete: () => _delete(context, ref, profile),
                 ),
-              TrackActionRow(
-                icon: IconsaxPlusLinear.add,
+              LookActionRow(
+                leading: const Icon(IconsaxPlusLinear.add),
+                chevron: true,
                 title: context.localized.syncCreateProfile,
                 subtitle: context.localized.syncCreateProfileDesc,
                 onTap: () => _create(context, ref),
               ),
               if (sync.setup.enabled)
-                TrackActionRow(
-                  icon: IconsaxPlusLinear.logout,
+                LookActionRow(
+                  leading: const Icon(IconsaxPlusLinear.logout),
+                  chevron: true,
                   title: context.localized.syncLeave,
                   subtitle: context.localized.syncLeaveDesc,
                   onTap: () {
@@ -303,7 +315,7 @@ class SyncProfilesDialog extends ConsumerWidget {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.close)),
+        LookDialogAction.cancel(label: context.localized.close, onTap: () => Navigator.of(context).pop()),
       ],
     );
   }
@@ -335,7 +347,8 @@ class _ProfileRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TrackOptionRow(
+    return LookChoiceRow(
+      mark: LookChoiceMark.check,
       title: profile.name,
       subtitle: [
         if (current) context.localized.syncThisDevicesProfile,
@@ -345,20 +358,17 @@ class _ProfileRow extends StatelessWidget {
       selected: current,
       autofocus: autofocus,
       onTap: onJoin,
-      menu: PopupMenuButton<String>(
-        tooltip: context.localized.moreOptions,
-        icon: const Icon(IconsaxPlusLinear.more),
-        onSelected: (value) => switch (value) {
-          'once' => onTakeOnce(),
-          'copy' => onCopy(),
-          'rename' => onRename(),
-          _ => onDelete(),
-        },
-        itemBuilder: (context) => [
-          if (!current) PopupMenuItem(value: 'once', child: Text(context.localized.syncTakeOnce)),
-          PopupMenuItem(value: 'copy', child: Text(context.localized.syncCopyProfile)),
-          PopupMenuItem(value: 'rename', child: Text(context.localized.syncRename)),
-          PopupMenuItem(value: 'delete', child: Text(context.localized.syncDelete)),
+      // The app's ⋯ beside a row: the look's menu with a mouse, its sheet
+      // with a finger or a remote.
+      menu: LookMenuButton(
+        role: LookRole.plain,
+        size: 40,
+        useIcons: false,
+        items: (context) => [
+          if (!current) ItemActionButton(label: Text(context.localized.syncTakeOnce), action: onTakeOnce),
+          ItemActionButton(label: Text(context.localized.syncCopyProfile), action: onCopy),
+          ItemActionButton(label: Text(context.localized.syncRename), action: onRename),
+          ItemActionButton(label: Text(context.localized.syncDelete), danger: true, action: onDelete),
         ],
       ),
     );
@@ -374,7 +384,7 @@ class SyncSectionsDialog extends ConsumerWidget {
     final setup = ref.watch(settingsSyncProvider.select((sync) => sync.setup));
     final notifier = ref.read(settingsSyncProvider.notifier);
     final theme = Theme.of(context);
-    return AlertDialog(
+    return LookAlertDialog(
       icon: const Icon(IconsaxPlusLinear.setting_4),
       title: Text(context.localized.syncParts),
       contentPadding: const EdgeInsets.fromLTRB(0, 16, 0, 0),
@@ -394,12 +404,9 @@ class SyncSectionsDialog extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               for (final section in syncedSettingSections)
-                OptionRow(
+                LookActionRow(
                   title: settingsSectionLabel(context, section),
-                  trailing: Switch(
-                    value: setup.follows(section),
-                    onChanged: (follow) => notifier.setKeepOwn(section, !follow),
-                  ),
+                  trailing: LookStateMark(kind: LookMarkKind.toggle, value: setup.follows(section)),
                   onTap: () => notifier.setKeepOwn(section, setup.follows(section)),
                 ),
               const SizedBox(height: 8),
@@ -408,7 +415,7 @@ class SyncSectionsDialog extends ConsumerWidget {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.close)),
+        LookDialogAction.cancel(label: context.localized.close, onTap: () => Navigator.of(context).pop()),
       ],
     );
   }
@@ -423,7 +430,7 @@ class SyncChangesDialog extends ConsumerWidget {
     final sync = ref.watch(settingsSyncProvider);
     final profile = sync.profile;
     final changes = profile == null ? const <ProfileChange>[] : sync.record?.changesOf(profile.id) ?? const [];
-    return AlertDialog(
+    return LookAlertDialog(
       icon: const Icon(IconsaxPlusLinear.clock),
       title: Text(context.localized.syncRecentChanges),
       contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
@@ -437,8 +444,9 @@ class SyncChangesDialog extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final change in changes)
-                      TrackActionRow(
-                        icon: IconsaxPlusLinear.edit_2,
+                      LookActionRow(
+                        leading: const Icon(IconsaxPlusLinear.edit_2),
+                        chevron: true,
                         title: context.localized.syncChangeTitle(change.by, _parts(context, change.before.keys)),
                         subtitle: syncWhen(context, change.at),
                         onTap: () => showTvDialog(context: context, builder: (_) => _UndoDialog(change: change)),
@@ -448,7 +456,7 @@ class SyncChangesDialog extends ConsumerWidget {
               ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.close)),
+        LookDialogAction.cancel(label: context.localized.close, onTap: () => Navigator.of(context).pop()),
       ],
     );
   }
@@ -470,35 +478,45 @@ class _UndoDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final parts = change.before.keys.toList();
-    return AlertDialog(
-      title: Text(context.localized.syncChangeTitle(change.by, _parts(context, parts))),
-      contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
+    final theme = Theme.of(context);
+    // A short title, and what changed and when as the line under it: the
+    // whole sentence as the title ran to two lines of display type. The rows
+    // do something here and now, so no chevrons: those open a page.
+    return LookAlertDialog(
+      title: Text(context.localized.syncUndoTitle),
+      contentPadding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
       content: SizedBox(
         width: 460,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                '${context.localized.syncChangeTitle(change.by, _parts(context, parts))} · ${syncWhen(context, change.at)}',
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
             if (parts.length > 1)
               for (final part in parts)
-                TrackActionRow(
-                  icon: IconsaxPlusLinear.undo,
+                LookActionRow(
+                  leading: const Icon(IconsaxPlusLinear.undo),
                   title: context.localized.syncUndoPart(settingsSectionLabel(context, part)),
                   onTap: () => _undo(context, ref, parts: {part}),
                 ),
-            TrackActionRow(
-              icon: IconsaxPlusLinear.undo,
+            LookActionRow(
+              leading: const Icon(IconsaxPlusLinear.undo),
               title: parts.length > 1
                   ? context.localized.syncUndoAll
                   : context.localized.syncUndoPart(settingsSectionLabel(context, parts.single)),
-              subtitle: syncWhen(context, change.at),
               onTap: () => _undo(context, ref),
             ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.cancel)),
+        LookDialogAction.cancel(label: context.localized.cancel, onTap: () => Navigator.of(context).pop()),
       ],
     );
   }
@@ -533,7 +551,7 @@ class SyncDevicesDialog extends ConsumerWidget {
     // This device first, even before its first sync put it on the list.
     final mine = devices.firstWhereOrNull((device) => device.id == thisId);
     final others = devices.where((device) => device.id != thisId).toList();
-    return AlertDialog(
+    return LookAlertDialog(
       icon: const Icon(IconsaxPlusLinear.devices),
       title: Text(context.localized.syncDevices),
       contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
@@ -544,7 +562,8 @@ class SyncDevicesDialog extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TrackOptionRow(
+              LookChoiceRow(
+                mark: LookChoiceMark.check,
                 title: notifier.deviceName,
                 subtitle: '${context.localized.syncThisDevice} · '
                     '${deviceKindLabel(context, mine?.kind ?? notifier.deviceKind)} · '
@@ -554,18 +573,24 @@ class SyncDevicesDialog extends ConsumerWidget {
                 onTap: () => _rename(context, ref),
               ),
               for (final device in others)
-                TrackOptionRow(
+                LookChoiceRow(
+                  mark: LookChoiceMark.check,
                   title: device.name,
                   subtitle: context.localized
                       .syncDeviceSeen(deviceKindLabel(context, device.kind), syncWhen(context, device.lastSeen)),
                   selected: false,
+                  autofocus: false,
                   onTap: () {},
-                  menu: PopupMenuButton<String>(
-                    tooltip: context.localized.moreOptions,
-                    icon: const Icon(IconsaxPlusLinear.more),
-                    onSelected: (_) async => _showError(context, await notifier.forgetDevice(device.id)),
-                    itemBuilder: (context) => [
-                      PopupMenuItem(value: 'forget', child: Text(context.localized.syncForgetDevice)),
+                  menu: LookMenuButton(
+                    role: LookRole.plain,
+                    size: 40,
+                    useIcons: false,
+                    items: (menuContext) => [
+                      ItemActionButton(
+                        label: Text(context.localized.syncForgetDevice),
+                        danger: true,
+                        action: () async => _showError(context, await notifier.forgetDevice(device.id)),
+                      ),
                     ],
                   ),
                 ),
@@ -574,7 +599,7 @@ class SyncDevicesDialog extends ConsumerWidget {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.close)),
+        LookDialogAction.cancel(label: context.localized.close, onTap: () => Navigator.of(context).pop()),
       ],
     );
   }
@@ -636,7 +661,7 @@ class _SyncSetupDialogState extends ConsumerState<SyncSetupDialog> {
     final theme = Theme.of(context);
     final notifier = ref.read(settingsSyncProvider.notifier);
     final existing = _chosen != _newProfile;
-    return AlertDialog(
+    return LookAlertDialog(
       icon: const Icon(IconsaxPlusLinear.profile_2user),
       title: Text(context.localized.syncSetupTitle),
       contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
@@ -653,7 +678,8 @@ class _SyncSetupDialogState extends ConsumerState<SyncSetupDialog> {
               ),
               const SizedBox(height: 8),
               for (final (index, profile) in _profiles.indexed)
-                TrackOptionRow(
+                LookChoiceRow(
+                  mark: LookChoiceMark.check,
                   title: profile.name,
                   subtitle: [
                     if (profile.kind == _kind) context.localized.syncSuggested,
@@ -664,18 +690,21 @@ class _SyncSetupDialogState extends ConsumerState<SyncSetupDialog> {
                   autofocus: index == 0,
                   onTap: () => _choose(profile.id),
                 ),
-              TrackOptionRow(
+              LookChoiceRow(
+                mark: LookChoiceMark.check,
                 title: context.localized.syncSetupNew(deviceKindLabel(context, _kind)),
                 subtitle: [
                   if (_profiles.first.kind != _kind) context.localized.syncSuggested,
                   context.localized.syncSetupNewDesc,
                 ].join(' · '),
                 selected: _chosen == _newProfile,
+                autofocus: false,
                 onTap: () => _choose(_newProfile),
               ),
               if (existing && !_customise)
-                TrackActionRow(
-                  icon: IconsaxPlusLinear.setting_4,
+                LookActionRow(
+                  leading: const Icon(IconsaxPlusLinear.setting_4),
+                  chevron: true,
                   title: context.localized.syncSetupCustomise,
                   subtitle: _keepOwn.isEmpty ? null : context.localized.syncSetupKeepsOwn(_parts(context, _keepOwn)),
                   onTap: () => setState(() => _customise = true),
@@ -685,13 +714,18 @@ class _SyncSetupDialogState extends ConsumerState<SyncSetupDialog> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(
                     context.localized.syncSetupKeepOwnHint,
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 ),
+                // The parts as "What this device takes" shows them, a switch
+                // each (not a checkbox here and a switch there), their names
+                // in the profiles' column above: the empty slot is where a
+                // profile has its tick.
                 for (final section in syncedSettingSections)
-                  OptionRow(
+                  LookActionRow(
+                    leading: const SizedBox.shrink(),
                     title: settingsSectionLabel(context, section),
-                    trailing: Checkbox(value: !_keepOwn.contains(section), onChanged: (_) => _toggle(section)),
+                    trailing: LookStateMark(kind: LookMarkKind.toggle, value: !_keepOwn.contains(section)),
                     onTap: () => _toggle(section),
                   ),
               ],
@@ -700,8 +734,8 @@ class _SyncSetupDialogState extends ConsumerState<SyncSetupDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.syncSetupLater)),
-        FilledButton(onPressed: _use, child: Text(context.localized.syncSetupUse)),
+        LookDialogAction.cancel(label: context.localized.syncSetupLater, onTap: () => Navigator.of(context).pop()),
+        LookDialogAction(label: context.localized.syncSetupUse, onTap: _use),
       ],
     );
   }
@@ -740,7 +774,7 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return LookAlertDialog(
       title: Text(widget.title),
       content: SizedBox(
         width: 380,
@@ -752,8 +786,8 @@ class _NameDialogState extends State<_NameDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.cancel)),
-        FilledButton(onPressed: _done, child: Text(context.localized.done)),
+        LookDialogAction.cancel(label: context.localized.cancel, onTap: () => Navigator.of(context).pop()),
+        LookDialogAction(label: context.localized.done, onTap: _done),
       ],
     );
   }

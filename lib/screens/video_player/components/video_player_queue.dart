@@ -5,6 +5,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
@@ -12,16 +13,20 @@ import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
+import 'package:chudder/screens/shared/chudder_icon.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/fladder_image.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 typedef QueueSectionReorderCallback = Future<void> Function(
   AudioQueueSection section,
   int oldIndex,
@@ -65,6 +70,28 @@ Future<void> showPlayerQueue(BuildContext context, WidgetRef ref) {
   );
 }
 
+/// The queue as part of the page, under the picture on a phone held upright,
+/// for what has no show to browse - a film in a collection, a playlist.
+class PlayerQueueInline extends ConsumerWidget {
+  const PlayerQueueInline({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final model = ref.watch(playBackModel);
+    if (!canShowPlayerQueue(model)) return const SizedBox.shrink();
+    final notifier = ref.read(videoPlayerProvider.notifier);
+    return VideoPlayerQueue(
+      embedded: true,
+      items: model?.queue ?? const [],
+      currentItem: model?.item,
+      onSectionReorder: notifier.reorderAudioQueueSection,
+      playSelected: model?.item is AudioModel
+          ? notifier.playAudioQueueItem
+          : (item) => ref.read(playbackModelHelper).loadNewVideo(item),
+    );
+  }
+}
+
 Future<void> showFullScreenItemQueue(
   BuildContext context, {
   required List<ItemBaseModel> items,
@@ -72,27 +99,15 @@ Future<void> showFullScreenItemQueue(
   Function(ItemBaseModel itemStreamModel)? playSelected,
   ItemBaseModel? currentItem,
 }) {
-  return showDialog(
-    useSafeArea: false,
-    useRootNavigator: true,
-    context: context,
-    builder: (context) {
-      return TvDialogFrame(
-        child: Dialog(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
-            child: TvDialogSurface(
-              child: VideoPlayerQueue(
-                items: items,
-                currentItem: currentItem,
-                onSectionReorder: onSectionReorder,
-                playSelected: playSelected,
-              ),
-            ),
-          ),
-        ),
-      );
-    },
+  // The same panel as the episodes, so the two lists open and read alike.
+  return showPlayerSidePanel(
+    context,
+    builder: (context) => VideoPlayerQueue(
+      items: items,
+      currentItem: currentItem,
+      onSectionReorder: onSectionReorder,
+      playSelected: playSelected,
+    ),
   );
 }
 
@@ -102,7 +117,13 @@ class VideoPlayerQueue extends ConsumerStatefulWidget {
   final Function(ItemBaseModel)? playSelected;
   final QueueSectionReorderCallback? onSectionReorder;
 
-  const VideoPlayerQueue({super.key, required this.items, this.currentItem, this.playSelected, this.onSectionReorder});
+  const VideoPlayerQueue(
+      {super.key, required this.items, this.currentItem, this.playSelected, this.onSectionReorder, this.embedded = false});
+
+  /// Part of the page - under the picture of a film on a phone held upright -
+  /// rather than a panel over it: no frame, no close, and playing an item
+  /// leaves the page where it is.
+  final bool embedded;
 
   @override
   ConsumerState<VideoPlayerQueue> createState() => _VideoPlayerQueueState();
@@ -154,7 +175,7 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
     } else {
       ref.read(videoPlayerProvider.notifier).playAudioQueueItem(item);
     }
-    context.maybePop();
+    if (!widget.embedded) context.maybePop();
   }
 
   Future<void> _reorder(AudioQueueSection section, int oldIndex, int newIndex) async {
@@ -243,10 +264,17 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
         ItemActions.addToQueue,
         ItemActions.refreshMetaData,
       },
+      // Favouriting what is playing shows at once on the player's own heart.
+      onUserDataChanged: item.id == ref.read(playBackModel)?.item.id
+          ? (newData) {
+              if (newData == null) return;
+              ref.read(playBackModel.notifier).update((state) => state?.updateUserData(newData));
+            }
+          : null,
     );
     final canMove = section != null && index != null && widget.onSectionReorder != null && count > 1;
 
-    await showMenu(
+    await showLookMenu(
       context: context,
       position: RelativeRect.fromLTRB(
         globalPosition.dx,
@@ -258,7 +286,7 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
         if (section != null)
           ItemActionButton(
             label: Text(context.localized.queuePlayNow),
-            icon: const Icon(IconsaxPlusLinear.play),
+            icon: const ChudderPlayIcon(),
             action: () => _onItemTapped(item),
           ),
         // From further down the queue straight to after what is playing.
@@ -294,7 +322,11 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
 
   @override
   Widget build(BuildContext context) {
-    final playbackInfo = ref.watch(mediaPlaybackProvider);
+    // Only what the list shows: the whole playback state ticks with the
+    // position, and the list was rebuilt with every tick.
+    final playbackInfo = ref.watch(
+      mediaPlaybackProvider.select((value) => (repeatMode: value.repeatMode, queueRefilling: value.queueRefilling)),
+    );
     final player = ref.watch(videoPlayerProvider);
     // Watched so the lists follow every change made here.
     ref.watch(playBackModel.select((value) => value?.playbackQueue));
@@ -327,6 +359,8 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
 
     final dPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
     final canMove = widget.onSectionReorder != null;
+    final refilling = playbackInfo.queueRefilling &&
+        ref.watch(playBackModel.select((value) => value?.queueSource?.supportsRefill == true));
 
     Widget section(AudioQueueSection section, List<ItemBaseModel> sectionItems) => _QueueSortList(
           items: sectionItems,
@@ -373,65 +407,36 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _endMove();
       },
-      child: Padding(
-        padding: const EdgeInsets.all(8.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.localized.queue,
-                          style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                        Opacity(
-                          opacity: 0.6,
-                          child: Text(
-                            _moving != null
-                                ? context.localized.queueMoveHint
-                                : context.localized.queueItemCount(items.length),
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // On a television the dialog's surface puts its own close
-                  // button in the corner.
-                  if (!tvControlsOf(context, ref))
-                    IconButton(
-                      tooltip: context.localized.close,
-                      onPressed: () => context.maybePop(),
-                      icon: const Icon(IconsaxPlusLinear.close_circle),
-                    ),
-                ],
-              ),
-            ),
-            const Divider(),
-            Flexible(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(horizontal: 4).copyWith(bottom: 16),
+      child: PlayerSidePanel(
+        embedded: widget.embedded,
+        // No count under the title: how long the queue is is the list
+        // itself. The line carries the hint while an item is held.
+        header: PlayerSidePanelHeader(
+          showClose: !widget.embedded,
+          title: context.localized.queue,
+          subtitle: _moving != null ? context.localized.queueMoveHint : '',
+          // A music queue that fills itself (an artist mix, a radio) shows
+          // when it is fetching more.
+          trailing: refilling
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: SizedBox.square(dimension: 16, child: LookSpinner()),
+                )
+              : null,
+        ),
+        child: ListView(
+          padding: const EdgeInsets.only(top: 4, bottom: 16),
                   children: [
+                    // No heading of its own: the row says it is playing, as
+                    // the episodes panel's does.
                     if (nowPlaying != null) ...[
-                      _QueueSectionHeader(
-                        icon: IconsaxPlusLinear.play_circle,
-                        title: context.localized.nowPlaying,
-                      ),
                       _QueueTile(
                         item: nowPlaying,
                         isCurrent: true,
                         autofocus: true,
-                        onTap: () => context.maybePop(),
+                        onTap: () {
+                          if (!widget.embedded) context.maybePop();
+                        },
                         onShowActions: (globalPosition) => _showItemActionsMenu(
                           nowPlaying,
                           globalPosition,
@@ -444,12 +449,21 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
                       _QueueSectionHeader(
                         icon: IconsaxPlusLinear.next,
                         title: context.localized.upNext,
-                        trailing: TextButton.icon(
-                          onPressed: _moving != null
+                        trailing: LookButton(
+                          role: LookRole.plain,
+                          height: 36,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          onTap: _moving != null
                               ? null
                               : () => ref.read(videoPlayerProvider.notifier).clearTemporaryQueue(),
-                          icon: const Icon(Icons.clear_all_rounded, size: 18),
-                          label: Text(context.localized.clear),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              const Icon(Icons.clear_all_rounded, size: 18),
+                              Text(context.localized.clear),
+                            ],
+                          ),
                         ),
                       ),
                       section(AudioQueueSection.nextUp, nextUpItems),
@@ -481,10 +495,6 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
                     else
                       section(AudioQueueSection.existing, existingItems),
                   ],
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -598,16 +608,21 @@ class _QueueTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isAudio = item is AudioModel;
-    final radius = BorderRadius.circular(12);
+    final radius = ButtonLookData.of(context).radiusFor(LookRole.row);
+    final played = item.userData.played;
+    // Read the way the episodes panel reads: an episode by its own name, the
+    // show under it - not the show's name on every row.
+    final title = item is EpisodeModel ? item.name : item.title;
+    final meta = switch (item) {
+      EpisodeModel episode => [episode.seriesName, episode.seasonEpisodeLabel(context.localized)].nonNulls.join(' · '),
+      _ => item.subTextShort(context.localized) ?? '',
+    };
     final ImageData? image = switch (item) {
       AudioModel() || EpisodeModel() => item.images?.primary,
       _ => item.images?.thumb ?? item.images?.backDrop?.firstOrNull ?? item.images?.primary,
     };
-    final placeholder = Center(
-      child: Icon(isAudio ? Icons.music_note_rounded : IconsaxPlusLinear.video_play, size: 20),
-    );
     final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
       child: Row(
         spacing: 4,
         children: [
@@ -630,69 +645,78 @@ class _QueueTile extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: FocusButton(
-                  focusNode: focusNode,
-                  autoFocus: autofocus,
-                  onTap: onTap,
-                  onLongPress: onLongPress,
-                  onSecondaryTapDown: (details) => onShowActions(details.globalPosition),
+                // The keys a held row takes (up and down move it) reach this
+                // after the button underneath has let them pass.
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
                   onKeyEvent: onKeyEvent == null ? null : (node, event) => onKeyEvent!(event),
-                  forceFocusOutline: moving,
-                  borderRadius: radius,
-                  darkOverlay: false,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    decoration: BoxDecoration(
-                      borderRadius: radius,
-                      color: moving
-                          ? scheme.primaryContainer.withValues(alpha: 0.7)
-                          : isCurrent
-                              ? scheme.primaryContainer.withValues(alpha: 0.35)
-                              : Colors.transparent,
-                    ),
-                    child: Row(
-                      spacing: 12,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(isAudio ? 20 : 6),
-                          child: Container(
-                            width: isAudio ? 40 : 72,
-                            height: 40,
-                            color: scheme.surfaceContainerHighest,
-                            child: FladderImage(
-                              image: image,
-                              fit: BoxFit.cover,
-                              placeHolder: placeholder,
-                              imageErrorBuilder: (context, error, stack) => placeholder,
+                  // The look's row, the one playing as its selected one; held,
+                  // it takes the accent's container behind it as well as the lift.
+                  child: LookButton(
+                    role: LookRole.row,
+                    selected: isCurrent,
+                    focusNode: focusNode,
+                    autofocus: autofocus,
+                    onTap: onTap,
+                    onLongPress: onLongPress,
+                    onSecondaryTapDown: (details) => onShowActions(details.globalPosition),
+                    fill: moving ? scheme.primaryContainer.withValues(alpha: 0.7) : null,
+                    height: null,
+                    padding: const EdgeInsets.all(8),
+                    child: Builder(builder: (context) {
+                      // The words take the row's colour from the look - dark on
+                      // a lit spotlight row - in their own strengths of it.
+                      final ink = DefaultTextStyle.of(context).style.color ?? scheme.onSurface;
+                      final lit = lookButtonLit(context);
+                      final muted = ink.withValues(alpha: 0.6 * ink.a);
+                      return Row(
+                        spacing: 12,
+                        children: [
+                          PlayerPanelStill(
+                            image: image,
+                            isCurrent: isCurrent,
+                            played: played,
+                            progress: item.userData.progress,
+                            square: isAudio,
+                            placeholderIcon: isAudio ? Icons.music_note_rounded : IconsaxPlusLinear.video_play,
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyLarge?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: played && !isCurrent && !moving ? muted : ink,
+                                  ),
+                                ),
+                                // No empty line under a title with nothing to
+                                // say: the title then sat above the still's middle.
+                                if (isCurrent || meta.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    isCurrent ? context.localized.nowPlaying : meta,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontSize: 13,
+                                      color: isCurrent ? (lit ? ink : scheme.primary) : muted,
+                                      fontWeight: isCurrent ? FontWeight.w600 : null,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: isCurrent || moving ? FontWeight.bold : null,
-                                ),
-                              ),
-                              Text(
-                                item.subTextShort(context.localized) ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (moving) Icon(IconsaxPlusLinear.arrow_3, size: 20, color: scheme.primary),
-                      ],
-                    ),
+                          if (moving) Icon(IconsaxPlusLinear.arrow_3, size: 20, color: lit ? ink : scheme.primary),
+                        ],
+                      );
+                    }),
                   ),
                 ),
               ),
@@ -705,36 +729,46 @@ class _QueueTile extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
+                  LookIconButton(
                     tooltip: context.localized.queueMoveUp,
-                    onPressed: () => onStep!(-1),
+                    onTap: () => onStep!(-1),
+                    iconSize: 22,
                     icon: const Icon(IconsaxPlusLinear.arrow_up_2),
                   ),
-                  IconButton(
+                  LookIconButton(
                     tooltip: context.localized.queueMoveDown,
-                    onPressed: () => onStep!(1),
+                    onTap: () => onStep!(1),
+                    iconSize: 22,
                     icon: const Icon(IconsaxPlusLinear.arrow_down_1),
                   ),
                 ],
               ),
             )
           else ...[
+            // A stop of its own beside the row, drawn and marked as the
+            // look's buttons are (it was a Material icon button with a mark
+            // of its own kind).
             Builder(
-              builder: (context) => IconButton(
+              builder: (context) => LookIconButton(
                 tooltip: context.localized.options,
-                onPressed: () {
+                iconSize: 24,
+                onTap: () {
                   final box = context.findRenderObject() as RenderBox?;
                   onShowActions(box?.localToGlobal(box.size.center(Offset.zero)) ?? Offset.zero);
                 },
-                icon: const Icon(IconsaxPlusLinear.more),
+                icon: const PlayerGlyph.more(),
               ),
             ),
             if (dragIndex != null)
               ReorderableDragStartListener(
                 index: dragIndex!,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                  child: Icon(Icons.drag_indicator_rounded),
+                // The hand says it can be picked up; it had the plain arrow.
+                child: const MouseRegion(
+                  cursor: SystemMouseCursors.grab,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                    child: Icon(Icons.drag_indicator_rounded),
+                  ),
                 ),
               ),
           ],

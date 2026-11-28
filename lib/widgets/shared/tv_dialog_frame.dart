@@ -7,7 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 /// Whether this session is being driven from a sofa rather than a desk.
 final tvControlsProvider = Provider<bool>((ref) {
@@ -42,16 +43,9 @@ class TvDialogClose extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!tvControlsOf(context, ref)) return const SizedBox.shrink();
 
-    // Deliberately unstyled: iconButtonTheme already carries the app's focus
-    // treatment, and giving this one a fill of its own made it the only button
-    // in any dialog that showed selection differently to the rest.
-    return Tooltip(
-      message: context.localized.close,
-      child: IconButton(
-        onPressed: () => Navigator.of(context).maybePop(),
-        icon: const Icon(Icons.close_rounded),
-      ),
-    );
+    // The app's one close: nothing at rest, the look's own focus mark, the
+    // same button a sheet's header and a dialog's title line carry.
+    return const LookCloseButton();
   }
 }
 
@@ -77,7 +71,9 @@ class TvDialogSurface extends ConsumerWidget {
     return Stack(
       children: [
         Padding(padding: contentPadding, child: child),
-        const Positioned(top: 4, right: 4, child: TvDialogClose()),
+        // Level with a title's line and in from the rounded corner, where a
+        // sheet's header puts its close.
+        const Positioned(top: 16, right: LookPanelHeader.endInset, child: TvDialogClose()),
       ],
     );
   }
@@ -116,11 +112,27 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
     // reading order - usually the close button in the corner - and the
     // dialog's own choice (the item playing, the button to confirm) was
     // dropped as already answered.
+    //
+    // Nor on the close: reading order puts the one in the header's corner
+    // first, and a menu or a list of links opened on it cost a press every
+    // time. The first entry after it, unless the close is all there is.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       scheduleMicrotask(() {
         if (!mounted || !tvControlsOf(context, ref)) return;
         if (_scope.focusedChild != null) return;
         _scope.nextFocus();
+        // The move lands in the focus manager's own microtask, queued by now.
+        scheduleMicrotask(() {
+          if (!mounted || !LookCloseButton.isClose(FocusManager.instance.primaryFocus)) return;
+          final close = FocusManager.instance.primaryFocus;
+          _scope.nextFocus();
+          scheduleMicrotask(() {
+            // Round to a second close (one in a header, one at the foot):
+            // back to the first, which is where a lone close leaves it too.
+            final now = FocusManager.instance.primaryFocus;
+            if (mounted && now != close && LookCloseButton.isClose(now)) close?.requestFocus();
+          });
+        });
       });
     });
   }
@@ -158,17 +170,25 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
   }
 }
 
+/// The barrier of a dialog opened over another dialog.
+const Color nestedDialogBarrier = Color(0xB3000000);
+
 /// [showDialog] with the pad kept inside the dialog and back closing it.
+///
+/// [barrierColor] darker than the usual for a dialog opened over another,
+/// so the one underneath steps back instead of reading round its edges.
 Future<T?> showTvDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
   bool useRootNavigator = true,
+  Color? barrierColor,
 }) =>
     showDialog<T>(
       context: context,
       barrierDismissible: barrierDismissible,
       useRootNavigator: useRootNavigator,
+      barrierColor: barrierColor,
       builder: (context) => TvDialogFrame(child: Builder(builder: builder)),
     );
 

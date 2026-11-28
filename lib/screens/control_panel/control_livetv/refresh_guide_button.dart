@@ -8,8 +8,10 @@ import 'package:chudder/providers/control_panel/control_active_tasks_provider.da
 import 'package:chudder/providers/control_panel/control_livetv_provider.dart';
 import 'package:chudder/screens/control_panel/control_livetv/listing_provider_edit_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 class RefreshGuideButton extends ConsumerWidget {
   static const String refreshGuideTaskId = 'bea9b218c97bbf98c5dc1303bdb9a0ca';
@@ -32,8 +34,9 @@ class RefreshGuideButton extends ConsumerWidget {
       children: [
         Row(
           children: [
-            ElevatedButton.icon(
-              onPressed: () async {
+            LookButton(
+              role: LookRole.secondary,
+              onTap: () async {
                 final liveTvState = ref.watch(controlLiveTvProvider);
                 final tunerHosts = liveTvState.liveTvOptions?.tunerHosts ?? [];
 
@@ -53,17 +56,18 @@ class RefreshGuideButton extends ConsumerWidget {
                 }
               },
               icon: const Icon(IconsaxPlusLinear.add),
-              label: Text(context.localized.addProvider),
+              child: Text(context.localized.addProvider),
             ),
             const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: isRunning
+            LookButton(
+              role: LookRole.primary,
+              onTap: isRunning
                   ? null
                   : () {
                       ref.read(controlActiveTasksProvider.notifier).startTask(taskId: refreshGuideTaskId);
                     },
               icon: Icon(isRunning ? Icons.refresh_rounded : IconsaxPlusLinear.refresh),
-              label: Text(context.localized.refresh),
+              child: Text(context.localized.refresh),
             ),
           ],
         ),

@@ -8,19 +8,29 @@ import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/modal_side_sheet.dart';
 
 Future<void> showBookViewerSettings(
   BuildContext context,
 ) async {
   if (AdaptiveLayout.of(context).isDesktop) {
-    return showModalSideSheet(context, content: const BookViewerSettingsScreen());
+    // The side sheet's header names it, in every panel's title.
+    return showModalSideSheet(
+      context,
+      header: Text(context.localized.bookReaderSettings),
+      content: const BookViewerSettingsScreen(),
+    );
   } else {
-    return showModalBottomSheet(
+    return showLookModalBottomSheet(
       context: context,
-      useRootNavigator: true,
-      showDragHandle: true,
-      builder: (context) => const BookViewerSettingsScreen(),
+      builder: (context) => LookSheet(
+        title: context.localized.bookReaderSettings,
+        child: const SingleChildScrollView(child: BookViewerSettingsScreen()),
+      ),
     );
   }
 }
@@ -34,22 +44,11 @@ class BookViewerSettingsScreen extends ConsumerWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              "Reader settings",
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          ),
-        ),
-        const Divider(),
         if (!AdaptiveLayout.of(context).isDesktop) ...{
           ListTile(
             title: Row(
               children: [
-                const Text("Screen Brightness"),
+                Text(context.localized.screenBrightness),
                 Flexible(
                   child: Opacity(
                     opacity: settings.screenBrightness == null ? 0.5 : 1,
@@ -61,8 +60,9 @@ class BookViewerSettingsScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-                IconButton(
-                  onPressed: () => ref.read(bookViewerSettingsProvider.notifier).setScreenBrightness(null),
+                LookIconButton(
+                  tooltip: context.localized.autoBrightness,
+                  onTap: () => ref.read(bookViewerSettingsProvider.notifier).setScreenBrightness(null),
                   icon: Opacity(
                     opacity: settings.screenBrightness != null ? 0.5 : 1,
                     child: Icon(
@@ -81,7 +81,7 @@ class BookViewerSettingsScreen extends ConsumerWidget {
             children: [
               Flexible(
                 child: EnumSelection(
-                  label: const Text("Read direction"),
+                  label: Text(context.localized.bookReadDirection),
                   current: settings.readDirection.name.toUpperCaseSplit(),
                   itemBuilder: (context) => ReadDirection.values
                       .map((value) => ItemActionButton(
@@ -102,7 +102,7 @@ class BookViewerSettingsScreen extends ConsumerWidget {
             children: [
               Flexible(
                 child: EnumSelection(
-                  label: const Text("Init zoom"),
+                  label: Text(context.localized.bookInitialZoom),
                   current: settings.initZoomState.name.toUpperCaseSplit(),
                   itemBuilder: (context) => InitZoomState.values
                       .map((value) => ItemActionButton(
@@ -117,72 +117,27 @@ class BookViewerSettingsScreen extends ConsumerWidget {
             ],
           ),
         ),
-        ListTile(
+        LookTile.toggle(
+          value: settings.disableScrollOnZoom,
+          title: Text(context.localized.bookDisableSlideWhenZoomed),
           onTap: () => ref
               .read(bookViewerSettingsProvider.notifier)
               .update((state) => state.copyWith(disableScrollOnZoom: !settings.disableScrollOnZoom)),
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Expanded(
-                flex: 3,
-                child: Text("Disable slide page gestures when zoomed"),
-              ),
-              const Spacer(),
-              Switch(
-                value: settings.disableScrollOnZoom,
-                onChanged: (value) => ref
-                    .read(bookViewerSettingsProvider.notifier)
-                    .update((state) => state.copyWith(disableScrollOnZoom: value)),
-              )
-            ],
-          ),
         ),
-        ListTile(
+        LookTile.toggle(
+          value: settings.cachePageZoom,
+          title: Text(context.localized.bookCacheZoomState),
           onTap: () => ref
               .read(bookViewerSettingsProvider.notifier)
               .update((state) => state.copyWith(cachePageZoom: !settings.cachePageZoom)),
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Expanded(
-                flex: 3,
-                child: Text("Cache page zoom state"),
-              ),
-              const Spacer(),
-              Switch(
-                value: settings.cachePageZoom,
-                onChanged: (value) => ref
-                    .read(bookViewerSettingsProvider.notifier)
-                    .update((incoming) => incoming.copyWith(cachePageZoom: value)),
-              )
-            ],
-          ),
         ),
-        ListTile(
+        LookTile.toggle(
+          value: settings.keepPageZoom,
+          title: Text(context.localized.bookKeepPageZoom),
           onTap: () => ref
               .read(bookViewerSettingsProvider.notifier)
               .update((state) => state.copyWith(keepPageZoom: !settings.keepPageZoom)),
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Expanded(
-                flex: 3,
-                child: Text("Keep page zoom"),
-              ),
-              const Spacer(),
-              Switch(
-                value: settings.keepPageZoom,
-                onChanged: (value) => ref
-                    .read(bookViewerSettingsProvider.notifier)
-                    .update((incoming) => incoming.copyWith(keepPageZoom: value)),
-              )
-            ],
-          ),
         ),
-        SizedBox(
-          height: MediaQuery.of(context).padding.bottom,
-        )
       ],
     );
   }

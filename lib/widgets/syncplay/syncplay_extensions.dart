@@ -1,103 +1,113 @@
 import 'package:flutter/material.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/syncplay/syncplay_models.dart';
+import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 
-/// Extension on [SyncPlayGroupState] for badge/indicator icon and color.
+/// How a [SyncPlayGroupState] is shown: its dot and its word.
 extension SyncPlayGroupStateExtension on SyncPlayGroupState {
-  /// Returns (icon, color) for the current group state.
-  (IconData, Color) iconAndColor(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+  /// The state dot beside the SyncPlay icon: green playing, amber paused,
+  /// blue waiting. Fixed hues rather than the scheme's roles, because the
+  /// three have to tell apart at a glance on any picture and in any accent -
+  /// primary, secondary and tertiary are often all shades of the one colour.
+  /// The light shades read on the dark player; a light theme gets deeper ones.
+  Color dotColor(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return switch (this) {
-      SyncPlayGroupState.idle => (
-          IconsaxPlusLinear.pause_circle,
-          scheme.onSurfaceVariant,
-        ),
-      SyncPlayGroupState.waiting => (
-          IconsaxPlusLinear.timer_1,
-          scheme.tertiary,
-        ),
-      SyncPlayGroupState.paused => (
-          IconsaxPlusLinear.pause,
-          scheme.secondary,
-        ),
-      SyncPlayGroupState.playing => (
-          IconsaxPlusLinear.play,
-          scheme.primary,
-        ),
+      SyncPlayGroupState.playing => dark ? Colors.greenAccent.shade200 : Colors.green.shade700,
+      SyncPlayGroupState.paused => dark ? Colors.orange.shade200 : Colors.orange.shade800,
+      SyncPlayGroupState.waiting => dark ? Colors.blue.shade200 : Colors.blue.shade700,
+      SyncPlayGroupState.idle => Theme.of(context).colorScheme.onSurfaceVariant,
     };
   }
 
-  /// Returns the color only (for compact indicator).
-  Color color(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return switch (this) {
-      SyncPlayGroupState.idle => scheme.onSurfaceVariant,
-      SyncPlayGroupState.waiting => scheme.tertiary,
-      SyncPlayGroupState.paused => scheme.secondary,
-      SyncPlayGroupState.playing => scheme.primary,
-    };
-  }
+  /// The state in a word, for the group card in the sheet.
+  String stateWord(BuildContext context) => switch (this) {
+    SyncPlayGroupState.idle => context.localized.syncPlayStateIdle,
+    SyncPlayGroupState.waiting => context.localized.syncPlayWordWaiting,
+    SyncPlayGroupState.paused => context.localized.syncPlayStatePaused,
+    SyncPlayGroupState.playing => context.localized.syncPlayStatePlaying,
+  };
 }
 
-/// Extension for localized SyncPlay command processing label (typed
-/// against [SyncPlayCommand] instead of raw strings - see AGENTS.md
-/// SyncPlay rule 6 about centralizing repeated display logic).
-extension SyncPlayCommandLabelExtension on SyncPlayCommand? {
-  /// Returns the localized "Syncing..." text for this command type.
-  String syncPlayProcessingLabel(BuildContext context) {
-    return switch (this) {
-      SyncPlayCommand.pause => context.localized.syncPlaySyncingPause,
-      SyncPlayCommand.unpause => context.localized.syncPlaySyncingPlay,
-      SyncPlayCommand.seek => context.localized.syncPlaySyncingSeek,
-      SyncPlayCommand.stop => context.localized.syncPlayStopping,
-      null => context.localized.syncPlaySyncing,
-    };
-  }
-
-  /// Returns the short command label for overlay (e.g. "Pausing").
-  String syncPlayCommandOverlayLabel(BuildContext context) {
-    return switch (this) {
-      SyncPlayCommand.pause => context.localized.syncPlayCommandPausing,
-      SyncPlayCommand.unpause => context.localized.syncPlayCommandPlaying,
-      SyncPlayCommand.seek => context.localized.syncPlayCommandSeeking,
-      SyncPlayCommand.stop => context.localized.syncPlayCommandStopping,
-      null => context.localized.syncPlayCommandSyncing,
-    };
-  }
-
-  /// Returns (icon, color) for the command overlay.
-  (IconData, Color) syncPlayCommandIconAndColor(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return switch (this) {
-      SyncPlayCommand.pause => (IconsaxPlusBold.pause, scheme.secondary),
-      SyncPlayCommand.unpause => (IconsaxPlusBold.play, scheme.primary),
-      SyncPlayCommand.seek => (IconsaxPlusBold.forward, scheme.tertiary),
-      SyncPlayCommand.stop => (IconsaxPlusBold.stop, scheme.error),
-      null => (IconsaxPlusBold.refresh, scheme.primary),
-    };
-  }
+/// The one word for a command on its way to the group.
+extension SyncPlayCommandLabelExtension on SyncPlayCommand {
+  String syncPlayWord(BuildContext context) => switch (this) {
+    SyncPlayCommand.pause => context.localized.syncPlayCommandPausing,
+    // Asking the group to play is answered by everyone getting ready
+    // first; until they have, what is happening is waiting.
+    SyncPlayCommand.unpause => context.localized.syncPlayWordWaiting,
+    SyncPlayCommand.seek => context.localized.syncPlayCommandSeeking,
+    SyncPlayCommand.stop => context.localized.syncPlayCommandStopping,
+  };
 }
 
 /// Extension for correction strategy UI mapping.
 extension SyncCorrectionStrategyExtension on SyncCorrectionStrategy {
-  /// Returns short label for active correction strategy.
+  /// The word for a correction under way. The strategies are the server's
+  /// names for them and were once shown as they are ("SpeedToSync"), which
+  /// said nothing to anyone watching.
   String label(BuildContext context) {
     return switch (this) {
-      SyncCorrectionStrategy.none => context.localized.syncPlaySyncing,
-      SyncCorrectionStrategy.speedToSync => 'SpeedToSync',
-      SyncCorrectionStrategy.skipToSync => 'SkipToSync',
+      SyncCorrectionStrategy.none => context.localized.syncPlayCommandSyncing,
+      SyncCorrectionStrategy.speedToSync => context.localized.syncPlayWordCatchingUp,
+      SyncCorrectionStrategy.skipToSync => context.localized.syncPlayWordJumping,
     };
   }
+}
 
-  /// Returns icon and color for active correction strategy.
-  (IconData, Color) iconAndColor(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return switch (this) {
-      SyncCorrectionStrategy.none => (IconsaxPlusBold.refresh, scheme.primary),
-      SyncCorrectionStrategy.speedToSync => (IconsaxPlusBold.flash_1, scheme.primary),
-      SyncCorrectionStrategy.skipToSync => (IconsaxPlusBold.forward, scheme.tertiary),
+/// Everything the SyncPlay button and the hidden-controls line say, read in
+/// one place so the two always say the same thing.
+class SyncPlayStatus {
+  const SyncPlayStatus({
+    required this.inGroup,
+    this.groupState = SyncPlayGroupState.idle,
+    this.command,
+    this.strategy = SyncCorrectionStrategy.none,
+    this.switching = false,
+  });
+
+  /// The status as the providers have it, watched.
+  factory SyncPlayStatus.watch(WidgetRef ref) {
+    final processing = ref.watch(syncPlayProvider.select((s) => s.isProcessingCommand));
+    final command = ref.watch(syncPlayProvider.select((s) => s.processingCommandType));
+    return SyncPlayStatus(
+      inGroup: ref.watch(isSyncPlayActiveProvider),
+      groupState: ref.watch(syncPlayGroupStateProvider),
+      command: processing ? command : null,
+      strategy: ref.watch(syncCorrectionStrategyProvider),
+      switching: ref.watch(syncPlayStartPlaybackInProgressProvider),
+    );
+  }
+
+  final bool inGroup;
+  final SyncPlayGroupState groupState;
+
+  /// The command on its way, if one is.
+  final SyncPlayCommand? command;
+  final SyncCorrectionStrategy strategy;
+
+  /// Moving the group to another item.
+  final bool switching;
+
+  /// Something is on its way: a command, a correction, another item. Shown
+  /// with a spinner in place of the icon.
+  bool get busy => inGroup && (switching || command != null || strategy != SyncCorrectionStrategy.none);
+
+  /// The one word, or nothing when there is nothing to say - outside a group,
+  /// and while the group simply plays along.
+  String? word(BuildContext context) {
+    if (!inGroup) return null;
+    if (switching) return context.localized.syncPlayWordSwitching;
+    final command = this.command;
+    if (command != null) return command.syncPlayWord(context);
+    if (strategy != SyncCorrectionStrategy.none) return strategy.label(context);
+    return switch (groupState) {
+      SyncPlayGroupState.paused => context.localized.syncPlayStatePaused,
+      SyncPlayGroupState.waiting => context.localized.syncPlayWordWaiting,
+      SyncPlayGroupState.playing || SyncPlayGroupState.idle => null,
     };
   }
 }

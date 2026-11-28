@@ -25,6 +25,7 @@ import 'package:chudder/screens/shared/media/external_urls.dart';
 import 'package:chudder/screens/shared/media/people_row.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -33,6 +34,8 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/widget_extensions.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
 
 @RoutePage()
 class SeerrDetailsScreen extends ConsumerWidget {
@@ -61,7 +64,6 @@ class SeerrDetailsScreen extends ConsumerWidget {
     final wrapAlignment =
         AdaptiveLayout.viewSizeOf(context) != ViewSize.phone ? WrapAlignment.start : WrapAlignment.center;
 
-    final radius = BorderRadius.circular(16);
     final theme = Theme.of(context);
 
     final itemBaseModel = currentPoster?.itemBaseModel;
@@ -147,10 +149,14 @@ class SeerrDetailsScreen extends ConsumerWidget {
                         state.genres.map((e) => GenreItems(id: e.id?.toString() ?? "", name: e.name ?? "")).toList(),
                     mainButton: Builder(
                       builder: (context) {
-                        return FocusButton(
-                          autoFocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+                        // The page's main action in the look (dimmed by it while there
+                        // is nothing more to request).
+                        return LookButton(
+                          role: LookRole.primary,
+                          autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
                           onTap: canRequestMore ? () => openSeerrRequestPopup(context, currentPoster) : null,
-                          borderRadius: radius,
+                          height: null,
+                          padding: const EdgeInsets.all(10.0),
                           onFocusChanged: (value) {
                             if (value) {
                               context.ensureVisible(
@@ -158,38 +164,22 @@ class SeerrDetailsScreen extends ConsumerWidget {
                               );
                             }
                           },
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primaryContainer.withAlpha(canRequestMore ? 255 : 100),
-                              borderRadius: radius,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(10.0),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                spacing: 8,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      mainButtonLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.fade,
-                                      style: theme.textTheme.titleMedium?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color:
-                                            theme.colorScheme.onPrimaryContainer.withAlpha(canRequestMore ? 255 : 100),
-                                      ),
-                                    ),
-                                  ),
-                                  Icon(
-                                    IconsaxPlusLinear.add,
-                                    color: theme.colorScheme.onPrimaryContainer.withAlpha(canRequestMore ? 255 : 100),
-                                  ),
-                                ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            spacing: 8,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  mainButtonLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.fade,
+                                  style: TextStyle(fontSize: theme.textTheme.titleMedium?.fontSize, fontWeight: FontWeight.w700),
+                                ),
                               ),
-                            ),
+                              const Icon(IconsaxPlusLinear.add),
+                            ],
                           ),
                         );
                       },
@@ -208,8 +198,8 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                   // about it. It sat under the small poster.
                                   if (hasKnownStatus) DownloadStatusLabel(poster: currentPoster),
                                   if (hasVisibleRequests)
-                                    FocusButton(
-                                      autoFocus: false,
+                                    LookButton(
+                                      role: LookRole.secondary,
                                       onTap: () async {
                                         await showSeerrRequestsSheet(
                                           context: context,
@@ -219,7 +209,8 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                           onDecline: notifier.declineRequest,
                                         );
                                       },
-                                      borderRadius: radius,
+                                      height: null,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                       onFocusChanged: (value) {
                                         if (value) {
                                           context.ensureVisible(
@@ -227,37 +218,20 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                           );
                                         }
                                       },
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          color: theme.colorScheme.tertiaryContainer,
-                                          borderRadius: radius,
-                                        ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            spacing: 8,
-                                            children: [
-                                              Text(
-                                                context.localized.pendingRequests(pendingRequests.length),
-                                                style: theme.textTheme.titleMedium?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                  color: theme.colorScheme.onTertiaryContainer,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
+                                      child: DefaultTextStyle.merge(
+                                        style: TextStyle(fontSize: theme.textTheme.titleMedium?.fontSize, fontWeight: FontWeight.w700),
+                                        child: Text(context.localized.pendingRequests(pendingRequests.length)),
                                       ),
                                     ),
                                   if (state.hasTrailerAction)
-                                    FocusButton(
-                                      autoFocus: false,
+                                    LookButton(
+                                      role: LookRole.secondary,
                                       onTap: () async {
                                         if (officialTrailerUrl == null) return;
                                         await launchUrl(context, officialTrailerUrl);
                                       },
-                                      borderRadius: radius,
+                                      height: null,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                       onFocusChanged: (value) {
                                         if (value) {
                                           context.ensureVisible(
@@ -265,36 +239,21 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                           );
                                         }
                                       },
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          color: theme.colorScheme.tertiaryContainer,
-                                          borderRadius: radius,
-                                        ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            spacing: 8,
-                                            children: [
-                                              Text(
-                                                context.localized.viewTrailer,
-                                                style: theme.textTheme.titleMedium?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                  color: theme.colorScheme.onTertiaryContainer,
-                                                ),
-                                              ),
-                                              Icon(
-                                                IconsaxPlusLinear.video_play,
-                                                color: theme.colorScheme.onTertiaryContainer,
-                                              ),
-                                            ],
-                                          ),
+                                      child: DefaultTextStyle.merge(
+                                        style: TextStyle(fontSize: theme.textTheme.titleMedium?.fontSize, fontWeight: FontWeight.w700),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          spacing: 8,
+                                          children: [
+                                            Text(context.localized.viewTrailer),
+                                            const Icon(IconsaxPlusLinear.video_play),
+                                          ],
                                         ),
                                       ),
                                     ),
                                   if (hasVisibleRequests && currentPoster.mediaInfo != null)
-                                    FocusButton(
-                                      autoFocus: false,
+                                    LookButton(
+                                      role: LookRole.secondary,
                                       onTap: () async {
                                         await showMediaManagementSheet(
                                           context: context,
@@ -302,7 +261,8 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                           onActionComplete: () => context.refreshData(),
                                         );
                                       },
-                                      borderRadius: radius,
+                                      height: null,
+                                      padding: const EdgeInsets.all(10.0),
                                       onFocusChanged: (value) {
                                         if (value) {
                                           context.ensureVisible(
@@ -310,19 +270,7 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                           );
                                         }
                                       },
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          color: theme.colorScheme.tertiaryContainer,
-                                          borderRadius: radius,
-                                        ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(10.0),
-                                          child: Icon(
-                                            IconsaxPlusLinear.setting_4,
-                                            color: theme.colorScheme.onTertiaryContainer,
-                                          ),
-                                        ),
-                                      ),
+                                      child: const Icon(IconsaxPlusLinear.setting_4),
                                     ),
                                 ],
                               );
@@ -469,20 +417,7 @@ class _SeasonCard extends StatelessWidget {
                         if (status != null && status != SeerrMediaStatus.unknown)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 4),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: status!.color.withAlpha(200),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                status!.label(context),
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                              ),
-                            ),
+                            child: SeerrStatusBadge(color: status!.color, label: status!.label(context)),
                           ),
                         Text(
                           "${context.localized.season(1)} $seasonNumber",

@@ -19,6 +19,18 @@ const _routesWithoutOverlay = {
   PhotoViewerRoute.name,
 };
 
+/// Whether this overlay is showing the mini player bar - over a root page that
+/// is not Home - and so how much of the bottom of that page it covers: the
+/// bar's height and its gap, or 0. [PersistentNavigationChrome] hands it to
+/// the pages as bottom padding, as Home's scaffold does for its own bar.
+double rootPlayerBarInset(BuildContext context, WidgetRef ref, String routeName) {
+  final minimized = ref.watch(mediaPlaybackProvider.select((value) => value.state == VideoPlayerState.minimized));
+  if (!minimized || ref.watch(isVideoPlayerRouteOpenProvider)) return 0;
+  if (routeName == HomeRoute.name || _routesWithoutOverlay.contains(routeName)) return 0;
+  if (useFloatingVideoWindow(context, ref)) return 0;
+  return floatingPlayerHeight(context) + 12;
+}
+
 /// The minimized player, above the router.
 ///
 /// The floating window lives here on every page, Home included: up here it

@@ -7,6 +7,12 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -23,13 +29,16 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/input_handler.dart';
 import 'package:chudder/util/player_shortcuts.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// The subtitle [sub] of the playing video, in the terms the fix service
 /// takes.
 SubtitleFileRef subtitleFileRefOf(PlaybackModel playback, SubStreamModel sub) {
@@ -142,7 +151,7 @@ Future<FrameRateFix?> askFrameRate(BuildContext context, {double? videoRate}) {
   return showTvDialog<FrameRateFix>(
     context: context,
     builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
+      builder: (context, setState) => LookAlertDialog(
         icon: const Icon(IconsaxPlusLinear.timer_1),
         title: Text(context.localized.subtitleFixFrameRateTitle),
         content: ConstrainedBox(
@@ -153,36 +162,28 @@ Future<FrameRateFix?> askFrameRate(BuildContext context, {double? videoRate}) {
             spacing: 12,
             children: [
               Text(context.localized.subtitleFixFrameRateBody),
-              Row(
-                spacing: 12,
-                children: [
-                  Expanded(child: Text(context.localized.subtitleFixFrameRateFrom)),
-                  DropdownButton<double>(
-                    value: from,
-                    items: [for (final r in rates) DropdownMenuItem(value: r, child: Text('${label(r)} fps'))],
-                    onChanged: (value) => setState(() => from = value ?? from),
-                  ),
-                ],
+              // Every rate on show, a press each: the app's chips, where a
+              // dropdown hid them behind a second step on a remote.
+              LookSectionLabel(context.localized.subtitleFixFrameRateFrom, padding: const EdgeInsets.only(top: 4)),
+              LookChoiceChips<double>(
+                options: {for (final r in rates) r: '${label(r)} fps'},
+                selected: from,
+                onSelected: (value) => setState(() => from = value),
               ),
-              Row(
-                spacing: 12,
-                children: [
-                  Expanded(child: Text(context.localized.subtitleFixFrameRateTo)),
-                  DropdownButton<double>(
-                    value: target,
-                    items: [for (final r in rates) DropdownMenuItem(value: r, child: Text('${label(r)} fps'))],
-                    onChanged: (value) => setState(() => target = value ?? target),
-                  ),
-                ],
+              LookSectionLabel(context.localized.subtitleFixFrameRateTo, padding: const EdgeInsets.only(top: 4)),
+              LookChoiceChips<double>(
+                options: {for (final r in rates) r: '${label(r)} fps'},
+                selected: target,
+                onSelected: (value) => setState(() => target = value),
               ),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.cancel)),
-          FilledButton(
-            onPressed: from == target ? null : () => Navigator.of(context).pop(FrameRateFix(from, target)),
-            child: Text(context.localized.subtitleFixApply),
+          LookDialogAction.cancel(label: context.localized.cancel, onTap: () => Navigator.of(context).pop()),
+          LookDialogAction(
+            label: context.localized.subtitleFixApply,
+            onTap: from == target ? null : () => Navigator.of(context).pop(FrameRateFix(from, target)),
           ),
         ],
       ),
@@ -326,28 +327,21 @@ class _TimingChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final later = delay > Duration.zero;
-    return Material(
-      color: scheme.surfaceContainerHigh.withValues(alpha: 0.9),
-      shape: const StadiumBorder(),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              Icon(IconsaxPlusLinear.timer_1, size: 16, color: scheme.primary),
-              Text(
-                later
-                    ? context.localized.subtitleTimingChipLater(_seconds(delay))
-                    : context.localized.subtitleTimingChipEarlier(_seconds(delay)),
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-            ],
-          ),
-        ),
+    final classic = ButtonLookData.of(context).look == ButtonLook.classic;
+    // The app's chip, on the picture; classic keeps its grey.
+    return LookChip(
+      overMedia: true,
+      onTap: onTap,
+      fill: classic ? scheme.surfaceContainerHigh.withValues(alpha: 0.9) : null,
+      content: classic ? scheme.onSurface : null,
+      icon: Builder(
+        builder: (context) =>
+            Icon(IconsaxPlusLinear.timer_1, size: 16, color: lookButtonLit(context) ? null : scheme.primary),
+      ),
+      label: Text(
+        later
+            ? context.localized.subtitleTimingChipLater(_seconds(delay))
+            : context.localized.subtitleTimingChipEarlier(_seconds(delay)),
       ),
     );
   }
@@ -415,12 +409,9 @@ class _TimingPanel extends ConsumerWidget {
                     children: [
                       Icon(IconsaxPlusLinear.timer_1, size: 20, color: scheme.primary),
                       Expanded(child: Text(context.localized.subtitleTimingTitle, style: theme.textTheme.titleMedium)),
-                      IconButton(
-                        tooltip: context.localized.close,
-                        visualDensity: VisualDensity.compact,
-                        onPressed: notifier.close,
-                        icon: const Icon(IconsaxPlusLinear.close_circle),
-                      ),
+                      // The app's one close: a circled cross in a round
+                      // focus mark read as two rings.
+                      LookCloseButton(onTap: notifier.close),
                     ],
                   ),
                   if (match?.picked != null)
@@ -481,7 +472,7 @@ class _TimingPanel extends ConsumerWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       spacing: 10,
                       children: [
-                        const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                        const SizedBox.square(dimension: 16, child: LookSpinner()),
                         Flexible(child: Text(timing.busy!, style: theme.textTheme.bodyMedium)),
                       ],
                     )
@@ -491,40 +482,41 @@ class _TimingPanel extends ConsumerWidget {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
+                        // The look's buttons, as the rest of the panel's are.
                         if (canMatch)
-                          Tooltip(
-                            message: context.localized.subtitleMatchLineHint,
-                            child: FilledButton.tonalIcon(
-                              onPressed: notifier.startLineMatch,
-                              icon: const Icon(IconsaxPlusLinear.message_search, size: 18),
-                              label: Text(context.localized.subtitleMatchLine),
-                            ),
+                          LookButton(
+                            role: LookRole.secondary,
+                            height: 36,
+                            tooltip: context.localized.subtitleMatchLineHint,
+                            onTap: notifier.startLineMatch,
+                            icon: const Icon(IconsaxPlusLinear.message_search, size: 18),
+                            child: Text(context.localized.subtitleMatchLine),
                           ),
                         if (timing.moved)
-                          TextButton.icon(
-                            onPressed: notifier.reset,
+                          LookButton(
+                            role: LookRole.plain,
+                            height: 36,
+                            onTap: notifier.reset,
                             icon: const Icon(IconsaxPlusLinear.refresh_left_square, size: 18),
-                            label: Text(context.localized.subtitleTimingReset),
+                            child: Text(context.localized.subtitleTimingReset),
                           ),
                         if (canKeep)
-                          Tooltip(
-                            message: context.localized.subtitleTimingKeepHint,
-                            child: FilledButton.tonalIcon(
-                              onPressed: () =>
-                                  applySubtitleFixInPlayer(ref, context.localized, sub, ShiftFix(timing.delay)),
-                              icon: const Icon(IconsaxPlusLinear.tick_circle, size: 18),
-                              label: Text(context.localized.subtitleTimingKeep),
-                            ),
+                          LookButton(
+                            role: LookRole.secondary,
+                            height: 36,
+                            tooltip: context.localized.subtitleTimingKeepHint,
+                            onTap: () => applySubtitleFixInPlayer(ref, context.localized, sub, ShiftFix(timing.delay)),
+                            icon: const Icon(IconsaxPlusLinear.tick_circle, size: 18),
+                            child: Text(context.localized.subtitleTimingKeep),
                           ),
                         if (canSync)
-                          Tooltip(
-                            message: context.localized.subtitleFixSyncHint,
-                            child: OutlinedButton.icon(
-                              onPressed: () =>
-                                  applySubtitleFixInPlayer(ref, context.localized, sub, const SyncToAudioFix()),
-                              icon: const Icon(IconsaxPlusLinear.sound, size: 18),
-                              label: Text(context.localized.subtitleFixSync),
-                            ),
+                          LookButton(
+                            role: LookRole.secondary,
+                            height: 36,
+                            tooltip: context.localized.subtitleFixSyncHint,
+                            onTap: () => applySubtitleFixInPlayer(ref, context.localized, sub, const SyncToAudioFix()),
+                            icon: const Icon(IconsaxPlusLinear.sound, size: 18),
+                            child: Text(context.localized.subtitleFixSync),
                           ),
                       ],
                     ),
@@ -618,28 +610,25 @@ class _DelayReadoutState extends State<_DelayReadout> {
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: TextField(
-            controller: _text,
-            autofocus: true,
-            textAlign: TextAlign.center,
-            style: style,
-            keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
-            textInputAction: TextInputAction.done,
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-.,:s ]'))],
-            onChanged: (_) {
-              if (_invalid) setState(() => _invalid = false);
-            },
-            onSubmitted: (_) => _submit(),
+          // The app's one field, its box the look's; a tap anywhere else
+          // sets what was typed, as the bare field's own tap-outside did.
+          child: TapRegion(
             onTapOutside: (_) => _submit(),
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              hintText: '+1.5',
-              suffixText: 's',
+            child: OutlinedTextField(
+              controller: _text,
+              autoFocus: true,
+              textAlign: TextAlign.center,
+              style: style,
+              keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
+              textInputAction: TextInputAction.done,
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-.,:s ]'))],
+              onChanged: (_) {
+                if (_invalid) setState(() => _invalid = false);
+              },
+              onSubmitted: (_) => _submit(),
               errorText: _invalid ? context.localized.subtitleTimingTypeInvalid : null,
-              helperText: _invalid ? null : context.localized.subtitleTimingTypeHint,
-              helperMaxLines: 2,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              subLabel: _invalid ? null : context.localized.subtitleTimingTypeHint,
+              decoration: const InputDecoration(isDense: true, hintText: '+1.5', suffixText: 's'),
             ),
           ),
         ),
@@ -647,26 +636,30 @@ class _DelayReadoutState extends State<_DelayReadout> {
     }
     return Tooltip(
       message: context.localized.subtitleTimingTypeTooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+      // The look's button: the ring (or light) for a remote, not only a wash.
+      child: LookButton(
+        role: LookRole.plain,
         onTap: widget.enabled ? _edit : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-          child: Row(
+        height: null,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Builder(builder: (context) {
+          final lit = lookButtonLit(context);
+          final ink = DefaultTextStyle.of(context).style.color;
+          return Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 6,
             children: [
               Flexible(
                 child: AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 150),
-                  style: style,
+                  style: lit ? style.copyWith(color: ink) : style,
                   child: Text(widget.readout, textAlign: TextAlign.center),
                 ),
               ),
-              Icon(IconsaxPlusLinear.edit_2, size: 16, color: scheme.onSurfaceVariant),
+              Icon(IconsaxPlusLinear.edit_2, size: 16, color: lit ? ink : scheme.onSurfaceVariant),
             ],
-          ),
-        ),
+          );
+        }),
       ),
     );
   }
@@ -765,18 +758,17 @@ class _LineMatchViewState extends ConsumerState<_LineMatchView> {
                     final best = search?.matches.firstOrNull;
                     if (best != null && search!.clearBest) notifier.pickLine(best);
                   },
+                  // Hints and icons only; the box is the field's own.
                   decoration: InputDecoration(
                     isDense: true,
-                    filled: true,
                     hintText: context.localized.subtitleMatchSearchHint,
                     prefixIcon: const Icon(IconsaxPlusLinear.search_normal_1, size: 18),
                     suffixIcon: typed
                         ? IconButton(
                             onPressed: _query.clear,
-                            icon: const Icon(IconsaxPlusLinear.close_circle, size: 18),
+                            icon: const Icon(LookCloseButton.glyph, size: 18),
                           )
                         : null,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                   ),
                 ),
               ),
@@ -802,7 +794,7 @@ class _LineMatchViewState extends ConsumerState<_LineMatchView> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 spacing: 10,
                 children: [
-                  const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const SizedBox.square(dimension: 16, child: LookSpinner()),
                   Text(context.localized.subtitleMatchLoading),
                 ],
               ),
@@ -980,12 +972,12 @@ class _LineTapViewState extends ConsumerState<_LineTapView> {
           Center(
             child: FilledButton.icon(
               autofocus: true,
-              style: FilledButton.styleFrom(minimumSize: const Size(180, 52)),
+              // The size from the style and the colour from the button, so
+              // the word turns with the icon when it is focused.
+              style: FilledButton.styleFrom(minimumSize: const Size(180, 52), textStyle: theme.textTheme.titleMedium),
               onPressed: _tap,
               icon: const Icon(IconsaxPlusBold.volume_high),
-              label: Text(context.localized.subtitleMatchTapNow, style: theme.textTheme.titleMedium?.copyWith(
-                color: scheme.onPrimary,
-              )),
+              label: Text(context.localized.subtitleMatchTapNow),
             ),
           ),
           Wrap(
@@ -1094,16 +1086,18 @@ class _LineRow extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        color: best ? scheme.primaryContainer.withValues(alpha: 0.45) : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
+      // The look's row; the best guess keeps its tint behind it.
+      child: LookButton(
+          role: LookRole.row,
           autofocus: autofocus,
-          borderRadius: BorderRadius.circular(12),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
+          height: null,
+          fill: best ? scheme.primaryContainer.withValues(alpha: 0.45) : null,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Builder(builder: (context) {
+            final lit = lookButtonLit(context);
+            final ink = DefaultTextStyle.of(context).style.color;
+            return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 12,
               children: [
@@ -1112,7 +1106,7 @@ class _LineRow extends StatelessWidget {
                   child: Text(
                     candidate.cue.start.readAbleDuration,
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                      color: lit ? ink : scheme.onSurfaceVariant,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -1122,20 +1116,19 @@ class _LineRow extends StatelessWidget {
                     TextSpan(children: spans),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: ink),
                   ),
                 ),
                 Text(
                   _signedSeconds(context, candidate.delay),
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: best ? scheme.primary : scheme.onSurfaceVariant,
+                    color: lit ? ink : (best ? scheme.primary : scheme.onSurfaceVariant),
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
-            ),
-          ),
-        ),
+            );
+          }),
       ),
     );
   }
@@ -1197,12 +1190,17 @@ class _StepButtonState extends State<_StepButton> {
             onLongPressStart: widget.enabled ? (_) => _startRepeat() : null,
             onLongPressEnd: (_) => _stopRepeat(),
             onLongPressCancel: _stopRepeat,
-            child: IconButton.filledTonal(
+            // The look's round secondary button; dimmed and out of the
+            // remote's way while a fix runs, as a disabled one was.
+            child: LookButton(
+              role: LookRole.secondary,
               autofocus: widget.autofocus,
-              iconSize: 28,
-              style: IconButton.styleFrom(minimumSize: const Size(56, 56)),
-              onPressed: widget.enabled ? widget.onStep : null,
-              icon: Icon(widget.icon),
+              width: 56,
+              height: 56,
+              radius: BorderRadius.circular(28),
+              padding: EdgeInsets.zero,
+              onTap: widget.enabled ? widget.onStep : null,
+              child: Icon(widget.icon, size: 28),
             ),
           ),
         ),

@@ -4,15 +4,18 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/extensions/day_of_week_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
-import 'package:chudder/widgets/shared/filled_button_await.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 class AccessSchedulesEditor extends StatelessWidget {
   final String label;
@@ -50,16 +53,17 @@ class AccessSchedulesEditor extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              IconButton.filledTonal(
-                icon: const Icon(IconsaxPlusBold.add_circle),
-                onPressed: () {
+              LookIconButton(
+                role: LookRole.secondary,
+                tooltip: context.localized.addAccessSchedule,
+                onTap: () {
                   DynamicDayOfWeek selectedDay = DynamicDayOfWeek.values.first;
                   TimeOfDay startTime = const TimeOfDay(hour: 8, minute: 0);
                   TimeOfDay endTime = const TimeOfDay(hour: 20, minute: 0);
                   showDialog(
                     context: context,
                     builder: (context) {
-                      return AlertDialog(
+                      return LookAlertDialog(
                         title: Text(context.localized.addAccessSchedule),
                         content: StatefulBuilder(builder: (context, setState) {
                           return ConstrainedBox(
@@ -127,13 +131,14 @@ class AccessSchedulesEditor extends StatelessWidget {
                           );
                         }),
                         actions: [
-                          TextButton(
+                          LookDialogAction.cancel(
+                            label: context.localized.cancel,
+                            onTap: () => Navigator.of(context).pop(),
                             autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-                            onPressed: () => Navigator.of(context).pop(),
-                            child: Text(context.localized.cancel),
                           ),
-                          FilledButtonAwait(
-                            onPressed: () {
+                          LookDialogAction(
+                            label: context.localized.create,
+                            onTap: () {
                               final schedule = AccessSchedule(
                                 dayOfWeek: selectedDay,
                                 startHour: startTime.hour.toDouble(),
@@ -147,13 +152,13 @@ class AccessSchedulesEditor extends StatelessWidget {
                               onAddSchedule?.call(schedule);
                               Navigator.of(context).pop();
                             },
-                            child: Text(context.localized.create),
                           )
                         ],
                       );
                     },
                   );
                 },
+                icon: const Icon(IconsaxPlusBold.add_circle),
               )
             ],
           ),
@@ -184,13 +189,12 @@ class AccessSchedulesEditor extends StatelessWidget {
                               ],
                             ),
                           ),
-                          IconButton(
-                            onPressed: () {
+                          LookIconButton(
+                            content: Theme.of(context).colorScheme.error,
+                            tooltip: context.localized.delete,
+                            onTap: () {
                               onRemoveSchedule?.call(schedule);
                             },
-                            style: IconButton.styleFrom(
-                              foregroundColor: Theme.of(context).colorScheme.error,
-                            ),
                             icon: const Icon(IconsaxPlusBold.trash),
                           )
                         ],
@@ -245,13 +249,15 @@ class TagsEditor extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              IconButton.filledTonal(
-                onPressed: () {
+              LookIconButton(
+                role: LookRole.secondary,
+                tooltip: context.localized.addTag,
+                onTap: () {
                   showDialog(
                     context: context,
                     builder: (context) {
                       TextEditingController tagController = TextEditingController();
-                      return AlertDialog(
+                      return LookAlertDialog(
                         title: Text(context.localized.addTag),
                         content: SizedBox(
                           height: 75,
@@ -265,16 +271,16 @@ class TagsEditor extends StatelessWidget {
                           ),
                         ),
                         actions: [
-                          TextButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            child: Text(context.localized.cancel),
+                          LookDialogAction.cancel(
+                            label: context.localized.cancel,
+                            onTap: () => Navigator.of(context).pop(),
                           ),
-                          FilledButtonAwait(
-                            onPressed: () {
+                          LookDialogAction(
+                            label: context.localized.create,
+                            onTap: () {
                               onTagAdded(tagController.text);
                               Navigator.of(context).pop();
                             },
-                            child: Text(context.localized.create),
                           )
                         ],
                       );
@@ -291,7 +297,7 @@ class TagsEditor extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Chip(
                   label: Text(tag),
-                  deleteIcon: const Icon(IconsaxPlusBold.close_circle),
+                  deleteIcon: const Icon(LookCloseButton.glyph),
                   onDeleted: onTagRemoved != null
                       ? () {
                           onTagRemoved?.call(tag);

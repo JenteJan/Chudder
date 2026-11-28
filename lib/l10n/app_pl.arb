@@ -443,7 +443,6 @@
             }
         }
     },
-    "aboutCreatedBy": "Stworzone przez DonutWare",
     "aboutVersion": "Wersja: {version}",
     "@aboutVersion": {
         "placeholders": {

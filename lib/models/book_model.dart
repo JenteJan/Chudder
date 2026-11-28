@@ -55,6 +55,9 @@ class BookModel extends ItemBaseModel {
           : const Unplayed();
 
   @override
+  String actionButtonLabel(AppLocalizations l10n) => playButtonLabel(l10n);
+
+  @override
   String playButtonLabel(AppLocalizations l10n) => progress != 0
       ? l10n.continuePage(currentPage)
       : userData.played == true

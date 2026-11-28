@@ -7,6 +7,8 @@ import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
@@ -108,6 +110,8 @@ class SpecialFeaturePoster extends ConsumerWidget {
         children: [
           Flexible(
             child: FocusButton(
+              ringOnHover: true,
+              borderRadius: lookCardRadius(context),
               onTap: onTap,
               onLongPress: onLongPress,
               onFocusChanged: onFocusChanged,
@@ -118,10 +122,10 @@ class SpecialFeaturePoster extends ConsumerWidget {
                 tag: heroTag ?? UniqueKey(),
                 child: Container(
                   decoration: BoxDecoration(
-                    borderRadius: FladderTheme.smallShape.borderRadius,
+                    borderRadius: lookCardRadius(context),
                     color: Theme.of(context).colorScheme.surfaceContainer,
                   ),
-                  foregroundDecoration: FladderTheme.defaultPosterDecoration,
+                  foregroundDecoration: FladderTheme.defaultPosterDecoration.copyWith(borderRadius: lookCardRadius(context)),
                   child: FladderImage(
                     image: specialFeature.images?.primary,
                     placeHolder: placeHolder,
@@ -149,7 +153,7 @@ class SpecialFeaturePoster extends ConsumerWidget {
                       },
                       if (specialFeature.userData.isFavourite)
                         const StatusCard(
-                          color: Colors.red,
+                          color: kFavouriteRed,
                           child: Icon(
                             Icons.favorite_rounded,
                           ),
@@ -179,12 +183,7 @@ class SpecialFeaturePoster extends ConsumerWidget {
                   ExcludeFocus(
                     child: Align(
                       alignment: Alignment.bottomRight,
-                      child: IconButton(
-                        tooltip: context.localized.options,
-                        icon: const Icon(
-                          Icons.more_vert,
-                          color: Colors.white,
-                        ),
+                      child: CardHoverOptions(
                         onPressed: () => showItemActionsSheet(context, ref, specialFeature, actions: actions),
                       ),
                     ),

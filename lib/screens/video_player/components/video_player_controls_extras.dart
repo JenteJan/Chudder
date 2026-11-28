@@ -5,8 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/video_player_chapters.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/fade_and_drop.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 class ChapterButton extends ConsumerWidget {
   final Duration position;
@@ -16,7 +20,8 @@ class ChapterButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final currentChapters = ref.watch(playBackModel.select((value) => value?.chapters));
     if (currentChapters != null) {
-      return IconButton(
+      // One of the player's controls, drawn as they are.
+      return PlayerIconButton(
         onPressed: () {
           showPlayerChapterDialogue(
             context,
@@ -55,25 +60,28 @@ class SkipSegmentButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return AnimatedFadeSize(
       child: segment != null && skipType != SegmentSkip.none
-          ? AnimatedOpacity(
-              opacity: switch (visibility) {
-                SegmentVisibility.hidden => 0,
-                SegmentVisibility.partially => 0.15,
-                SegmentVisibility.visible => 1.0,
-              },
+          // Out of the tree once faded out of view, rather than an
+          // invisible stop for the remote for the rest of the segment.
+          ? FadeAndDrop(
+              visible: visibility != SegmentVisibility.hidden,
+              opacity: visibility == SegmentVisibility.partially ? 0.15 : 1.0,
               duration: const Duration(milliseconds: 500),
-              child: ElevatedButton(
-                onPressed: pressedSkip,
-                style: ElevatedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5))),
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(context.localized.skipButtonLabel(segment!.type.label(context))),
-                      const Icon(Icons.skip_next_rounded)
-                    ],
-                  ),
+              // Always over the picture (or the cast remote's still of it),
+              // so glass may frost it.
+              child: LookButton(
+                role: LookRole.secondary,
+                overMedia: true,
+                onTap: pressedSkip,
+                // The height and air of the player's other labelled buttons.
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    Text(context.localized.skipButtonLabel(segment!.type.label(context))),
+                    const Icon(Icons.skip_next_rounded)
+                  ],
                 ),
               ),
             )

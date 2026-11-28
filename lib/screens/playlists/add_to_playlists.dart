@@ -2,20 +2,32 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
-import 'package:square_progress_indicator/square_progress_indicator.dart';
 
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/providers/playlist_provider.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
-import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/alert_content.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 Future<void> addItemToPlaylist(BuildContext context, List<ItemBaseModel> item) {
-  return showDialogAdaptive(context: context, builder: (context) => AddToPlaylist(items: item));
+  return showDialogAdaptive(
+    context: context,
+    // A list of names: as wide as a name needs, not the whole television.
+    builder: (context) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560),
+      child: AddToPlaylist(items: item),
+    ),
+  );
 }
 
 class AddToPlaylist extends ConsumerStatefulWidget {
@@ -36,153 +48,116 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
     Future.microtask(() => ref.read(provider.notifier).setItems(widget.items));
   }
 
+  /// Puts the item in [playlist], or takes it out when it is in it.
+  Future<void> _toggle(PlaylistModel playlist, bool containsItem) async {
+    final notifier = ref.read(provider.notifier);
+    final response =
+        containsItem ? await notifier.removeFromPlaylist(playlist: playlist) : await notifier.addToPlaylist(playlist: playlist);
+    if (!context.mounted) return;
+    FladderSnack.show(
+        response.isSuccessful
+            ? (containsItem
+                ? context.localized.removedFromPlaylist(playlist.name)
+                : context.localized.addedToPlaylist(playlist.name))
+            : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
+        context: context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final playListProvider = ref.watch(provider);
     return ActionContent(
       title: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              if (widget.items.length == 1)
-                Text(
-                  context.localized.addToPlaylist,
-                  style: Theme.of(context).textTheme.titleLarge,
-                )
-              else
-                Text(
-                  context.localized.addItemsToPlaylist(widget.items.length),
-                  style: Theme.of(context).textTheme.titleLarge,
+              Expanded(
+                child: Text(
+                  widget.items.length == 1
+                      ? context.localized.addToPlaylist
+                      : context.localized.addItemsToPlaylist(widget.items.length),
+                  // Every panel's title, as the collection dialog beside it.
+                  style: LookPanel.titleStyle(context),
                 ),
-              IconButton(
-                onPressed: () => ref.read(provider.notifier).setItems(widget.items),
+              ),
+              LookIconButton(
+                tooltip: context.localized.refresh,
+                onTap: () => ref.read(provider.notifier).setItems(widget.items),
                 icon: const Icon(IconsaxPlusLinear.refresh),
-              )
+              ),
             ],
           ),
           if (widget.items.length == 1) ItemBottomSheetPreview(item: widget.items.first),
         ],
       ),
       child: Column(
+        // As tall as the rows, not the room the dialog may take.
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Flexible(
-                child: OutlinedTextField(
-                  label: context.localized.addToNewPlaylist,
-                  controller: controller,
-                  onChanged: (value) => setState(() {}),
+          // In line with the rows under it, which keep room for the
+          // look's focus mark.
+          Padding(
+            padding: LookRowMetrics.inset,
+            child: Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: OutlinedTextField(
+                    label: context.localized.addToNewPlaylist,
+                    controller: controller,
+                    onChanged: (value) => setState(() {}),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 32),
-              IconButton(
-                  onPressed: controller.text.isNotEmpty
+                LookIconButton(
+                  role: LookRole.secondary,
+                  tooltip: context.localized.add,
+                  onTap: controller.text.isNotEmpty
                       ? () async {
-                          final response = await ref.read(provider.notifier).addToNewPlaylist(
-                                name: controller.text,
-                              );
+                          final name = controller.text;
+                          final response = await ref.read(provider.notifier).addToNewPlaylist(name: name);
                           if (context.mounted) {
                             FladderSnack.show(
                                 response.isSuccessful
-                                    ? context.localized.addedToPlaylist(controller.text)
+                                    ? context.localized.addedToPlaylist(name)
                                     : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
                                 context: context);
                           }
                           setState(() => controller.text = '');
                         }
                       : null,
-                  icon: const Icon(Icons.add_rounded)),
-            ],
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ],
+            ),
           ),
-          if (playListProvider.isLoading && playListProvider.collections.isEmpty) const CircularProgressIndicator(),
+          if (playListProvider.isLoading && playListProvider.collections.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: LookSpinner()),
+            ),
           Flexible(
             child: ListView(
               shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               children: [
                 ...playListProvider.collections.entries.map(
-                  (e) {
-                    final containsItem = e.value == true;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: FocusButton(
-                        onTap: () async {
-                          if (containsItem) {
-                            final response = await ref.read(provider.notifier).removeFromPlaylist(playlist: e.key);
-                            if (context.mounted) {
-                              FladderSnack.show(
-                                  response.isSuccessful
-                                      ? context.localized.removedFromPlaylist(e.key.name)
-                                      : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
-                                  context: context);
-                            }
-                          } else {
-                            final response = await ref.read(provider.notifier).addToPlaylist(playlist: e.key);
-                            if (context.mounted) {
-                              FladderSnack.show(
-                                  response.isSuccessful
-                                      ? context.localized.addedToPlaylist(controller.text)
-                                      : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
-                                  context: context);
-                            }
-                          }
-                        },
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                            color: containsItem
-                                ? Theme.of(context).colorScheme.primaryContainer
-                                : Theme.of(context).colorScheme.surfaceContainer,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Expanded(
-                                    child: Text(
-                                  e.key.name,
-                                  style: Theme.of(context).textTheme.bodyLarge,
-                                )),
-                                SquareProgressIndicator(
-                                  color: Theme.of(context).colorScheme.primary,
-                                  value: e.value == null && playListProvider.isLoading ? null : 0,
-                                  child: Checkbox(
-                                    value: containsItem,
-                                    onChanged: (value) async {
-                                      if (value == null) return;
-                                      if (containsItem) {
-                                        final response =
-                                            await ref.read(provider.notifier).removeFromPlaylist(playlist: e.key);
-                                        if (context.mounted) {
-                                          FladderSnack.show(
-                                              response.isSuccessful
-                                                  ? context.localized.removedFromPlaylist(e.key.name)
-                                                  : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
-                                              context: context);
-                                        }
-                                      } else {
-                                        final response =
-                                            await ref.read(provider.notifier).addToPlaylist(playlist: e.key);
-                                        if (context.mounted) {
-                                          FladderSnack.show(
-                                              response.isSuccessful
-                                                  ? context.localized.addedToPlaylist(controller.text)
-                                                  : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
-                                              context: context);
-                                        }
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+                  // The look's choice row: a tick on the ones it is in, the
+                  // look's selected fill, one stop for the pad and pointer.
+                  (e) => LookChoiceRow(
+                    title: e.key.name,
+                    mark: LookChoiceMark.check,
+                    selected: e.value == true,
+                    autofocus: false,
+                    onTap: () => _toggle(e.key, e.value == true),
+                    trailing: e.value == null && playListProvider.isLoading
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: LookSpinner(),
+                          )
+                        : null,
+                  ),
                 ),
               ],
             ),
@@ -190,9 +165,9 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
         ],
       ),
       actions: [
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.localized.close),
+        LookDialogAction(
+          label: context.localized.close,
+          onTap: () => Navigator.of(context).pop(),
         )
       ],
     );

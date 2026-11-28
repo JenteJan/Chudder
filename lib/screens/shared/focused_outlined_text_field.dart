@@ -15,7 +15,6 @@ class FocusedOutlinedTextField extends ConsumerStatefulWidget {
   final bool autocorrect;
   final TextStyle? style;
   final double borderWidth;
-  final Color? fillColor;
   final TextAlign textAlign;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
@@ -29,7 +28,6 @@ class FocusedOutlinedTextField extends ConsumerStatefulWidget {
     this.onTap,
     this.onChanged,
     this.onSubmitted,
-    this.fillColor,
     this.style,
     this.borderWidth = 1,
     this.textAlign = TextAlign.start,
@@ -78,7 +76,7 @@ class FocuesOutlinedTextFieldState extends ConsumerState<FocusedOutlinedTextFiel
       maxLines: widget.maxLines,
       inputFormatters: widget.inputFormatters,
       textAlign: widget.textAlign,
-      fillColor: widget.fillColor,
+      // The box is the shared field's own, in the button look's way.
       errorText: widget.errorText,
       autoFillHints: widget.autoFillHints,
       borderWidth: widget.borderWidth,

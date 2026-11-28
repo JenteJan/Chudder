@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/settings/client_settings_provider.dart';
-import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/keyboard/keyboard_localization.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 class AlphaNumericKeyboard extends ConsumerStatefulWidget {
   final void Function(String character) onCharacter;
@@ -72,52 +74,46 @@ class _AlphaNumericKeyboardState extends ConsumerState<AlphaNumericKeyboard> {
   TextStyle get _keyLabelStyle =>
       TextStyle(fontSize: Theme.of(context).textTheme.titleLarge?.fontSize, fontWeight: FontWeight.bold);
 
-  /// The key's resting colour only; selected, the theme turns the key inside
-  /// out - ring colour behind, surface colour on top - like every button.
-  WidgetStateProperty<Color?> _resting(Color? color) =>
-      WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused) ? null : color);
-
   Widget buildKey(String label, {required double height, bool autofocus = false}) {
     return Padding(
       padding: const EdgeInsets.all(3),
-      child: ExcludeFocus(
-        excluding: label.isEmpty,
-        child: SizedBox(
-          height: height,
-          child: label.isEmpty
-              ? null
-              : ElevatedButton(
-                  autofocus: autofocus,
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.all(6),
-                  ).copyWith(foregroundColor: _resting(Theme.of(context).colorScheme.onSurface)),
-                  onPressed: () {
-                    switch (label) {
-                      case '⌫':
-                        widget.onBackspace();
-                        break;
-                      case '123':
-                      case 'ABC':
-                        setState(() => usingAlpha = !usingAlpha);
-                        break;
-                      default:
-                        widget.onCharacter(shift ? label.toUpperCase() : label.toLowerCase());
-                    }
+      child: SizedBox(
+        height: height,
+        child: label.isEmpty
+            ? null
+            // The look's button: its fill, its focus mark, its colour for the
+            // label, so a lit spotlight key is dark on light like any other.
+            : LookButton(
+                role: LookRole.secondary,
+                autofocus: autofocus,
+                height: height,
+                padding: const EdgeInsets.all(6),
+                onTap: () {
+                  switch (label) {
+                    case '⌫':
+                      widget.onBackspace();
+                      break;
+                    case '123':
+                    case 'ABC':
+                      setState(() => usingAlpha = !usingAlpha);
+                      break;
+                    default:
+                      widget.onCharacter(shift ? label.toUpperCase() : label.toLowerCase());
+                  }
+                },
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: switch (label) {
+                    '⌫' => const Icon(Icons.backspace_rounded, size: 28),
+                    _ => Text(
+                      shift ? label.toUpperCase() : label.toLowerCase(),
+                      style: _keyLabelStyle,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                    ),
                   },
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: switch (label) {
-                      '⌫' => const Icon(Icons.backspace_rounded, size: 28),
-                      _ => Text(
-                        shift ? label.toUpperCase() : label.toLowerCase(),
-                        style: _keyLabelStyle,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                      ),
-                    },
-                  ),
                 ),
-        ),
+              ),
       ),
     );
   }
@@ -127,18 +123,21 @@ class _AlphaNumericKeyboardState extends ConsumerState<AlphaNumericKeyboard> {
       padding: const EdgeInsets.all(3),
       child: SizedBox(
         height: height,
-        child: FilledButton.tonal(
-          style: FilledButton.styleFrom(shape: FladderTheme.smallShape, padding: const EdgeInsets.all(6)).copyWith(
-            backgroundColor: _resting(switch (action) {
-              KeyboardActions.shift => shift ? Theme.of(context).colorScheme.primary : null,
-              _ => null,
-            }),
-            iconColor: _resting(switch (action) {
-              KeyboardActions.shift => shift ? Theme.of(context).colorScheme.onPrimary : null,
-              _ => null,
-            }),
-          ),
-          onPressed: () {
+        // Shift held down is the look's selected key; done is its main one.
+        child: LookButton(
+          role: switch (action) {
+            KeyboardActions.action => LookRole.primary,
+            KeyboardActions.shift => LookRole.tile,
+            _ => LookRole.secondary,
+          },
+          selected: action == KeyboardActions.shift && shift,
+          height: height,
+          padding: const EdgeInsets.all(6),
+          tooltip: switch (action) {
+            KeyboardActions.space || KeyboardActions.clear => null,
+            _ => action.label(context),
+          },
+          onTap: () {
             switch (action) {
               case KeyboardActions.space:
                 widget.onCharacter(" ");
@@ -174,7 +173,9 @@ class _AlphaNumericKeyboardState extends ConsumerState<AlphaNumericKeyboard> {
               KeyboardActions.shift => const Icon(Icons.keyboard_capslock_rounded, size: 28),
               KeyboardActions.cursorLeft => const Icon(Icons.chevron_left_rounded, size: 32),
               KeyboardActions.cursorRight => const Icon(Icons.chevron_right_rounded, size: 32),
-              _ => Text(action.label(context).toUpperCase(), style: _keyLabelStyle, maxLines: 1),
+              // In the app's sentence case, as every other label: "SPACE"
+              // and "CLEAR" were the only words on screen in capitals.
+              _ => Text(action.label(context), style: _keyLabelStyle, maxLines: 1),
             },
           ),
         ),
@@ -250,12 +251,11 @@ class _AlphaNumericKeyboardState extends ConsumerState<AlphaNumericKeyboard> {
                             padding: const EdgeInsets.symmetric(horizontal: 3),
                             child: SizedBox(
                               height: helperHeight,
-                              child: FilledButton.tonal(
-                                onPressed: () => widget.onCharacter(e),
-                                style: FilledButton.styleFrom(
-                                  shape: FladderTheme.smallShape,
-                                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                                ),
+                              child: LookButton(
+                                role: LookRole.secondary,
+                                height: helperHeight,
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                onTap: () => widget.onCharacter(e),
                                 child: FittedBox(fit: BoxFit.scaleDown, child: Text(e, maxLines: 1)),
                               ),
                             ),
@@ -295,12 +295,12 @@ enum KeyboardActions {
 
   String label(BuildContext context) {
     return switch (this) {
-      KeyboardActions.space => "Space",
-      KeyboardActions.clear => "Clear",
-      KeyboardActions.action => "Action",
-      KeyboardActions.shift => "Shift",
-      KeyboardActions.cursorLeft => "Left",
-      KeyboardActions.cursorRight => "Right",
+      KeyboardActions.space => context.localized.keyboardSpace,
+      KeyboardActions.clear => context.localized.clear,
+      KeyboardActions.action => context.localized.done,
+      KeyboardActions.shift => context.localized.keyboardShift,
+      KeyboardActions.cursorLeft => context.localized.keyboardCursorLeft,
+      KeyboardActions.cursorRight => context.localized.keyboardCursorRight,
     };
   }
 }

@@ -34,6 +34,7 @@ import 'package:chudder/util/continue_row.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/sliver_list_padding.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
+import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pinch_poster_zoom.dart';
 import 'package:chudder/widgets/shared/poster_size_slider.dart';
@@ -138,7 +139,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       homeSettingsProvider.select((value) => value.carouselSettings),
       (_, next) => ref.read(dashboardProvider.notifier).fetchBannerItems(next),
     );
-    final padding = AdaptiveLayout.adaptivePadding(context);
+    // The rows start where the banner and Continue Watching do (16 past the
+    // side bar), not 4 px further left.
+    final padding = AdaptiveLayout.adaptivePadding(context, horizontalPadding: 16);
     final bannerType = ref.watch(homeSettingsProvider.select((value) => value.homeBanner));
     final dashboardData = ref.watch(dashboardProvider);
     // Only the rows this screen draws. The full views model also carries the
@@ -193,6 +196,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final nextUpRow = showResumeRows ? nextUpBesideResume(dashboardData.nextUp, resumeVideo) : dashboardData.nextUp;
 
     return NestedScaffold(
+      topScrim: true,
       background: ValueListenableBuilder<ItemBaseModel?>(
         valueListenable: selectedPoster,
         builder: (_, value, _) {
@@ -266,9 +270,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
               DashboardRows(
                 autoFocusFirst: homeCarouselItems.isEmpty,
-                // Each row already carries its own label spacing; 16 on top of
-                // that reads as a gap between rows rather than a list.
-                spacing: 8,
+                // The one section rhythm, as on every page with rows.
+                spacing: sectionSpacing,
                 rows: [
                   if (tvChannels.isNotEmpty)
                     PosterRow(

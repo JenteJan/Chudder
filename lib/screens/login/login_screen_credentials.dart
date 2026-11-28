@@ -32,7 +32,12 @@ import 'package:chudder/util/auth_service.dart';
 import 'package:chudder/util/deep_link_helper.dart';
 import 'package:chudder/util/fladder_config.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// Adding an account, in two steps: first the server's address, then - once
 /// that server has answered - signing in to it. Quick Connect is the first
 /// way offered when the server has it on; a password is the way around it.
@@ -142,7 +147,6 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
   }
 
   Widget _serverStep(BuildContext context) {
-    final theme = Theme.of(context);
     final provider = ref.read(authProvider.notifier);
     final hasBaseUrl = ref.watch(authProvider.select((value) => value.hasBaseUrl));
     final connecting = ref.watch(authProvider.select((value) => value.connecting));
@@ -181,10 +185,16 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
             placeHolder: context.localized.loginServerAddressHint,
             showPlaceHolderUnfocused: true,
           ),
-        SizedBox(
-          height: 48,
-          child: FilledButton(
-            onPressed: connecting || (!hasBaseUrl && serverTextController.text.trim().isEmpty) ? null : connect,
+        // The look's main button. While it connects it stays pressable,
+        // doing nothing, so the remote keeps its place on it. With no
+        // address yet it waits as a quiet pane, not a dimmed slab of the
+        // accent, and becomes the main button once there is one.
+        Builder(builder: (context) {
+          final waiting = !hasBaseUrl && serverTextController.text.trim().isEmpty;
+          return LookButton(
+            role: waiting ? LookRole.secondary : LookRole.primary,
+            height: 48,
+            onTap: waiting ? null : (connecting ? () {} : connect),
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 150),
               child: connecting
@@ -193,12 +203,10 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
                       mainAxisSize: MainAxisSize.min,
                       spacing: 12,
                       children: [
-                        SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            strokeCap: StrokeCap.round,
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                        Builder(
+                          builder: (context) => SizedBox.square(
+                            dimension: 16,
+                            child: LookSpinner(color: IconTheme.of(context).color),
                           ),
                         ),
                         Text(context.localized.loginConnecting),
@@ -214,8 +222,8 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
                       ],
                     ),
             ),
-          ),
-        ),
+          );
+        }),
         AnimatedFadeSize(
           child: error != null && !connecting ? _ErrorNotice(message: error) : const SizedBox(width: double.infinity),
         ),
@@ -228,10 +236,11 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
             },
           ),
           Center(
-            child: TextButton.icon(
-              onPressed: () => showConnectLinkDialog(context, (link) => loginUsingAuthLink(link)),
-              icon: const Icon(IconsaxPlusLinear.link_1, size: 18),
-              label: Text(context.localized.connectWithAuthLink),
+            child: LookButton(
+              role: LookRole.plain,
+              onTap: () => showConnectLinkDialog(context, (link) => loginUsingAuthLink(link)),
+              icon: const Icon(IconsaxPlusLinear.link_1),
+              child: Text(context.localized.connectWithAuthLink),
             ),
           ),
         ],
@@ -280,10 +289,14 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
                     children: [
                       QuickConnectPanel(onApproved: loginUsingSecret),
                       _OrDivider(),
-                      OutlinedButton.icon(
-                        onPressed: () => setState(() => usePassword = true),
-                        icon: const Icon(IconsaxPlusLinear.password_check, size: 18),
-                        label: Text(context.localized.loginUsePassword),
+                      // Where the remote starts: the code above is only to
+                      // read, and this is the first thing there is to press.
+                      LookButton(
+                        role: LookRole.secondary,
+                        autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+                        onTap: () => setState(() => usePassword = true),
+                        icon: const Icon(IconsaxPlusLinear.password_check),
+                        child: Text(context.localized.loginUsePassword),
                       ),
                     ],
                   ),
@@ -377,55 +390,57 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
           spacing: 8,
           children: [
             Expanded(
-              child: SizedBox(
+              // Pressable while it signs in, doing nothing, so the remote
+              // keeps its place on it.
+              // With nothing typed yet it waits as a quiet pane, as Connect
+              // does: a dimmed slab of the accent read as half enabled.
+              child: LookButton(
+                role: enterCredentialsTryLogin == null ? LookRole.secondary : LookRole.primary,
                 height: 48,
-                child: FilledButton(
-                  onPressed: loggingIn ? null : enterCredentialsTryLogin,
-                  child: loggingIn
-                      ? SizedBox.square(
+                onTap: enterCredentialsTryLogin == null ? null : (loggingIn ? () {} : enterCredentialsTryLogin),
+                child: loggingIn
+                    ? Builder(
+                        builder: (context) => SizedBox.square(
                           dimension: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                            strokeCap: StrokeCap.round,
-                          ),
-                        )
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 8,
-                          children: [
-                            Text(context.localized.login),
-                            const Icon(IconsaxPlusLinear.login_1, size: 18),
-                          ],
+                          child: LookSpinner(color: IconTheme.of(context).color),
                         ),
-                ),
+                      )
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 8,
+                        children: [
+                          Text(context.localized.login),
+                          const Icon(IconsaxPlusLinear.login_1, size: 18),
+                        ],
+                      ),
               ),
             ),
             if (FladderConfig.seerrBaseUrl?.isNotEmpty != true)
-              Tooltip(
-                message: context.localized.advanced,
-                child: IconButton.filledTonal(
-                  onPressed: () async {
-                    final tempSeerrUrl = ref.read(authProvider.select((value) => value.tempSeerrUrl));
-                    final result = await showAdvancedLoginOptionsDialog(
-                      context,
-                      initialSeerrUrl: tempSeerrUrl,
-                    );
-                    if (result != null) {
-                      ref.read(authProvider.notifier).setTempSeerrUrl(result);
-                    }
-                  },
-                  icon: const Icon(IconsaxPlusLinear.setting_3),
-                ),
+              LookIconButton(
+                role: LookRole.secondary,
+                size: 48,
+                tooltip: context.localized.advanced,
+                onTap: () async {
+                  final tempSeerrUrl = ref.read(authProvider.select((value) => value.tempSeerrUrl));
+                  final result = await showAdvancedLoginOptionsDialog(
+                    context,
+                    initialSeerrUrl: tempSeerrUrl,
+                  );
+                  if (result != null) {
+                    ref.read(authProvider.notifier).setTempSeerrUrl(result);
+                  }
+                },
+                icon: const Icon(IconsaxPlusLinear.setting_3),
               ),
           ],
         ),
         if (server.hasQuickConnect) ...[
           _OrDivider(),
-          OutlinedButton.icon(
-            onPressed: () => setState(() => usePassword = false),
-            icon: const Icon(IconsaxPlusLinear.scan_barcode, size: 18),
-            label: Text(context.localized.loginUseCode),
+          LookButton(
+            role: LookRole.secondary,
+            onTap: () => setState(() => usePassword = false),
+            icon: const Icon(IconsaxPlusLinear.scan_barcode),
+            child: Text(context.localized.loginUseCode),
           ),
         ],
       ],
@@ -535,9 +550,9 @@ class _StepHeader extends StatelessWidget {
             SizedBox(
               width: 40,
               child: onBack != null
-                  ? IconButton(
+                  ? LookIconButton(
                       tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                      onPressed: onBack,
+                      onTap: onBack,
                       icon: const Icon(IconsaxPlusLinear.arrow_left_2),
                     )
                   : null,
@@ -552,13 +567,17 @@ class _StepHeader extends StatelessWidget {
             const SizedBox(width: 40),
           ],
         ),
+        // Narrower than the column, so it breaks in two even lines rather
+        // than leaving its last word alone.
         if (description != null)
-          Opacity(
-            opacity: 0.8,
-            child: Text(
-              description!,
-              style: theme.textTheme.bodyMedium,
-              textAlign: TextAlign.center,
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Text(
+                description!,
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.8)),
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
       ],
@@ -577,21 +596,34 @@ class _ServerCard extends StatelessWidget {
     final theme = Theme.of(context);
     final credentials = server.tempCredentials;
     final name = credentials.serverName.isNotEmpty ? credentials.serverName : credentials.url;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: theme.colorScheme.surfaceContainerHigh,
+    // The look's card: glass's see-through pane with its hairline (an opaque
+    // slab there), the raised surface in the others; the server's picture
+    // white on a faint pane in glass, which has no accent.
+    final look = ButtonLookData.of(context).look;
+    final glass = look == ButtonLook.glass;
+    final hairline = LookPanel.hairlineFor(look, theme.colorScheme);
+    return Container(
+      decoration: BoxDecoration(
+        color: glass ? LookPanel.fillFor(look, theme.colorScheme) : theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(16),
+        border: glass ? Border.fromBorderSide(hairline) : null,
+      ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 8, 10),
         child: Row(
           spacing: 12,
           children: [
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer,
+                color: glass ? theme.colorScheme.onSurface.withValues(alpha: 0.10) : theme.colorScheme.primaryContainer,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(IconsaxPlusBold.driver, color: theme.colorScheme.onPrimaryContainer),
+              child: Icon(
+                IconsaxPlusBold.driver,
+                // The page's own ink: white on white in a light theme.
+                color: glass ? theme.colorScheme.onSurface : theme.colorScheme.onPrimaryContainer,
+              ),
             ),
             Expanded(
               child: Column(
@@ -604,23 +636,36 @@ class _ServerCard extends StatelessWidget {
                     style: theme.textTheme.titleMedium,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  // A status, in the colour of one: a green mark and plain
+                  // words, not the accent everything else wears.
+                  // The status whole, the address giving way: "Connec..."
+                  // said nothing.
                   Row(
                     spacing: 6,
                     children: [
-                      Icon(IconsaxPlusBold.tick_circle, size: 14, color: theme.colorScheme.primary),
-                      Text(
-                        context.localized.loginConnected,
-                        style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.primary),
+                      Icon(IconsaxPlusBold.tick_circle, size: 14, color: _connectedColor(theme)),
+                      Flexible(
+                        child: Text(
+                          context.localized.loginConnected,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.onSurface.withValues(alpha: 0.85),
+                          ),
+                        ),
                       ),
+                      // The address without its scheme, which took the room
+                      // and cut the host short.
                       if (credentials.serverName.isNotEmpty)
                         Flexible(
-                          child: Opacity(
-                            opacity: 0.7,
-                            child: Text(
-                              "· ${credentials.url}",
-                              style: theme.textTheme.bodySmall,
-                              overflow: TextOverflow.ellipsis,
+                          child: Text(
+                            "· ${_shortAddress(credentials.url)}",
+                            maxLines: 1,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                             ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                     ],
@@ -628,23 +673,36 @@ class _ServerCard extends StatelessWidget {
                 ],
               ),
             ),
+            // Its words on every width (an unlabelled pencil on a phone), at
+            // its own width at the card's end: given half the card, it
+            // floated in the middle and cut the address short.
             if (onChange != null)
-              MediaQuery.sizeOf(context).width < 600
-                  ? IconButton(
-                      tooltip: context.localized.loginChangeServer,
-                      onPressed: onChange,
-                      icon: const Icon(IconsaxPlusLinear.edit_2, size: 20),
-                    )
-                  : TextButton(
-                      onPressed: onChange,
-                      child: Text(context.localized.loginChangeServer),
-                    ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: LookButton(
+                  role: LookRole.plain,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  onTap: onChange,
+                  child: Text(context.localized.loginChangeServer, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 }
+
+/// The address as a person reads it: host and port, no scheme.
+String _shortAddress(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.host.isEmpty) return url;
+  return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+}
+
+/// Green for a server that answered, light on a dark theme.
+Color _connectedColor(ThemeData theme) =>
+    theme.brightness == Brightness.dark ? const Color(0xFF7DD99A) : const Color(0xFF1E7D3C);
 
 class _ErrorNotice extends StatelessWidget {
   final String message;

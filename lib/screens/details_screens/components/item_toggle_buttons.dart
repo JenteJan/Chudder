@@ -11,14 +11,17 @@ import 'package:chudder/providers/item_membership_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/collections/add_to_collection.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/favourite_prompt.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// The actions a state button stands in for, so the list under the buttons
 /// does not offer them a second time.
 const _stateKinds = {
@@ -174,7 +177,7 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
               icon: _favourite ? IconsaxPlusBold.heart : IconsaxPlusLinear.heart,
               label: context.localized.favorite,
               selected: _favourite,
-              color: const Color(0xFFE0304A),
+              color: kFavouriteRed,
               busy: _busy == 'favourite',
               onTap: () => _run('favourite', () async {
                 if (widget.onFavorite != null) {
@@ -271,50 +274,50 @@ class _ToggleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final foreground = selected ? color : colors.onSurface.withValues(alpha: 0.75);
-    final background = selected ? color.withValues(alpha: 0.14) : colors.surfaceContainerHighest.withValues(alpha: 0.45);
     return LayoutBuilder(
       builder: (context, constraints) {
         final showLabel = constraints.maxWidth >= 84;
-        final tile = FocusButton(
-          // Kept non-null while the request is in flight. A FocusButton with
+        // A tile in the look; on, its own colour over a faint wash of it, as
+        // each state has always had.
+        final tile = LookButton(
+          role: LookRole.tile,
+          // Kept non-null while the request is in flight. A button with
           // nothing to do drops its Focus widget altogether, so nulling this
           // mid-press unfocused the tile and handed the pad to the one beside
           // it - press favourite and the selection appeared on watched. [_run]
           // already ignores a second press while one is running.
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          darkOverlay: false,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: EdgeInsets.symmetric(vertical: showLabel ? 12 : 14),
-            decoration: BoxDecoration(
-              color: background,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                busy
-                    ? SizedBox.square(
-                        dimension: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.5, color: foreground),
-                      )
-                    : Icon(icon, size: 22, color: foreground),
-                if (showLabel)
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          color: foreground,
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-              ],
-            ),
+          fill: selected ? color.withValues(alpha: 0.14) : null,
+          content: selected ? color : null,
+          height: null,
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(vertical: showLabel ? 12 : 14),
+          child: Builder(
+            builder: (context) {
+              final foreground = IconTheme.of(context).color;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  busy
+                      ? SizedBox.square(
+                          dimension: 22,
+                          child: LookSpinner(color: foreground),
+                        )
+                      : Icon(icon, size: 22),
+                  if (showLabel)
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            color: foreground,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                ],
+              );
+            },
           ),
         );
         return showLabel ? tile : Tooltip(message: label, child: tile);

@@ -1,63 +1,51 @@
 import 'package:flutter/material.dart';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
-import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/external_urls.dart';
-import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
-import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
 
-/// Where else something can be opened, behind one small button: a menu of
-/// the sites, each in its own colour as a dot beside the name. Quiet enough
-/// to sit at the end of a line of scores without competing with anything.
-class LinksMenuButton extends ConsumerWidget {
+/// Where else something can be opened, behind one button: a menu of the
+/// sites (a sheet by finger or remote), each in its own colour as a dot
+/// beside the name.
+///
+/// The look's button, sized like the buttons beside it: the action row's
+/// square next to a person's favourite, and [compact] - a plain icon the
+/// height of the line - at the end of a line of scores, quiet enough not to
+/// compete with anything there. On a television too: a remote reaches it
+/// like any other button.
+class LinksMenuButton extends StatelessWidget {
   final List<ExternalLink> links;
+  final bool compact;
 
-  const LinksMenuButton({required this.links, super.key});
+  const LinksMenuButton({required this.links, this.compact = false, super.key});
+
+  /// The height of a line of scores, which the compact button matches.
+  static const double compactSize = 28;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (links.isEmpty || ref.watch(argumentsStateProvider).htpcMode) {
-      return const SizedBox.shrink();
-    }
-    final colors = Theme.of(context).colorScheme;
-    final actions = links
-        .map(
-          (link) => ItemActionButton(
+  Widget build(BuildContext context) {
+    if (links.isEmpty) return const SizedBox.shrink();
+    return LookMenuButton(
+      tooltip: context.localized.links,
+      icon: const Icon(IconsaxPlusLinear.export_3),
+      role: compact ? LookRole.plain : LookRole.secondary,
+      size: compact ? compactSize : lookActionHeight,
+      iconSize: compact ? 16 : lookActionIconSize,
+      content: compact ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6) : null,
+      items: (context) => [
+        for (final link in links)
+          ItemActionButton(
             icon: _SiteDot(site: link.site),
             label: Text(link.site == ExternalSite.other ? link.name : context.localized.openIn(link.site.label)),
             action: () => launchUrl(context, link.url),
           ),
-        )
-        .toList();
-
-    final icon = Icon(IconsaxPlusLinear.export_3, size: 18, color: colors.onSurface.withValues(alpha: 0.6));
-    if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer) {
-      return PopupMenuButton(
-        tooltip: context.localized.links,
-        icon: icon,
-        iconSize: 18,
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-        itemBuilder: (context) => actions.popupMenuItems(useIcons: true),
-      );
-    }
-    return IconButton(
-      tooltip: context.localized.links,
-      icon: icon,
-      visualDensity: VisualDensity.compact,
-      onPressed: () => showBottomSheetPill(
-        context: context,
-        content: (context, scrollController) => ListView(
-          shrinkWrap: true,
-          controller: scrollController,
-          children: actions.listTileItems(context, useIcons: true),
-        ),
-      ),
+      ],
     );
   }
 }

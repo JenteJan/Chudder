@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// A dialog on a large screen and a full page on a phone, with the pad kept
@@ -16,7 +17,7 @@ Future<void> showDialogAdaptive({
       builder: (context) => TvDialogFrame(
         child: Padding(
           padding: MediaQuery.paddingOf(context),
-          child: Dialog(
+          child: LookDialog(
             child: Builder(builder: builder),
           ),
         ),

@@ -6,9 +6,11 @@ import 'package:auto_route/auto_route.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/screens/shared/animated_fade_size.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/keyboard/alpha_numeric_keyboard.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 ValueNotifier<bool> isKeyboardOpen = ValueNotifier<bool>(false);
 
@@ -339,11 +341,12 @@ class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
               ),
             ),
             Center(
-              child: TextButton.icon(
+              child: LookButton(
+                role: LookRole.plain,
                 focusNode: keyboardOpenFocusNode,
-                onPressed: () => internalTextField.requestFocus(),
-                icon: const Icon(IconsaxPlusLinear.keyboard, size: 18),
-                label: Text(context.localized.openImeKeyboard),
+                onTap: () => internalTextField.requestFocus(),
+                icon: const Icon(IconsaxPlusLinear.keyboard),
+                child: Text(context.localized.openImeKeyboard),
               ),
             ),
           ],

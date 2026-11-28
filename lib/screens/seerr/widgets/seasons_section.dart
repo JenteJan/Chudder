@@ -8,10 +8,13 @@ import 'package:chudder/providers/seerr/seerr_request_provider.dart';
 import 'package:chudder/screens/seerr/widgets/season_download_progress_widget.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
 
 class SeerrSeasonsSection extends ConsumerWidget {
   final SeerrDashboardPosterModel model;
@@ -88,20 +91,7 @@ class SeerrSeasonsSection extends ConsumerWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (status != null && status != SeerrMediaStatus.unknown)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: status.color.withAlpha(200),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  status.label(context),
-                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                ),
-                              ),
+                              SeerrStatusBadge(color: status.color, label: status.label(context)),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
@@ -151,8 +141,9 @@ class SeerrSeasonsSection extends ConsumerWidget {
             });
           },
         ),
-        FilledButton(
-          onPressed: () => notifier.selectAllSeasons(),
+        LookButton(
+          role: LookRole.primary,
+          onTap: () => notifier.selectAllSeasons(),
           child: Text(context.localized.requestAll),
         )
       ],

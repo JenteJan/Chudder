@@ -54,6 +54,9 @@ enum LibraryViewTypes {
   final IconData icon;
 }
 
+/// The widest the list view's rows get.
+const double _listMaxWidth = 960;
+
 class LibraryViews extends ConsumerStatefulWidget {
   final List<ItemBaseModel> items;
   final GroupBy groupByType;
@@ -165,6 +168,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
           ItemActionButton(
             label: Text(context.localized.removeFromCollection),
             icon: const Icon(IconsaxPlusLinear.archive_slash),
+            danger: true,
             action: () async {
               await libraryProvider.removeFromCollection(items: [item]);
               if (context.mounted) {
@@ -177,6 +181,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
           ItemActionButton(
             label: Text(context.localized.removeFromPlaylist),
             icon: const Icon(IconsaxPlusLinear.archive_minus),
+            danger: true,
             action: () async {
               await libraryProvider.removeFromPlaylist(items: [item]);
               if (context.mounted) {
@@ -190,11 +195,15 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
 
     switch (viewType) {
       case LibraryViewTypes.grid:
-        Widget createGrid(List<ItemBaseModel> items) {
-          final width = MediaQuery.of(context).size.width;
-          final cellWidth = (width / posterSize).floorToDouble();
-          final crossAxisCount = ((width / cellWidth).floor()).clamp(2, 10);
+        Widget createGrid(List<ItemBaseModel> items) => SliverLayoutBuilder(builder: (context, constraints) {
+          // The grid's own width, not the window's: the side bar and the
+          // letter strip's gutter come off it, and a cell sized for the whole
+          // window left too little room under the picture for its title.
+          final width = constraints.crossAxisExtent;
+          final cellWidth = (MediaQuery.sizeOf(context).width / posterSize).floorToDouble();
+          final crossAxisCount = ((MediaQuery.sizeOf(context).width / cellWidth).floor()).clamp(2, 10);
           final itemWidth = (width - 8 * (crossAxisCount - 1)) / crossAxisCount;
+          final slotArtRatio = items.getMostCommonType.posterArtRatio;
           return GridFocusTraveler(
             itemCount: items.length,
             crossAxisCount: crossAxisCount,
@@ -205,7 +214,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
               // The picture whole at this column width, and two lines under it.
               childAspectRatio: posterCardRatioForWidth(
                 context,
-                artRatio: items.getMostCommonType.posterArtRatio,
+                artRatio: slotArtRatio,
                 width: itemWidth,
                 maxLines: 2,
               ),
@@ -221,6 +230,9 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
                   key: Key(item.id),
                   poster: item,
                   maxLines: 2,
+                  // A square cover among posters sits on a plate of the
+                  // poster's shape, so the rows stay even.
+                  slotArtRatio: slotArtRatio,
                   subTitle: item.subTitle(sortingOptions),
                   excludeActions: excludeActions,
                   otherActions: otherActions(item),
@@ -238,7 +250,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
               );
             },
           );
-        }
+        });
 
         if (groupByType != GroupBy.none) {
           final groupedItems = groupItemsBy(context, items, groupByType);
@@ -262,13 +274,19 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
         }
       case LibraryViewTypes.list:
         Widget listBuilder(List<ItemBaseModel> items) {
-          return SliverList.builder(
+          // A row is a picture, a title and a few marks: across a whole wide
+          // window its favourite sat a thousand pixels from its name.
+          return SliverConstrainedCrossAxis(
+            maxExtent: _listMaxWidth,
+            sliver: SliverList.builder(
             itemCount: items.length,
             itemBuilder: (context, index) {
               final poster = items[index];
               final isSelected = selectedIds.contains(poster.id);
               return FocusProvider(
-                autoFocus: index == 0,
+                // The remote starts on the first row; a pointer has no use
+                // for a focus mark on a row it never chose.
+                autoFocus: index == 0 && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
                 child: _cell(
                   poster,
                   isSelected,
@@ -286,6 +304,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
                 ),
               );
             },
+          ),
           );
         }
         if (groupByType != GroupBy.none) {

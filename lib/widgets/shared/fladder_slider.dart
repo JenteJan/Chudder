@@ -132,7 +132,13 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
             },
             onHorizontalDragUpdate: (details) =>
                 widget.onChanged?.call(calculateChange(details.localPosition.dx, width)),
-            child: Container(
+            // The thumb grows under the mouse as it does while dragged; the
+            // flag was there, but nothing ever set it.
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => hovering = true),
+              onExit: (_) => setState(() => hovering = false),
+              child: Container(
               color: Colors.transparent,
               child: AnimatedBuilder(
                 animation: _animation,
@@ -197,6 +203,7 @@ class FladderSliderState extends State<FladderSlider> with SingleTickerProviderS
                   );
                 },
               ),
+            ),
             ),
           );
 

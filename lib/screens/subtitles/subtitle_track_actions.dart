@@ -3,6 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/widgets/shared/enum_selection.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/l10n/generated/app_localizations.dart';
@@ -22,6 +31,7 @@ import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/util/subtitle_names.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// Whether this account might be able to remove a subtitle file: an admin
 /// through Jellyfin, anyone with Bazarr for the files Bazarr knows.
 bool mightRemoveSubtitles(WidgetRef ref) {
@@ -157,8 +167,7 @@ class _RemoveDialogState extends ConsumerState<_RemoveDialog> {
           ],
         ];
 
-        final error = theme.colorScheme.error;
-        return AlertDialog(
+        return LookAlertDialog(
           icon: const Icon(IconsaxPlusLinear.trash),
           title: Text(context.localized.subtitleRemoveTitle),
           content: ConstrainedBox(
@@ -166,20 +175,20 @@ class _RemoveDialogState extends ConsumerState<_RemoveDialog> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: body),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.localized.cancel),
+            LookDialogAction.cancel(
+              label: context.localized.cancel,
+              autofocus: true,
+              onTap: () => Navigator.of(context).pop(),
             ),
             if (plan != null && plan.possible) ...[
               if (plan.canBlock)
-                OutlinedButton(
-                  onPressed: () => _remove(plan, block: false),
-                  child: Text(context.localized.subtitleRemoveOnly),
+                LookDialogAction.secondary(
+                  label: context.localized.subtitleRemoveOnly,
+                  onTap: () => _remove(plan, block: false),
                 ),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: error, foregroundColor: theme.colorScheme.onError),
-                onPressed: () => _remove(plan, block: plan.canBlock),
-                child: Text(plan.canBlock ? context.localized.subtitleRemoveAndBlock : context.localized.subtitleRemove),
+              LookDialogAction.danger(
+                label: plan.canBlock ? context.localized.subtitleRemoveAndBlock : context.localized.subtitleRemove,
+                onTap: () => _remove(plan, block: plan.canBlock),
               ),
             ],
           ],
@@ -187,6 +196,78 @@ class _RemoveDialogState extends ConsumerState<_RemoveDialog> {
       },
     );
   }
+}
+
+/// What can be done with one subtitle track, wherever it is listed: the
+/// player's subtitle picker and the subtitle manager offer the same list.
+enum SubtitleTrackAction {
+  /// Open the timing bar on it (the player only).
+  timing,
+
+  /// Move it by an amount (away from the player, which has the bar).
+  shift,
+  sync,
+  frameRate,
+  removeHearingImpaired,
+  translate,
+  commonErrors,
+  uppercase,
+  replace,
+  remove,
+}
+
+/// The menu of a subtitle track: of [available], in one order everywhere -
+/// timing, the fixes, then swapping and removing the file - each calling
+/// [onSelected]. Shown with [showItemActions].
+List<ItemAction> subtitleTrackActions(
+  BuildContext context, {
+  required Set<SubtitleTrackAction> available,
+  required void Function(SubtitleTrackAction action) onSelected,
+}) {
+  final localized = context.localized;
+  final error = Theme.of(context).colorScheme.error;
+  ItemAction entry(SubtitleTrackAction action, IconData icon, String label, {String? hint, bool danger = false}) =>
+      ItemActionButton(
+        icon: Icon(icon, color: danger ? error : null),
+        label: hint == null
+            ? Text(label)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label),
+                  Opacity(opacity: 0.7, child: Text(hint, style: Theme.of(context).textTheme.bodySmall)),
+                ],
+              ),
+        foregroundColor: danger ? error : null,
+        action: () => onSelected(action),
+      );
+  final fixes = [
+    if (available.contains(SubtitleTrackAction.timing))
+      entry(SubtitleTrackAction.timing, IconsaxPlusLinear.timer_1, localized.subtitleTimingAdjust),
+    if (available.contains(SubtitleTrackAction.shift))
+      entry(SubtitleTrackAction.shift, IconsaxPlusLinear.timer_1, localized.subtitleFixShift),
+    if (available.contains(SubtitleTrackAction.sync))
+      entry(SubtitleTrackAction.sync, IconsaxPlusLinear.sound, localized.subtitleFixSync,
+          hint: localized.subtitleFixSyncHint),
+    if (available.contains(SubtitleTrackAction.frameRate))
+      entry(SubtitleTrackAction.frameRate, IconsaxPlusLinear.video_time, localized.subtitleFixFrameRate),
+    if (available.contains(SubtitleTrackAction.removeHearingImpaired))
+      entry(SubtitleTrackAction.removeHearingImpaired, IconsaxPlusLinear.headphone, localized.subtitleFixRemoveHi),
+    if (available.contains(SubtitleTrackAction.translate))
+      entry(SubtitleTrackAction.translate, Icons.translate_rounded, localized.subtitleFixTranslate),
+    if (available.contains(SubtitleTrackAction.commonErrors))
+      entry(SubtitleTrackAction.commonErrors, IconsaxPlusLinear.magicpen, localized.subtitleFixCommonErrors),
+    if (available.contains(SubtitleTrackAction.uppercase))
+      entry(SubtitleTrackAction.uppercase, Icons.text_fields_rounded, localized.subtitleFixUppercase),
+  ];
+  final file = [
+    if (available.contains(SubtitleTrackAction.replace))
+      entry(SubtitleTrackAction.replace, IconsaxPlusLinear.arrow_swap_horizontal, localized.subtitleReplace),
+    if (available.contains(SubtitleTrackAction.remove))
+      entry(SubtitleTrackAction.remove, IconsaxPlusLinear.trash, localized.subtitleRemove, danger: true),
+  ];
+  return [...fixes, if (fixes.isNotEmpty && file.isNotEmpty) ItemActionDivider(), ...file];
 }
 
 /// The item's subtitles away from the player: what is there, a way to take
@@ -393,190 +474,86 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
     ];
   }
 
-  /// Everything that can be done with [stream], as one list: the fixes, then
-  /// swapping and removing the file.
-  List<({IconData icon, String label, String? hint, bool danger, Future<void> Function() run})> _actionsFor(
-    BuildContext context,
-    dto.MediaStream stream, {
-    required bool canFind,
-    required bool canRemove,
-  }) {
+  /// Everything that can be done with [stream] here.
+  Set<SubtitleTrackAction> _available(dto.MediaStream stream, {required bool canFind, required bool canRemove}) {
     final external = stream.isExternal == true;
     final bazarr = external && (ref.read(userProvider)?.bazarrCredentials?.isConfigured ?? false);
-    final localized = context.localized;
     final fixes = _fixing == null && _canFix(stream);
-    return [
-      if (fixes && bazarr) ...[
-        (icon: IconsaxPlusLinear.sound, label: localized.subtitleFixSync, hint: localized.subtitleFixSyncHint,
-            danger: false, run: () => _fix(stream, const SyncToAudioFix())),
-        (icon: Icons.translate_rounded, label: localized.subtitleFixTranslate, hint: null, danger: false,
-            run: () => _fix(stream, const TranslateFix(''))),
-        (icon: IconsaxPlusLinear.magicpen, label: localized.subtitleFixCommonErrors, hint: null, danger: false,
-            run: () => _fix(stream, const CommonErrorsFix())),
-        (icon: Icons.text_fields_rounded, label: localized.subtitleFixUppercase, hint: null, danger: false,
-            run: () => _fix(stream, const UppercaseFix())),
-      ],
-      if (fixes) ...[
-        (icon: IconsaxPlusLinear.timer_1, label: localized.subtitleFixShift, hint: null, danger: false,
-            run: () => _fix(stream, const ShiftFix(Duration.zero))),
-        (icon: IconsaxPlusLinear.video_time, label: localized.subtitleFixFrameRate, hint: null, danger: false,
-            run: () => _fix(stream, const FrameRateFix(0, 0))),
-        (icon: IconsaxPlusLinear.headphone, label: localized.subtitleFixRemoveHi, hint: null, danger: false,
-            run: () => _fix(stream, const RemoveHearingImpairedFix())),
-      ],
-      if (canFind && external)
-        (icon: IconsaxPlusLinear.arrow_swap_horizontal, label: localized.subtitleReplace, hint: null, danger: false,
-            run: () => _find(replacing: stream)),
-      if (canRemove && external)
-        (icon: IconsaxPlusLinear.trash, label: localized.subtitleRemove, hint: null, danger: true,
-            run: () => _remove(stream)),
-    ];
-  }
-
-  /// A file's actions as a list to walk, which is what select on its row
-  /// opens: on a remote the small buttons at the end of a row are a long way
-  /// round, and a track inside the video had no stop at all.
-  Future<void> _openActions(BuildContext context, dto.MediaStream stream,
-      {required bool canFind, required bool canRemove}) async {
-    final actions = _actionsFor(context, stream, canFind: canFind, canRemove: canRemove);
-    if (actions.isEmpty) return;
-    final picked = await showTvDialog<int>(
-      context: context,
-      builder: (context) {
-        final scheme = Theme.of(context).colorScheme;
-        return SimpleDialog(
-          title: Text(stream.displayTitle ?? stream.language?.capitalize() ?? context.localized.subtitle),
-          children: [
-            for (final (index, action) in actions.indexed)
-              ListTile(
-                autofocus: index == 0,
-                leading: Icon(action.icon, color: action.danger ? scheme.error : null),
-                title: Text(action.label, style: action.danger ? TextStyle(color: scheme.error) : null),
-                subtitle: action.hint == null ? null : Text(action.hint!),
-                onTap: () => Navigator.of(context).pop(index),
-              ),
-          ],
-        );
+    return {
+      if (fixes && bazarr) ...{
+        SubtitleTrackAction.sync,
+        SubtitleTrackAction.translate,
+        SubtitleTrackAction.commonErrors,
+        SubtitleTrackAction.uppercase,
       },
-    );
-    if (picked == null || !mounted) return;
-    await actions[picked].run();
+      if (fixes) ...{
+        SubtitleTrackAction.shift,
+        SubtitleTrackAction.frameRate,
+        SubtitleTrackAction.removeHearingImpaired,
+      },
+      if (canFind && external) SubtitleTrackAction.replace,
+      if (canRemove && external) SubtitleTrackAction.remove,
+    };
   }
 
-  Widget _row(BuildContext context, dto.MediaStream stream, {required bool canFind, required bool canRemove}) {
-    final theme = Theme.of(context);
-    final hasActions = _actionsFor(context, stream, canFind: canFind, canRemove: canRemove).isNotEmpty;
-    return ListTile(
-                            onTap: hasActions
-                                ? () => _openActions(context, stream, canFind: canFind, canRemove: canRemove)
-                                : null,
+  void _run(dto.MediaStream stream, SubtitleTrackAction action) {
+    switch (action) {
+      case SubtitleTrackAction.timing || SubtitleTrackAction.shift:
+        _fix(stream, const ShiftFix(Duration.zero));
+      case SubtitleTrackAction.sync:
+        _fix(stream, const SyncToAudioFix());
+      case SubtitleTrackAction.frameRate:
+        _fix(stream, const FrameRateFix(0, 0));
+      case SubtitleTrackAction.removeHearingImpaired:
+        _fix(stream, const RemoveHearingImpairedFix());
+      case SubtitleTrackAction.translate:
+        _fix(stream, const TranslateFix(''));
+      case SubtitleTrackAction.commonErrors:
+        _fix(stream, const CommonErrorsFix());
+      case SubtitleTrackAction.uppercase:
+        _fix(stream, const UppercaseFix());
+      case SubtitleTrackAction.replace:
+        _find(replacing: stream);
+      case SubtitleTrackAction.remove:
+        _remove(stream);
+    }
+  }
 
-                            leading: Icon(stream.isExternal == true
-                                ? IconsaxPlusLinear.document_text
-                                : IconsaxPlusLinear.video_square),
-                            title: Text(stream.displayTitle ?? stream.language?.capitalize() ?? '?'),
-                            subtitle: Text(
-                              stream.isExternal == true
-                                  ? shortSubtitleName(_name(stream), max: 60)
-                                  : (stream.codec ?? '').toUpperCase(),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: (stream.isExternal == true && (canRemove || canFind)) || _canFix(stream)
-                                ? Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (_canFix(stream))
-                                        PopupMenuButton<SubtitleFix?>(
-                                          tooltip: context.localized.subtitleFixMenu,
-                                          icon: const Icon(IconsaxPlusLinear.magicpen),
-                                          enabled: _fixing == null,
-                                          onSelected: (fix) => _fix(stream, fix),
-                                          itemBuilder: (context) => [
-                                            if (stream.isExternal == true &&
-                                                (ref.read(userProvider)?.bazarrCredentials?.isConfigured ?? false))
-                                              PopupMenuItem(
-                                                value: const SyncToAudioFix(),
-                                                child: ListTile(
-                                                  leading: const Icon(IconsaxPlusLinear.sound),
-                                                  title: Text(context.localized.subtitleFixSync),
-                                                  subtitle: Text(context.localized.subtitleFixSyncHint),
-                                                ),
-                                              ),
-                                            if (stream.isExternal == true &&
-                                                (ref.read(userProvider)?.bazarrCredentials?.isConfigured ?? false)) ...[
-                                              PopupMenuItem(
-                                                value: const TranslateFix(''),
-                                                child: ListTile(
-                                                  leading: const Icon(Icons.translate_rounded),
-                                                  title: Text(context.localized.subtitleFixTranslate),
-                                                ),
-                                              ),
-                                              PopupMenuItem(
-                                                value: const CommonErrorsFix(),
-                                                child: ListTile(
-                                                  leading: const Icon(IconsaxPlusLinear.magicpen),
-                                                  title: Text(context.localized.subtitleFixCommonErrors),
-                                                ),
-                                              ),
-                                              PopupMenuItem(
-                                                value: const UppercaseFix(),
-                                                child: ListTile(
-                                                  leading: const Icon(Icons.text_fields_rounded),
-                                                  title: Text(context.localized.subtitleFixUppercase),
-                                                ),
-                                              ),
-                                            ],
-                                            PopupMenuItem(
-                                              value: const ShiftFix(Duration.zero),
-                                              child: ListTile(
-                                                leading: const Icon(IconsaxPlusLinear.timer_1),
-                                                title: Text(context.localized.subtitleFixShift),
-                                              ),
-                                            ),
-                                            PopupMenuItem(
-                                              value: const FrameRateFix(0, 0),
-                                              child: ListTile(
-                                                leading: const Icon(IconsaxPlusLinear.video_time),
-                                                title: Text(context.localized.subtitleFixFrameRate),
-                                              ),
-                                            ),
-                                            PopupMenuItem(
-                                              value: const RemoveHearingImpairedFix(),
-                                              child: ListTile(
-                                                leading: const Icon(IconsaxPlusLinear.headphone),
-                                                title: Text(context.localized.subtitleFixRemoveHi),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      if (_fixing == stream.path && stream.path != null)
-                                        const Padding(
-                                          padding: EdgeInsets.all(12),
-                                          child: SizedBox.square(
-                                              dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                                        ),
-                                      if (canFind && stream.isExternal == true)
-                                        IconButton(
-                                          tooltip: context.localized.subtitleReplace,
-                                          onPressed: () => _find(replacing: stream),
-                                          icon: const Icon(IconsaxPlusLinear.arrow_swap_horizontal),
-                                        ),
-                                      if (canRemove && stream.isExternal == true)
-                                        IconButton(
-                                          tooltip: context.localized.subtitleRemove,
-                                          onPressed: () => _remove(stream),
-                                          icon: Icon(IconsaxPlusLinear.trash, color: theme.colorScheme.error),
-                                        ),
-                                    ],
-                                  )
-                                : null,
-                          );
+  /// A file: select on it lists what can be done with it - the same list the
+  /// player's subtitle menu has - by a menu under a mouse, a sheet on a
+  /// remote. One stop a row, so a remote has nothing to hunt for at its end.
+  Widget _row(BuildContext context, dto.MediaStream stream, {required bool canFind, required bool canRemove}) {
+    final available = _available(stream, canFind: canFind, canRemove: canRemove);
+    final external = stream.isExternal == true;
+    final title = stream.displayTitle ?? stream.language?.capitalize() ?? '?';
+    return Builder(
+      builder: (rowContext) => LookActionRow(
+        leading: Icon(external ? IconsaxPlusLinear.document_text : IconsaxPlusLinear.video_square),
+        title: title,
+        subtitle: external ? shortSubtitleName(_name(stream), max: 60) : (stream.codec ?? '').toUpperCase(),
+        trailing: _fixing == stream.path && stream.path != null
+            ? const SizedBox.square(dimension: 18, child: LookSpinner())
+            : null,
+        chevron: available.isNotEmpty,
+        onTap: available.isEmpty
+            ? null
+            : () => showItemActions(
+                  rowContext,
+                  subtitleTrackActions(rowContext, available: available, onSelected: (action) => _run(stream, action)),
+                  useIcons: true,
+                  // The file it acts on heads the sheet: a bare close over
+                  // the first entry said nothing of which.
+                  title: title,
+                ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final look = ButtonLookData.of(context);
+    final glass = look.look == ButtonLook.glass;
     final lookup = ref.watch(subtitleItemProvider(_key));
     final user = ref.watch(userProvider);
     final canFind = canFindSubtitles(user);
@@ -594,20 +571,25 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 12,
             children: [
+              // The finder's header beside it: the look's quiet pane in
+              // glass, which keeps to white.
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.secondaryContainer,
+                  color: glass ? look.secondaryFill : theme.colorScheme.secondaryContainer,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Icon(IconsaxPlusBold.document_text, color: theme.colorScheme.onSecondaryContainer),
+                child: Icon(
+                  IconsaxPlusBold.document_text,
+                  color: glass ? theme.colorScheme.onSurface : theme.colorScheme.onSecondaryContainer,
+                ),
               ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 2,
                   children: [
-                    Text(context.localized.subtitleManage, style: theme.textTheme.titleLarge),
+                    Text(context.localized.subtitleManage, style: LookPanel.titleStyle(context)),
                     Text(
                       widget.itemName,
                       maxLines: 2,
@@ -617,17 +599,14 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: context.localized.close,
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(IconsaxPlusLinear.close_circle),
-              ),
+              // The one close of the app's panels.
+              const LookCloseButton(),
             ],
           ),
         ),
         Flexible(
           child: lookup.isLoading && lookup.value == null
-              ? const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+              ? const Padding(padding: EdgeInsets.all(32), child: Center(child: LookSpinner()))
               : streams.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.all(24),
@@ -638,11 +617,10 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
                     )
                   : ListView(
                       shrinkWrap: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
                       children: [
                         for (final entry in _ordered(streams))
                           entry is String
-                              ? _ManagerSection(title: entry)
+                              ? LookSectionLabel(entry, padding: const EdgeInsets.fromLTRB(20, 14, 20, 4))
                               : _row(context, entry as dto.MediaStream, canFind: canFind, canRemove: canRemove),
                       ],
                     ),
@@ -650,10 +628,11 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
         if (canFind)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: FilledButton.icon(
-              onPressed: () => _find(),
-              icon: const Icon(IconsaxPlusLinear.search_normal_1),
-              label: Text(context.localized.subtitleFinderTitle),
+            child: LookButton(
+              role: LookRole.primary,
+              onTap: () => _find(),
+              icon: const Icon(IconsaxPlusLinear.search_normal_1, size: 18),
+              child: Text(context.localized.subtitleFinderTitle),
             ),
           ),
       ],
@@ -706,7 +685,7 @@ Future<ShiftFix?> askShift(BuildContext context) {
   return showTvDialog<ShiftFix>(
     context: context,
     builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
+      builder: (context, setState) => LookAlertDialog(
         icon: const Icon(IconsaxPlusLinear.timer_1),
         title: Text(context.localized.subtitleFixShift),
         content: ConstrainedBox(
@@ -735,30 +714,13 @@ Future<ShiftFix?> askShift(BuildContext context) {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.cancel)),
-          FilledButton(
-            onPressed: parse() == null ? null : () => Navigator.of(context).pop(parse()),
-            child: Text(context.localized.subtitleFixApply),
+          LookDialogAction.cancel(label: context.localized.cancel, onTap: () => Navigator.of(context).pop()),
+          LookDialogAction(
+            label: context.localized.subtitleFixApply,
+            onTap: parse() == null ? null : () => Navigator.of(context).pop(parse()),
           ),
         ],
       ),
     ),
   );
-}
-
-class _ManagerSection extends StatelessWidget {
-  const _ManagerSection({required this.title});
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-      child: Text(
-        title.toUpperCase(),
-        style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, letterSpacing: 0.8),
-      ),
-    );
-  }
 }

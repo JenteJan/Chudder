@@ -9,9 +9,9 @@ import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
-import 'package:chudder/screens/shared/chudder_icon.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
-import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -390,16 +390,21 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
     final syncedDetails = ref.watch(syncedItemProvider(episode));
     final inputDevice = AdaptiveLayout.inputDeviceOf(context);
     final canPlay = onPlay != null && episodeAvailable;
-    return FocusScale(
-      highlight: _highlight,
-      child: AspectRatio(
-        aspectRatio: 1.76,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Flexible(
+    // Only the still lifts on a pad, from its foot, so the label under it
+    // stays on the row's line instead of shifting with the card.
+    return AspectRatio(
+      aspectRatio: 1.76,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: FocusScale(
+              highlight: _highlight,
+              alignment: Alignment.bottomCenter,
               child: FocusButton(
+                ringOnHover: true,
+                borderRadius: lookCardRadius(context),
                 onTap: onTap,
                 onLongPress: onLongPress,
                 onHover: (hovering) {
@@ -418,10 +423,12 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                   tag: heroTag ?? UniqueKey(),
                   child: Container(
                     decoration: BoxDecoration(
-                      borderRadius: FladderTheme.smallShape.borderRadius,
+                      borderRadius: lookCardRadius(context),
                       color: Theme.of(context).colorScheme.surfaceContainer,
                     ),
-                    foregroundDecoration: isCurrentEpisode ? FladderTheme.currentItemDecoration(context) : null,
+                    foregroundDecoration: isCurrentEpisode
+                        ? lookCurrentCardDecoration(context)
+                        : null,
                     child: FladderImage(
                       image: !episodeAvailable ? episode.parentImages?.primary : episode.images?.primary,
                       placeHolder: placeHolder,
@@ -473,7 +480,7 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                         },
                         if (episode.userData.isFavourite)
                           const StatusCard(
-                            color: Colors.red,
+                            color: kFavouriteRed,
                             child: Icon(
                               Icons.favorite_rounded,
                             ),
@@ -493,11 +500,10 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                       alignment: Alignment.bottomLeft,
                       child: Padding(
                         padding: const EdgeInsets.all(8),
-                        child: IconButton.filledTonal(
+                        child: CardHoverPlay(
                           tooltip: context.localized.play(episode.name),
-                          visualDensity: VisualDensity.compact,
+                          iconSize: 20,
                           onPressed: onPlay,
-                          icon: const ChudderPlayIcon(size: 20),
                         ),
                       ),
                     ),
@@ -516,22 +522,14 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                     ExcludeFocus(
                       child: Align(
                         alignment: Alignment.center,
-                        child: IconButton.filledTonal(
-                          onPressed: onPlay,
-                          icon: const ChudderPlayIcon(size: 32),
-                        ),
+                        child: CardHoverPlay(onPressed: onPlay),
                       ),
                     ),
                   if (inputDevice == InputDevice.pointer && actions.isNotEmpty)
                     ExcludeFocus(
                       child: Align(
                         alignment: Alignment.bottomRight,
-                        child: IconButton(
-                          tooltip: context.localized.options,
-                          icon: const Icon(
-                            Icons.more_vert,
-                            color: Colors.white,
-                          ),
+                        child: CardHoverOptions(
                           onPressed: () => showItemActionsSheet(context, ref, episode, actions: actions),
                         ),
                       ),
@@ -539,15 +537,15 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                 ],
               ),
             ),
-            if (showLabel) ...{
-              const SizedBox(height: 4),
-              MarqueeText(
-                episode.episodeLabel(context.localized),
-                active: _highlight,
-              ),
-            }
-          ],
-        ),
+          ),
+          if (showLabel) ...{
+            const SizedBox(height: 4),
+            MarqueeText(
+              episode.episodeLabel(context.localized),
+              active: _highlight,
+            ),
+          }
+        ],
       ),
     );
   }

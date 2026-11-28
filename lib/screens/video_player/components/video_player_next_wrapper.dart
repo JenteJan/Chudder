@@ -20,10 +20,12 @@ import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/fladder_image.dart';
@@ -31,10 +33,12 @@ import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
+import 'package:chudder/widgets/shared/fade_and_drop.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pip_next_up_strip.dart';
 import 'package:chudder/widgets/shared/progress_floating_button.dart';
-import 'package:chudder/widgets/syncplay/syncplay_badge.dart';
 import 'package:chudder/widgets/syncplay/syncplay_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,10 +68,10 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
 
   /// The next-up card's own focus scope.
   ///
-  /// The card is never removed from the tree - only faded - so the autofocus on
-  /// its play button fires once, at player start, while the card is invisible,
-  /// and never again when it actually appears. Focus has to be put there by
-  /// hand each time instead.
+  /// The card's autofocus is not to be relied on: it was once kept in the tree
+  /// faded out, where its play button's autofocus fired at player start while
+  /// the card was invisible. It now leaves the tree once faded, but focus is
+  /// still put there by hand each time it comes up (see [_landFocusOnCard]).
   final FocusScopeNode _nextUpScope = FocusScopeNode(debugLabel: 'nextUp');
   late RestartableTimerController timerController = RestartableTimerController(
     const Duration(seconds: 30),
@@ -279,8 +283,10 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     }
     // Only when there is something to take down. This runs on every position
     // tick, and an unconditional setState here rebuilt the video and the
-    // controls a few times a second for the whole of an episode.
-    timerController.cancel();
+    // controls a few times a second for the whole of an episode. The same for
+    // the countdown: cancelling one that is not running still told its button
+    // so, which rebuilt it with every tick.
+    if (timerController.timerIsActive) timerController.cancel();
     if (show || showOverwrite) {
       setState(() {
         show = false;
@@ -358,7 +364,10 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     // The card goes with the player; leaving this set would leave the next
     // player standing down for a card that is not there.
     final visible = nextUpVisible;
-    Future.microtask(() => visible.state = false);
+    // Unless the app (or a test's scope) is gone by then.
+    Future.microtask(() {
+      if (visible.mounted) visible.state = false;
+    });
     disposed = true;
     timerController.cancel();
     // Unlike the show/hide path this one has to be deferred: dispose runs
@@ -418,9 +427,12 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
                 child: AnimatedAlign(
                   duration: animSpeed,
                   alignment: portraitMode ? Alignment.bottomCenter : Alignment.centerRight,
-                  child: AnimatedOpacity(
+                  // Out of the tree once faded: hidden, it was there for the
+                  // whole episode, its poster decoded and its countdown
+                  // button rebuilt with every position tick.
+                  child: FadeAndDrop(
                     duration: animSpeed,
-                    opacity: show ? 1 : 0,
+                    visible: show,
                     child: NextUpCard(
                       title: queuedNext == null ? context.localized.recommendedNext : context.localized.nextUp,
                       item: nextUp,
@@ -459,43 +471,45 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
                               // in portrait the shrunken player spans the
                               // full width, so the row would run under it.
                               padding: EdgeInsets.only(bottom: 16, right: portraitMode ? 56 : 0),
-                              child: Row(
-                                spacing: 8,
-                                children: [
-                                  IconButton(
-                                    onPressed: minimizePlayer,
-                                    icon: const Icon(IconsaxPlusLinear.arrow_down_1, size: 24),
-                                  ),
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          currentItem.title,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: portraitMode
-                                              ? Theme.of(context).textTheme.headlineSmall
-                                              : Theme.of(context).textTheme.displaySmall,
-                                        ),
-                                        if (currentItem.label(context.localized) != null)
-                                          Text(
-                                            currentItem.label(context.localized)!,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.fade,
-                                            style: Theme.of(context).textTheme.bodyMedium,
-                                          ),
-                                      ],
+                              // The player's controls, coloured and drawn as
+                              // the bar's are: this sat outside the player's
+                              // theme and came out in Material's grey.
+                              child: PlayerControlsTheme(
+                                child: Row(
+                                  spacing: 8,
+                                  children: [
+                                    PlayerIconButton(
+                                      tooltip: context.localized.playerMinimize,
+                                      onPressed: minimizePlayer,
+                                      icon: const Icon(IconsaxPlusLinear.arrow_down, size: 24),
                                     ),
-                                  ),
-                                  // Given the icon buttons' height to centre
-                                  // against: the pill is shorter than they
-                                  // are, same as in the player's top bar.
-                                  const SizedBox(height: 48, child: Center(child: SyncPlayBadge())),
-                                  const SyncPlayButton(),
-                                  CastButton(onConnected: minimizePlayer),
-                                ],
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            currentItem.title,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: portraitMode
+                                                ? Theme.of(context).textTheme.headlineSmall
+                                                : Theme.of(context).textTheme.displaySmall,
+                                          ),
+                                          if (currentItem.label(context.localized) != null)
+                                            Text(
+                                              currentItem.label(context.localized)!,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.fade,
+                                              style: Theme.of(context).textTheme.bodyMedium,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SyncPlayButton(),
+                                    CastButton(onConnected: () => mounted ? minimizePlayer() : null),
+                                  ],
+                                ),
                               ),
                             )
                           : const SizedBox.shrink(),
@@ -608,10 +622,17 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
                           8,
                       right: MediaQuery.paddingOf(context).right + 12,
                     ),
-                    child: IconButton.filledTonal(
-                      onPressed: () => closePlayer(),
+                    // Filled, as the one way out of the whole screen.
+                    child: LookButton(
+                      role: LookRole.secondary,
+                      overMedia: true,
+                      onTap: () => closePlayer(),
                       tooltip: context.localized.closeVideo,
-                      icon: const Icon(IconsaxPlusBold.close_square),
+                      // The size of the player's other icon capsules.
+                      width: playerIconSide(context, 24),
+                      height: playerIconSide(context, 24),
+                      padding: EdgeInsets.zero,
+                      child: const Icon(LookCloseButton.glyph, size: 24),
                     ),
                   ),
                 ),
@@ -803,10 +824,7 @@ class _NextUpInformation extends StatelessWidget {
             shape: BoxShape.circle,
             color: Colors.black.withValues(alpha: 0.5),
           ),
-          child: const Icon(
-            IconsaxPlusBold.play,
-            color: Colors.white,
-          ),
+          child: const ChudderPlayIcon(color: Colors.white),
         ),
       ),
     );
@@ -943,91 +961,115 @@ class _NextUpControlsState extends ConsumerState<_NextUpControls> {
 
   @override
   Widget build(BuildContext context) {
-    final mediaPlayback = ref.watch(mediaPlaybackProvider);
+    // Only what the buttons show: the bar and the times watch the position
+    // themselves, below, so the buttons do not rebuild with every tick.
+    final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+    final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
     final previousVideo = ref.watch(playBackModel.select((value) => value?.previousVideo));
     // The bottom bar's rule for the same two buttons: on a handheld the volume
     // keys and a permanently full screen leave them nothing to do.
     final handheld = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && !AdaptiveLayout.of(context).isDesktop;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: 25,
-          child: VideoProgressBar(
-            wasPlayingChanged: (value) => wasPlaying = value,
-            wasPlaying: wasPlaying,
-            duration: mediaPlayback.duration,
-            position: mediaPlayback.position,
-            buffer: mediaPlayback.buffer,
-            buffering: mediaPlayback.buffering,
-            // Nothing to keep awake here: the card has its own countdown and
-            // the chrome behind it is already hidden.
-            timerReset: () {},
-            onPositionChanged: (position) => ref.read(videoPlayerProvider.notifier).userSeek(position),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    // The player's controls, coloured and drawn as the bar's are: this sat
+    // outside the player's theme and came out in Material's grey.
+    return PlayerControlsTheme(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Consumer(builder: (context, ref, _) {
+            ref.watch(mediaPlaybackProvider
+                .select((value) => (value.position, value.duration, value.buffer, value.buffering)));
+            final mediaPlayback = ref.read(mediaPlaybackProvider);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: 25,
+                  child: VideoProgressBar(
+                    wasPlayingChanged: (value) => wasPlaying = value,
+                    wasPlaying: wasPlaying,
+                    duration: mediaPlayback.duration,
+                    position: mediaPlayback.position,
+                    buffer: mediaPlayback.buffer,
+                    buffering: mediaPlayback.buffering,
+                    // Nothing to keep awake here: the card has its own countdown and
+                    // the chrome behind it is already hidden.
+                    timerReset: () {},
+                    onPositionChanged: (position) => ref.read(videoPlayerProvider.notifier).userSeek(position),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        mediaPlayback.position.readAbleDuration,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      Text(
+                        "-${(mediaPlayback.duration - mediaPlayback.position).readAbleDuration}",
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }),
+          // Glass's capsule round the transport needs air under the times, or
+          // its rim sits on them.
+          SizedBox(height: ButtonLookData.of(context).look == ButtonLook.glass ? 12 : 4),
+          // The bottom bar's own shape: the overflow menu holding the left
+          // flank, the transport centred on play/pause, volume and full screen
+          // trailing right.
+          Row(
             children: [
-              Text(
-                mediaPlayback.position.readAbleDuration,
-                style: Theme.of(context).textTheme.bodyMedium,
+              Expanded(
+                child: Row(
+                  children: [
+                    PlayerIconButton(
+                      tooltip: context.localized.options,
+                      onPressed: () => showVideoPlayerOptions(context, widget.minimizePlayer),
+                      icon: const PlayerGlyph.more(),
+                    ),
+                  ],
+                ),
               ),
-              Text(
-                "-${(mediaPlayback.duration - mediaPlayback.position).readAbleDuration}",
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 4),
-        // The bottom bar's own shape: the overflow menu holding the left
-        // flank, the transport centred on play/pause, volume and full screen
-        // trailing right.
-        Row(
-          children: [
-            Expanded(
-              child: Row(
+              PlayerControlGroup(
+                spacing: 6,
                 children: [
-                  IconButton(
-                    onPressed: () => showVideoPlayerOptions(context, widget.minimizePlayer),
-                    icon: const Icon(IconsaxPlusLinear.more),
+                  PlayerIconButton(
+                    onPressed:
+                        previousVideo != null && !buffering ? () => widget.playItem(previousVideo) : null,
+                    iconSize: 30,
+                    icon: const Icon(IconsaxPlusLinear.previous),
+                  ),
+                  PlayerPlayButton(
+                    playing: playing,
+                    onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
+                  ),
+                  PlayerIconButton(
+                    onPressed: buffering ? null : widget.playNext,
+                    tooltip: context.localized.playNextVideo,
+                    iconSize: 30,
+                    icon: const Icon(IconsaxPlusLinear.next),
                   ),
                 ],
               ),
-            ),
-            IconButton(
-              onPressed:
-                  previousVideo != null && !mediaPlayback.buffering ? () => widget.playItem(previousVideo) : null,
-              iconSize: 30,
-              icon: const Icon(IconsaxPlusLinear.backward),
-            ),
-            IconButton.filledTonal(
-              iconSize: 38,
-              onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-              icon: mediaPlayback.playing ? const Icon(IconsaxPlusBold.pause) : const ChudderPlayIcon(),
-            ),
-            IconButton(
-              onPressed: mediaPlayback.buffering ? null : widget.playNext,
-              tooltip: context.localized.playNextVideo,
-              iconSize: 30,
-              icon: const Icon(IconsaxPlusLinear.forward),
-            ),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (!handheld) const VideoVolumeSlider(collapsed: true),
-                  if (!handheld) const FullScreenButton(),
-                ].addInBetween(const SizedBox(width: 8)),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (!handheld) const VideoVolumeSlider(collapsed: true),
+                    if (!handheld) const FullScreenButton(),
+                  ].addInBetween(const SizedBox(width: 8)),
+                ),
               ),
-            ),
-          ].addInBetween(const SizedBox(width: 6)),
-        ),
-      ],
+            ].addInBetween(const SizedBox(width: 6)),
+          ),
+        ],
+      ),
     );
   }
 }

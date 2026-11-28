@@ -4,10 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/control_panel/control_users_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/shared/filled_button_await.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 Future<void> openPasswordResetDialog(BuildContext context) {
   return showAdaptiveDialog(
@@ -33,8 +34,7 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
     final controlUserProvider = ref.read(controlUsersProvider.notifier);
     final currentUser = ref.watch(userProvider);
     final hasConfiguredPassword = currentUser?.hasConfiguredPassword ?? false;
-    return Dialog(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+    return LookDialog(
       child: Padding(
         padding: const EdgeInsets.all(12.0),
         child: ConstrainedBox(
@@ -43,9 +43,9 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
             spacing: 16,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                context.localized.resetPassword,
-                style: Theme.of(context).textTheme.headlineSmall,
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(context.localized.resetPassword, style: LookPanel.titleStyle(context)),
               ),
               Flexible(
                 child: SingleChildScrollView(
@@ -95,12 +95,13 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
                 spacing: 12,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(context.localized.cancel),
+                  LookDialogAction.cancel(
+                    label: context.localized.cancel,
+                    onTap: () => Navigator.of(context).pop(),
                   ),
-                  FilledButtonAwait(
-                    onPressed: () async {
+                  LookDialogAction(
+                    label: context.localized.savePassword,
+                    onTap: () async {
                       if (newPasswordController.text != confirmPasswordController.text) {
                         FladderSnack.show(
                           context.localized.passwordMismatch,
@@ -127,7 +128,6 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
                         );
                       }
                     },
-                    child: Text(context.localized.savePassword),
                   ),
                 ],
               )

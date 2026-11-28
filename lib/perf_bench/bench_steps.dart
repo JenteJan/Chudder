@@ -19,6 +19,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
+import 'package:chudder/widgets/shared/card_preview.dart';
 
 /// What a step did once it was set off.
 class Performed {
@@ -205,6 +206,24 @@ class BenchStepRunner {
           return Performed(condition: _expectRoute(step));
         });
 
+      case 'card_preview':
+        // What a card does while it stays selected: the preview plays after
+        // the dwell, on the preview player.
+        final id = step['id'] as String;
+        final response = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: id);
+        final item = response.body;
+        if (item == null) return PreparedStep.failed('item $id not found (${response.statusCode})');
+        return PreparedStep(() async {
+          ref.read(cardPreviewProvider).select(_previewOwner, item);
+          return Performed();
+        });
+
+      case 'card_preview_stop':
+        return PreparedStep(() async {
+          ref.read(cardPreviewProvider).deselect(_previewOwner);
+          return Performed();
+        });
+
       case 'mem_mark':
         // A reading for memory work: the process's resident memory and the
         // image cache. Wall-clock time too, to line it up with what is read
@@ -222,6 +241,8 @@ class BenchStepRunner {
     }
     return PreparedStep.failed('unknown action $action');
   }
+
+  static final Object _previewOwner = Object();
 
   PageRouteInfo? _route(Map<String, dynamic> step) {
     final args = (step['args'] as Map?)?.cast<String, dynamic>() ?? const {};

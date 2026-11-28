@@ -14,8 +14,9 @@ import 'package:chudder/screens/details_screens/components/overview_header.dart'
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/media/components/media_play_button.dart';
 import 'package:chudder/screens/shared/media/expanding_text.dart';
-import 'package:chudder/screens/shared/media/external_urls.dart';
+import 'package:chudder/screens/shared/media/external_links_row.dart';
 import 'package:chudder/screens/shared/media/poster_list_item.dart';
+import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/list_padding.dart';
@@ -61,7 +62,7 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
       backDrops: details.cover,
       content: (context, padding) => details.book != null
           ? Padding(
-              padding: const EdgeInsets.only(bottom: 64),
+              padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -147,6 +148,9 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                                     ),
                                   );
                                 }),
+                                // Where else the book can be opened, the same
+                                // button as on every other details page.
+                                LinksMenuButton(links: details.nextUp?.externalLinks() ?? const []),
                               ],
                             )
                           ],
@@ -202,13 +206,6 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                         ).padding(padding);
                       },
                     ),
-                  if (details.nextUp?.overview.externalUrls?.isNotEmpty == true)
-                    Padding(
-                      padding: padding,
-                      child: ExternalUrlsRow(
-                        urls: details.nextUp?.overview.externalUrls,
-                      ),
-                    )
                 ].addPadding(const EdgeInsets.symmetric(vertical: 16)),
               ),
             )

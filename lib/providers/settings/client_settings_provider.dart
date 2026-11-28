@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/bootstrap/app_bootstrap.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
@@ -94,6 +95,7 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
   void setLowMemoryMode(LowMemoryMode mode) => state = state.copyWith(lowMemoryMode: mode);
 
   void setAmoledBlack(bool? value) => state = state.copyWith(amoledBlack: value ?? false);
+  void setButtonLook(ButtonLook value) => state = state.copyWith(buttonLook: value);
 
   void setDerivedColorsFromItem(bool? value) => state = state.copyWith(deriveColorsFromItem: value ?? false);
 

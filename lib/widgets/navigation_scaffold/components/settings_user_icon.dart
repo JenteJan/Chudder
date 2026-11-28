@@ -21,10 +21,15 @@ class SettingsUserIcon extends ConsumerWidget {
     final size = 24.0;
     final user = ref.watch(userProvider);
     final hasNewUpdate = ref.watch(hasNewUpdateProvider);
+    // A circle in every look, as the chrome buttons beside it are - and its
+    // focus mark the same shape. Classic's small corner made a square avatar
+    // next to round SyncPlay and Cast.
+    const corner = 999.0;
     return Tooltip(
       message: context.localized.settings,
       waitDuration: const Duration(seconds: 1),
       child: FlatButton(
+        borderRadiusGeometry: BorderRadius.circular(corner),
         onLongPress: () => context.router.push(const LockRoute()),
         onTap: () => showHomeTab(context.router.root, HomeTabs.settings),
         child: Stack(
@@ -32,7 +37,7 @@ class SettingsUserIcon extends ConsumerWidget {
           children: [
             UserIcon(
               user: user,
-              cornerRadius: 8,
+              cornerRadius: corner,
             ),
             if (hasNewUpdate)
               Transform.translate(

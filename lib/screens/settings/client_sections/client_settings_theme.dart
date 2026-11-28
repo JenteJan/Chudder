@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
+import 'package:chudder/screens/settings/widgets/button_look_picker.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/util/color_extensions.dart';
@@ -11,6 +12,7 @@ import 'package:chudder/util/custom_color_themes.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/option_dialogue.dart';
 import 'package:chudder/util/theme_mode_extension.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 List<Widget> buildClientSettingsTheme(BuildContext context, WidgetRef ref) {
   final clientSettings = ref.watch(clientSettingsProvider);
@@ -24,12 +26,11 @@ List<Widget> buildClientSettingsTheme(BuildContext context, WidgetRef ref) {
         items: ThemeMode.values,
         selected: [ref.read(clientSettingsProvider.select((value) => value.themeMode))],
         onChanged: (values) => ref.read(clientSettingsProvider.notifier).setThemeMode(values.first),
-        itemBuilder: (type, selected, tap) => CheckboxListTile(
+        itemBuilder: (type, selected, tap) => LookTile.checkbox(
           value: selected,
-          onChanged: (value) => tap(),
           title: Text(type.label(context)),
-          contentPadding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          onTap: () => tap(),
         ),
       ),
     ),
@@ -44,10 +45,8 @@ List<Widget> buildClientSettingsTheme(BuildContext context, WidgetRef ref) {
         onChanged: (values) => ref.read(clientSettingsProvider.notifier).setThemeColor(values.first),
         itemBuilder: (type, selected, tap) {
           final accent = type?.accentFor(singleColor: clientSettings.singleColorTheme);
-          return CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
+          return LookTile.checkbox(
             value: selected,
-            onChanged: (value) => tap(),
             title: Row(
               children: [
                 Container(
@@ -63,18 +62,18 @@ List<Widget> buildClientSettingsTheme(BuildContext context, WidgetRef ref) {
                             stops: const [0.0, 0.5, 0.5, 1.0],
                           )
                         : type == null
-                            ? const SweepGradient(
-                                center: FractionalOffset.center,
-                                colors: <Color>[
-                                  Color(0xFF4285F4), // blue
-                                  Color(0xFF34A853), // green
-                                  Color(0xFFFBBC05), // yellow
-                                  Color(0xFFEA4335), // red
-                                  Color(0xFF4285F4), // blue again to seamlessly transition to the start
-                                ],
-                                stops: <double>[0.0, 0.25, 0.5, 0.75, 1.0],
-                              )
-                            : null,
+                        ? const SweepGradient(
+                            center: FractionalOffset.center,
+                            colors: <Color>[
+                              Color(0xFF4285F4), // blue
+                              Color(0xFF34A853), // green
+                              Color(0xFFFBBC05), // yellow
+                              Color(0xFFEA4335), // red
+                              Color(0xFF4285F4), // blue again to seamlessly transition to the start
+                            ],
+                            stops: <double>[0.0, 0.25, 0.5, 0.75, 1.0],
+                          )
+                        : null,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -82,6 +81,8 @@ List<Widget> buildClientSettingsTheme(BuildContext context, WidgetRef ref) {
                 Text(type?.name ?? context.localized.dynamicText),
               ],
             ),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            onTap: () => tap(),
           );
         },
       ),
@@ -90,10 +91,7 @@ List<Widget> buildClientSettingsTheme(BuildContext context, WidgetRef ref) {
       label: Text(context.localized.singleColorTheme),
       subLabel: Text(context.localized.singleColorThemeDesc),
       onTap: () => ref.read(clientSettingsProvider.notifier).setSingleColorTheme(!clientSettings.singleColorTheme),
-      trailing: Switch(
-        value: clientSettings.singleColorTheme,
-        onChanged: (value) => ref.read(clientSettingsProvider.notifier).setSingleColorTheme(value),
-      ),
+      trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.singleColorTheme),
     ),
     SettingsListTile(
       label: Text(context.localized.clientSettingsSchemeVariantTitle),
@@ -105,43 +103,35 @@ List<Widget> buildClientSettingsTheme(BuildContext context, WidgetRef ref) {
           items: DynamicSchemeVariant.values,
           selected: [(ref.read(clientSettingsProvider.select((value) => value.schemeVariant)))],
           onChanged: (values) => ref.read(clientSettingsProvider.notifier).setSchemeVariant(values.first),
-          itemBuilder: (type, selected, tap) => CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
+          itemBuilder: (type, selected, tap) => LookTile.checkbox(
             value: selected,
-            onChanged: (value) => tap(),
             title: Text(type.label(context)),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            onTap: () => tap(),
           ),
         );
       },
     ),
+    const ButtonLookPicker(),
     SettingsListTile(
       label: Text(context.localized.amoledBlack),
       subLabel: Text(clientSettings.amoledBlack ? context.localized.enabled : context.localized.disabled),
       onTap: () => ref.read(clientSettingsProvider.notifier).setAmoledBlack(!clientSettings.amoledBlack),
-      trailing: Switch(
-        value: clientSettings.amoledBlack,
-        onChanged: (value) => ref.read(clientSettingsProvider.notifier).setAmoledBlack(value),
-      ),
+      trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.amoledBlack),
     ),
     SettingsListTile(
       label: Text(context.localized.itemColorsTitle),
       subLabel: Text(context.localized.itemColorsDesc),
       onTap: () =>
           ref.read(clientSettingsProvider.notifier).setDerivedColorsFromItem(!clientSettings.deriveColorsFromItem),
-      trailing: Switch(
-        value: clientSettings.deriveColorsFromItem,
-        onChanged: (value) => ref.read(clientSettingsProvider.notifier).setDerivedColorsFromItem(value),
-      ),
+      trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.deriveColorsFromItem),
     ),
     SettingsListTile(
       label: Text(context.localized.posterColorsTitle),
       subLabel: Text(context.localized.posterColorsDesc),
       onTap: () =>
           ref.read(clientSettingsProvider.notifier).setDynamicPosterColors(!clientSettings.dynamicPosterColors),
-      trailing: Switch(
-        value: clientSettings.dynamicPosterColors,
-        onChanged: (value) => ref.read(clientSettingsProvider.notifier).setDynamicPosterColors(value),
-      ),
+      trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.dynamicPosterColors),
     ),
   ]);
 }

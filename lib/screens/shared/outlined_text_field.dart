@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/theme.dart';
@@ -62,6 +63,13 @@ class OutlinedTextField extends ConsumerStatefulWidget {
   final String? errorText;
   final bool? enabled;
 
+  /// On a remote, the selection goes straight into the text, with the
+  /// platform's or a hardware keyboard, instead of stopping on the box first
+  /// for OK to open the app's keyboard. For a search box inside a panel that
+  /// arrows move through (a filter popover): the arrows leave the text, and
+  /// typing filters at once.
+  final bool typeDirectly;
+
   const OutlinedTextField({
     this.label,
     this.subLabel,
@@ -90,6 +98,7 @@ class OutlinedTextField extends ConsumerStatefulWidget {
     this.decoration,
     this.suffix,
     this.enabled,
+    this.typeDirectly = false,
     super.key,
   });
 
@@ -130,6 +139,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   @override
   void dispose() {
     widget.focusTrigger?.removeListener(focus);
+    _textFocus.removeListener(_textFocusChanged);
     if (_ownsTextFocus) {
       _textFocus.dispose();
     }
@@ -145,13 +155,18 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   /// caret and whatever keyboard the platform brings.
   void focus() {
     if (!mounted) return;
-    final useCustomKeyboard = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
+    final useCustomKeyboard = !widget.typeDirectly &&
+        AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
         ref.read(clientSettingsProvider.select((value) => !value.useSystemIME));
     if (useCustomKeyboard) {
       _wrapperFocus.requestFocus();
     } else {
       _textFocus.requestFocus();
     }
+  }
+
+  void _textFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   bool _obscureText = true;
@@ -161,14 +176,35 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     });
   }
 
+  InputDecoration _bare(InputDecoration decoration) => decoration.copyWith(
+    filled: false,
+    border: InputBorder.none,
+    enabledBorder: InputBorder.none,
+    focusedBorder: InputBorder.none,
+    disabledBorder: InputBorder.none,
+    errorBorder: InputBorder.none,
+    focusedErrorBorder: InputBorder.none,
+  );
+
   Color getColor() {
     if (widget.errorText != null) return Theme.of(context).colorScheme.errorContainer;
-    return Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35);
+    // The button look's field: glass's frosted pane, spotlight's quiet tint,
+    // classic's as it was.
+    final look = ButtonLookData.of(context);
+    return switch (look.look) {
+      ButtonLook.classic => Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+      ButtonLook.glass || ButtonLook.spotlight => look.secondaryFill,
+    };
   }
 
   @override
   void initState() {
     super.initState();
+    if (widget.typeDirectly) {
+      // No stop on the box: the ring follows the text's own focus.
+      _wrapperFocus.canRequestFocus = false;
+      _textFocus.addListener(_textFocusChanged);
+    }
     widget.focusTrigger?.addListener(focus);
     if (widget.autoFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) => focus());
@@ -178,7 +214,8 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   @override
   Widget build(BuildContext context) {
     final isPasswordField = widget.keyboardType == TextInputType.visiblePassword;
-    final useCustomKeyboard = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
+    final useCustomKeyboard = !widget.typeDirectly &&
+        AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
         ref.watch(clientSettingsProvider.select((value) => !value.useSystemIME));
 
     final textField = TextField(
@@ -207,15 +244,17 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
       inputFormatters: widget.inputFormatters,
       textAlign: widget.textAlign,
       canRequestFocus: true,
-      decoration: widget.decoration ??
+      // The box round the field is this widget's own, drawn below in the
+      // button look's way; the text field inside is always bare - no fill, no
+      // border - whatever decoration a caller brings (hints, icons) and
+      // whatever the theme's input decoration says, or there were two boxes.
+      decoration: _bare(widget.decoration ??
           InputDecoration(
-            border: InputBorder.none,
-            filled: widget.fillColor != null,
-            fillColor: widget.fillColor,
             labelText: widget.label,
             suffix: widget.suffix != null
                 ? Padding(
-                    padding: const EdgeInsets.only(right: 6),
+                    // A gap from the value too: "30Seconds" ran together.
+                    padding: const EdgeInsets.only(left: 4, right: 6),
                     child: Text(widget.suffix!),
                   )
                 : null,
@@ -226,41 +265,65 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                 : null,
             // errorText: widget.errorText,
             suffixIcon: isPasswordField
-                ? InkWell(
-                    onTap: _toggle,
-                    borderRadius: BorderRadius.circular(5),
-                    child: Icon(
-                      _obscureText ? Icons.visibility : Icons.visibility_off,
-                      size: 16.0,
-                    ),
+                ? IconButton(
+                    onPressed: _toggle,
+                    iconSize: 16.0,
+                    icon: Icon(_obscureText ? Icons.visibility : Icons.visibility_off),
                   )
                 : null,
-          ),
+          )),
     );
 
-    final borderRadius = widget.borderRadius ?? FladderTheme.smallShape.borderRadius;
+    final given = widget.decoration;
+    final hasLabel = given != null ? (given.labelText != null || given.label != null) : widget.label != null;
+    final look = ButtonLookData.of(context);
+    // A bare one-line field (a search) is a pill in the pill looks, like the
+    // round buttons beside it; it was a 14 px box there, the one square thing
+    // in glass's search row. A labelled form field keeps the row's corners.
+    final pill = look.look != ButtonLook.classic && !hasLabel && widget.maxLines == 1;
+    final borderRadius =
+        widget.borderRadius ??
+        (look.look == ButtonLook.classic
+            ? FladderTheme.smallShape.borderRadius
+            : BorderRadius.circular(pill ? 999 : look.rowRadius));
     return Column(
       children: [
         FocusRing(
-          visible: hasFocus || keyboardFocus,
+          visible: hasFocus || keyboardFocus || (widget.typeDirectly && _textFocus.hasFocus),
           borderRadius: borderRadius,
           duration: const Duration(milliseconds: 175),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 175),
             decoration: BoxDecoration(
-              // A fill given is drawn whether or not the field brings its own
-              // decoration; without either, the default fill.
-              color: widget.fillColor ?? (widget.decoration == null ? getColor() : null),
+              // Always the box: a caller's decoration only brings hints and
+              // icons. It used to drop the fill, so search fields that set a
+              // hint looked unlike every other field.
+              color: widget.fillColor ?? getColor(),
               borderRadius: borderRadius,
             ),
+            // Glass's hairline, painted over the box so it adds no size.
+            foregroundDecoration: BoxDecoration(
+              borderRadius: borderRadius,
+              border: Border.all(color: look.secondaryBorder ?? Colors.transparent),
+            ),
+            // The text stands as far in from the box's edge as a button's
+            // label does; 8 put it nearly on the edge beside everything else.
+            //
+            // A labelled field gets a little room over its floating label:
+            // a borderless field puts the label at the very top of its
+            // content, 3 px from the box's edge.
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: EdgeInsets.fromLTRB(14, hasLabel ? 6 : 0, 14, hasLabel ? 2 : 0),
               child: IgnorePointer(
                 ignoring: widget.enabled == false,
                 child: KeyboardListener(
                   focusNode: _wrapperFocus,
                   onKeyEvent: (KeyEvent event) async {
-                    if (keyboardFocus || AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) return;
+                    if (widget.typeDirectly ||
+                        keyboardFocus ||
+                        AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) {
+                      return;
+                    }
                     if (event is KeyDownEvent && acceptKeys.contains(event.logicalKey)) {
                       if (_textFocus.hasFocus) {
                         _wrapperFocus.requestFocus();
@@ -287,9 +350,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                       }
                     }
                   },
-                  child: ExcludeFocusTraversal(
-                    child: textField,
-                  ),
+                  child: widget.typeDirectly ? textField : ExcludeFocusTraversal(child: textField),
                 ),
               ),
             ),
@@ -297,7 +358,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
         ),
         if (widget.subLabel != null)
           Padding(
-            padding: const EdgeInsets.only(top: 4, left: 6, right: 6),
+            padding: const EdgeInsets.only(top: 4, left: 14, right: 14),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -311,8 +372,9 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
           ),
         AnimatedFadeSize(
           child: widget.errorText != null
-              ? Align(
+              ? Container(
                   alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.only(top: 4, left: 14, right: 14),
                   child: Text(
                     widget.errorText ?? "",
                     style:

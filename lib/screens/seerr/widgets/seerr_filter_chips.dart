@@ -49,12 +49,14 @@ class SeerrFilterChips extends ConsumerWidget {
           ),
         if (searchMode == SeerrSearchMode.discoverMovies)
           ExpressiveButton(
+            dropDown: true,
             isSelected: filters.studio != null,
             icon: filters.studio != null ? const Icon(IconsaxPlusBold.building) : null,
             label: Text(filters.studio?.name ?? context.localized.studio(1)),
             onPressed: () => openStudioDialog(context, notifier, filters),
           ),
         ExpressiveButton(
+          dropDown: true,
           isSelected: filters.yearGte != null || filters.yearLte != null,
           icon: const Icon(IconsaxPlusBold.calendar_1),
           label: Text(yearLabel(context, (filters.yearGte, filters.yearLte))),
@@ -66,6 +68,7 @@ class SeerrFilterChips extends ConsumerWidget {
         ),
         if (watchRegions.isNotEmpty)
           ExpressiveButton(
+            dropDown: true,
             isSelected: true,
             icon: const Icon(Icons.public),
             label: Text('${context.localized.countryRegion}: ${filters.watchRegion ?? 'US'}'),
@@ -109,6 +112,7 @@ class SeerrFilterChips extends ConsumerWidget {
             },
           ),
         ExpressiveButton(
+          dropDown: true,
           isSelected: filters.voteAverageGte != null || filters.voteAverageLte != null,
           icon: filters.voteAverageGte != null || filters.voteAverageLte != null
               ? const Icon(IconsaxPlusBold.star)
@@ -132,6 +136,7 @@ class SeerrFilterChips extends ConsumerWidget {
           ),
         if (searchMode == SeerrSearchMode.discoverMovies)
           ExpressiveButton(
+            dropDown: true,
             isSelected: filters.runtimeGte != null || filters.runtimeLte != null,
             icon: filters.runtimeGte != null || filters.runtimeLte != null ? const Icon(IconsaxPlusBold.timer) : null,
             label: Text(runtimeLabel(context, filters)),
@@ -142,14 +147,15 @@ class SeerrFilterChips extends ConsumerWidget {
 
     return FocusTraversalGroup(
       policy: ReadingOrderTraversalPolicy(),
+      // Flush: the joined chips read as one track.
       child: Row(
-        spacing: 4,
         children: [
           // On its own before the divider: round on both sides, now that
           // being selected no longer rounds a chip.
           PositionProvider(
             position: PositionContext.single,
             child: ExpressiveButton(
+              dropDown: true,
               isSelected: true,
               icon: Icon(searchMode.icon),
               label: Text(searchMode.label(context)),

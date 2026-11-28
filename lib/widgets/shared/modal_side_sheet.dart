@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 Future<void> showModalSideSheet(
   BuildContext context, {
@@ -75,8 +76,6 @@ class Sheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
     final size = mediaQuery.size;
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final directionalPadding = EdgeInsetsDirectional.fromSTEB(
       mediaQuery.padding.left,
       mediaQuery.padding.top,
@@ -87,11 +86,9 @@ class Sheet extends StatelessWidget {
 
     return MediaQuery(
       data: mediaQuery.copyWith(padding: resolvedPadding),
-      child: Material(
+      // The app's one panel, so a side sheet matches the dialogs and sheets.
+      child: LookPanel(
         elevation: 1,
-        color: colorScheme.surface,
-        surfaceTintColor: colorScheme.onSurface,
-        borderRadius: FladderTheme.largeShape.borderRadius,
         child: Padding(
           padding: resolvedPadding,
           child: Container(
@@ -123,24 +120,25 @@ class Sheet extends StatelessWidget {
         children: [
           Visibility(
             visible: backButton,
-            child: const BackButton(),
+            child: const LookBackButton(),
           ),
+          // Every panel's title, as a sheet's and a dialog's are: a light
+          // grey title here was the panels' one other voice.
           if (header != null)
             Expanded(
-              child: Material(
-                textStyle: Theme.of(context)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                color: Colors.transparent,
-                child: header!,
+              child: Semantics(
+                header: true,
+                child: DefaultTextStyle(
+                  style: LookPanel.titleStyle(context),
+                  child: header!,
+                ),
               ),
             )
           else
             const Spacer(),
           Visibility(
             visible: closeButton,
-            child: const CloseButton(),
+            child: const LookCloseButton(),
           ),
         ],
       ),

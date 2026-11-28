@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/banner_play_button.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -71,7 +72,8 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
               250.0,
               (MediaQuery.sizeOf(context).shortestSide * 0.75).clamp(251.0, double.maxFinite),
             );
-            final border = BorderRadius.circular(18);
+            // The look's card corner, for the cards, their rim and ring.
+            final border = lookCardRadius(context);
             final itemExtent = widget.items.length == 1 ? MediaQuery.sizeOf(context).width : maxExtent;
             // Height follows the width at a fixed shape. A card that could not
             // have the width it wanted — one item filling a narrow screen, or
@@ -100,6 +102,7 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
                               final opacity = (constraints.maxWidth / maxExtent);
                               final selection = _selectionOf(item);
                               return FocusButton(
+                                ringOnHover: true,
                                 onTap: () => widget.items[index].navigateTo(context),
                                 borderRadius: border,
                                 onHover: (hovering) => selection.hovered = hovering,
@@ -237,6 +240,7 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     IconButton.filledTonal(
+                                      style: lookTonalIconStyle(context),
                                       onPressed: () {
                                         final currentPos = carouselController.position;
                                         carouselController.animateTo(currentPos.pixels - itemExtent,
@@ -245,6 +249,7 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
                                       icon: const Icon(IconsaxPlusLinear.arrow_left_1),
                                     ),
                                     IconButton.filledTonal(
+                                      style: lookTonalIconStyle(context),
                                       onPressed: () {
                                         final currentPos = carouselController.position;
                                         carouselController.animateTo(currentPos.pixels + itemExtent,

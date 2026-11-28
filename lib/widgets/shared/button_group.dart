@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'package:iconsax_plus/iconsax_plus.dart';
+
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/position_provider.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 class ExpressiveButtonGroup<T> extends StatelessWidget {
   final List<ButtonGroupOption<T>> options;
@@ -18,15 +23,31 @@ class ExpressiveButtonGroup<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Flush: one track, not chips with slivers of page between them - for a
+    // pick-one choice. Pick-any toggles are chips of their own with a check
+    // on each that is on: joined into one track, three that were all on read
+    // as a segmented control with every segment selected at once.
     return Row(
       mainAxisSize: MainAxisSize.max,
-      spacing: 2,
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: multiSelection ? lookChipGap + 2 : 0,
       children: List.generate(
         options.length,
         (index) {
           final option = options[index];
           final isSelected = selectedValues.contains(option.value);
+          if (multiSelection) {
+            return ExpressiveButton(
+              isSelected: isSelected,
+              label: option.child,
+              icon: isSelected ? const Icon(Icons.check_rounded) : option.icon,
+              onPressed: () {
+                final newSet = Set<T>.from(selectedValues);
+                isSelected ? newSet.remove(option.value) : newSet.add(option.value);
+                onSelected(newSet);
+              },
+            );
+          }
 
           final position = index == 0
               ? PositionContext.first
@@ -36,7 +57,6 @@ class ExpressiveButtonGroup<T> extends StatelessWidget {
             position: position,
             child: ExpressiveButton(
               isSelected: isSelected,
-              roundWhenSelected: true,
               label: option.child,
               icon: isSelected ? option.selected ?? const Icon(Icons.check_rounded) : option.icon,
               onPressed: () {
@@ -67,6 +87,8 @@ class ExpressiveButton extends StatelessWidget {
     required this.onPressed,
     this.onLongPress,
     this.roundWhenSelected = false,
+    this.dropDown = false,
+    this.open = false,
   });
 
   final bool? isSelected;
@@ -81,38 +103,43 @@ class ExpressiveButton extends StatelessWidget {
   final Function()? onPressed;
   final Function()? onLongPress;
 
+  /// A chip that opens something - a menu, a popover, a dialog - and says so
+  /// with the arrow after its label; [open] turns the arrow up while it is.
+  final bool dropDown;
+  final bool open;
+
   @override
   Widget build(BuildContext context) {
     final position = PositionProvider.of(context);
     final round = roundWhenSelected && isSelected == true;
-    final borderRadius = BorderRadiusDirectional.horizontal(
-      start: round || (position?.isFirst ?? false) ? const Radius.circular(16) : const Radius.circular(4),
-      end: round || (position?.isLast ?? false) ? const Radius.circular(16) : const Radius.circular(4),
-    );
-    return ElevatedButton.icon(
-      style: ButtonStyle(
-        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: borderRadius)),
-        elevation: const WidgetStatePropertyAll(0),
-        // Resting colours only; selected, the theme turns the button inside
-        // out and rings it like every other.
-        backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused)
-            ? null
-            : isSelected == true
-                ? Theme.of(context).colorScheme.primary
-                : Theme.of(context).colorScheme.surfaceContainerHighest),
-        foregroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.focused)
-            ? null
-            : isSelected == true
-                ? Theme.of(context).colorScheme.onPrimary
-                : Theme.of(context).colorScheme.onSurfaceVariant),
-        textStyle: WidgetStatePropertyAll(Theme.of(context).textTheme.labelLarge),
-        visualDensity: VisualDensity.comfortable,
-        padding: const WidgetStatePropertyAll(EdgeInsets.all(12)),
-      ),
-      onPressed: onPressed,
+    // Joined to its neighbours when it sits in a row of them - round at the
+    // row's two ends, nearly square between - and a chip of its own when it
+    // stands alone; either way, the look's colours, wash and focus mark.
+    final joined = position != null && !round;
+    return LookButton(
+      role: joined ? LookRole.segment : LookRole.chip,
+      position: joined ? lookSegmentPosition(position) : SegmentPosition.only,
+      selected: isSelected == true,
+      onTap: onPressed,
       onLongPress: onLongPress,
-      label: label,
-      icon: icon,
+      // A chip's size, joined or alone - the same as the genres on a details
+      // page. It was 12 all round, half again as tall.
+      height: lookChipHeight,
+      padding: lookChipPadding,
+      child: lookChipContent(
+        context,
+        icon: icon,
+        label: dropDown
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: lookChipGap,
+                children: [
+                  Flexible(child: label),
+                  Icon(open ? IconsaxPlusLinear.arrow_up_2 : IconsaxPlusLinear.arrow_down, size: 16),
+                ],
+              )
+            : label,
+      ),
     );
   }
 }

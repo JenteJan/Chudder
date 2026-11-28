@@ -4,6 +4,7 @@ import 'package:async/async.dart';
 import 'package:logging/logging.dart';
 import 'package:volume_controller/volume_controller.dart';
 
+import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -16,12 +17,18 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
-import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
-import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
-import 'package:chudder/screens/shared/media/components/item_logo.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
+import 'package:chudder/screens/video_player/components/cast_remote_layout.dart';
+import 'package:chudder/screens/video_player/components/cast_still.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/util/bitrate_helper.dart';
+import 'package:chudder/providers/cultures_provider.dart';
+import 'package:chudder/screens/video_player/components/player_option_labels.dart';
+import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
+import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/screens/video_player/components/scrub_ramp.dart';
 import 'package:chudder/screens/video_player/components/syncplay_command_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_playback_information.dart';
@@ -29,6 +36,7 @@ import 'package:chudder/screens/video_player/components/video_player_brightness_
 import 'package:chudder/screens/video_player/components/video_player_controls_extras.dart';
 import 'package:chudder/screens/video_player/components/video_player_episodes.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
+import 'package:chudder/screens/video_player/components/video_player_related.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:chudder/screens/video_player/components/video_player_screenshot_indicator.dart';
@@ -38,21 +46,25 @@ import 'package:chudder/screens/video_player/components/video_player_volume_indi
 import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/fade_and_drop.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/player_shortcuts.dart';
 import 'package:chudder/util/trackpad_navigation.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/input_handler.dart';
-import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/string_extensions.dart';
+import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
-import 'package:chudder/widgets/syncplay/syncplay_badge.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/syncplay/syncplay_button.dart';
-import 'package:chudder/wrappers/pip_manager.dart';
+import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/screens/video_player/components/media_info_tag.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -69,15 +81,17 @@ class DesktopControls extends ConsumerStatefulWidget {
   ConsumerState<ConsumerStatefulWidget> createState() => _DesktopControlsState();
 }
 
-class _DesktopControlsState extends ConsumerState<DesktopControls> {
+class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerProviderStateMixin {
   final GlobalKey _bottomControlsKey = GlobalKey();
 
   late final initInputDevice = AdaptiveLayout.inputDeviceOf(context);
 
   late RestartableTimer timer = RestartableTimer(
-    const Duration(seconds: 5),
+    const Duration(seconds: 4),
     () {
       if (!mounted) return;
+      // Paused, the controls stay: playing again starts the count afresh.
+      if (!ref.read(mediaPlaybackProvider).playing) return;
       // While casting there's no video underneath — the controls ARE the
       // screen, so they stay visible.
       if (ref.read(videoPlayerProvider).isCasting) return;
@@ -99,9 +113,18 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     },
   );
 
-  double? previousVolume;
-
   bool _volumePanelOpen = false;
+
+  /// The buttons a quick choice opens above, on a desk.
+  final GlobalKey _subtitlesKey = GlobalKey(debugLabel: 'subtitles');
+  final GlobalKey _audioKey = GlobalKey(debugLabel: 'audio');
+  final GlobalKey _qualityKey = GlobalKey(debugLabel: 'quality');
+  final GlobalKey _speedKey = GlobalKey(debugLabel: 'speed');
+  final GlobalKey _moreKey = GlobalKey(debugLabel: 'more');
+
+  /// The full screen button turned the phone on its side; its exit button
+  /// turns it back. Turning the phone by hand needs none of this.
+  bool _forcedSideways = false;
 
   /// Somewhere for focus to sit while the controls are down.
   ///
@@ -149,9 +172,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   Offset? _doubleTapPosition;
 
   final SeekIndicatorController _seekController = SeekIndicatorController();
-
-  late final double topPadding = MediaQuery.of(context).viewPadding.top;
-  late final double bottomPadding = MediaQuery.of(context).viewPadding.bottom;
 
   String? _vDragSide;
   double? _vDragStartValue;
@@ -202,7 +222,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     // widget's ancestor" and "_lifecycleState != defunct" cascade behind it.
     // The container outlives this widget, so the write is safe a tick later.
     final controlsVisible = _controlsVisible;
-    Future(() => controlsVisible.state = false);
+    // Unless the app itself is gone by then.
+    Future(() {
+      if (controlsVisible.mounted) controlsVisible.state = false;
+    });
     _clickToggle?.cancel();
     _playerFocus.dispose();
     _controlsScope.dispose();
@@ -212,6 +235,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     // Never cancelled before: it went on to fire after the player was gone and
     // reached for providers through an element that was no longer in the tree.
     timer.cancel();
+    _pullSpring?.dispose();
     _deactivateSpeedBoost();
     super.dispose();
   }
@@ -239,6 +263,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     // it saying "pointer" for the whole session and a remote picked up
     // afterwards was never recognised as one.
     final inputDevice = AdaptiveLayout.inputDeviceOf(context);
+    // Nothing plays under the controls while casting: they are the screen, a
+    // remote, rather than an overlay that fades over a picture.
+    final casting = player.isCasting;
+    // The controls hide only while playing; playing again starts the count.
+    ref.listen(mediaPlaybackProvider.select((value) => value.playing), (previous, playing) {
+      if (playing && previous == false) timer.reset();
+    });
+    final split = portraitSplitFor(context, ref);
 
     return Listener(
       onPointerSignal: setVolume,
@@ -280,6 +312,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                 onHover: AdaptiveLayout.of(context).isDesktop || kIsWeb ? (event) => toggleOverlay(value: true) : null,
                 child: Stack(
                   children: [
+                    if (casting) Positioned.fill(child: castRemote(context)),
+                    if (split) Positioned.fill(child: portraitPlayer(context, mediaSegments, player, player.subtitleWidget(false))),
+                    if (!casting && !split)
                     Positioned.fill(
                       child: GestureDetector(
                         onTap: initInputDevice == InputDevice.pointer ? null : () => toggleOverlay(),
@@ -297,13 +332,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                             initInputDevice == InputDevice.pointer ? (details) => _clickPlayPause() : null,
                       ),
                     ),
-                    ?subtitleWidget,
-                    if (AdaptiveLayout.of(context).isDesktop)
+                    if (!split) ?subtitleWidget,
+                    if ((AdaptiveLayout.of(context).isDesktop || kIsWeb) && !casting && !_onTelevision)
                       Consumer(builder: (context, ref, child) {
                         final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
                         final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
                         return playButton(playing, buffering);
                       }),
+                    if (!casting && !split)
                     IgnorePointer(
                       ignoring: !showOverlay,
                       // Out of the focus order as well as out of reach while they
@@ -313,9 +349,12 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                         excluding: !showOverlay,
                         child: FocusScope(
                           node: _controlsScope,
-                          child: AnimatedOpacity(
+                          // Gone once faded out: kept at opacity 0 they rebuilt
+                          // the bar and its preview with every position tick.
+                          child: FadeAndDrop(
                             duration: fadeDuration,
-                            opacity: showOverlay ? 1 : 0,
+                            visible: showOverlay,
+                            onDropping: _rememberControlFocus,
                             child: Column(
                               children: [
                                 topButtons(context),
@@ -334,53 +373,627 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                     const VideoPlayerScreenshotIndicator(),
                     SubtitleTimingBar(controlsVisible: showOverlay),
                     const SyncPlayCommandIndicator(),
-                    Consumer(
-                      builder: (context, ref, child) {
-                        final position = ref.watch(mediaPlaybackProvider.select((value) => value.position));
-                        final skippedSegments =
-                            ref.watch(mediaPlaybackProvider.select((value) => value.skippedSegments));
-                        MediaSegment? segment = mediaSegments?.atPosition(position);
-                        SegmentVisibility forceShow =
-                            segment?.visibility(position, force: showOverlay) ?? SegmentVisibility.hidden;
-                        final segmentSkipType = ref.watch(
-                            videoPlayerSettingsProvider.select((value) => value.segmentSkipSettings[segment?.type]));
-
-                        final segmentId = segment?.skipId;
-                        final wasSkipped = segmentId != null && skippedSegments.contains(segmentId);
-
-                        final autoSkip = forceShow != SegmentVisibility.hidden &&
-                            (segmentSkipType == SegmentSkip.skip ||
-                                (segmentSkipType == SegmentSkip.skipOnce && !wasSkipped)) &&
-                            player.lastState?.buffering == false &&
-                            segment != null &&
-                            ref.read(videoPlayerProvider.notifier).canAutoSkipSegment(segment);
-
-                        if (autoSkip) {
-                          skipToSegmentEnd(segment, segmentId);
-                        }
-                        return Stack(
-                          children: [
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: Padding(
-                                padding: const EdgeInsets.all(32),
-                                child: SkipSegmentButton(
-                                  segment: segment,
-                                  skipType: segmentSkipType,
-                                  visibility: forceShow,
-                                  pressedSkip: () => skipToSegmentEnd(segment, null),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
+                    if (!casting && !split)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(padding: const EdgeInsets.all(32), child: segmentSkip(mediaSegments, player)),
+                      ),
                   ],
                 ),
               )),
         ),
       ),
+    );
+  }
+
+  /// What the cast remote shows besides the picture: the name, the transport
+  /// row and the playing choices as icon + value - the same pieces as the
+  /// player itself.
+  ({String title, String? subtitle, List<Widget> transport, List<Widget> trackButtons}) remoteParts(
+      BuildContext context, WidgetRef ref) {
+    final item = ref.watch(playBackModel.select((value) => value?.item));
+    final player = ref.watch(videoPlayerProvider);
+    final playing = ref.watch(mediaPlaybackProvider.select((state) => state.playing));
+    final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
+    final hasPrevious = ref.watch(playBackModel.select((value) => value?.previousVideo != null));
+    final hasNext = ref.watch(playBackModel.select((value) => value?.nextVideo != null));
+    final hasEpisodes = ref.watch(playBackModel.select(canBrowseEpisodes));
+    final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
+    final cultures = ref.watch(culturesProvider);
+    final subLanguage =
+        trackLanguage(context, ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentSubStream)), cultures);
+    final audioStream = ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentAudioStream));
+    final String? audioLanguage = audioStream == null ? null : trackLanguage(context, audioStream, cultures);
+    final stacked = RemoteControlsPanel.stackedFor(context);
+
+    final (String title, String? subtitle) = switch (item) {
+      EpisodeModel episode => (
+          episode.name,
+          [episode.seriesName, episode.seasonEpisodeLabel(context.localized)].nonNulls.join(' · '),
+        ),
+      null => ('', null),
+      _ => (item.name, item.overview.yearAired?.toString()),
+    };
+
+    return (
+      title: title,
+      subtitle: subtitle,
+      transport: [
+        if (hasPrevious) previousButton,
+        seekBackwardButton(ref),
+        PlayerPlayButton(
+          playing: playing,
+          size: 64,
+          focusNode: _playPauseFocus,
+          onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
+        ),
+        seekForwardButton(ref),
+        if (hasNext) nextVideoButton,
+      ],
+      trackButtons: [
+        PlayerValueButton(
+          key: _subtitlesKey,
+          stacked: stacked,
+          icon: const Icon(IconsaxPlusLinear.subtitle),
+          label: context.localized.subtitles,
+          value: subLanguage,
+          onPressed: () => showSubSelection(context, anchorKey: _subtitlesKey),
+        ),
+        PlayerValueButton(
+          key: _audioKey,
+          stacked: stacked,
+          icon: const Icon(IconsaxPlusLinear.audio_square),
+          label: context.localized.audio(1),
+          value: audioLanguage,
+          onPressed: () => showAudioSelection(context, anchorKey: _audioKey),
+        ),
+        if (bitRateOptions?.isNotEmpty == true && player.hasPlayer)
+          PlayerValueButton(
+            key: _qualityKey,
+            stacked: stacked,
+            icon: const Icon(IconsaxPlusLinear.speedometer),
+            label: context.localized.qualityOptionsTitle,
+            value: switch (bitRateOptions?.enabledFirst.keys.firstOrNull) {
+              final Bitrate bitrate => qualityLabel(context, bitrate),
+              null => null,
+            },
+            onPressed: () => openQualityOptions(context, anchorKey: _qualityKey),
+          ),
+        if (hasEpisodes)
+          PlayerValueButton(
+            stacked: stacked,
+            icon: const PlayerGlyph.episodes(),
+            label: context.localized.episode(2),
+            // Stacked, every button in the row says something under its icon.
+            value: stacked ? context.localized.episode(2) : null,
+            onPressed: () => showPlayerEpisodes(context, ref),
+          ),
+        if (hasQueue)
+          PlayerValueButton(
+            stacked: stacked,
+            icon: const PlayerGlyph.queue(),
+            label: context.localized.queue,
+            value: stacked ? context.localized.queue : null,
+            onPressed: () => showPlayerQueue(context, ref),
+          ),
+        PlayerValueButton(
+          key: _moreKey,
+          stacked: stacked,
+          icon: const PlayerGlyph.more(),
+          label: context.localized.options,
+          value: stacked ? context.localized.playerMore : null,
+          onPressed: () => showVideoPlayerOptions(context, () => leavePlayer(context), anchorKey: _moreKey),
+        ),
+      ],
+    );
+  }
+
+  /// The whole screen while casting - see [CastRemoteLayout].
+  Widget castRemote(BuildContext context) {
+    return Consumer(builder: (context, ref, child) {
+      final item = ref.watch(playBackModel.select((value) => value?.item));
+      final mediaSegments = ref.watch(playBackModel.select((value) => value?.mediaSegments));
+      final player = ref.watch(videoPlayerProvider);
+      final deviceName = ref.watch(castProvider.select((value) => value.connectedDeviceName));
+      final parts = remoteParts(context, ref);
+
+      // The remote is a page of its own, not controls on a picture: its
+      // buttons are drawn for the surface.
+      return PlayerControlPlace(
+        overMedia: false,
+        child: CastRemoteLayout(
+          deviceName: deviceName,
+          title: parts.title,
+          subtitle: parts.subtitle,
+          still: castStill(item),
+          stillOverlay: segmentSkip(mediaSegments, player),
+          onMinimize: _onTelevision ? null : () => minimizePlayer(context),
+          onDevice: () => showCastPicker(context, ref, onConnected: _leaveOnCast),
+          topTrailing: [
+            const SyncPlayButton(),
+            PlayerIconButton(
+              tooltip: context.localized.stop,
+              onPressed: () => closePlayer(),
+              icon: const Icon(LookCloseButton.glyph),
+            ),
+          ],
+          progress: RepaintBoundary(
+            child: Consumer(
+              builder: (context, ref, child) {
+                ref.watch(mediaPlaybackProvider.select(_barFields));
+                return progressBar(ref.read(mediaPlaybackProvider), showName: false);
+              },
+            ),
+          ),
+          transport: parts.transport,
+          trackButtons: parts.trackButtons,
+          // The TV's own volume: the phone's keys only reach it on some casts.
+          volume: const VideoVolumeSlider(stretch: true),
+        ),
+      );
+    });
+  }
+
+  /// A phone held upright: the video in a band across the top - see
+  /// [portraitVideoRect] - with its own controls over it, and below it the
+  /// panel: what is playing, the playing choices as icon + value, and the
+  /// show's episodes. Tapping the picture shows and hides the controls on it;
+  /// the panel stays.
+  Widget portraitPlayer(BuildContext context, MediaSegmentsModel? mediaSegments, MediaControlsWrapper player,
+      Widget? subtitleWidget) {
+    return Consumer(builder: (context, ref, child) {
+      final videoSize = ref.watch(playBackModel.select((value) {
+        final video = value?.mediaStreams?.videoStreams.firstOrNull;
+        if (video == null || video.width <= 0 || video.height <= 0) return null;
+        return Size(video.width.toDouble(), video.height.toDouble());
+      }));
+      final item = ref.watch(playBackModel.select((value) => value?.item));
+      final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+      final hasPrevious = ref.watch(playBackModel.select((value) => value?.previousVideo != null));
+      final hasNext = ref.watch(playBackModel.select((value) => value?.nextVideo != null));
+      final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
+      final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
+      final speed = ref.watch(playbackRateProvider);
+      // The language by name, as the pickers say it; the codec and channels
+      // are in the audio picker.
+      final cultures = ref.watch(culturesProvider);
+      final subLanguage =
+          trackLanguage(context, ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentSubStream)), cultures);
+      final audioStream = ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentAudioStream));
+      final String? audioLanguage = audioStream == null ? null : trackLanguage(context, audioStream, cultures);
+      final theme = Theme.of(context);
+      final padding = MediaQuery.paddingOf(context);
+      final phone = playerOnPhone(context, ref);
+
+      final (String title, String? detail) = switch (item) {
+        EpisodeModel episode => (
+            episode.name,
+            [episode.seriesName, episode.seasonEpisodeLabel(context.localized)].nonNulls.join(' · '),
+          ),
+        null => ('', null),
+        _ => (item.name, item.overview.yearAired?.toString()),
+      };
+
+      return LayoutBuilder(builder: (context, constraints) {
+        final band = portraitVideoRect(constraints.biggest, padding, videoSize);
+        return Stack(
+          children: [
+            // The picture: tap for its controls; the touch gestures that act
+            // on the video; the subtitles and skip button over it.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: band.bottom,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => toggleOverlay(),
+                      onDoubleTapDown: _handleDoubleTapDown,
+                      onDoubleTap: _handleDoubleTapSeek,
+                      onLongPressStart: _handleLongPressStart,
+                      onLongPressEnd: _handleLongPressEnd,
+                      // Down pulls the player toward the floating window, as
+                      // a phone's video apps do; the brightness and volume
+                      // swipes are the sideways player's.
+                      onVerticalDragStart: (_) => _pullStart(),
+                      onVerticalDragUpdate: _pullUpdate,
+                      onVerticalDragEnd: _pullEnd,
+                      onVerticalDragCancel: () => _pullEnd(null),
+                    ),
+                  ),
+                  ?subtitleWidget,
+                  IgnorePointer(
+                    ignoring: !showOverlay,
+                    child: ExcludeFocus(
+                      excluding: !showOverlay,
+                      child: FadeAndDrop(
+                        duration: fadeDuration,
+                        visible: showOverlay,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      stops: const [0, 0.38, 0.62, 1],
+                                      colors: [
+                                        Colors.black.withValues(alpha: 0.7),
+                                        Colors.black.withValues(alpha: 0.25),
+                                        Colors.black.withValues(alpha: 0.25),
+                                        Colors.black.withValues(alpha: 0.75),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: 4 + padding.left,
+                              right: 4 + padding.right,
+                              top: band.top + 4,
+                              child: Row(
+                                children: [
+                                  PlayerIconButton(
+                                    tooltip: context.localized.playerMinimize,
+                                    onPressed: () => minimizePlayer(context),
+                                    icon: const Icon(IconsaxPlusLinear.arrow_down, size: 24),
+                                  ),
+                                  const Spacer(),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    spacing: playerControlGap(context),
+                                    children: [
+                                      const SyncPlayButton(),
+                                      CastButton(onConnected: _leaveOnCast),
+                                      PlayerIconButton(
+                                        tooltip: context.localized.stop,
+                                        onPressed: () => closePlayer(),
+                                        icon: const Icon(LookCloseButton.glyph),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: band.top + band.height / 2 - 26,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                spacing: 6,
+                                children: [
+                                  // The space a missing one would take stays
+                                  // outside glass's capsule, round what is there.
+                                  if (!hasPrevious) const SizedBox(width: 44),
+                                  PlayerControlGroup(
+                                    spacing: 6,
+                                    children: [
+                                      if (hasPrevious) previousButton,
+                                      // Not on a phone: a double tap on either
+                                      // half of the picture skips there, and the
+                                      // buttons crowded play in a band this small.
+                                      if (!phone) seekBackwardButton(ref),
+                                      PlayerPlayButton(
+                                        playing: playing,
+                                        focusNode: _playPauseFocus,
+                                        onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
+                                      ),
+                                      if (!phone) seekForwardButton(ref),
+                                      if (hasNext) nextVideoButton,
+                                    ],
+                                  ),
+                                  if (!hasNext) const SizedBox(width: 44),
+                                ],
+                              ),
+                            ),
+                            // The clock and full screen share a row above the
+                            // bar's: full screen in the corner sat on the end
+                            // of the bar, where a drag to the end landed on it.
+                            Positioned(
+                              left: 14 + padding.left,
+                              right: 4 + padding.right,
+                              bottom: _portraitBarReach + 4,
+                              child: Row(
+                                children: [
+                                  RepaintBoundary(
+                                    child: Consumer(builder: (context, ref, child) {
+                                      // By the second: the clock shows no finer.
+                                      ref.watch(mediaPlaybackProvider
+                                          .select((value) => (value.position.inSeconds, value.duration.inSeconds)));
+                                      final playback = ref.read(mediaPlaybackProvider);
+                                      return Text(
+                                        '${playback.position.readAbleDuration} / ${playback.duration.readAbleDuration}',
+                                        style: theme.textTheme.labelLarge?.copyWith(color: Colors.white),
+                                      );
+                                    }),
+                                  ),
+                                  const Spacer(),
+                                  // Full screen turns the phone on its side.
+                                  PlayerIconButton(
+                                    key: const Key('portrait-full-screen'),
+                                    tooltip: context.localized.playerFullScreen,
+                                    onPressed: () => _turnSideways(),
+                                    icon: const Icon(IconsaxPlusLinear.maximize_4),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomRight,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 56),
+                      child: segmentSkip(mediaSegments, player),
+                    ),
+                  ),
+                  // The progress line on the picture's edge while the
+                  // controls are down; with them up it is the bar below.
+                  if (!showOverlay)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _EdgeProgress(
+                        expanded: false,
+                        segments: mediaSegments,
+                        onSeek: (position) => ref.read(videoPlayerProvider.notifier).userSeek(position),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: band.bottom,
+              bottom: 0,
+              // The wheel over the panel is the panel's, never the volume.
+              child: KeepWheel(
+                child: Theme(
+                // The panel is a page of the app's, not controls on the
+                // picture: in the light theme it is light, and what opens
+                // from it (the pickers, more options) opens light with it.
+                data: PlayerAppTheme.of(context),
+                child: PlayerControlsTheme(
+                  // The panel is not on the picture, so what opens from it
+                  // frosts as anywhere else in the app: the player's no-blur
+                  // rule is for panes over playing video. A sheet opened here
+                  // covers the panel (the buttons, Related), and without the
+                  // frost those read straight through it. It costs a blur
+                  // per frame only while such a sheet is open.
+                  child: LookPanelBlur(
+                    blur: true,
+                    child: PlayerControlPlace(
+                    overMedia: false,
+                    child: Builder(builder: (context) {
+                      final theme = Theme.of(context);
+                      return Material(
+                        color: theme.colorScheme.surface,
+                      child: Padding(
+                        padding: EdgeInsets.only(left: padding.left, right: padding.right),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 21)),
+                                  Consumer(builder: (context, ref, child) {
+                                    // What is left by the second: "ends at" moves no
+                                    // finer than that.
+                                    ref.watch(mediaPlaybackProvider
+                                        .select((value) => (value.duration - value.position).inSeconds));
+                                    final playback = ref.read(mediaPlaybackProvider);
+                                    final endsAt = context.localized.endsAt(DateTime.now().add(Duration(
+                                      milliseconds:
+                                          (playback.duration.inMilliseconds - playback.position.inMilliseconds) ~/ speed,
+                                    )));
+                                    return Text(
+                                      [?detail, endsAt].join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                                    );
+                                  }),
+                                ],
+                              ),
+                            ),
+                            // The playing choices: icon over value, an equal share of
+                            // the width each - a long track name ran the row off the
+                            // screen at its own width.
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                              child: Row(
+                                spacing: playerControlGap(context, 2),
+                                children: [
+                                  Expanded(
+                                    child: PlayerValueButton(
+                                      key: _subtitlesKey,
+                                      stacked: true,
+                                      icon: const Icon(IconsaxPlusLinear.subtitle),
+                                      label: context.localized.subtitles,
+                                      value: subLanguage,
+                                      onPressed: () => showSubSelection(context, anchorKey: _subtitlesKey),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: PlayerValueButton(
+                                      key: _audioKey,
+                                      stacked: true,
+                                      icon: const Icon(IconsaxPlusLinear.audio_square),
+                                      label: context.localized.audio(1),
+                                      value: audioLanguage ?? '',
+                                      onPressed: () => showAudioSelection(context, anchorKey: _audioKey),
+                                    ),
+                                  ),
+                                  if (bitRateOptions?.isNotEmpty == true)
+                                    Expanded(
+                                      child: PlayerValueButton(
+                                        key: _qualityKey,
+                                        stacked: true,
+                                        icon: const Icon(IconsaxPlusLinear.speedometer),
+                                        label: context.localized.qualityOptionsTitle,
+                                        value: switch (bitRateOptions?.enabledFirst.keys.firstOrNull) {
+                                          final Bitrate bitrate => qualityLabel(context, bitrate),
+                                          null => null,
+                                        },
+                                        onPressed: () => openQualityOptions(context, anchorKey: _qualityKey),
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: PlayerValueButton(
+                                      key: _speedKey,
+                                      stacked: true,
+                                      icon: const Icon(IconsaxPlusLinear.timer_1),
+                                      label: context.localized.playbackRate,
+                                      value: speedLabel(speed),
+                                      onPressed: () => showSpeedPicker(context, anchorKey: _speedKey),
+                                    ),
+                                  ),
+                                  if (hasQueue)
+                                    Expanded(
+                                      child: PlayerValueButton(
+                                        stacked: true,
+                                        icon: const PlayerGlyph.queue(),
+                                        label: context.localized.queue,
+                                        value: context.localized.queue,
+                                        onPressed: () => showPlayerQueue(context, ref),
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: PlayerValueButton(
+                                      key: _moreKey,
+                                      stacked: true,
+                                      icon: const PlayerGlyph.more(),
+                                      label: context.localized.options,
+                                      value: context.localized.playerMore,
+                                      onPressed: () =>
+                                          showVideoPlayerOptions(context, () => leavePlayer(context), anchorKey: _moreKey),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(height: 13, color: theme.colorScheme.onSurface.withValues(alpha: 0.08)),
+                            // The show's episodes, part of the page - or what plays
+                            // after it, or with nothing lined up, what is like it.
+                            Expanded(
+                              child: switch (portraitListFor(ref.watch(playBackModel))) {
+                                PortraitList.episodes => const PlayerEpisodesInline(),
+                                PortraitList.queue => const PlayerQueueInline(),
+                                PortraitList.related => PlayerRelatedInline(
+                                    onOpen: (item) {
+                                      // As "show details" in more options: the film
+                                      // plays on in the floating window over its page.
+                                      minimizePlayer(context);
+                                      item.navigateTo(context);
+                                    },
+                                  ),
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      );
+                    }),
+                  ),
+                  ),
+                ),
+              ),
+              ),
+            ),
+            // The bar with the controls up, on the picture's bottom edge and
+            // painted over the panel: inside the picture's box its knob and
+            // the segment marks under the track were cut off at the edge.
+            if (showOverlay)
+              Positioned(
+                key: const Key('portrait-progress-bar'),
+                left: 0,
+                right: 0,
+                top: band.bottom - _portraitBarReach,
+                height: _portraitBarHeight,
+                child: RepaintBoundary(
+                  child: Consumer(builder: (context, ref, child) {
+                    ref.watch(mediaPlaybackProvider.select(_barFields));
+                    final playback = ref.read(mediaPlaybackProvider);
+                    return VideoProgressBar(
+                      wasPlayingChanged: (value) => wasPlaying = value,
+                      wasPlaying: wasPlaying,
+                      duration: playback.duration,
+                      position: playback.position,
+                      buffer: playback.buffer,
+                      buffering: playback.buffering,
+                      timerReset: () => timer.reset(),
+                      onPositionChanged: (position) => ref.read(videoPlayerProvider.notifier).userSeek(position),
+                    );
+                  }),
+                ),
+              ),
+          ],
+        );
+      });
+    });
+  }
+
+  /// The skip-intro button, and the auto-skip that rides on it.
+  Widget segmentSkip(MediaSegmentsModel? mediaSegments, MediaControlsWrapper player) {
+    return Consumer(
+      builder: (context, ref, child) {
+        // The position only while a segment's button is on offer: the rest of
+        // the time - most of a film - nothing here changes with it, and this
+        // rebuilt with every tick. While it is, every tick still counts: the
+        // auto-skip waits on the group's position in SyncPlay and tries again
+        // as it moves.
+        final position = ref.watch(mediaPlaybackProvider.select((value) {
+          final segment = mediaSegments?.atPosition(value.position);
+          if (segment == null) return null;
+          if (segment.visibility(value.position, force: showOverlay) == SegmentVisibility.hidden) return null;
+          return value.position;
+        }));
+        final skippedSegments =
+            ref.watch(mediaPlaybackProvider.select((value) => value.skippedSegments));
+        MediaSegment? segment = position == null ? null : mediaSegments?.atPosition(position);
+        SegmentVisibility forceShow =
+            segment?.visibility(position!, force: showOverlay) ?? SegmentVisibility.hidden;
+        final segmentSkipType = ref.watch(
+            videoPlayerSettingsProvider.select((value) => value.segmentSkipSettings[segment?.type]));
+
+        final segmentId = segment?.skipId;
+        final wasSkipped = segmentId != null && skippedSegments.contains(segmentId);
+
+        final autoSkip = forceShow != SegmentVisibility.hidden &&
+            (segmentSkipType == SegmentSkip.skip ||
+                (segmentSkipType == SegmentSkip.skipOnce && !wasSkipped)) &&
+            player.lastState?.buffering == false &&
+            segment != null &&
+            ref.read(videoPlayerProvider.notifier).canAutoSkipSegment(segment);
+
+        if (autoSkip) {
+          skipToSegmentEnd(segment, segmentId);
+        }
+        return SkipSegmentButton(
+          segment: segment,
+          skipType: segmentSkipType,
+          visibility: forceShow,
+          pressedSkip: () => skipToSegmentEnd(segment, null),
+        );
+      },
     );
   }
 
@@ -395,20 +1008,24 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                 ? 0
                 : 1,
         duration: const Duration(milliseconds: 250),
-        child: IconButton.outlined(
+        child: PlayerPlayButton(
+          playing: false,
+          size: 92,
           onPressed: () => ref.read(videoPlayerProvider.notifier).userPlay(),
-          isSelected: true,
-          iconSize: 65,
-          tooltip: "Resume video",
-          icon: const ChudderPlayIcon(),
         ),
       ),
     );
   }
 
+  /// Under the title in the top bar: "S1 - E8 · Episode name" for an episode,
+  /// the year for anything else, nothing when there is neither.
+  String? _topSubtitle(BuildContext context, ItemBaseModel item) {
+    if (item is EpisodeModel) return '${item.seasonEpisodeLabel(context.localized)} · ${item.name}';
+    return item.overview.yearAired?.toString();
+  }
+
   Widget topButtons(BuildContext context) {
     final currentItem = ref.watch(playBackModel.select((value) => value?.item));
-    final maxHeight = 150.clamp(50, (MediaQuery.sizeOf(context).height * 0.25).clamp(51, double.maxFinite)).toDouble();
     return Container(
       decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -432,7 +1049,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
               Padding(
                 // Top inset matches the chrome buttons' offset on the
                 // dashboard, so minimizing the player doesn't shift them.
-                padding: const EdgeInsets.only(left: 12, right: 12, top: 6),
+                // A television's picture runs past the panel's edge, so its
+                // chrome keeps to the title-safe area.
+                padding: _onTelevision
+                    ? const EdgeInsets.only(left: _tvSafeX, right: _tvSafeX, top: _tvSafeY)
+                    : const EdgeInsets.only(left: 12, right: 12, top: 6),
                 child: Row(
                   spacing: 16,
                   mainAxisSize: MainAxisSize.max,
@@ -442,51 +1063,51 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (!_onTelevision)
-                      IconButton(
+                      PlayerIconButton(
+                        tooltip: context.localized.playerMinimize,
                         onPressed: () => minimizePlayer(context),
                         icon: const Icon(
                           IconsaxPlusLinear.arrow_down_1,
                           size: 24,
                         ),
                       ),
-                    if (currentItem != null)
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxHeight: maxHeight,
-                                ),
-                                child: ItemLogo(
-                                  item: currentItem,
-                                  imageAlignment: Alignment.topLeft,
-                                  textStyle: Theme.of(context).textTheme.headlineLarge,
-                                ),
-                              ),
+                    // What is playing, in words: the show's name, and under it
+                    // the episode. (It was the show's logo, up to a quarter of
+                    // the screen tall.)
+                    Expanded(
+                      child: currentItem == null
+                          ? const SizedBox.shrink()
+                          : _TopTitle(
+                              title: currentItem.title,
+                              subtitle: _topSubtitle(context, currentItem),
+                              // The buttons' own height: the words sit in
+                              // exactly the band the buttons beside them take.
+                              height: playerIconSide(context, 24),
                             ),
-                          ],
-                        ),
-                      ),
-                    // The pill is shorter than an icon button; give it the
-                    // button's height to centre against so the row's trailing
-                    // end stays on one line.
-                    const SizedBox(height: 48, child: Center(child: SyncPlayBadge())),
+                    ),
                     // Open the SyncPlay group sheet (join/leave, state,
-                    // playback-offset trim) without leaving the player. Unique
-                    // hero tag so it never clashes with the nav SyncPlay FAB.
-                    const SyncPlayButton(),
-                    // Hand over the minimize action: once connected, the
-                    // player drops to the bottom bar (remote-control mode).
-                    CastButton(onConnected: () => leavePlayer(context)),
-                    if (initInputDevice == InputDevice.touch)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Tooltip(
-                            message: context.localized.stop,
-                            child: IconButton(
-                                onPressed: () => closePlayer(), icon: const Icon(IconsaxPlusLinear.close_square))),
-                      ),
+                    // playback-offset trim) without leaving the player.
+                    // Bare, the row's own room between them; glass's
+                    // capsules the gap every row of them has.
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: playerControlGap(context, 16),
+                      children: [
+                        const SyncPlayButton(),
+                        // Hand over the minimize action: once connected, the
+                        // player drops to the bottom bar (remote-control mode).
+                        CastButton(onConnected: _leaveOnCast),
+                        // Stop is up here for everything but a television, where
+                        // leaving the player is stopping. (The bar below used to
+                        // carry it for a mouse.)
+                        if (!_onTelevision)
+                          PlayerIconButton(
+                            tooltip: context.localized.stop,
+                            onPressed: () => closePlayer(),
+                            icon: const Icon(LookCloseButton.glyph),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -501,14 +1122,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     return Consumer(builder: (context, ref, child) {
       final playing = ref.watch(mediaPlaybackProvider.select((state) => state.playing));
       final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
-      final subLanguage = ref.watch(playBackModel.select((value) {
-        final language = value?.mediaStreams?.currentSubStream?.language;
-        return language?.isEmpty == true ? context.localized.off : language;
-      }))?.capitalize();
-      final audioLanguage = ref.watch(playBackModel.select((value) {
-        final language = value?.mediaStreams?.currentAudioStream?.language;
-        return language?.isEmpty == true ? context.localized.off : language;
-      }))?.capitalize();
+      // The language by name, as the pickers say it; the codec and channels
+      // are in the audio picker.
+      final cultures = ref.watch(culturesProvider);
+      final subLanguage =
+          trackLanguage(context, ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentSubStream)), cultures);
+      final audioStream = ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentAudioStream));
+      final String? audioLanguage = audioStream == null ? null : trackLanguage(context, audioStream, cultures);
+      final speed = ref.watch(playbackRateProvider);
       final hasPlayer = ref.watch(videoPlayerProvider.select((value) => value.hasPlayer));
       final hasPrevious = ref.watch(playBackModel.select((value) => value?.previousVideo != null));
       final hasNext = ref.watch(playBackModel.select((value) => value?.nextVideo != null));
@@ -516,74 +1137,210 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
       final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
 
       final safeArea = MediaQuery.paddingOf(context);
-      final viewSize = AdaptiveLayout.viewSizeOf(context);
+      final width = MediaQuery.sizeOf(context).width - safeArea.horizontal;
       final pointer = initInputDevice == InputDevice.pointer || AdaptiveLayout.of(context).isDesktop;
-      // A narrow desktop window is not a phone. View size is measured off the
-      // window, so it calls one that has been dragged small a phone and used to
-      // hide half the row on that basis — how much fits is the budget's job
-      // below, and these gates are about the device, so they ask the platform
-      // too. On an actual phone the volume keys and a permanently full screen
-      // make those two buttons redundant anyway.
-      final handheld = viewSize == ViewSize.phone && !AdaptiveLayout.of(context).isDesktop;
-      // Wide enough for the track buttons to carry their language.
-      final wideLabels = viewSize >= ViewSize.desktop;
-      final trackWidth = wideLabels ? _labelledWidth : _iconWidth;
+      // A phone on its side: no volume (its keys), and full screen is where it
+      // already is - the button there turns it back upright instead.
+      final handheld = (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && !AdaptiveLayout.of(context).isDesktop) ||
+          (!pointer && !_onTelevision && MediaQuery.sizeOf(context).shortestSide < 600);
+      final television = _onTelevision;
 
-      // Only take room for the episode arrows when there is an episode to go
-      // to. On a film they are two dead buttons costing a hundred pixels the
-      // row would rather spend on something that works.
-      final arrows = (hasPrevious ? 1 : 0) + (hasNext ? 1 : 0);
-      final rowWidth = MediaQuery.sizeOf(context).width - safeArea.horizontal - _rowInset;
+      // What the bar keeps as the player narrows, rarest first to go - the
+      // order agreed in the redesign (chudder-lab/player-redesign/spec.md).
+      // Play, more options, the bar and its times never go, and everything
+      // that does is still in more options.
+      // The playing choices on the left go by the room they really have -
+      // see [_leftChoices] - not by the screen's width: by width, the labels
+      // of a long language name ran the row past its half at 1000-1400 px,
+      // where the clip hid speed while a remote could still land on it.
+      final quality = bitRateOptions?.isNotEmpty == true && hasPlayer;
+      final showArrows = (hasPrevious || hasNext) && width >= 720;
+      final showEpisodes = hasEpisodes && width >= 640;
+      final showQueue = hasQueue && width >= 640;
+      final showVolume = !handheld && (pointer || television) && width >= 540;
+      final showFullScreen = pointer && !handheld && !television && width >= 470;
+      final showSkips = width >= 400;
+      final qualityValue = switch (bitRateOptions?.enabledFirst.keys.firstOrNull) {
+        final Bitrate bitrate => qualityLabel(context, bitrate),
+        null => null,
+      };
+      final speedValue = speedLabel(speed);
 
-      // Play/pause is the only button the row will not part with. Everything
-      // else, the middle included, bids for the rest in one order of
-      // importance, so shrinking the player sheds controls from the bottom of
-      // that list up rather than overflowing. Width comes from the media query
-      // rather than a LayoutBuilder so the decision happens in the build pass
-      // with the rest of the lookups, instead of once more on every layout.
-      final row = _ControlBudget(rowWidth - _fixedWidth);
+      List<Widget> left(double room) {
+        final fit = _leftChoices(
+          context,
+          room,
+          subtitles: subLanguage,
+          audio: audioLanguage,
+          quality: !handheld && quality ? qualityValue ?? '' : null,
+          speed: handheld ? null : speedValue,
+        );
+        return [
+          PlayerValueButton(
+            key: _subtitlesKey,
+            icon: const Icon(IconsaxPlusLinear.subtitle),
+            label: context.localized.subtitles,
+            value: fit.subLabel ? subLanguage : null,
+            onPressed: () {
+              resetTimer();
+              showSubSelection(context, anchorKey: _subtitlesKey);
+            },
+          ),
+          PlayerValueButton(
+            key: _audioKey,
+            icon: const Icon(IconsaxPlusLinear.audio_square),
+            label: context.localized.audio(1),
+            value: fit.audioLabel ? audioLanguage : null,
+            onPressed: () {
+              resetTimer();
+              showAudioSelection(context, anchorKey: _audioKey);
+            },
+          ),
+          if (fit.quality)
+            PlayerValueButton(
+              key: _qualityKey,
+              icon: const Icon(IconsaxPlusLinear.speedometer),
+              label: context.localized.qualityOptionsTitle,
+              value: qualityValue,
+              onPressed: () {
+                resetTimer();
+                openQualityOptions(context, anchorKey: _qualityKey);
+              },
+            ),
+          if (fit.speed)
+            PlayerValueButton(
+              key: _speedKey,
+              icon: const Icon(IconsaxPlusLinear.timer_1),
+              label: context.localized.playbackRate,
+              value: speedValue,
+              onPressed: () {
+                resetTimer();
+                showSpeedPicker(context, anchorKey: _speedKey);
+              },
+            ),
+        ];
+      }
 
-      // The options sheet is the way back to everything the row drops, so it is
-      // never dropped itself — and it is charged for even when it did not fit,
-      // so the flex below still leaves it room.
-      row.takeLeft(_iconWidth, evenIfShort: true);
-      // Before the volume, the full screen button and the skips, which the
-      // keyboard, the mouse and the progress bar all stand in for: jumping
-      // to any episode in the show, or seeing what plays next, nothing else
-      // on screen does. Only on a show, though - a film has nothing to
-      // browse - and the options sheet keeps it when the row cannot.
-      final showEpisodes = hasEpisodes && row.takeLeft(_iconWidth);
-      // A film queue, a shuffle, a playlist or what was added to "up next";
-      // the options sheet keeps it when the row cannot.
-      final showQueue = hasQueue && row.takeLeft(_iconWidth);
-      // Charged at its collapsed width here; whether the row can afford to
-      // unroll it inline is settled at the end, once everything else has had
-      // its turn, because the extra width is a luxury and not the control.
-      // Shown to a remote as well as to a pointer. It used to be pointer-only,
-      // so on a television there was no volume control on screen at all - and
-      // nothing to put focus on, whatever the arrows were bound to.
-      final showVolume = (pointer || _onTelevision) && !handheld && row.takeRight(_iconWidth);
-      final showFullScreen = pointer && !handheld && row.takeRight(_iconWidth);
-      final showClose = pointer && row.takeRight(_iconWidth);
-      // Both arrows or neither: one of the pair coming and going on its own
-      // reads as a glitch rather than a decision.
-      final showArrows = arrows > 0 && row.takeMiddle(arrows * (_arrowButton + _rowGap));
-      // Ranked under the volume and the arrows: the progress bar already
-      // scrubs, and nothing else sets the volume or changes episode.
-      final showSkips = row.takeMiddle(_skipButton * 2 + _rowGap * 2);
-      final showSubs = !handheld && row.takeLeft(trackWidth);
-      final showAudio = !handheld && row.takeLeft(trackWidth);
-      final showQuality = !handheld && bitRateOptions?.isNotEmpty == true && hasPlayer && row.takeRight(_iconWidth);
-      final showPip = pipPlatformSupported &&
-          !_onTelevision &&
-          MediaQuery.orientationOf(context) == Orientation.landscape &&
-          row.takeRight(_iconWidth);
+      // In one capsule in glass; the space a missing arrow keeps (so play
+      // stays centred) is left outside it.
+      final middle = <Widget>[
+        if (showArrows && !hasPrevious) const SizedBox(width: 44),
+        PlayerControlGroup(children: [
+          if (showArrows && hasPrevious) previousButton,
+          if (showSkips) seekBackwardButton(ref),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: ButtonLookData.of(context).look == ButtonLook.glass ? 0 : 4),
+            child: PlayerPlayButton(
+              playing: playing,
+              focusNode: _playPauseFocus,
+              onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
+            ),
+          ),
+          if (showSkips) seekForwardButton(ref),
+          if (showArrows && hasNext) nextVideoButton,
+        ]),
+        if (showArrows && !hasNext) const SizedBox(width: 44),
+      ];
 
-      // Last in line, and the only bid that buys comfort rather than a control:
-      // the slider lies down beside its button instead of unrolling on hover.
-      final volumeInline = showVolume && row.takeRight(_volumeWidth - _iconWidth);
-
-      final (leftFlex, rightFlex) = row.flex;
+      final right = <Widget>[
+        if (showVolume)
+          Focus(
+            focusNode: _volumeFocus,
+            // Somewhere a remote stops. Landing on it turns up and down into
+            // volume - see [_steer] - and leaves left and right to carry you
+            // off it again.
+            canRequestFocus: television,
+            onFocusChange: (_) => setState(() {}),
+            child: FocusRing(
+              visible: television && _volumeFocus.hasFocus,
+              // One stop, this node: the mute button and the slider inside
+              // could take the selection themselves, and the slider then kept
+              // every arrow for its own steps.
+              child: ExcludeFocus(
+                excluding: television,
+                // One button; hovering pops the slider out above it and
+                // scrolling over either turns it, as everywhere in the player.
+                child: VideoVolumeSlider(
+                  forceOpen: television && _volumeFocus.hasFocus,
+                  collapsed: true,
+                  onChanged: () => resetTimer(),
+                  onPanelVisible: (open) => _volumePanelOpen = open,
+                ),
+              ),
+            ),
+          ),
+        if (showEpisodes)
+          PlayerIconButton(
+            tooltip: context.localized.episode(2),
+            onPressed: () {
+              resetTimer();
+              showPlayerEpisodes(context, ref);
+            },
+            icon: const PlayerGlyph.episodes(),
+          ),
+        if (showQueue)
+          PlayerIconButton(
+            tooltip: context.localized.queue,
+            onPressed: () {
+              resetTimer();
+              showPlayerQueue(context, ref);
+            },
+            icon: const PlayerGlyph.queue(),
+          ),
+        // More options is the way back to everything the bar drops, so it is
+        // never dropped itself.
+        PlayerIconButton(
+          key: _moreKey,
+          tooltip: context.localized.options,
+          onPressed: () => showVideoPlayerOptions(
+            context,
+            () => leavePlayer(context),
+            anchorKey: _moreKey,
+            showVolume: (pointer || television) && !handheld && !showVolume,
+            shed: [
+              if (!showArrows && hasPrevious)
+                (
+                  icon: const Icon(IconsaxPlusLinear.previous, size: 20),
+                  label: VideoHotKeys.prevVideo.label(context),
+                  onTap: () => loadPreviousVideo(ref)?.call(),
+                ),
+              if (!showArrows && hasNext)
+                (
+                  icon: const Icon(IconsaxPlusLinear.next, size: 20),
+                  label: VideoHotKeys.nextVideo.label(context),
+                  onTap: () => loadNextVideo(ref)?.call(),
+                ),
+              if (!showSkips) ...[
+                (
+                  icon: const Icon(IconsaxPlusBroken.refresh, size: 20),
+                  label: VideoHotKeys.seekBack.label(context),
+                  onTap: () => seekBack(ref, seconds: _skipBack(ref)),
+                ),
+                (
+                  icon: Transform.flip(flipX: true, child: const Icon(IconsaxPlusBroken.refresh, size: 20)),
+                  label: VideoHotKeys.seekForward.label(context),
+                  onTap: () => seekForward(ref, seconds: _skipForward(ref)),
+                ),
+              ],
+              if (!showFullScreen && pointer && !handheld && !television)
+                (
+                  icon: const Icon(IconsaxPlusLinear.maximize_4, size: 20),
+                  label: VideoHotKeys.fullScreen.label(context),
+                  onTap: () => fullScreenHelper.toggleFullScreen(ref),
+                ),
+            ],
+          ),
+          icon: const PlayerGlyph.more(),
+        ),
+        if (showFullScreen) const FullScreenButton(),
+        // A phone turned on its side by the full screen button turns back.
+        if (handheld && MediaQuery.orientationOf(context) == Orientation.landscape)
+          PlayerIconButton(
+            tooltip: context.localized.playerLeaveFullScreen,
+            onPressed: () => _turnUpright(),
+            icon: const Icon(IconsaxPlusLinear.screenmirroring),
+          ),
+      ];
 
       return Container(
         decoration: BoxDecoration(
@@ -597,171 +1354,52 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
         )),
         child: Padding(
           padding: MediaQuery.paddingOf(context).add(
-            const EdgeInsets.symmetric(horizontal: 16).copyWith(bottom: 12),
+            _onTelevision
+                ? const EdgeInsets.fromLTRB(_tvSafeX, 0, _tvSafeX, _tvSafeY)
+                : EdgeInsets.symmetric(horizontal: width < 700 ? 12 : 40).copyWith(bottom: 10),
           ),
           // What the subtitles keep clear of: the controls themselves, not
           // the gradient and padding around them.
           child: Column(
             key: _bottomControlsKey,
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+              // Its own layer: the clock and the bar repaint with every tick,
+              // the buttons under them do not.
+              RepaintBoundary(
                 child: Consumer(
                   builder: (context, ref, child) {
-                    final mediaPlayback = ref.watch(mediaPlaybackProvider);
-                    return progressBar(mediaPlayback);
+                    ref.watch(mediaPlaybackProvider.select(_barFields));
+                    return progressBar(ref.read(mediaPlaybackProvider));
                   },
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 2),
+              // Three parts: the playing choices on the left, playback in the
+              // middle, the rest on the right. Left and right each get half of
+              // what the middle leaves, so the play button stays centred.
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Flexible(
-                    flex: leftFlex,
-                    child: Row(
-                      children: <Widget>[
-                        IconButton(
-                            onPressed: () => showVideoPlayerOptions(context, () => leavePlayer(context)),
-                            icon: const Icon(IconsaxPlusLinear.more)),
-                        if (showEpisodes)
-                          IconButton(
-                            tooltip: context.localized.episode(2),
-                            onPressed: () {
-                              resetTimer();
-                              showPlayerEpisodes(context, ref);
-                            },
-                            icon: const Icon(IconsaxPlusLinear.video_vertical),
-                          ),
-                        if (showQueue)
-                          IconButton(
-                            tooltip: context.localized.queue,
-                            onPressed: () {
-                              resetTimer();
-                              showPlayerQueue(context, ref);
-                            },
-                            icon: const Icon(IconsaxPlusLinear.task_square),
-                          ),
-                        if (!wideLabels) ...[
-                          if (showSubs)
-                            IconButton(
-                              onPressed: () => showSubSelection(context),
-                              icon: const Icon(IconsaxPlusLinear.subtitle),
-                            ),
-                          if (showAudio)
-                            IconButton(
-                              onPressed: () => showAudioSelection(context),
-                              icon: const Icon(IconsaxPlusLinear.audio_square),
-                            ),
-                        ] else ...[
-                          if (showSubs)
-                            Flexible(
-                              child: ElevatedButton.icon(
-                                onPressed: () => showSubSelection(context),
-                                icon: const Icon(IconsaxPlusLinear.subtitle),
-                                label: Text(subLanguage ?? "", maxLines: 1),
-                              ),
-                            ),
-                          if (showAudio)
-                            Flexible(
-                              child: ElevatedButton.icon(
-                                onPressed: () => showAudioSelection(context),
-                                icon: const Icon(IconsaxPlusLinear.audio_square),
-                                label: Text(audioLanguage ?? "", maxLines: 1),
-                              ),
-                            ),
-                        ],
-                      ].addInBetween(const SizedBox(
-                        width: 4,
-                      )),
+                  // Laid out to the half it is given: what does not fit is not
+                  // built, so nothing clipped away is still a stop. Quality and
+                  // speed are in more options' grid when they go.
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => ClipRect(
+                        child: Row(spacing: playerControlGap(context), children: left(constraints.maxWidth)),
+                      ),
                     ),
                   ),
-                  if (showArrows && hasPrevious) previousButton,
-                  if (showSkips) seekBackwardButton(ref),
-                  IconButton.filledTonal(
-                    focusNode: _playPauseFocus,
-                    iconSize: 38,
-                    onPressed: () {
-                      ref.read(videoPlayerProvider.notifier).userPlayOrPause();
-                    },
-                    icon: playing ? const Icon(IconsaxPlusBold.pause) : const ChudderPlayIcon(),
-                  ),
-                  if (showSkips) seekForwardButton(ref),
-                  if (showArrows && hasNext) nextVideoButton,
-                  Flexible(
-                    flex: rightFlex,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (showClose)
-                          Tooltip(
-                            message: context.localized.stop,
-                            child: IconButton(
-                              onPressed: () => closePlayer(),
-                              icon: const Icon(IconsaxPlusLinear.close_square),
-                            ),
-                          ),
-                        const Spacer(),
-                        if (showQuality)
-                          Tooltip(
-                            message: context.localized.qualityOptionsTitle,
-                            child: IconButton(
-                              onPressed: () => openQualityOptions(context),
-                              icon: const Icon(IconsaxPlusLinear.speedometer),
-                            ),
-                          ),
-                        if (showVolume)
-                          Focus(
-                            focusNode: _volumeFocus,
-                            // Somewhere a remote stops. Landing on it turns up
-                            // and down into volume - see [_steer] - and leaves
-                            // left and right to carry you off it again.
-                            canRequestFocus: _onTelevision,
-                            onFocusChange: (_) => setState(() {}),
-                            // Ringed like the scrubber: it was the one control
-                            // on the bar that gave no sign of being selected.
-                            child: FocusRing(
-                              visible: _onTelevision && _volumeFocus.hasFocus,
-                              // One stop, this node: the mute button and the
-                              // slider inside - the unrolled panel's included,
-                              // it hangs off this subtree - could take the
-                              // selection themselves, and the slider then
-                              // kept every arrow for its own steps.
-                              child: ExcludeFocus(
-                                excluding: _onTelevision,
-                                child: VideoVolumeSlider(
-                                  // Unrolled for as long as it is the selected
-                                  // control; there is no pointer to hover it open.
-                                  forceOpen: _onTelevision && _volumeFocus.hasFocus,
-                                  // Standing up rather than lying down for a
-                                  // remote: it unrolls upward from its button,
-                                  // which is the shape the up and down keys mean.
-                                  collapsed: _onTelevision || !volumeInline,
-                                  onChanged: () => resetTimer(),
-                                  onPanelVisible: (open) => _volumePanelOpen = open,
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (showFullScreen) const FullScreenButton(),
-                        // In the corner, where the little window goes.
-                        if (showPip)
-                          IconButton(
-                            tooltip: context.localized.pictureInPictureTitle,
-                            onPressed: () async {
-                              final ok = await ref.read(pipManagerProvider).enter();
-                              if (!ok && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(context.localized.pictureInPictureNotSupported)),
-                                );
-                              }
-                            },
-                            icon: const Icon(IconsaxPlusLinear.screenmirroring),
-                          ),
-                      ].addInBetween(const SizedBox(width: 8)),
+                  Row(mainAxisSize: MainAxisSize.min, children: middle),
+                  Expanded(
+                    child: ClipRect(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        spacing: playerControlGap(context),
+                        children: right,
+                      ),
                     ),
                   ),
-                ].addInBetween(const SizedBox(width: 6)),
+                ],
               ),
             ],
           ),
@@ -770,12 +1408,36 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     });
   }
 
-  Widget progressBar(MediaPlaybackModel mediaPlayback) {
+  /// What of the bar's left side fits in [room]: the subtitles and audio
+  /// buttons always, their languages and then speed and quality as far as
+  /// there is room - quality the first to go, as the redesign ordered it.
+  ({bool subLabel, bool audioLabel, bool speed, bool quality}) _leftChoices(
+    BuildContext context,
+    double room, {
+    required String? subtitles,
+    required String? audio,
+    required String? quality,
+    required String? speed,
+  }) {
+    final gap = playerControlGap(context);
+    double width(String? value) => PlayerValueButton.widthFor(context, value: value);
+    var used = width(null) * 2 + gap;
+    bool take(double extra) {
+      if (used + extra > room) return false;
+      used += extra;
+      return true;
+    }
+
+    final subLabel = subtitles != null && take(width(subtitles) - width(null));
+    final audioLabel = audio != null && take(width(audio) - width(null));
+    final showSpeed = speed != null && take(gap + width(speed));
+    final showQuality = quality != null && take(gap + width(quality));
+    return (subLabel: subLabel, audioLabel: audioLabel, speed: showSpeed, quality: showQuality);
+  }
+
+  Widget progressBar(MediaPlaybackModel mediaPlayback, {bool showName = true}) {
     return Consumer(
       builder: (context, ref, child) {
-        final playbackModel = ref.watch(playBackModel);
-        final item = playbackModel?.item;
-
         // Where the scrubber is being walked to, whichever way it is being
         // walked. A remote accumulates into [_scrubTarget]; the arrow keys
         // accumulate seconds through the seek indicator, which used to show
@@ -790,84 +1452,49 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                         .clamp(0, mediaPlayback.duration.inMilliseconds),
                   ));
         final travelling = _scrubTarget != null || pendingSeek != 0;
-        final onDesktop = AdaptiveLayout.of(context).isDesktop;
-        final itemLabel = item?.label(context.localized);
         final endsAt = context.localized.endsAt(DateTime.now().add(Duration(
           milliseconds: (mediaPlayback.duration.inMilliseconds - mediaPlayback.position.inMilliseconds) ~/
               ref.read(playbackRateProvider),
         )));
-        final List<String?> details = [if (onDesktop) itemLabel, endsAt];
-        final detailStyle = Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold);
         return Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Row(
-              children: [
-                if (onDesktop) ...[
+            // One line above the bar: where it is and when it ends on the left,
+            // how it plays and how long it is on the right - see the player
+            // redesign spec. The name is in the top bar, so not here. The
+            // length, not what is left: that is the sum anyone can make, and
+            // "ends at" already says when.
+            LayoutBuilder(builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 1050;
+              final mid = constraints.maxWidth >= 860;
+              final timeStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: travelling ? FontWeight.bold : FontWeight.w500,
+                  );
+              final quiet = Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  );
+              return Row(
+                children: [
+                  Text(previewPosition.readAbleDuration, style: timeStyle),
+                  // Takes all the room between the two ends, so the length stays
+                  // at the bar's end: a Flexible beside a Spacer was handed half
+                  // of it and left the length stranded partway along.
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      details.nonNulls.join(' - '),
-                      style: detailStyle,
-                      maxLines: 2,
-                    ),
+                    child: mid
+                        ? Text(endsAt, style: quiet, maxLines: 1, overflow: TextOverflow.ellipsis)
+                        : const SizedBox.shrink(),
                   ),
-                  const Spacer(),
-                ] else
-                  // A phone has the name too, in the room the desktop's spacer
-                  // leaves empty. It is the name that gives way when there is
-                  // too little of it - the time the episode ends stays whole -
-                  // and held upright there is no room beside it at all, so the
-                  // name gets a line of its own.
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final name = itemLabel == null
-                            ? null
-                            : Text(itemLabel, style: detailStyle, maxLines: 1, overflow: TextOverflow.ellipsis);
-                        final ends = Text(endsAt, style: detailStyle, maxLines: 1, softWrap: false);
-                        if (name == null) return ends;
-                        if (constraints.maxWidth < 340) {
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [name, ends],
-                          );
-                        }
-                        return Row(
-                          children: [
-                            Flexible(child: name),
-                            Text(' - ', style: detailStyle),
-                            ends,
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                if (playbackModel != null)
-                  Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => showVideoPlaybackInformation(context),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        child: Text(
-                          playbackModel.labelWhileCasting(context, ref.read(videoPlayerProvider).castTranscoding) ?? "",
-                        ),
-                      ),
-                    ),
-                  ),
-                if (item != null) ...{
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      child: item.streamModel == null ? const Text("") : MediaInfoTag(streams: item.streamModel!),
-                    ),
-                  ),
-                },
-              ].addPadding(const EdgeInsets.symmetric(horizontal: 4)),
-            ),
+                  // Built apart from the clock: they change with the item, not
+                  // with every tick of the position.
+                  if (wide) const _PlaybackTags(),
+                  Text(mediaPlayback.duration.readAbleDuration,
+                      style: timeStyle?.copyWith(fontWeight: FontWeight.w500)),
+                ],
+              );
+            }),
             const SizedBox(height: 4),
             SizedBox(
               height: 33,
@@ -917,25 +1544,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
                 ),
               ),
             ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Where the scrubber has been walked to, not where the video
-                // still is: travelling without a clock to read is guesswork.
-                Text(
-                  previewPosition.readAbleDuration,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: travelling ? FontWeight.bold : null,
-                      ),
-                ),
-                Text(
-                  "-${(mediaPlayback.duration - previewPosition).readAbleDuration}",
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
-            ),
           ],
         );
       },
@@ -954,11 +1562,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
             color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
           ),
           textStyle: Theme.of(context).textTheme.labelLarge,
-          child: IconButton(
+          child: PlayerIconButton(
             onPressed: loadPreviousVideo(ref, video: previousVideo),
             iconSize: 30,
             icon: const Icon(
-              IconsaxPlusLinear.backward,
+              IconsaxPlusLinear.previous,
             ),
           ),
         );
@@ -984,11 +1592,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
             color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
           ),
           textStyle: Theme.of(context).textTheme.labelLarge,
-          child: IconButton(
+          child: PlayerIconButton(
             onPressed: loadNextVideo(ref, video: nextVideo),
             iconSize: 30,
             icon: const Icon(
-              IconsaxPlusLinear.forward,
+              IconsaxPlusLinear.next,
             ),
           ),
         );
@@ -1003,24 +1611,24 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   }
 
   Widget seekBackwardButton(WidgetRef ref) {
-    final backwardSpeed =
-        ref.read(userProvider.select((value) => value?.userSettings?.skipBackDuration.inSeconds ?? 30));
-    return IconButton(
+    final backwardSpeed = playerSkipSeconds(ref, forward: false);
+    return PlayerIconButton(
       onPressed: () => seekBack(ref, seconds: backwardSpeed),
       tooltip: "-$backwardSpeed",
-      iconSize: 40,
+      // The box an IconButton gave the 32 px glyph inside.
+      iconSize: 32,
       icon: Stack(
         alignment: Alignment.center,
         children: [
           const Icon(
             IconsaxPlusBroken.refresh,
-            size: 45,
+            size: 32,
           ),
           Transform.translate(
             offset: const Offset(0, 1),
             child: Text(
               "-$backwardSpeed",
-              style: Theme.of(context).textTheme.bodySmall,
+              style: _seekNumberStyle(context),
             ),
           ),
         ],
@@ -1029,12 +1637,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   }
 
   Widget seekForwardButton(WidgetRef ref) {
-    final forwardSpeed =
-        ref.read(userProvider.select((value) => value?.userSettings?.skipForwardDuration.inSeconds ?? 30));
-    return IconButton(
+    final forwardSpeed = playerSkipSeconds(ref, forward: true);
+    return PlayerIconButton(
       onPressed: () => seekForward(ref, seconds: forwardSpeed),
       tooltip: forwardSpeed.toString(),
-      iconSize: 40,
+      iconSize: 32,
       icon: Stack(
         alignment: Alignment.center,
         children: [
@@ -1042,20 +1649,23 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
             flipX: true,
             child: const Icon(
               IconsaxPlusBroken.refresh,
-              size: 45,
+              size: 32,
             ),
           ),
           Transform.translate(
             offset: const Offset(0, 1),
             child: Text(
               forwardSpeed.toString(),
-              style: Theme.of(context).textTheme.bodySmall,
+              style: _seekNumberStyle(context),
             ),
           ),
         ],
       ),
     );
   }
+
+  int _skipBack(WidgetRef ref) => playerSkipSeconds(ref, forward: false);
+  int _skipForward(WidgetRef ref) => playerSkipSeconds(ref, forward: true);
 
   void skipToSegmentEnd(MediaSegment? mediaSegment, String? segmentId) {
     final end = mediaSegment?.end;
@@ -1129,6 +1739,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   /// any device whose input is a pad. A pad is what makes the sofa the sofa -
   /// no pointer to hover the volume open with, no way to reach a minimized
   /// window - so a controller on a desktop gets the television's controls too.
+  /// The title-safe inset a television's chrome keeps from the panel's
+  /// edges: overscan can crop the outer few percent of the picture.
+  static const double _tvSafeX = 48;
+  static const double _tvSafeY = 27;
+
   bool get _onTelevision =>
       ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
       AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
@@ -1363,12 +1978,35 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
         remembered.requestFocus();
         return;
       }
+      // The controls leave the tree once faded out (see [FadeAndDrop]), and
+      // their focus nodes with them: what was focused is found again by where
+      // it stood.
+      final spot = _rememberedFocusSpot;
+      _rememberedFocusSpot = null;
+      if (spot != null) {
+        final there = _controlsScope.traversalDescendants
+            .where((node) => node.canRequestFocus && node.context != null && node.rect.contains(spot))
+            .firstOrNull;
+        if (there != null) {
+          there.requestFocus();
+          return;
+        }
+      }
       if (_playPauseFocus.canRequestFocus && _playPauseFocus.context != null) {
         _playPauseFocus.requestFocus();
         return;
       }
       _controlsScope.nextFocus();
     });
+  }
+
+  /// Where the control that last had focus stood, kept while the controls are
+  /// out of the tree so a remote comes back to it.
+  Offset? _rememberedFocusSpot;
+
+  void _rememberControlFocus() {
+    final node = _controlsScope.focusedChild;
+    _rememberedFocusSpot = node != null && node.context != null ? node.rect.center : null;
   }
 
   void toggleOverlay({bool? value}) {
@@ -1426,6 +2064,71 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     }
   }
 
+  /// A cast started from the player: off to the bar, or out on a television.
+  /// The button that started it may be gone by then (the top bar goes while
+  /// casting), so this asks only whether the controls still are.
+  void _leaveOnCast() {
+    if (mounted) leavePlayer(context);
+  }
+
+  /// The pull springing back up after a release that fell short. One for
+  /// the player's life: a controller per release was never stopped, so a new
+  /// drag had two writers and the spring's end turned the page underneath
+  /// unpainted in the middle of it.
+  AnimationController? _pullSpring;
+  double _springFrom = 0;
+
+  void _pullStart() {
+    // Caught mid-spring, the drag carries on from where the player is.
+    final springing = _pullSpring?.isAnimating ?? false;
+    _pullSpring?.stop();
+    VideoPlayerRoute.of(context)?.seeThrough(true);
+    if (!springing) ref.read(portraitPullProvider.notifier).state = 0;
+  }
+
+  void _pullUpdate(DragUpdateDetails details) {
+    final pull = ref.read(portraitPullProvider.notifier);
+    pull.state = (pull.state + (details.primaryDelta ?? 0)).clamp(0.0, double.infinity);
+  }
+
+  void _pullEnd(DragEndDetails? details) {
+    final pull = ref.read(portraitPullProvider);
+    final flung = (details?.primaryVelocity ?? 0) > 700;
+    if (pull > 0 && (pull >= portraitPullToMinimize || flung)) {
+      minimizePlayer(context);
+      return;
+    }
+    // Not far enough: back up, and the page underneath goes unpainted again.
+    _springBack(pull);
+  }
+
+  void _springBack(double from) {
+    if (from <= 0) {
+      ref.read(portraitPullProvider.notifier).state = 0;
+      VideoPlayerRoute.of(context)?.seeThrough(false);
+      return;
+    }
+    _springFrom = from;
+    final spring = _pullSpring ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 220))
+      ..addListener(_onPullSpring)
+      ..addStatusListener(_onPullSpringStatus);
+    spring.forward(from: 0);
+  }
+
+  void _onPullSpring() {
+    if (!mounted) return;
+    final progress = Curves.easeOutCubic.transform(_pullSpring!.value);
+    ref.read(portraitPullProvider.notifier).state = _springFrom * (1 - progress);
+  }
+
+  /// Only a spring that ran its course is the end of the pull: one stopped by
+  /// a new drag leaves the page underneath painted for it.
+  void _onPullSpringStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    ref.read(portraitPullProvider.notifier).state = 0;
+    VideoPlayerRoute.of(context)?.seeThrough(false);
+  }
+
   void minimizePlayer(BuildContext context) {
     clearOverlaySettings();
     ref.read(isVideoPlayerRouteOpenProvider.notifier).state = false;
@@ -1436,6 +2139,27 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   }
 
   void resetTimer() => timer.reset();
+
+  /// Full screen on a phone held upright: on its side, the picture growing out
+  /// of its band as the screen turns (see [FlyingVideo.band]).
+  Future<void> _turnSideways() async {
+    setState(() => _forcedSideways = true);
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  }
+
+  /// Back upright. The orientations the settings allow come back a moment
+  /// later, once the screen has turned, so turning the phone works again.
+  Future<void> _turnUpright() async {
+    setState(() => _forcedSideways = false);
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    if (mounted && !_forcedSideways) _restoreOrientations();
+  }
+
+  void _restoreOrientations() {
+    final allowed = ref.read(videoPlayerSettingsProvider).allowedOrientations;
+    SystemChrome.setPreferredOrientations(allowed?.isNotEmpty == true ? allowed!.toList() : DeviceOrientation.values);
+  }
 
   Future<void> closePlayer() async {
     clearOverlaySettings();
@@ -1482,14 +2206,18 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
     }
   }
 
+  /// The wheel anywhere on the player is the volume, unless something under
+  /// the pointer scrolls (a side panel's list, a menu) or has a wheel of its
+  /// own (the volume button): those register for the same event first, being
+  /// deeper, and the resolver gives it to them. It used to be skipped whenever
+  /// the controls were up, and moving the mouse to scroll brings them up, so
+  /// the wheel never reached the volume.
   void setVolume(PointerEvent event) {
-    if (event is PointerScrollEvent) {
-      if (event.scrollDelta.dy > 0) {
-        ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(-5);
-      } else {
-        ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(5);
-      }
-    }
+    if (event is! PointerScrollEvent) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
+      if (!mounted || resolved is! PointerScrollEvent) return;
+      ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(resolved.scrollDelta.dy > 0 ? -5 : 5);
+    });
   }
 
   void _activateSpeedBoost() {
@@ -1708,8 +2436,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
 
     MediaSegment? segment = mediaSegments?.atPosition(position);
 
-    final volume = ref.read(videoPlayerSettingsProvider.select((value) => value.volume));
-
     switch (value) {
       case VideoHotKeys.playPause:
         if (_speedBoostActive) {
@@ -1749,10 +2475,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
         return false;
 
       case VideoHotKeys.mute:
-        if (volume != 0) {
-          previousVolume = volume;
-        }
-        ref.read(videoPlayerSettingsProvider.notifier).setVolume(volume == 0 ? (previousVolume ?? 100) : 0);
+        // The app's one mute, which remembers the level to come back to.
+        ref.read(videoPlayerSettingsProvider.notifier).toggleMute();
         return true;
       case VideoHotKeys.nextVideo:
         final next = loadNextVideo(ref);
@@ -1778,14 +2502,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
         ref.read(subtitleTimingProvider.notifier).nudge(1);
         return true;
       case VideoHotKeys.seekForwardInstant:
-        final seekForwardSeconds =
-            ref.read(userProvider.select((value) => value?.userSettings?.skipForwardDuration.inSeconds ?? 30));
-        seekForward(ref, seconds: seekForwardSeconds);
+        seekForward(ref, seconds: _skipForward(ref));
         return true;
       case VideoHotKeys.seekBackInstant:
-        final seekBackSeconds =
-            ref.read(userProvider.select((value) => value?.userSettings?.skipBackDuration.inSeconds ?? 30));
-        seekBack(ref, seconds: seekBackSeconds);
+        seekBack(ref, seconds: _skipBack(ref));
         return true;
       case VideoHotKeys.stepForward:
         playing ? ref.read(videoPlayerProvider.notifier).userPlayOrPause() : stepForward(ref);
@@ -1799,88 +2519,239 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> {
   }
 }
 
-/// What the row owes before anything optional: play/pause, and the gaps either
-/// side of it that separate it from the two flanking groups. Everything else is
-/// measured against what this leaves behind, and pays for its own gap as it
-/// goes.
-const _fixedWidth = _playButton + 2 * _rowGap;
+/// The upright player's bar: how tall its box is, and how far of it stands
+/// above the picture's bottom edge. The knob, grown while dragged, stays on
+/// the picture: below the edge it was cut off, and over a light panel its
+/// light half could not be seen. The segment marks along the box's foot sit
+/// on the edge.
+const double _portraitBarHeight = 33;
+const double _portraitBarReach = 31;
 
-/// The play button, drawn at 38 inside a filled tonal button.
-const _playButton = 54.0;
+/// The progress line along the bottom edge of the picture on a phone held
+/// upright: what has played, what has loaded, and the skip segments in their
+/// colours. With the controls up it is thicker, carries the knob and can be
+/// tapped or dragged to seek; with them down it is a thin line that does not
+/// take the picture's touches.
+class _EdgeProgress extends ConsumerStatefulWidget {
+  const _EdgeProgress({required this.expanded, required this.segments, required this.onSeek});
 
-/// A skip button. Wider than it was asked for: the icon is drawn at 45 rather
-/// than the 40 the button set.
-const _skipButton = 61.0;
+  final bool expanded;
+  final MediaSegmentsModel? segments;
+  final ValueChanged<Duration> onSeek;
 
-/// A previous- or next-episode button.
-const _arrowButton = 48.0;
+  @override
+  ConsumerState<_EdgeProgress> createState() => _EdgeProgressState();
+}
 
-/// The gap the row puts between each of its children.
-const _rowGap = 6.0;
+class _EdgeProgressState extends ConsumerState<_EdgeProgress> {
+  /// Where a drag is, as a fraction; the line follows the finger and seeks on
+  /// release.
+  double? _drag;
 
-/// The horizontal padding the bottom bar puts around its own contents, on top
-/// of whatever the safe area already claims.
-const _rowInset = 32.0;
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(mediaPlaybackProvider.select(_barFields));
+    final playback = ref.read(mediaPlaybackProvider);
+    final colors = Theme.of(context).colorScheme;
+    final total = playback.duration.inMilliseconds;
+    double fraction(Duration at) => total <= 0 ? 0 : (at.inMilliseconds / total).clamp(0.0, 1.0);
+    final played = _drag ?? fraction(playback.position);
+    final thickness = widget.expanded ? 4.0 : 2.0;
 
-/// An icon button plus the gap that follows it.
-const _iconWidth = 56.0;
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      double at(Offset local) => (local.dx / width).clamp(0.0, 1.0);
+      void seekTo(double value) => widget.onSeek(Duration(milliseconds: (value * total).round()));
 
-/// The mute button with its slider and readout lying down beside it.
-const _volumeWidth = 183.0;
+      final line = SizedBox(
+        height: widget.expanded ? 22 : thickness,
+        // Repainted with every tick: on a layer of its own, not the picture's.
+        child: RepaintBoundary(
+          child: CustomPaint(
+            painter: _EdgeProgressPainter(
+              played: played,
+              buffered: fraction(playback.buffer),
+              segments: [
+                for (final segment in widget.segments?.segments ?? const <MediaSegment>[])
+                  (fraction(segment.start), fraction(segment.end), segment.type.color),
+              ],
+              thickness: thickness,
+              knob: widget.expanded,
+              track: Colors.white.withValues(alpha: 0.28),
+              bufferColour: colors.primary.withValues(alpha: 0.45),
+              playedColour: colors.primary,
+            ),
+          ),
+        ),
+      );
+      if (!widget.expanded) return IgnorePointer(child: line);
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (details) => seekTo(at(details.localPosition)),
+        onHorizontalDragStart: (details) => setState(() => _drag = at(details.localPosition)),
+        onHorizontalDragUpdate: (details) => setState(() => _drag = at(details.localPosition)),
+        onHorizontalDragEnd: (_) {
+          final value = _drag;
+          setState(() => _drag = null);
+          if (value != null) seekTo(value);
+        },
+        onHorizontalDragCancel: () => setState(() => _drag = null),
+        child: line,
+      );
+    });
+  }
+}
 
-/// A track button wide enough to spell out the language it selected.
-const _labelledWidth = 130.0;
+class _EdgeProgressPainter extends CustomPainter {
+  _EdgeProgressPainter({
+    required this.played,
+    required this.buffered,
+    required this.segments,
+    required this.thickness,
+    required this.knob,
+    required this.track,
+    required this.bufferColour,
+    required this.playedColour,
+  });
 
-/// Hands out the bottom bar's spare width to the optional controls, most
-/// important first. Once it runs dry every later take refuses, so the row drops
-/// its least useful buttons instead of overflowing. Which side each button
-/// lands on is tracked as it goes, because that is what decides how the row
-/// divides the space between the two flanking groups.
-class _ControlBudget {
-  _ControlBudget(this.remaining) : _flanks = remaining;
+  final double played;
+  final double buffered;
+  final List<(double, double, Color)> segments;
+  final double thickness;
+  final bool knob;
+  final Color track;
+  final Color bufferColour;
+  final Color playedColour;
 
-  /// What the two flanking groups have to share, before the middle takes its
-  /// cut.
-  final double _flanks;
-
-  double remaining;
-  double _left = 0;
-  double _right = 0;
-  double _middle = 0;
-
-  bool takeLeft(double width, {bool evenIfShort = false}) {
-    if (!_take(width, evenIfShort)) return false;
-    _left += width;
-    return true;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final top = size.height - thickness;
+    Rect span(double from, double to) => Rect.fromLTRB(size.width * from, top, size.width * to, size.height);
+    canvas.drawRect(span(0, 1), Paint()..color = track);
+    canvas.drawRect(span(0, buffered), Paint()..color = bufferColour);
+    canvas.drawRect(span(0, played), Paint()..color = playedColour);
+    for (final (from, to, colour) in segments) {
+      canvas.drawRect(span(from, to), Paint()..color = colour);
+    }
+    if (knob) {
+      canvas.drawCircle(Offset(size.width * played, top + thickness / 2), 7, Paint()..color = playedColour);
+    }
   }
 
-  bool takeRight(double width) {
-    if (!_take(width, false)) return false;
-    _right += width;
-    return true;
-  }
+  @override
+  bool shouldRepaint(_EdgeProgressPainter old) =>
+      old.played != played ||
+      old.buffered != buffered ||
+      old.thickness != thickness ||
+      old.knob != knob ||
+      old.segments.length != segments.length;
+}
 
-  bool takeMiddle(double width) {
-    if (!_take(width, false)) return false;
-    _middle += width;
-    return true;
-  }
+/// The number on a skip button: the theme's small body size, its colour left
+/// to the button, which a lit spotlight button turns dark.
+TextStyle _seekNumberStyle(BuildContext context) {
+  final small = Theme.of(context).textTheme.bodySmall;
+  return TextStyle(
+    fontSize: small?.fontSize,
+    height: small?.height,
+    letterSpacing: small?.letterSpacing,
+    fontWeight: small?.fontWeight ?? FontWeight.w400,
+  );
+}
 
-  bool _take(double width, bool evenIfShort) {
-    if (remaining < width && !evenIfShort) return false;
-    remaining -= width;
-    return true;
-  }
+/// What a progress bar shows: a change to anything else in the playback
+/// (playing, the skipped segments, the state) leaves it be.
+(Duration, Duration, Duration, bool) _barFields(MediaPlaybackModel value) =>
+    (value.position, value.duration, value.buffer, value.buffering);
 
-  /// Equal flex keeps the play button dead centre, which is worth having while
-  /// both flanks fit in half of what is left to them. Only once one of them has
-  /// outgrown its half does the split follow what each is holding — a play
-  /// button a little off centre beats a button that isn't there. Floored at
-  /// one, because a flex of zero is not "no room" but "unconstrained", and
-  /// would hand the group unbounded width to overflow into.
-  (int, int) get flex {
-    final half = (_flanks - _middle) / 2;
-    if (_left <= half && _right <= half) return (1, 1);
-    return (_left.round().clamp(1, 1 << 20), _right.round().clamp(1, 1 << 20));
+/// The tags over the bar's end: how it plays (pressed, it opens the playback
+/// information) and what the file is. A small tag on the picture, the look's
+/// chip; the media one is drawn the same and is not pressed.
+class _PlaybackTags extends ConsumerWidget {
+  const _PlaybackTags();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playbackModel = ref.watch(playBackModel);
+    if (playbackModel == null) return const SizedBox.shrink();
+    final streams = playbackModel.item.streamModel;
+    final classic = ButtonLookData.of(context).look == ButtonLook.classic;
+    final label = Theme.of(context).textTheme.labelMedium;
+    Widget tag(Widget child, {VoidCallback? onTap}) => Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: LookButton(
+            role: LookRole.chip,
+            overMedia: true,
+            onTap: onTap,
+            height: null,
+            radius: classic ? BorderRadius.circular(6) : null,
+            fill: classic ? Theme.of(context).colorScheme.surfaceContainerHigh.withValues(alpha: 0.9) : null,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(
+                fontSize: label?.fontSize,
+                height: label?.height,
+                letterSpacing: label?.letterSpacing,
+                fontWeight: label?.fontWeight,
+              ),
+              child: child,
+            ),
+          ),
+        );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        tag(
+          Text(playbackModel.labelWhileCasting(context, ref.watch(videoPlayerProvider).castTranscoding) ?? ""),
+          onTap: () => showVideoPlaybackInformation(context),
+        ),
+        if (streams != null && MediaInfoTag.textOf(streams) != null) tag(MediaInfoTag(streams: streams)),
+        const SizedBox(width: 6),
+      ],
+    );
+  }
+}
+
+/// The player's title and what is under it, in the top row: exactly as tall
+/// as the buttons beside it, the title's top on their top edge and the line
+/// under it on their bottom edge. With the text's own line spacing round it,
+/// the pair sat lower than the buttons and ran past them.
+class _TopTitle extends StatelessWidget {
+  const _TopTitle({required this.title, required this.subtitle, required this.height});
+
+  final String title;
+  final String? subtitle;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Lines exactly the font's size (height 1), so the pair is 22 + 14 and
+    // the band's spacing puts the one on its top edge and the other on its
+    // bottom one.
+    final titleText = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 22, height: 1),
+    );
+    final under = subtitle;
+    return SizedBox(
+      height: height,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: under == null ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween,
+        children: [
+          titleText,
+          if (under != null)
+            Text(
+              under,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1),
+            ),
+        ],
+      ),
+    );
   }
 }

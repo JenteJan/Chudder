@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'package:chudder/theme/button_look.dart';
+
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 
@@ -81,29 +83,12 @@ const double kFocusScale = 1.05;
 
 /// The ring as the side of a Material button, for [ButtonStyle.side] and the
 /// chip and checkbox themes. A single [BorderSide] cannot carry the hairlines,
-/// so the button gets the ring alone - and, see [focusInvertedFill], its fill
-/// turned inside out.
+/// so the button gets the ring alone.
 WidgetStateProperty<BorderSide> focusRingSide(ColorScheme colors) => WidgetStateProperty.resolveWith(
       (states) => BorderSide(
         width: kFocusRingWidth,
         color: focusRingColor(colors).withValues(alpha: states.contains(WidgetState.focused) ? 1 : 0),
       ),
-    );
-
-/// A focused button's fill: the ring's own colour, edge to edge.
-///
-/// A button is small, and on the row of icons under a film a ring around one
-/// of them is a line among lines. Turned inside out - light on dark becomes
-/// dark on light - the selected one is the one that is a different colour
-/// from all the others, which reads from across a room. The same thing a
-/// selected genre chip does.
-WidgetStateProperty<Color?> focusInvertedFill(ColorScheme colors) => WidgetStateProperty.resolveWith(
-      (states) => states.contains(WidgetState.focused) ? focusRingColor(colors) : null,
-    );
-
-/// What sits on [focusInvertedFill]: text and icons in the surface colour.
-WidgetStateProperty<Color?> focusInvertedContent(ColorScheme colors) => WidgetStateProperty.resolveWith(
-      (states) => states.contains(WidgetState.focused) ? focusRingEdgeColor(colors) : null,
     );
 
 /// The lift a selected card gets on a pad, on top of its ring.
@@ -116,7 +101,10 @@ class FocusScale extends StatelessWidget {
   final ValueListenable<bool> highlight;
   final Widget child;
 
-  const FocusScale({required this.highlight, required this.child, super.key});
+  /// The point that stays put while the rest grows around it.
+  final Alignment alignment;
+
+  const FocusScale({required this.highlight, required this.child, this.alignment = Alignment.center, super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -131,23 +119,27 @@ class FocusScale extends StatelessWidget {
     // rather than animated away when one begins, so the hero measures the
     // card at its real size.
     final settling = ModalRoute.of(context)?.secondaryAnimation;
+    // Spotlight's cards grow a step more, as its buttons do: lit means raised.
+    // Still less than the gap between cards, so none covers its neighbour.
+    final grown = ButtonLookData.of(context).focusMark == FocusMark.light ? 1.07 : kFocusScale;
     return ValueListenableBuilder<bool>(
       valueListenable: highlight,
       child: child,
       builder: (context, lifted, child) {
-        if (settling == null) return _scaled(lifted, settled: true, child: child!);
+        if (settling == null) return _scaled(lifted, grown, settled: true, child: child!);
         return AnimatedBuilder(
           animation: settling,
           child: child,
           builder: (context, child) =>
-              _scaled(lifted, settled: settling.status == AnimationStatus.dismissed, child: child!),
+              _scaled(lifted, grown, settled: settling.status == AnimationStatus.dismissed, child: child!),
         );
       },
     );
   }
 
-  Widget _scaled(bool lifted, {required bool settled, required Widget child}) => AnimatedScale(
-        scale: lifted && settled ? kFocusScale : 1,
+  Widget _scaled(bool lifted, double grown, {required bool settled, required Widget child}) => AnimatedScale(
+        scale: lifted && settled ? grown : 1,
+        alignment: alignment,
         duration: settled ? const Duration(milliseconds: 200) : Duration.zero,
         curve: Curves.easeOutCubic,
         child: child,

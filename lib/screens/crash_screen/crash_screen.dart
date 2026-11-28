@@ -6,12 +6,16 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:chudder/models/error_log_model.dart';
 import 'package:chudder/providers/crash_log_provider.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/clipboard_helper.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 final _selectedWarningProvider = StateProvider<ErrorType?>((ref) => null);
 
@@ -34,12 +38,12 @@ class CrashScreen extends ConsumerWidget {
               children: [
                 Text(
                   "Error logs",
-                  style: Theme.of(context).textTheme.titleLarge,
+                  style: LookPanel.titleStyle(context),
                 ),
                 const Spacer(),
-                IconButton(
+                LookIconButton(
                   tooltip: 'Share cast log',
-                  onPressed: () async {
+                  onTap: () async {
                     final file = await provider.castLogFile();
                     if (!context.mounted) return;
                     if (file == null) {
@@ -52,8 +56,9 @@ class CrashScreen extends ConsumerWidget {
                   },
                   icon: const Icon(Icons.cast_rounded),
                 ),
-                ElevatedButton(
-                  onPressed: provider.clearLogs,
+                LookButton(
+                  role: LookRole.secondary,
+                  onTap: provider.clearLogs,
                   child: Text(context.localized.clear),
                 ),
                 EnumBox(
@@ -111,8 +116,9 @@ class CrashScreen extends ConsumerWidget {
                                               ),
                                             ),
                                           ),
-                                          IconButton(
-                                            onPressed: () => context.copyToClipboard(e.clipBoard),
+                                          LookIconButton(
+                                            tooltip: MaterialLocalizations.of(context).copyButtonLabel,
+                                            onTap: () => context.copyToClipboard(e.clipBoard),
                                             icon: const Icon(Icons.copy_all_rounded),
                                           ),
                                         ],

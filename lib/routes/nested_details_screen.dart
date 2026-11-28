@@ -8,6 +8,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/items/item_details_provider.dart';
 import 'package:chudder/screens/home_screen.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// The hero tag of the poster that was tapped to open this page, for whatever
 /// inside it wants to be the other end of that flight.
 ///
@@ -53,7 +54,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   late Widget currentWidget = widget.item?.detailScreenWidget ??
       const Center(
         key: Key("progress-indicator"),
-        child: CircularProgressIndicator(strokeCap: StrokeCap.round),
+        child: LookSpinner(),
       );
 
   @override

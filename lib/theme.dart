@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:chinese_font_library/chinese_font_library.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/theme/fonts.dart';
 import 'package:chudder/util/custom_color_themes.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
@@ -69,18 +70,6 @@ class FladderTheme {
   static RoundedRectangleBorder get defaultShape => RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
   static RoundedRectangleBorder get largeShape => RoundedRectangleBorder(borderRadius: BorderRadius.circular(32));
 
-  /// Marks the item you are on, drawn around the picture rather than as a dot
-  /// beside the label. The label is the last place the eye goes on a poster —
-  /// a mark there is read after the thing it is marking, if at all.
-  ///
-  /// In the primary, which the selection ring no longer uses (see
-  /// [FocusRing]), so the episode that is playing and the episode that is
-  /// selected are two different marks.
-  static BoxDecoration currentItemDecoration(BuildContext context) => BoxDecoration(
-        borderRadius: FladderTheme.smallShape.borderRadius,
-        border: Border.all(width: 3, color: Theme.of(context).colorScheme.primary),
-      );
-
   static BoxDecoration get defaultPosterDecoration => BoxDecoration(
         borderRadius: FladderTheme.smallShape.borderRadius,
         border: Border.all(width: 1, color: Colors.white.withAlpha(45)),
@@ -90,33 +79,30 @@ class FladderTheme {
     ColorScheme? colorScheme,
     DynamicSchemeVariant dynamicSchemeVariant, {
     Color? accent,
+    ButtonLook? look,
   }) {
+    // Unset, the look a test run asks for (--dart-define=CHUDDER_TEST_LOOK=glass),
+    // so the whole suite can be rendered in each look; Classic otherwise. The
+    // app always passes the user's look.
+    look ??= ButtonLook.values.asNameMap()[const String.fromEnvironment('CHUDDER_TEST_LOOK')] ?? ButtonLook.classic;
     final ColorScheme? generated = generateDynamicColourSchemes(colorScheme, dynamicSchemeVariant);
     final ColorScheme? scheme =
         generated != null && accent != null ? applyAccent(generated, accent, dynamicSchemeVariant) : generated;
 
-    // What a focused button wears: the one ring the whole app uses, and its
-    // fill turned inside out - see [FocusRing] and [focusInvertedFill]. The
-    // ring used to be the theme's primary, which on most themes is a pastel
+    // What a focused button wears: the one ring the whole app uses - see
+    // [FocusRing]. The ring used to be the theme's primary, which on most themes is a pastel
     // and on a filled button had to be swapped for onPrimary to show at all;
     // now every family wears the same mark, whatever it is filled with.
     final colors = scheme ?? defaultScheme(Brightness.dark);
     final buttonSides = focusRingSide(colors);
-    final focusFill = focusInvertedFill(colors);
-    final focusContent = focusInvertedContent(colors);
     final focusWash = WidgetStateProperty.resolveWith<Color?>(
       (states) => states.contains(WidgetState.focused) ? focusRingColor(colors).withValues(alpha: 0.25) : null,
-    );
-    final focusOutline = WidgetStateBorderSide.resolveWith(
-      (states) => states.contains(WidgetState.focused)
-          ? BorderSide(width: kFocusRingWidth, color: focusRingColor(colors))
-          : BorderSide(width: 1, color: colors.onSurface.withValues(alpha: 0.05)),
     );
 
     final textTheme = FladderFonts.rubikTextTheme(
       const TextTheme(),
     );
-    return ThemeData(
+    final built = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       // What a plain list row or ink well shows when it is selected: Material's
@@ -142,10 +128,18 @@ class FladderTheme {
         shape: RoundedRectangleBorder(borderRadius: FladderTheme.defaultShape.borderRadius),
         collapsedShape: RoundedRectangleBorder(borderRadius: FladderTheme.defaultShape.borderRadius),
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(),
+      // Round ends on every spinner and bar, in every look; the looks colour
+      // them in applyButtonLook.
+      progressIndicatorTheme: const ProgressIndicatorThemeData(strokeCap: StrokeCap.round),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: scheme?.secondaryContainer,
         foregroundColor: scheme?.onSecondaryContainer,
+        shape: defaultShape,
+        // Flat, as every other control in the app.
+        elevation: 0,
+        focusElevation: 0,
+        hoverElevation: 0,
+        highlightElevation: 0,
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: scheme?.secondary,
@@ -203,9 +197,25 @@ class FladderTheme {
         backgroundColor: scheme?.surface,
       ),
       buttonTheme: ButtonThemeData(shape: defaultShape),
+      // A pill, as every chip in the app is.
       chipTheme: ChipThemeData(
-        side: focusOutline,
-        shape: defaultShape,
+        side: WidgetStateBorderSide.resolveWith(
+          (states) => states.contains(WidgetState.focused)
+              ? BorderSide(width: kFocusRingWidth, color: focusRingColor(colors))
+              : BorderSide.none,
+        ),
+        shape: const StadiumBorder(),
+        // The one selected style and the one unselected tint.
+        color: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? scheme?.primary : scheme?.surfaceContainerHighest,
+        ),
+        checkmarkColor: scheme?.onPrimary,
+        labelStyle: textTheme.labelLarge?.copyWith(
+          color: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? colors.onPrimary : colors.onSurface,
+          ),
+          fontWeight: FontWeight.w600,
+        ),
       ),
       popupMenuTheme: PopupMenuThemeData(
         shape: defaultShape,
@@ -213,8 +223,9 @@ class FladderTheme {
         iconColor: scheme?.onSecondaryContainer,
         surfaceTintColor: scheme?.onSecondaryContainer,
       ),
+      // The button shape, as the app's own rows (FocusButton) have it.
       listTileTheme: ListTileThemeData(
-        shape: defaultShape,
+        shape: smallShape,
       ),
       dividerTheme: DividerThemeData(
         indent: 6,
@@ -223,17 +234,20 @@ class FladderTheme {
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
+          // Selected is primary, as on every chip and choice in the app;
+          // the rest the one unselected tint.
           backgroundColor: WidgetStateProperty.resolveWith((state) {
-            if (state.contains(WidgetState.focused)) return focusRingColor(colors);
-            if (state.contains(WidgetState.selected)) {
-              return scheme?.primaryContainer;
-            }
-            return scheme?.surfaceContainer;
+            if (state.contains(WidgetState.selected)) return scheme?.primary;
+            return scheme?.surfaceContainerHighest;
           }),
-          foregroundColor: focusContent,
-          iconColor: focusContent,
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (state) => state.contains(WidgetState.selected) ? scheme?.onPrimary : scheme?.onSurface,
+          ),
+          iconColor: WidgetStateProperty.resolveWith(
+            (state) => state.contains(WidgetState.selected) ? scheme?.onPrimary : scheme?.onSurface,
+          ),
           padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 8, horizontal: 12)),
-          elevation: const WidgetStatePropertyAll(5),
+          elevation: const WidgetStatePropertyAll(0),
           side: buttonSides,
         ),
       ),
@@ -251,40 +265,34 @@ class FladderTheme {
           ),
         ),
       ),
+      // Three fill levels in the whole app: filled (the one main action),
+      // tonal (the rest) and plain (text and icons). Elevated is tonal, flat.
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ButtonStyle(
           shape: WidgetStatePropertyAll(smallShape),
           side: buttonSides,
-          backgroundColor: focusFill,
-          foregroundColor: focusContent,
-          iconColor: focusContent,
+          elevation: const WidgetStatePropertyAll(0),
+          backgroundColor: WidgetStatePropertyAll(scheme?.secondaryContainer),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: ButtonStyle(
           shape: WidgetStatePropertyAll(smallShape),
           side: buttonSides,
-          backgroundColor: focusFill,
-          foregroundColor: focusContent,
-          iconColor: focusContent,
         ),
       ),
+      // Outlined is tonal too: an outline was a fourth look for the same job.
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
           shape: WidgetStatePropertyAll(smallShape),
           side: buttonSides,
-          backgroundColor: focusFill,
-          foregroundColor: focusContent,
-          iconColor: focusContent,
+          backgroundColor: WidgetStatePropertyAll(scheme?.secondaryContainer),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: ButtonStyle(
           shape: WidgetStatePropertyAll(smallShape),
           side: buttonSides,
-          backgroundColor: focusFill,
-          foregroundColor: focusContent,
-          iconColor: focusContent,
         ),
       ),
       textTheme: textTheme.copyWith(
@@ -293,6 +301,8 @@ class FladderTheme {
         ),
       ),
     );
+    // Every button drawn the way the chosen look draws it.
+    return applyButtonLook(built, look);
   }
 
   static ColorScheme defaultScheme(Brightness brightness) {

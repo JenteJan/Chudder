@@ -1,16 +1,26 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/adaptive_fab.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// Whether the cast button should be shown. Shown on every platform now:
 /// Android/iOS (native Cast SDK + DLNA + AirPlay), desktop (DLNA, AirPlay on
 /// macOS) and web (Cast Web Sender, Chromium). The picker surfaces whatever the
@@ -41,7 +51,7 @@ class CastButton extends ConsumerWidget {
 
     final connected = ref.watch(castProvider.select((value) => value.isConnected));
     final deviceName = ref.watch(castProvider.select((value) => value.connectedDeviceName));
-    final label = connected ? deviceName ?? 'Casting' : 'Cast';
+    final label = connected ? deviceName ?? context.localized.playerCasting : context.localized.playerCast;
 
     if (extended) {
       return AdaptiveFab(
@@ -53,32 +63,102 @@ class CastButton extends ConsumerWidget {
       ).extended;
     }
 
-    return IconButton(
+    // In a player it is one of the player's controls, drawn as they are.
+    if (!background && PlayerControlPlace.maybeOf(context) != null) {
+      return PlayerIconButton(
+        tooltip: label,
+        onPressed: () => showCastPicker(context, ref, onConnected: onConnected),
+        icon: Icon(connected ? Icons.cast_connected : Icons.cast),
+        content: connected ? Theme.of(context).colorScheme.primary : null,
+      );
+    }
+
+    // The chrome's square, the same as SyncPlay's beside it.
+    return ChromeIconButton(
       tooltip: label,
-      onPressed: () => showCastPicker(context, ref, onConnected: onConnected),
+      background: background,
+      onTap: () => showCastPicker(context, ref, onConnected: onConnected),
       icon: Icon(connected ? Icons.cast_connected : Icons.cast),
-      color: connected ? Theme.of(context).colorScheme.primary : null,
-      style: background ? chromeButtonStyle(context) : null,
+      content: connected ? Theme.of(context).colorScheme.primary : null,
     );
   }
 }
 
+/// Cast as an entry in an overflow menu: the player bars' ⋯ once the button
+/// itself has folded away, the library's menu on a phone.
+ItemActionButton castMenuAction(BuildContext context, WidgetRef ref) => ItemActionButton(
+  label: Text(context.localized.playerCast),
+  icon: Icon(ref.read(castProvider).isConnected ? Icons.cast_connected : Icons.cast),
+  action: () => showCastPicker(context, ref),
+);
+
+/// The cast picker's route name, so a second press does not open a copy.
+const castPickerName = 'cast-picker';
+
+/// Opens the device picker: the player's side panel from the player, the
+/// app's bottom sheet anywhere else, as SyncPlay's sheet is.
+///
+/// The button that opened it may be gone by the time it closes - the floating
+/// window gives way to the bar once a cast starts, the top bar drops its
+/// button while casting - and its `ref` with it. So the container is taken
+/// first and asked afterwards, and [onConnected] still hears of the cast: it
+/// belongs to whoever handed it in, which checks its own state.
 Future<void> showCastPicker(BuildContext context, WidgetRef ref, {VoidCallback? onConnected}) async {
-  final wasConnected = ref.read(castProvider).isConnected;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final wasConnected = container.read(castProvider).isConnected;
   // Kick off a fresh scan whenever the picker opens.
-  unawaited(ref.read(castProvider.notifier).discover());
-  await showModalBottomSheet(
-    context: context,
-    // Host on the root navigator so the sheet renders above the bottom
-    // navigation and the minimized player bar.
-    useRootNavigator: true,
-    showDragHandle: true,
-    builder: (context) => const TvDialogFrame(
-      child: DismissOnOverscroll(child: _CastPickerSheet()),
-    ),
+  unawaited(container.read(castProvider.notifier).discover());
+  await showChromeSheet(
+    context,
+    name: castPickerName,
+    header: (showClose) => _CastPickerHeader(showClose: showClose),
+    child: const _CastPickerSheet(),
   );
-  if (!wasConnected && ref.read(castProvider).isConnected && context.mounted) {
+  if (!wasConnected && container.read(castProvider).isConnected) {
     onConnected?.call();
+  }
+}
+
+/// The picker's title, with the help and a fresh search beside it.
+class _CastPickerHeader extends ConsumerWidget {
+  const _CastPickerHeader({required this.showClose});
+
+  final bool showClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final discovering = ref.watch(castProvider.select((value) => value.discovering));
+    return PlayerSidePanelHeader(
+      title: context.localized.castPickerTitle,
+      subtitle: '',
+      showClose: showClose,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          LookIconButton(
+            tooltip: context.localized.castHelpTitle,
+            iconSize: 22,
+            icon: const Icon(Icons.help_outline),
+            onTap: () => showCastHelpDialog(context),
+          ),
+          if (discovering)
+            const SizedBox.square(
+              dimension: 40,
+              child: Center(
+                child: SizedBox.square(dimension: 18, child: LookSpinner()),
+              ),
+            )
+          else
+            LookIconButton(
+              tooltip: context.localized.refresh,
+              iconSize: 22,
+              icon: const Icon(Icons.refresh),
+              onTap: () => ref.read(castProvider.notifier).discover(),
+            ),
+        ],
+      ),
+    );
   }
 }
 
@@ -89,138 +169,135 @@ class _CastPickerSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(castProvider);
     final notifier = ref.read(castProvider.notifier);
+    final theme = Theme.of(context);
+    final busy =
+        state.status == CastConnectionStatus.connecting || state.status == CastConnectionStatus.disconnecting;
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    // The header is the sheet's (see [showCastPicker]); the sheet keeps the
+    // safe area. Every row is the look's: the device rows, stop and leave,
+    // as in every other list of things to do.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (state.isConnected) ...[
+            // What it is casting to: a statement, not a stop.
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
               child: Row(
+                spacing: 16,
                 children: [
-                  Text('Play to a device', style: Theme.of(context).textTheme.titleMedium),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: "Why can't I find my device?",
-                    icon: const Icon(Icons.help_outline),
-                    onPressed: () => showCastHelpDialog(context),
-                  ),
-                  if (state.discovering)
-                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  else
-                    IconButton(
-                      tooltip: 'Refresh',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: () => notifier.discover(),
+                  Icon(Icons.cast_connected, color: theme.colorScheme.primary),
+                  Expanded(
+                    child: LookRowText(
+                      title: state.connectedDeviceName ?? context.localized.castConnected,
+                      subtitle: context.localized.playerCasting,
                     ),
-                  const TvDialogClose(),
+                  ),
                 ],
               ),
             ),
-            if (state.isConnected) ...[
-              ListTile(
-                leading: Icon(Icons.cast_connected, color: Theme.of(context).colorScheme.primary),
-                title: Text(state.connectedDeviceName ?? 'Connected'),
-                subtitle: const Text('Casting'),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.tonalIcon(
-                      icon: const Icon(Icons.stop_circle_outlined),
-                      label: const Text('Stop casting'),
-                      onPressed: () async {
-                        await notifier.disconnect();
-                        if (context.mounted) Navigator.of(context).pop();
-                      },
-                    ),
-                    if (state.canLeavePlaying)
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.tv),
-                        label: const Text('Keep playing on the TV'),
-                        onPressed: () async {
-                          await notifier.leave();
-                          if (context.mounted) Navigator.of(context).pop();
-                        },
-                      ),
-                  ],
-                ),
-              ),
-              if (state.canLeavePlaying)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                  child: Text(
-                    'Stop casting carries on here. Keep playing on the TV disconnects this device and leaves the '
-                    'TV playing; closing the app does the same, and opening it again picks the cast back up.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              const Divider(),
-            ],
-            if (state.error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                child: Text(
-                  state.error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            if (state.status == CastConnectionStatus.connecting || state.status == CastConnectionStatus.disconnecting)
-              ListTile(
-                leading: const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
-                title: Text(
-                  state.status == CastConnectionStatus.connecting
-                      ? 'Connecting${state.connectedDeviceName != null ? ' to ${state.connectedDeviceName}' : ''}…'
-                      : 'Disconnecting…',
-                ),
-              ),
-            if (state.devices.isEmpty && !state.discovering)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                child: Text('No devices found on your network.'),
-              ),
-            // Hide the device we're already connected to — it's shown in the
-            // "connected" tile above, and re-selecting it would needlessly
-            // stop and restart the stream.
-            ...state.devices
-                .where((device) => !state.isConnected || device.id != state.connectedDeviceId)
-                .map((device) {
-              return ListTile(
-                // Key by device id so the tap ripple lands on the row actually
-                // tapped even as the list reorders during discovery (#4).
-                key: ValueKey(device.id),
-                leading: Icon(switch (device.kind) {
-                  RemoteDeviceKind.chromecast => Icons.cast,
-                  RemoteDeviceKind.dlna => Icons.tv,
-                  RemoteDeviceKind.airplay => Icons.airplay,
-                }),
-                title: Text(device.name),
-                subtitle: Text(switch (device.kind) {
-                  RemoteDeviceKind.chromecast => 'Chromecast',
-                  RemoteDeviceKind.dlna => 'DLNA',
-                  RemoteDeviceKind.airplay => 'Play video on an Apple TV',
-                }),
-                enabled: state.status != CastConnectionStatus.connecting &&
-                    state.status != CastConnectionStatus.disconnecting,
+            LookActionRow(
+              leading: const Icon(Icons.stop_circle_outlined),
+              title: context.localized.castStop,
+              subtitle: state.canLeavePlaying ? context.localized.castStopDesc : null,
+              autofocus: true,
+              onTap: () async {
+                await notifier.disconnect();
+                if (context.mounted) Navigator.of(context).pop();
+              },
+            ),
+            if (state.canLeavePlaying)
+              LookActionRow(
+                leading: const Icon(Icons.tv),
+                title: context.localized.castKeepPlaying,
+                subtitle: context.localized.castKeepPlayingDesc,
                 onTap: () async {
-                  await notifier.connect(device);
-                  // Only close the sheet once *this* device is actually the one
-                  // connected. If the connect was blocked (e.g. switching away
-                  // from AirPlay) we stay open so the error message is visible.
-                  if (context.mounted && ref.read(castProvider).connectedDeviceId == device.id) {
-                    Navigator.of(context).pop();
-                  }
+                  await notifier.leave();
+                  if (context.mounted) Navigator.of(context).pop();
                 },
-              );
-            }),
+              ),
+            Divider(height: 17, color: theme.colorScheme.onSurface.withValues(alpha: 0.08)),
           ],
-        ),
+          if (state.error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+              child: Text(
+                state.error!,
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ),
+          if (busy)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 6, 16, 6),
+              child: Row(
+                spacing: 16,
+                children: [
+                  const SizedBox.square(dimension: 24, child: LookSpinner()),
+                  Expanded(
+                    child: Text(
+                      state.status == CastConnectionStatus.disconnecting
+                          ? context.localized.castDisconnecting
+                          : switch (state.connectedDeviceName) {
+                              final String device => context.localized.castConnectingTo(device),
+                              null => context.localized.castConnecting,
+                            },
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                  ),
+                  if (state.status == CastConnectionStatus.connecting)
+                    LookButton(
+                      role: LookRole.secondary,
+                      autofocus: true,
+                      onTap: notifier.cancelConnect,
+                      child: Text(context.localized.cancel),
+                    ),
+                ],
+              ),
+            ),
+          if (state.devices.isEmpty && !state.discovering)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Text(
+                context.localized.castNoDevices,
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
+          // Hide the device we're already connected to — it's shown above,
+          // and re-selecting it would needlessly stop and restart the stream.
+          ...state.devices.where((device) => !state.isConnected || device.id != state.connectedDeviceId).map(
+                (device) => LookActionRow(
+                  // Keyed by device id so the press lands on the row actually
+                  // pressed even as the list reorders during discovery (#4).
+                  key: ValueKey(device.id),
+                  leading: Icon(switch (device.kind) {
+                    RemoteDeviceKind.chromecast => Icons.cast,
+                    RemoteDeviceKind.dlna => Icons.tv,
+                    RemoteDeviceKind.airplay => Icons.airplay,
+                  }),
+                  title: device.name,
+                  subtitle: switch (device.kind) {
+                    RemoteDeviceKind.chromecast => 'Chromecast',
+                    RemoteDeviceKind.dlna => 'DLNA',
+                    RemoteDeviceKind.airplay => context.localized.castAirplayDesc,
+                  },
+                  // Dimmed by the row itself while it has nothing to do.
+                  onTap: busy
+                      ? null
+                      : () async {
+                          await notifier.connect(device);
+                          // Only close once *this* device is the one connected.
+                          // If the connect was blocked (e.g. switching away
+                          // from AirPlay) the sheet stays so the error shows.
+                          if (context.mounted && ref.read(castProvider).connectedDeviceId == device.id) {
+                            Navigator.of(context).pop();
+                          }
+                        },
+                ),
+              ),
+        ],
       ),
     );
   }
@@ -229,33 +306,24 @@ class _CastPickerSheet extends ConsumerWidget {
 /// Per-platform "why can't I find my device?" help — casting works very
 /// differently across platforms, so spell it out where the user looks for it.
 void showCastHelpDialog(BuildContext context) {
-  const entries = <(String, String)>[
-    ('Same network', 'Your device and the TV/speaker must be on the same Wi-Fi network.'),
-    (
-      'Chromecast / Google TV',
-      'Android, iOS, Windows, macOS, Linux and Chromium browsers (Chrome/Edge). The Chromecast must be powered on '
-          'and on the same network.'
-    ),
-    (
-      'Subtitles missing on the TV?',
-      'Subtitle files stored next to the video only show on the Chromecast with a receiver that supports them. '
-          'Switch "Chromecast receiver" to Unstable under Settings → Player.'
-    ),
-    (
-      'DLNA TVs (LG, Samsung, …)',
-      'Android, Windows, macOS and Linux. On iOS, DLNA discovery needs an Apple entitlement and only works in official builds — not personal sideloads. Not available on the web.'
-    ),
-    ('AirPlay', 'iOS and macOS only. Pick AirPlay here, then choose your Apple TV from the system picker.'),
-    ('Web', 'Casting works only in Chromium browsers (Chrome, Edge, Brave) served over HTTPS.'),
-    ('Still nothing?', 'Some devices take a few seconds to appear — give it a moment or tap refresh.'),
+  final l10n = context.localized;
+  final entries = <(String, String)>[
+    (l10n.castHelpNetworkTitle, l10n.castHelpNetworkBody),
+    (l10n.castHelpChromecastTitle, l10n.castHelpChromecastBody),
+    (l10n.castHelpSubtitlesTitle, l10n.castHelpSubtitlesBody),
+    (l10n.castHelpDlnaTitle, l10n.castHelpDlnaBody),
+    (l10n.castHelpAirplayTitle, l10n.castHelpAirplayBody),
+    (l10n.castHelpWebTitle, l10n.castHelpWebBody),
+    (l10n.castHelpStillNothingTitle, l10n.castHelpStillNothingBody),
   ];
   showDialog<void>(
     context: context,
     useRootNavigator: true,
-    builder: (context) => AlertDialog(
-      title: const Text("Why can't I find my device?"),
-      content: SingleChildScrollView(
-        child: Column(
+    builder: (context) {
+      final theme = Theme.of(context);
+      return LookAlertDialog(
+        title: Text(l10n.castHelpTitle),
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -264,19 +332,23 @@ void showCastHelpDialog(BuildContext context) {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 2,
                   children: [
-                    Text(heading, style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(height: 2),
-                    Text(body, style: Theme.of(context).textTheme.bodyMedium),
+                    Text(heading, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.onSurface)),
+                    Text(body),
                   ],
                 ),
               ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Got it')),
-      ],
-    ),
+        actions: [
+          LookDialogAction(
+            label: l10n.castHelpGotIt,
+            autofocus: true,
+            onTap: () => Navigator.of(context).pop(),
+          ),
+        ],
+      );
+    },
   );
 }

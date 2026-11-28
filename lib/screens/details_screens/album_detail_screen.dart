@@ -16,6 +16,7 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/details_screens/tracks_detail_screen.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/screens/shared/media/components/music_play_button.dart';
 import 'package:chudder/screens/shared/media/components/poster_placeholder.dart';
 import 'package:chudder/screens/shared/media/components/small_detail_widgets.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
@@ -31,6 +32,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/selectable_icon_button.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 
 class AlbumDetailScreen extends ConsumerStatefulWidget {
   final AlbumModel item;
@@ -236,16 +238,14 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                                         spacing: 8,
                                         crossAxisAlignment: CrossAxisAlignment.stretch,
                                         children: [
-                                          SelectableIconButton(
+                                          MusicPlayButton(
                                             autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-                                            onPressed: tracks.isNotEmpty
+                                            onTap: tracks.isNotEmpty
                                                 ? () async {
                                                     await ref.read(videoPlayerProvider).setShuffleEnabled(false);
                                                     await album.play(detailsContext, ref);
                                                   }
                                                 : null,
-                                            icon: IconsaxPlusBold.play,
-                                            selected: true,
                                           ),
                                           SelectableIconButton(
                                             onPressed: tracks.isNotEmpty
@@ -280,6 +280,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                                                   .setAsFavorite(!isFavourite, album?.id ?? "");
                                             },
                                             selected: isFavourite,
+                                            // The favourite red when on, as on a film's page,
+                                            // not the accent fill Play wears beside it.
+                                            backgroundColor: isFavourite ? kFavouriteRed : null,
+                                            iconColor: isFavourite ? Colors.white : null,
+                                            tooltip: isFavourite ? context.localized.removeAsFavorite : context.localized.addAsFavorite,
                                             selectedIcon: IconsaxPlusBold.heart,
                                             icon: IconsaxPlusLinear.heart,
                                           ),

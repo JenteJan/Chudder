@@ -29,6 +29,7 @@ import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/util/widget_extensions.dart';
+import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/subtle_icon_button.dart';
 
 /// A collection as a real detail page — banner artwork, overview, a play
@@ -121,7 +122,7 @@ class _CollectionDetailScreenState extends ConsumerState<CollectionDetailScreen>
       onRefresh: () async => await ref.read(providerInstance.notifier).fetch(widget.item),
       backDrops: images,
       content: (detailsContext, padding) => Padding(
-        padding: const EdgeInsets.only(bottom: 64),
+        padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -197,9 +198,12 @@ class _CollectionDetailScreenState extends ConsumerState<CollectionDetailScreen>
                   onUserDataChanged: (_) => _refetch(),
                 ),
               ),
+              // What it is and how far through it you are, in words: "1/4"
+              // on its own read as a code.
               subTitle: [
                 context.localized.mediaTypeBoxset(1),
-                if (details.children.isNotEmpty) "${details.watchedCount}/${details.children.length}",
+                if (details.children.isNotEmpty)
+                  context.localized.collectionProgress(details.children.length, details.watchedCount),
               ].join(" · "),
               productionYear: details.yearSpan,
               runTime: details.totalRunTime > Duration.zero ? details.totalRunTime : null,
@@ -256,7 +260,7 @@ class _CollectionDetailScreenState extends ConsumerState<CollectionDetailScreen>
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-          ].addPadding(const EdgeInsets.symmetric(vertical: 16)),
+          ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
         ),
       ),
     );

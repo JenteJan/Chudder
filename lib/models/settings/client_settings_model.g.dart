@@ -43,6 +43,9 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   deriveColorsFromItem: json['deriveColorsFromItem'] as bool? ?? false,
   dynamicPosterColors: json['dynamicPosterColors'] as bool? ?? false,
   amoledBlack: json['amoledBlack'] as bool? ?? false,
+  buttonLook:
+      $enumDecodeNullable(_$ButtonLookEnumMap, json['buttonLook']) ??
+      ButtonLook.classic,
   blurPlaceHolders: json['blurPlaceHolders'] as bool? ?? true,
   imageCacheSize:
       $enumDecodeNullable(_$ImageCacheSizeEnumMap, json['imageCacheSize']) ??
@@ -139,6 +142,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'deriveColorsFromItem': instance.deriveColorsFromItem,
   'dynamicPosterColors': instance.dynamicPosterColors,
   'amoledBlack': instance.amoledBlack,
+  'buttonLook': _$ButtonLookEnumMap[instance.buttonLook]!,
   'blurPlaceHolders': instance.blurPlaceHolders,
   'imageCacheSize': _$ImageCacheSizeEnumMap[instance.imageCacheSize]!,
   'imageKeepTime': _$ImageKeepTimeEnumMap[instance.imageKeepTime]!,
@@ -201,6 +205,12 @@ const _$ColorThemesEnumMap = {
   ColorThemes.purple: 'purple',
   ColorThemes.deepPurple: 'deepPurple',
   ColorThemes.blueGrey: 'blueGrey',
+};
+
+const _$ButtonLookEnumMap = {
+  ButtonLook.classic: 'classic',
+  ButtonLook.glass: 'glass',
+  ButtonLook.spotlight: 'spotlight',
 };
 
 const _$ImageCacheSizeEnumMap = {

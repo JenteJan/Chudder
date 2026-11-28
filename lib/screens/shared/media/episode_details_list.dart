@@ -5,6 +5,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/screens/shared/media/episode_posters.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/humanize_duration.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
@@ -13,10 +14,11 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/theme_extensions.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 enum EpisodeDetailsViewType {
   /// The scrolling row the show page opens with.
-  row(icon: IconsaxPlusBold.row_horizontal),
+  row(icon: IconsaxPlusBold.slider_horizontal),
   list(icon: IconsaxPlusBold.grid_6);
 
   const EpisodeDetailsViewType({required this.icon});
@@ -38,30 +40,29 @@ class EpisodeViewTypeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<EpisodeDetailsViewType>(
-      style: ButtonStyle(
-        backgroundColor: WidgetStateProperty.resolveWith((state) {
-          if (state.contains(WidgetState.selected)) {
-            return context.colors.primaryContainer;
-          }
-          return context.colors.surfaceContainer;
-        }),
-        visualDensity: VisualDensity.compact,
-        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-        side: const WidgetStatePropertyAll(BorderSide.none),
-      ),
-      showSelectedIcon: false,
-      segments: EpisodeDetailsViewType.values
-          .map(
-            (e) => ButtonSegment(
-              value: e,
-              icon: Icon(e.icon),
-              tooltip: e.label(context),
-            ),
-          )
-          .toList(),
-      selected: {current},
-      onSelectionChanged: (value) => onChanged(value.first),
+    // Joined choices in the look, each its own stop for the remote with the
+    // look's focus mark; the segmented button had its outline taken away for
+    // the look of it and with it the only ring it had.
+    const values = EpisodeDetailsViewType.values;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: values.indexed.map((entry) {
+        final (index, e) = entry;
+        return LookButton(
+          role: LookRole.segment,
+          position: index == 0
+              ? SegmentPosition.first
+              : index == values.length - 1
+                  ? SegmentPosition.last
+                  : SegmentPosition.middle,
+          selected: e == current,
+          tooltip: e.label(context),
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          onTap: () => onChanged(e),
+          child: Icon(e.icon, size: 18),
+        );
+      }).toList(),
     );
   }
 }

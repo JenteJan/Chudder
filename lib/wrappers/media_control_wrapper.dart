@@ -605,6 +605,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           skippedSegments: {},
         ));
     pointReceiverAt(player, model);
+    // The receiver chose this item's tracks on its own; make it play the
+    // ones the app shows.
+    player.checkReceiverTracks();
     final context = ref.read(localizationContextProvider);
     if (context != null) {
       ref.read(windowTitleProvider.notifier).setPlayTitle(model.item.windowTitle(context.localized));

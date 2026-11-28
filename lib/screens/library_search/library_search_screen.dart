@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/chudder_icon.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/boxset_model.dart';
@@ -21,6 +26,8 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/collections/add_to_collection.dart';
@@ -40,7 +47,6 @@ import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
-import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/providers/discover_search_provider.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_row.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -50,8 +56,12 @@ import 'package:chudder/util/refresh_again.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/settings_user_icon.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/syncplay/syncplay_button.dart';
 import 'package:chudder/widgets/syncplay/syncplay_utils.dart';
 import 'package:chudder/widgets/shared/bottom_menu_bar.dart';
@@ -59,7 +69,9 @@ import 'package:chudder/widgets/shared/fladder_scrollbar.dart';
 import 'package:chudder/widgets/shared/hide_on_scroll.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/screens/collections/collection_pick_bar.dart';
-import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/pinch_poster_zoom.dart';
 import 'package:chudder/widgets/shared/poster_size_slider.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
@@ -253,6 +265,26 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
     final mediaQuery = MediaQuery.of(context);
 
+    // The letter strip: for a list long enough to need it, or one a letter
+    // already narrows. Five shows under a strip of 27 letters was all strip.
+    final inputDevice = AdaptiveLayout.inputDeviceOf(context);
+    final showLetters =
+        librarySearchResults.totalItemCount >= 30 || librarySearchResults.filters.nameStartsWith != null;
+    final lettersRight = inputDevice == InputDevice.touch ? 18.0 : 8.0;
+    // Where the strip stays up (everywhere but a phone, where it only shows
+    // while the grid moves) the grid ends before it rather than under it.
+    final lettersGutter = showLetters && !(isPhone && inputDevice == InputDevice.touch)
+        ? lettersRight + AlphabetScrubber.stripWidth + 8
+        : 0.0;
+
+    // The mini player bar's share of the page's bottom padding (see
+    // NavigationScaffold), which [BottomMenuBar] makes room for itself.
+    final playerBarShare = ref.watch(mediaPlaybackProvider.select((value) => value.state)) ==
+                VideoPlayerState.minimized &&
+            !useFloatingVideoWindow(context, ref)
+        ? floatingPlayerHeight(context) + 12
+        : 0.0;
+
     final useBlurredBackground = ref.watch(clientSettingsProvider.select(
       (value) => value.backgroundImage == BackgroundType.blurred && value.enableBlurEffects,
     ));
@@ -301,47 +333,44 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
           showAdaptiveDialog(
             context: context,
             barrierDismissible: true,
-            builder: (context) => AlertDialog(
+            // The look's dialog and rows: the current type in the look's
+            // selected fill, the remote landing on it (a pointer does not
+            // need the focus mark on top of the fill).
+            builder: (context) => LookAlertDialog(
+              title: Text(context.localized.selectViewType),
+              contentPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               content: Consumer(
                 builder: (context, ref, child) {
                   final currentType = ref.watch(libraryViewTypeProvider);
+                  final dPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(context.localized.selectViewType, style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 12),
-                      ...LibraryViewTypes.values
-                          .map(
-                            (e) => FilledButton.tonal(
-                              style: FilledButtonTheme.of(context).style?.copyWith(
-                                    padding: const WidgetStatePropertyAll(
-                                        EdgeInsets.symmetric(horizontal: 12, vertical: 24)),
-                                    backgroundColor: WidgetStateProperty.resolveWith(
-                                      (states) {
-                                        if (e != currentType) {
-                                          return Colors.transparent;
-                                        }
-                                        return null;
-                                      },
-                                    ),
-                                  ),
-                              onPressed: () {
-                                ref.read(libraryViewTypeProvider.notifier).state = e;
-                              },
+                      for (final e in LibraryViewTypes.values)
+                        Padding(
+                          padding: LookRowMetrics.inset,
+                          child: LookButton(
+                            role: LookRole.row,
+                            selected: e == currentType,
+                            autofocus: dPad && e == currentType,
+                            height: null,
+                            padding: LookRowMetrics.padding,
+                            onTap: () {
+                              ref.read(libraryViewTypeProvider.notifier).state = e;
+                            },
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: LookRowMetrics.minHeight),
                               child: Row(
+                                spacing: LookRowMetrics.gap,
                                 children: [
-                                  Icon(e.icon),
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    e.label(context),
-                                  )
+                                  Icon(e.icon, size: LookRowMetrics.iconSize),
+                                  Expanded(child: Text(e.label(context))),
                                 ],
                               ),
                             ),
-                          )
-                          .toList()
-                          .addInBetween(const SizedBox(height: 12)),
+                          ),
+                        ),
                     ],
                   );
                 },
@@ -356,16 +385,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       // app bar.
       if (isPhone) ...[
         ItemActionDivider(),
-        ItemActionButton(
-          label: Text(context.localized.syncPlay),
-          action: () => showSyncPlaySheet(context),
-          icon: const Icon(IconsaxPlusLinear.people),
-        ),
-        ItemActionButton(
-          label: const Text('Cast'),
-          action: () => showCastPicker(context, ref),
-          icon: const Icon(Icons.cast),
-        ),
+        syncPlayMenuAction(context),
+        castMenuAction(context, ref),
       ],
       if (itemActions?.isNotEmpty == true) ItemActionDivider(),
       ...?itemActions,
@@ -417,7 +438,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       final playButton = ItemActionButton(
         action: () => playLibrary(false),
         label: Text(context.localized.libraryPlayItems),
-        icon: const Icon(IconsaxPlusBold.play),
+        icon: const ChudderPlayIcon(),
       );
       final shuffleButton = ItemActionButton(
         action: () => playLibrary(true),
@@ -600,6 +621,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
             },
             label: Text(context.localized.sortBy),
             icon: const Icon(IconsaxPlusLinear.sort),
+            kind: _QuickAction.sort,
           ),
           if (librarySearchResults.hasActiveFilters) ...{
             ItemActionButton(
@@ -694,15 +716,29 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                   : AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad
                   ? HideOnScroll(
                       controller: scrollController,
-                      visibleBuilder: (visible) => BottomMenuBar(
-                        actions: generateQuickActions(false),
-                        combined: true,
-                        extended: visible,
-                        sticky: librarySearchResults.selecteMode,
-                        fabAction: FloatingActionButton(
-                          onPressed: () => playLibrary(false),
-                          tooltip: context.localized.libraryPlayItems,
-                          child: const Icon(IconsaxPlusBold.play),
+                      visibleBuilder: (visible) => MediaQuery(
+                        // Above the phone's bottom bar, not under it: the
+                        // bar's height is in the page's padding, which the
+                        // menu bar does not read. Less the mini player's
+                        // share, which the menu bar adds itself.
+                        data: mediaQuery.copyWith(
+                          viewPadding: mediaQuery.viewPadding.copyWith(
+                            bottom: math.max(0.0, mediaQuery.padding.bottom - playerBarShare),
+                          ),
+                        ),
+                        child: BottomMenuBar(
+                          actions: generateQuickActions(false),
+                          combined: true,
+                          extended: visible,
+                          sticky: librarySearchResults.selecteMode,
+                          fabAction: FloatingActionButton(
+                            onPressed: () => playLibrary(false),
+                            tooltip: context.localized.libraryPlayItems,
+                            // Round in the bar's 48px square, with the look's
+                            // ring when focused: it had no mark at all.
+                            shape: lookFabShape(context, radius: 24),
+                            child: const ChudderPlayIcon(),
+                          ),
                         ),
                       ),
                     )
@@ -809,7 +845,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                     left: mediaQuery.padding.left,
                                     right: mediaQuery.padding.right,
                                   ).add(
-                                    EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth),
+                                    EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth, end: lettersGutter),
                                   ),
                                   sliver: LibraryViews(
                                     key: uniqueKey,
@@ -861,11 +897,12 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                   // row above and the bottom bar below. It reads the same
                   // scroll controller as the grid, so on a phone it can show
                   // itself only while the grid is moving.
+                  if (showLetters)
                   Positioned(
                     top: mediaQuery.padding.top + toolbarHeight + 110,
                     bottom: mediaQuery.padding.bottom +
                         (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? 24 : 96),
-                    right: AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch ? 18 : 8,
+                    right: lettersRight,
                     child: AlphabetScrubber(
                       selected: librarySearchResults.filters.nameStartsWith,
                       scrollController: scrollController,
@@ -943,7 +980,11 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                 right: AdaptiveLayout.adaptivePadding(context).right,
               ),
               child: Row(
-                spacing: 4,
+                // Apart, each in its own shape: the field is drawn the way
+                // every field is, and the buttons the way the look draws a
+                // tonal icon button. Welded into one strip, the strip's
+                // corners were its own and matched neither.
+                spacing: 8,
                 children: [
                   // Nothing to go back to on Search's own page - a tab, now -
                   // and an empty square where the arrow would be looks broken.
@@ -951,10 +992,10 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                     if (context.router.backButton() case final backButton?)
                       SizedBox.square(
                         dimension: widget.toolbarHeight,
-                        child: PositionRoundedClip(
+                        child: _ToolbarCell(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surfaceContainerLow,
+                              color: _toolbarFill(context),
                             ),
                             child: backButton,
                           ),
@@ -973,8 +1014,8 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                       onFocusChange: (value) {
                         if (_searching != value) setState(() => _searching = value);
                       },
-                      child: PositionRoundedClip(
-                        child: SuggestionSearchBar(
+                      // The field draws its own box, the way every field does.
+                      child: SuggestionSearchBar(
                           autoFocus: widget.isEmptySearchScreen,
                           focusTrigger: widget.fieldFocus,
                           key: widget.uniqueKey,
@@ -991,58 +1032,35 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                             }
                           },
                         ),
-                      ),
                     ),
                   ),
                   if (!hideExtras)
                     SizedBox.square(
                       dimension: widget.toolbarHeight,
-                      child: PositionRoundedClip(
+                      child: _ToolbarCell(
                         child: Container(
                           decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surfaceContainerLow,
+                            color: _toolbarFill(context),
                           ),
-                          child: Tooltip(
-                            message: widget.librarySearchResults.folderOverwrite.included.firstOrNull?.type
+                          // The look's menu button, bare in the cell like the
+                          // others: a menu under it with a mouse, the app's
+                          // sheet with a finger or a remote.
+                          child: LookMenuButton(
+                            role: LookRole.plain,
+                            size: widget.toolbarHeight,
+                            tooltip: widget.librarySearchResults.folderOverwrite.included.firstOrNull?.type
                                     .label(context.localized) ??
                                 context.localized.library(1),
-                            child: AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer
-                                ? PopupMenuButton(
-                                    tooltip: context.localized.library(1),
-                                    icon: Icon(
-                                        widget.librarySearchResults.folderOverwrite.included.firstOrNull?.type.icon ??
-                                            IconsaxPlusLinear.document),
-                                    itemBuilder: (context) =>
-                                        widget.menuActions.toList().popupMenuItems(useIcons: true),
-                                  )
-                                : IconButton(
-                                    onPressed: () async {
-                                      await showBottomSheetPill(
-                                        context: context,
-                                        content: (context, scrollController) => ListView(
-                                          shrinkWrap: true,
-                                          controller: scrollController,
-                                          children: widget.menuActions
-                                              .map(
-                                                (e) => e.toListItem(context, useIcons: true, shouldPop: true),
-                                              )
-                                              .toList(),
-                                        ),
-                                      );
-                                    },
-                                    icon: Padding(
-                                      padding: const EdgeInsets.all(6),
-                                      child: Icon(
-                                        widget.librarySearchResults.folderOverwrite.included.firstOrNull?.type.icon ??
-                                            IconsaxPlusLinear.document,
-                                        color: widget.librarySearchResults.folderOverwrite.included.firstOrNull
-                                                    ?.userData.isFavourite ==
-                                                true
-                                            ? Theme.of(context).colorScheme.primary
-                                            : null,
-                                      ),
-                                    ),
-                                  ),
+                            items: (_) => widget.menuActions.toList(),
+                            content: widget.librarySearchResults.folderOverwrite.included.firstOrNull?.userData
+                                        .isFavourite ==
+                                    true
+                                ? Theme.of(context).colorScheme.primary
+                                : null,
+                            icon: Icon(
+                              widget.librarySearchResults.folderOverwrite.included.firstOrNull?.type.icon ??
+                                  IconsaxPlusLinear.document,
+                            ),
                           ),
                         ),
                       ),
@@ -1054,10 +1072,10 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                     if (cornerPairInRow) ...[
                       SizedBox.square(
                         dimension: widget.toolbarHeight,
-                        child: PositionRoundedClip(
+                        child: _ToolbarCell(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surfaceContainerLow,
+                              color: _toolbarFill(context),
                             ),
                             child: const SyncPlayButton(),
                           ),
@@ -1065,20 +1083,22 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                       ),
                       SizedBox.square(
                         dimension: widget.toolbarHeight,
-                        child: PositionRoundedClip(
+                        child: _ToolbarCell(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surfaceContainerLow,
+                              color: _toolbarFill(context),
                             ),
                             child: const CastButton(),
                           ),
                         ),
                       ),
                     ],
-                    if (AdaptiveLayout.layoutModeOf(context) == LayoutMode.single)
+                    // Only where no side bar carries it: on a tablet the
+                    // avatar showed twice, in the rail and here.
+                    if (AdaptiveLayout.of(context).sideBarWidth == 0)
                       SizedBox.square(
                         dimension: widget.toolbarHeight,
-                        child: const PositionRoundedClip(
+                        child: const _ToolbarCell(
                           child: SettingsUserIcon(),
                         ),
                       ),
@@ -1095,40 +1115,72 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                   controller: widget.scrollController,
                   positionBuilder: (state) => AnimatedFadeSize(
                     child: state != ScrollState.top
-                        ? Tooltip(
-                            message: context.localized.scrollToTop,
-                            child: IconButton.filled(
-                              onPressed: () => widget.scrollController.animateTo(0,
-                                  duration: const Duration(milliseconds: 500), curve: Curves.easeInOutCubic),
-                              icon: const Icon(
-                                IconsaxPlusLinear.arrow_up,
-                              ),
+                        ? LookIconButton(
+                            role: LookRole.primary,
+                            tooltip: context.localized.scrollToTop,
+                            onTap: () => widget.scrollController.animateTo(0,
+                                duration: const Duration(milliseconds: 500), curve: Curves.easeInOutCubic),
+                            icon: const Icon(
+                              IconsaxPlusLinear.arrow_up,
                             ),
                           )
                         : const SizedBox.shrink(),
                   ),
                 ),
               Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(vertical: 8).add(EdgeInsets.only(
-                    right: AdaptiveLayout.adaptivePadding(context).right,
-                  )),
-                  scrollDirection: Axis.horizontal,
-                  child: LibraryFilterChips(
-                    key: widget.uniqueKey,
+                // The row's own sideways scroll stays its own. Bubbling up, it
+                // reached the page's scroll bar as though the grid had moved,
+                // and on a grid too short to scroll that bar had no extent to
+                // divide by: a remote walking along the chips crashed it.
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (notification) => notification.metrics.axis == Axis.horizontal,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(vertical: 8).add(EdgeInsets.only(
+                      right: AdaptiveLayout.adaptivePadding(context).right,
+                    )),
+                    scrollDirection: Axis.horizontal,
+                    child: LibraryFilterChips(
+                      key: widget.uniqueKey,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
+          // A remote's way to the page's actions, which a pointer finds in
+          // the bar at the bottom: named chips rather than bare icons, so
+          // each says what it does from across the room, play first in the
+          // look's main colour.
           if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad)
             Container(
+              alignment: AlignmentDirectional.centerStart,
               padding: EdgeInsets.only(
                 right: AdaptiveLayout.adaptivePadding(context).right,
               ),
-              child: Row(
-                spacing: 4,
-                children: widget.quickActions.map((e) => e.toButton()).toList(),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  // Sort is already the first of the filter chips above;
+                  // twice in two rows read as a mistake. The actions are the
+                  // look's buttons, not its chips, so the row of things that
+                  // do something stands apart from the row that filters.
+                  for (final (index, action) in widget.quickActions
+                      .whereType<ItemActionButton>()
+                      .where((action) => action.kind != _QuickAction.sort)
+                      .indexed)
+                    LookButton(
+                      role: index == 0 ? LookRole.primary : LookRole.secondary,
+                      height: lookChipHeight,
+                      padding: lookChipPadding,
+                      onTap: action.action == null ? null : () => action.action!(),
+                      child: lookChipContent(
+                        context,
+                        icon: action.icon,
+                        label: action.label ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                ],
               ),
             )
         ],
@@ -1162,3 +1214,39 @@ class _DiscoverResults extends ConsumerWidget {
     );
   }
 }
+
+/// The fill of a button cell in the library toolbar: the faint surface in
+/// classic, the look's quiet pane otherwise.
+Color _toolbarFill(BuildContext context) {
+  final look = ButtonLookData.of(context);
+  return look.look == ButtonLook.classic ? Theme.of(context).colorScheme.surfaceContainerLow : look.secondaryFill;
+}
+
+/// A button cell in the library toolbar, in the look's button corners with
+/// glass's hairline over it - the same shape as the app bar's other tonal
+/// icon buttons.
+class _ToolbarCell extends StatelessWidget {
+  const _ToolbarCell({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = ButtonLookData.of(context);
+    final radius = look.radiusFor(LookRole.secondary);
+    return ClipRRect(
+      borderRadius: radius,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: look.secondaryBorder == null ? null : Border.all(color: look.secondaryBorder!),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// The library's own quick actions, told apart where one is shown elsewhere.
+enum _QuickAction { sort }

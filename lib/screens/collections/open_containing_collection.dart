@@ -7,10 +7,11 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/film_collection_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/shared/alert_content.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// Opens the collection [item] is in; with more than one, asks which.
@@ -42,50 +43,29 @@ class ContainingCollectionsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: ActionContent(
-          title: Text(context.localized.goToCollection, style: theme.textTheme.titleLarge),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              for (final (index, collection) in collections.indexed)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: FocusButton(
-                    autoFocus: index == 0,
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => Navigator.of(context).pop(collection),
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        color: theme.colorScheme.surfaceContainer,
-                      ),
-                      child: Row(
-                        spacing: 12,
-                        children: [
-                          const Icon(IconsaxPlusLinear.archive_book, size: 20),
-                          Expanded(child: Text(collection.name, style: theme.textTheme.bodyLarge)),
-                          const Icon(IconsaxPlusLinear.arrow_right_3, size: 18),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.localized.cancel),
+    return LookAlertDialog(
+      title: Text(context.localized.goToCollection),
+      contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, collection) in collections.indexed)
+            LookTile(
+              autofocus: index == 0,
+              leading: const Icon(IconsaxPlusLinear.archive_book, size: 20),
+              title: Text(collection.name),
+              trailing: const Icon(IconsaxPlusLinear.arrow_right_3, size: 18),
+              onTap: () => Navigator.of(context).pop(collection),
             ),
-          ],
-        ),
+        ],
       ),
+      actions: [
+        LookDialogAction.cancel(
+          label: context.localized.cancel,
+          onTap: () => Navigator.of(context).pop(),
+        ),
+      ],
     );
   }
 }

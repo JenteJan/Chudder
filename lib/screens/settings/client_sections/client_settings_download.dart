@@ -17,9 +17,15 @@ import 'package:chudder/models/syncing/transcode_download_model.dart';
 import 'package:chudder/screens/settings/widgets/transcode_settings_popup.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/input_fields.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/size_formatting.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Function setState) {
   final clientSettings = ref.watch(clientSettingsProvider);
@@ -35,24 +41,28 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
           if (AdaptiveLayout.of(context).isDesktop) ...[
             SettingsListTile(
               label: Text(context.localized.downloadsPath),
-              subLabel: Text(currentFolder ?? "-"),
+              subLabel: Text(currentFolder ?? context.localized.downloadsPathNotSet),
               onTap: currentFolder != null
                   ? () async => await showDialog(
                         context: context,
-                        builder: (context) => AlertDialog(
+                        builder: (context) => LookAlertDialog(
                           title: Text(context.localized.pathEditTitle),
                           content: Text(context.localized.pathEditDesc),
                           actions: [
-                            ElevatedButton(
-                              onPressed: () async {
+                            LookDialogAction.cancel(
+                              label: context.localized.cancel,
+                              onTap: () => Navigator.of(context).pop(),
+                            ),
+                            LookDialogAction(
+                              label: context.localized.change,
+                              onTap: () async {
                                 String? selectedDirectory = await FilePicker.getDirectoryPath(
                                     dialogTitle: context.localized.pathEditSelect, initialDirectory: currentFolder);
                                 if (selectedDirectory != null) {
                                   await ref.read(clientSettingsProvider.notifier).setSyncPath(selectedDirectory);
                                 }
-                                Navigator.of(context).pop();
+                                if (context.mounted) Navigator.of(context).pop();
                               },
-                              child: Text(context.localized.change),
                             )
                           ],
                         ),
@@ -65,23 +75,16 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
                       }
                     },
               trailing: currentFolder?.isNotEmpty == true
-                  ? IconButton(
-                      color: Theme.of(context).colorScheme.error,
-                      onPressed: () async => await showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: Text(context.localized.pathClearTitle),
-                          content: Text(context.localized.pathEditDesc),
-                          actions: [
-                            ElevatedButton(
-                              onPressed: () {
-                                ref.read(clientSettingsProvider.notifier).setSyncPath(null);
-                                Navigator.of(context).pop();
-                              },
-                              child: Text(context.localized.clear),
-                            )
-                          ],
-                        ),
+                  ? LookIconButton(
+                      content: Theme.of(context).colorScheme.error,
+                      tooltip: context.localized.pathClearTitle,
+                      onTap: () => showLookConfirm(
+                        context,
+                        danger: true,
+                        title: context.localized.pathClearTitle,
+                        message: context.localized.pathEditDesc,
+                        confirmLabel: context.localized.clear,
+                        onConfirm: (_) => ref.read(clientSettingsProvider.notifier).setSyncPath(null),
                       ),
                       icon: const Icon(IconsaxPlusLinear.folder_minus),
                     )
@@ -110,8 +113,9 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
                     context.localized.cancel,
                   );
                 },
-                trailing: FilledButton(
-                  onPressed: () {
+                trailing: LookButton(
+                  role: LookRole.secondary,
+                  onTap: () {
                     showDefaultAlertDialog(
                       context,
                       context.localized.downloadsClearTitle,
@@ -135,10 +139,7 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
             label: Text(context.localized.clientSettingsRequireWifiTitle),
             subLabel: Text(context.localized.clientSettingsRequireWifiDesc),
             onTap: () => ref.read(clientSettingsProvider.notifier).setRequireWifi(!clientSettings.requireWifi),
-            trailing: Switch(
-              value: clientSettings.requireWifi,
-              onChanged: (value) => ref.read(clientSettingsProvider.notifier).setRequireWifi(value),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.requireWifi),
           ),
           SettingsListTile(
             label: Text(context.localized.downloadQualityAskTitle),
@@ -146,12 +147,7 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
             onTap: () => ref.read(clientSettingsProvider.notifier).update(
                   (current) => current.copyWith(askDownloadQuality: !current.askDownloadQuality),
                 ),
-            trailing: Switch(
-              value: clientSettings.askDownloadQuality,
-              onChanged: (value) => ref.read(clientSettingsProvider.notifier).update(
-                    (current) => current.copyWith(askDownloadQuality: value),
-                  ),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.askDownloadQuality),
           ),
           SettingsListTile(
             label: Text(context.localized.downloadQualityTitle),
@@ -185,22 +181,19 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
           SettingsListTile(
             label: Text(context.localized.maxConcurrentDownloadsTitle),
             subLabel: Text(context.localized.maxConcurrentDownloadsDesc),
-            trailing: SizedBox(
-              width: 150,
-              child: IntInputField(
-                controller: TextEditingController(text: clientSettings.maxConcurrentDownloads.toString()),
-                onSubmitted: (value) {
-                  if (value != null) {
-                    ref.read(clientSettingsProvider.notifier).update(
-                          (current) => current.copyWith(
-                            maxConcurrentDownloads: value,
-                          ),
-                        );
+            trailing: IntInputField(
+              controller: TextEditingController(text: clientSettings.maxConcurrentDownloads.toString()),
+              onSubmitted: (value) {
+                if (value != null) {
+                  ref.read(clientSettingsProvider.notifier).update(
+                        (current) => current.copyWith(
+                          maxConcurrentDownloads: value,
+                        ),
+                      );
 
-                    ref.read(backgroundDownloaderProvider.notifier).setMaxConcurrent(value);
-                  }
-                },
-              ),
+                  ref.read(backgroundDownloaderProvider.notifier).setMaxConcurrent(value);
+                }
+              },
             ),
           ),
         ],

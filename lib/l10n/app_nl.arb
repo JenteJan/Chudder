@@ -740,7 +740,6 @@
             }
         }
     },
-    "aboutCreatedBy": "Gemaakt door DonutWare",
     "aboutLicenses": "Licenties",
     "addItemsToCollection": "Voeg {itemLength} item(s) toe aan collectie",
     "@addItemsToCollection": {

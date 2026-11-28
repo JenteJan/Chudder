@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
 
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+
 extension RouterExtension on StackRouter {
   Future<bool> popBack() async {
     if (kIsWeb) {
@@ -13,18 +15,17 @@ extension RouterExtension on StackRouter {
     }
   }
 
+  /// The way back, when there is one: the look's plain round button, named
+  /// for a screen reader.
   Widget? backButton() {
-    if (kIsWeb && canNavigateBack) {
-      return IconButton(
-        onPressed: back,
+    final VoidCallback? onTap = kIsWeb && canNavigateBack ? back : (canPop() ? () => maybePop() : null);
+    if (onTap == null) return null;
+    return Builder(
+      builder: (context) => LookIconButton(
+        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+        onTap: onTap,
         icon: const BackButtonIcon(),
-      );
-    } else if (canPop()) {
-      return IconButton(
-        onPressed: maybePop,
-        icon: const BackButtonIcon(),
-      );
-    }
-    return null;
+      ),
+    );
   }
 }

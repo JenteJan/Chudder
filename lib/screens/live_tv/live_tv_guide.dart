@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/channel_model.dart';
 import 'package:chudder/models/items/channel_program.dart';
@@ -10,7 +11,10 @@ import 'package:chudder/providers/live_tv_provider.dart';
 import 'package:chudder/screens/live_tv/widgets/channel_row.dart';
 import 'package:chudder/screens/live_tv/widgets/guide_constants.dart';
 import 'package:chudder/screens/live_tv/widgets/timeline_header.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/util/localization_helper.dart';
 
 class LiveTvGuide extends ConsumerStatefulWidget {
   final ChannelModel? currentChannel;
@@ -83,19 +87,12 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
     _isSyncingScroll = true;
     final offset = source.offset;
 
-    final allControllers = [
-      widget.horizontalScrollController,
-      ..._channelScrollControllers,
-    ];
+    final allControllers = [widget.horizontalScrollController, ..._channelScrollControllers];
 
     for (var controller in allControllers) {
       if (controller != source && controller.hasClients && controller.offset != offset) {
         if (animate) {
-          controller.animateTo(
-            offset,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeInOut,
-          );
+          controller.animateTo(offset, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
         } else {
           controller.jumpTo(offset);
         }
@@ -121,7 +118,7 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
 
     final channelIndex = channels.indexWhere((c) => c.id == widget.currentChannel!.id);
     if (channelIndex >= 0 && _lastScrolledChannelId != widget.currentChannel!.id) {
-      final target = channelIndex * GuideConstants.channelRowHeight;
+      final target = channelIndex * GuideMetrics.of(context).rowHeight;
       if (_verticalScrollController.hasClients) {
         _verticalScrollController.animateTo(
           target,
@@ -136,6 +133,8 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(liveTvProvider);
+    final metrics = GuideMetrics.of(context);
+    final colors = Theme.of(context).colorScheme;
 
     final channels = state.channels;
 
@@ -143,21 +142,46 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
     final endDate = state.endDate;
 
     final now = DateTime.now();
-    final timelineWidth = (endDate.difference(startDate).inMinutes * GuideConstants.widthPerMinute).toDouble();
-    final nowLeftRaw = (now.difference(startDate).inMinutes * GuideConstants.widthPerMinute).toDouble();
-    final nowLeft = nowLeftRaw.clamp(0.0, timelineWidth);
+    final timelineWidth = metrics.widthOf(endDate.difference(startDate));
+    final nowLeft = metrics.widthOf(now.difference(startDate)).clamp(0.0, timelineWidth);
 
-    final timeLineTopPadding = 60.0;
+    const timeLineTopPadding = GuideConstants.rulerHeight;
 
     final timeLabels = _generateTimeLabels(startDate, endDate, 30);
 
     return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8.0),
-      ),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8.0)),
       width: double.infinity,
       child: Stack(
         children: [
+          // The now line runs only between the rows, behind the programmes:
+          // drawn over them it struck through their titles and times, and
+          // glass's see-through cells let it through just the same.
+          AnimatedBuilder(
+            animation: Listenable.merge([widget.horizontalScrollController, _verticalScrollController]),
+            builder: (context, child) {
+              final scrollOffset = widget.horizontalScrollController.hasClients
+                  ? widget.horizontalScrollController.offset
+                  : 0.0;
+              final start = (metrics.channelColumn + nowLeft - scrollOffset);
+              final lineStart = start.clamp(metrics.channelColumn, metrics.channelColumn + timelineWidth);
+              return IgnorePointer(
+                child: CustomPaint(
+                  size: Size.infinite,
+                  painter: _NowLinePainter(
+                    x: Directionality.of(context) == TextDirection.rtl ? null : lineStart.toDouble(),
+                    xFromEnd: Directionality.of(context) == TextDirection.rtl ? lineStart.toDouble() : null,
+                    top: timeLineTopPadding + 1,
+                    rowHeight: metrics.rowHeight,
+                    gap: GuideConstants.padding,
+                    rows: channels.length,
+                    scroll: _verticalScrollController.hasClients ? _verticalScrollController.offset : 0,
+                    color: colors.primary.withAlpha(220),
+                  ),
+                ),
+              );
+            },
+          ),
           Column(
             children: [
               TimelineHeader(
@@ -194,38 +218,18 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
                     final selected = channel.id == widget.currentChannel?.id;
                     return RepaintBoundary(
                       child: SizedBox(
-                        height: GuideConstants.channelRowHeight,
+                        height: metrics.rowHeight,
                         child: Row(
                           children: [
-                            Container(
-                              width: GuideConstants.leftColumnWidth,
-                              height: GuideConstants.channelRowHeight,
-                              alignment: Alignment.center,
+                            SizedBox(
+                              width: metrics.channelColumn,
+                              height: metrics.rowHeight,
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? Theme.of(context).colorScheme.primaryContainer
-                                        : Theme.of(context).colorScheme.surfaceContainer,
-                                    borderRadius: BorderRadius.circular(8.0),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: SizedBox(
-                                      child: channel.images != null
-                                          ? AspectRatio(
-                                              aspectRatio: 1,
-                                              child: FladderImage(
-                                                image: channel.images?.primary,
-                                                fit: BoxFit.contain,
-                                              ),
-                                            )
-                                          : const Icon(Icons.tv),
-                                    ),
-                                  ),
+                                padding: const EdgeInsetsDirectional.only(
+                                  top: GuideConstants.padding,
+                                  end: GuideConstants.padding * 2,
                                 ),
+                                child: _ChannelLabel(channel: channel, selected: selected, compact: metrics.compact),
                               ),
                             ),
                             Expanded(
@@ -235,7 +239,7 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
                                 physics: const ClampingScrollPhysics(),
                                 child: SizedBox(
                                   width: timelineWidth,
-                                  height: GuideConstants.channelRowHeight,
+                                  height: metrics.rowHeight,
                                   child: Stack(
                                     clipBehavior: Clip.none,
                                     children: [
@@ -289,43 +293,37 @@ class _LiveTvGuideState extends ConsumerState<LiveTvGuide> {
           AnimatedBuilder(
             animation: widget.horizontalScrollController,
             builder: (context, child) {
-              final scrollOffset =
-                  widget.horizontalScrollController.hasClients ? widget.horizontalScrollController.offset : 0.0;
-              final start = (GuideConstants.leftColumnWidth + nowLeft - scrollOffset);
-              final lineStart =
-                  start.clamp(GuideConstants.leftColumnWidth, GuideConstants.leftColumnWidth + timelineWidth);
-              final bubbleStart =
-                  (start - 24).clamp(GuideConstants.leftColumnWidth, GuideConstants.leftColumnWidth + timelineWidth);
+              final scrollOffset = widget.horizontalScrollController.hasClients
+                  ? widget.horizontalScrollController.offset
+                  : 0.0;
+              final start = (metrics.channelColumn + nowLeft - scrollOffset);
+              final lineStart = start.clamp(metrics.channelColumn, metrics.channelColumn + timelineWidth);
+              final bubbleStart = (start - 24).clamp(metrics.channelColumn, metrics.channelColumn + timelineWidth);
               return Stack(
                 children: [
                   PositionedDirectional(
-                    start: lineStart - 2,
+                    start: bubbleStart,
                     top: 0,
-                    bottom: 0,
                     child: IgnorePointer(
                       child: Container(
-                        width: 2,
-                        color: Theme.of(context).colorScheme.primary.withAlpha(200),
+                        padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
+                        decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(4.0)),
+                        child: Text(
+                          context.localized.formattedTime(now),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodyMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
                       ),
                     ),
                   ),
+                  // A tick under the time, down to the rows: the line itself
+                  // runs behind them.
                   PositionedDirectional(
-                    start: bubbleStart,
+                    start: lineStart - 1,
                     top: 0,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
-                      decoration: BoxDecoration(
-                        color: Colors.black87,
-                        borderRadius: BorderRadius.circular(4.0),
-                      ),
-                      child: Text(
-                        "${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}",
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                      ),
-                    ),
+                    height: timeLineTopPadding + 1,
+                    child: IgnorePointer(child: Container(width: 2, color: colors.primary.withAlpha(200))),
                   ),
                 ],
               );
@@ -345,10 +343,117 @@ List<DateTime> _generateTimeLabels(DateTime start, DateTime end, int intervalMin
   }
 
   final labels = <DateTime>[];
-  for (var t = alignToInterval(start);
-      t.isBefore(end.add(const Duration(minutes: 1)));
-      t = t.add(Duration(minutes: intervalMinutes))) {
+  for (
+    var t = alignToInterval(start);
+    t.isBefore(end.add(const Duration(minutes: 1)));
+    t = t.add(Duration(minutes: intervalMinutes))
+  ) {
     labels.add(t);
   }
   return labels;
+}
+
+/// A channel at the head of its row: its logo, and beside it its name where
+/// there is room for one (on a phone the logo alone, so the guide keeps the
+/// width). The one playing wears the look's selected fill.
+class _ChannelLabel extends StatelessWidget {
+  const _ChannelLabel({required this.channel, required this.selected, required this.compact});
+
+  final ChannelModel channel;
+  final bool selected;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = ButtonLookData.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final glass = look.look == ButtonLook.glass;
+    final logo = channel.images?.primary != null
+        ? FladderImage(image: channel.images?.primary, fit: BoxFit.contain)
+        : const Icon(IconsaxPlusLinear.monitor);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: selected
+            ? look.selectedFill
+            : glass
+            ? colors.onSurface.withValues(alpha: 0.07)
+            : colors.surfaceContainer,
+        borderRadius: lookCardRadius(context),
+        border: glass && !selected ? Border.all(color: colors.onSurface.withValues(alpha: 0.12)) : null,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: compact
+            ? Center(child: logo)
+            : Row(
+                spacing: 10,
+                children: [
+                  AspectRatio(aspectRatio: 1, child: logo),
+                  Expanded(
+                    child: Text(
+                      channel.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: selected ? look.selectedContent : null,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// The now line in the gaps between the guide's rows, and nowhere over a
+/// programme.
+class _NowLinePainter extends CustomPainter {
+  const _NowLinePainter({
+    required this.x,
+    required this.xFromEnd,
+    required this.top,
+    required this.rowHeight,
+    required this.gap,
+    required this.rows,
+    required this.scroll,
+    required this.color,
+  });
+
+  final double? x;
+  final double? xFromEnd;
+  final double top;
+  final double rowHeight;
+  final double gap;
+  final int rows;
+  final double scroll;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final left = (x ?? size.width - xFromEnd!) - 1;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(0, top, size.width, size.height));
+    final paint = Paint()..color = color;
+    // Each row's cells start [gap] below its top: the line fills that gap,
+    // and the one after the last row.
+    for (var row = 0; row <= rows; row++) {
+      final y = top + row * rowHeight - scroll;
+      if (y > size.height) break;
+      if (y + gap < top) continue;
+      canvas.drawRect(Rect.fromLTWH(left, y, 2, gap), paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_NowLinePainter old) =>
+      old.x != x ||
+      old.xFromEnd != xFromEnd ||
+      old.top != top ||
+      old.rowHeight != rowHeight ||
+      old.rows != rows ||
+      old.scroll != scroll ||
+      old.color != color;
 }

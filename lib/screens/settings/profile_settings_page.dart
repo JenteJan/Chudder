@@ -33,8 +33,9 @@ import 'package:chudder/services/notification_service.dart';
 import 'package:chudder/util/jellyfin_extension.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/simple_duration_picker.dart';
-import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' show CultureDto;
-import 'package:chudder/screens/subtitles/subtitle_finder.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/language_picker.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 
 @RoutePage()
@@ -169,38 +170,51 @@ List<Widget> buildProfileSettingsItems(
           final currentCulture = cultures.firstWhereOrNull(
             (e) => e.matchesLanguageCode(subtitleLanguagePreference),
           );
+          final current = !hasSubtitleLanguagePreference
+              ? anyLanguageLabel
+              : currentCulture == null
+                  ? context.localized.unknown
+                  : cultureLabel(currentCulture);
 
-          ItemActionButton option(CultureDto e) => ItemActionButton(
-                selected: e.matchesLanguageCode(subtitleLanguagePreference),
-                label: Text(e.displayName ?? e.name ?? context.localized.unknown),
-                action: () {
-                  ref.read(userProvider.notifier).updateSubtitleLanguagePreference(
-                      e.threeLetterISOLanguageName?.toLowerCase() ?? e.twoLetterISOLanguageName?.toLowerCase());
-                },
-              );
-          final likely = likelyCultures(ref, cultures, Localizations.maybeLocaleOf(context));
+          // The app's language picker, searchable, rather than a menu of
+          // every language the server knows - hundreds, with no search.
+          Future<void> pick() async {
+            final code = await showLanguagePicker(
+              context,
+              cultures: cultures,
+              title: context.localized.settingsProfileSubtitleLanguage,
+              offLabel: anyLanguageLabel,
+              selected: hasSubtitleLanguagePreference ? subtitleLanguagePreference : '',
+            );
+            if (code == null) return;
+            ref.read(userProvider.notifier).updateSubtitleLanguagePreference(code.isEmpty ? null : code);
+          }
 
-          return SettingsListTileEnum(
+          return SettingsListTile(
             label: Text(context.localized.settingsProfileSubtitleLanguage),
-            current: !hasSubtitleLanguagePreference
-                ? anyLanguageLabel
-                : currentCulture?.displayName ?? context.localized.unknown,
-            itemBuilder: (context) => [
-              ItemActionButton(
-                selected: !hasSubtitleLanguagePreference,
-                label: Text(anyLanguageLabel),
-                action: () {
-                  ref.read(userProvider.notifier).updateSubtitleLanguagePreference(null);
-                },
+            enabled: cultures.isNotEmpty,
+            onTap: cultures.isEmpty ? null : pick,
+            trailing: ExcludeFocus(
+              child: LookButton(
+                role: LookRole.secondary,
+                height: null,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                onTap: cultures.isEmpty ? null : pick,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        current,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const Icon(Icons.keyboard_arrow_down),
+                  ],
+                ),
               ),
-              // The few likely ones above the hundreds of others.
-              if (likely.isNotEmpty) ...[
-                ItemActionDivider(),
-                ...likely.map(option),
-                ItemActionDivider(),
-              ],
-              ...cultures.map(option),
-            ],
+            ),
           );
         }),
         SettingsListTileEnum(

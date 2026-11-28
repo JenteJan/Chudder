@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/refresh_state.dart';
 
 /// How long a first load may take before the indicator comes down to say so.
@@ -179,6 +180,22 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     await widget.onRefresh!();
   }
 
+  /// The pulled-down spinner in the look's light, as every other spinner
+  /// is ([LookSpinner]): classic's accent disc, glass's white on a dark pane,
+  /// spotlight's accent on one. It was the accent disc in every look.
+  (Color, Color) _spinnerColors(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return switch (ButtonLookData.of(context).look) {
+      ButtonLook.classic => (scheme.onPrimaryContainer, scheme.primaryContainer),
+      ButtonLook.glass => (
+        theme.progressIndicatorTheme.color ?? scheme.onSurface,
+        Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.08), scheme.surfaceContainerHigh),
+      ),
+      ButtonLook.spotlight => (scheme.primary, scheme.surfaceContainerHigh),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     // Reload on either transition. Coming back online, nothing reloads by
@@ -214,8 +231,9 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
                 displacement: widget.displacement ?? 80 + MediaQuery.of(context).viewPadding.top,
                 key: refreshKey,
                 onRefresh: _onIndicatorRefresh,
-                color: Theme.of(context).colorScheme.onPrimaryContainer,
-                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                color: _spinnerColors(context).$1,
+                backgroundColor: _spinnerColors(context).$2,
+                elevation: ButtonLookData.of(context).look == ButtonLook.classic ? 2 : 1,
                 child: Builder(
                   builder: (context) => widget.child(context),
                 ),

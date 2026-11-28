@@ -44,13 +44,14 @@ import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:logging/logging.dart' as logging;
-import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:square_progress_indicator/square_progress_indicator.dart';
 
 import '../../models/syncplay/syncplay_models.dart';
@@ -1215,7 +1216,7 @@ class _LoadIndicatorCancelableState extends State<_LoadIndicatorCancelable> {
   Widget build(BuildContext context) {
     final radius = const BorderRadius.all(Radius.circular(4));
 
-    return Dialog(
+    return LookDialog(
       constraints: const BoxConstraints(
         maxWidth: 450,
         maxHeight: 500,
@@ -1295,16 +1296,14 @@ class _LoadIndicatorCancelableState extends State<_LoadIndicatorCancelable> {
             // On a pad as well - it used to be hidden there, which left a
             // loader that could neither be reached nor sent away, and the
             // pad dead under it.
-            IconButton(
-              tooltip: context.localized.close,
+            LookCloseButton(
               autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-              onPressed: () {
+              onTap: () {
                 try {
                   widget.op.cancel();
                 } catch (_) {}
                 _closeLoadingDialog(context);
               },
-              icon: const Icon(IconsaxPlusLinear.close_square),
             ),
           ],
         ),

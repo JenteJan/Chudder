@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,14 +10,26 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/providers/items/remote_item_image_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
-import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/position_provider.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+
+import 'package:chudder/widgets/shared/look_spinner.dart';
+/// The widest the suggestions get: the field's own width up to this, so the
+/// list lines up under the field rather than hanging off its start.
+const double _suggestionsMaxWidth = 720;
+
+/// The slot every suggestion's picture sits in, whatever its shape.
+const Size _thumbSlot = Size(44, 52);
 
 class SuggestionSearchBar extends ConsumerStatefulWidget {
   final String? title;
@@ -107,9 +120,27 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
 
   @override
   void deactivate() {
-    // Whatever is still open goes with the page.
-    suggestionsBoxController.close();
+    // Whatever is still open goes with the page - once the frame is built:
+    // closing notifies the box's listeners, and doing that while the tree is
+    // being torn down was a setState during build.
+    final controller = suggestionsBoxController;
+    if (controller.isOpen) {
+      final owned = _ownsSuggestions;
+      _closeAfterFrame = () {
+        if (!owned || !_disposed) controller.close();
+      };
+      WidgetsBinding.instance.addPostFrameCallback((_) => _closeAfterFrame?.call());
+    }
     super.deactivate();
+  }
+
+  VoidCallback? _closeAfterFrame;
+  bool _disposed = false;
+
+  @override
+  void activate() {
+    super.activate();
+    _closeAfterFrame = null;
   }
 
   @override
@@ -120,8 +151,14 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
     focusNode.dispose();
     // Only the one we made; a caller that handed us theirs still holds it.
     if (_ownsSuggestions) suggestionsBoxController.dispose();
+    _disposed = true;
     super.dispose();
   }
+
+  /// One tag per suggestion, steady across the rebuilds this list does while
+  /// it is being typed into. Unique within the list, and the posters behind
+  /// it fly under keys of their own, so nothing collides.
+  Object _heroTag(ItemBaseModel suggestion) => ValueKey('search-suggestion-${suggestion.id}');
 
   void _submit(String value) {
     widget.onSubmited?.call(value);
@@ -137,11 +174,10 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
         });
       }
     });
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-      ),
-      child: TypeAheadField<ItemBaseModel>(
+    // No backing of its own: the field is the look's surface. A square
+    // surfaceContainerLow slab sat behind the pill, the one opaque block in
+    // glass's search row.
+    return TypeAheadField<ItemBaseModel>(
         // It was held in a Debouncer nothing ever called, so every keystroke
         // went straight to the server on the field's own default.
         debounceDuration: widget.debounceDuration,
@@ -156,12 +192,50 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
           ),
         ),
         suggestionsController: suggestionsBoxController,
-        decorationBuilder: (context, child) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            borderRadius: FladderTheme.smallShape.borderRadius,
-          ),
-          child: child,
+        // Never further down than most of the window, scrolling inside
+        // itself: it ran on to the window's bottom edge, with no end to it.
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+        // The look's own floating surface - glass's frosted pane and hairline,
+        // spotlight's container, classic's raised one - at the field's start
+        // and no wider than a list of titles needs: it spanned the whole
+        // field, thirteen hundred pixels of one flat slab on a desktop.
+        decorationBuilder: (context, child) => ListenableBuilder(
+          listenable: suggestionsBoxController,
+          builder: (context, _) {
+            // Nothing asked yet (the field just took focus, or was cleared):
+            // no panel at all,
+            // or its rim and padding were drawn as a sliver under the field.
+            final found = suggestionsBoxController.suggestions;
+            final nothing = !suggestionsBoxController.isOpen ||
+                !suggestionsBoxController.isLoading &&
+                !suggestionsBoxController.hasError &&
+                (found == null || (found.isEmpty && isEmpty));
+            if (nothing) return child;
+            final panel = LayoutBuilder(
+              builder: (context, constraints) => Align(
+                alignment: AlignmentDirectional.topStart,
+                heightFactor: 1,
+                child: SizedBox(
+                  // As wide as the field it drops from, up to a column of
+                  // titles: it shrank to its longest title, a 430 px list
+                  // under a 940 px field.
+                  width: constraints.maxWidth.clamp(0.0, _suggestionsMaxWidth),
+                  // Frosted in glass, like its dialogs: the grid under it is
+                  // still, so the blur is drawn once, not every frame.
+                  child: LookPanel(
+                    radius: BorderRadius.circular(20),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: child,
+                  ),
+                ),
+              ),
+            );
+            // Glass frosts what is behind its panel; the opaque panels of the
+            // other looks dim the page below the field instead, so the list
+            // reads as the one thing in front.
+            if (ButtonLookData.of(context).look == ButtonLook.glass) return panel;
+            return _DimBelow(color: Colors.black.withValues(alpha: 0.4), child: panel);
+          },
         ),
         // The type-ahead binds Enter to "pick the highlighted suggestion" while
         // its box is open, and swallows it with nothing highlighted. In a
@@ -184,10 +258,6 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
           focusNode: focusNode,
           autoFocus: widget.autoFocus,
           focusTrigger: widget.focusTrigger,
-          // In a toolbar the bar is clipped to its place in the row; the ring
-          // is drawn inside that clip and follows the same corners, or the
-          // two disagreed at every corner.
-          borderRadius: PositionProvider.of(context) == null ? null : PositionRoundedClip.radiusOf(context),
           controller: controller,
           onSubmitted: _submit,
           onChanged: (value) {
@@ -213,11 +283,18 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
           placeHolder: widget.title ?? "${context.localized.search}...",
           decoration: InputDecoration(
             hintText: widget.title ?? "${context.localized.search}...",
-            prefixIcon: const Icon(IconsaxPlusLinear.search_normal_1),
+            // The field's own text colour: left to the theme, spotlight's lit
+            // foreground (near-black) leaked onto the focused field, which
+            // stays dark.
+            prefixIcon: Icon(
+              IconsaxPlusLinear.search_normal_1,
+              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+            ),
             contentPadding: const EdgeInsets.only(top: 13),
             suffixIcon: controller.text.isNotEmpty
-                ? IconButton(
-                    onPressed: () {
+                ? LookIconButton(
+                  tooltip: context.localized.clear,
+                  onTap: () {
                       widget.onSubmited?.call('');
                       controller.text = '';
                       suggestionsBoxController.close();
@@ -225,81 +302,86 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
                         isEmpty = true;
                       });
                     },
-                    icon: const Icon(Icons.clear))
+                  icon: const Icon(LookCloseButton.glyph),
+                )
                 : null,
-            border: InputBorder.none,
           ),
         ),
         ),
         loadingBuilder: (context) => const SizedBox(
           height: 50,
-          child: Center(child: CircularProgressIndicator(strokeCap: StrokeCap.round)),
+          child: Center(child: LookSpinner()),
         ),
+        // Every way of picking one - a tap, or Enter on the one the arrow
+        // keys highlighted - opens it. Enter used to only close the list.
         onSelected: (suggestion) {
           suggestionsBoxController.close();
+          final heroTag = _heroTag(suggestion);
+          if (widget.onItem != null) {
+            widget.onItem?.call(suggestion, heroTag);
+          } else {
+            // Through the route rather than straight to the widget: the page
+            // reads the tag it is meant to be flying from off the route, and
+            // pushed by hand it would never be told.
+            suggestion.navigateTo(context, tag: heroTag);
+          }
         },
         itemBuilder: (context, suggestion) {
-          // One tag per suggestion, steady across the rebuilds this list does
-          // while it is being typed into. Unique within the list, and the
-          // posters behind it fly under keys of their own, so nothing collides.
-          final heroTag = ValueKey('search-suggestion-${suggestion.id}');
-          return ListTile(
-            onTap: () {
-              if (widget.onItem != null) {
-                widget.onItem?.call(suggestion, heroTag);
-              } else {
-                // Through the route rather than straight to the widget: the
-                // page reads the tag it is meant to be flying from off the
-                // route, and pushed by hand it would never be told.
-                suggestion.navigateTo(context, tag: heroTag);
-              }
-            },
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-            title: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minHeight: 50,
-                maxHeight: 65,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: Row(
-                  children: [
-                    Hero(
-                      tag: heroTag,
-                      child: Card(
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-                        child: AspectRatio(
-                          // The artwork's own shape, not the poster cell's - the
-                          // cell ratio leaves room for a title this row draws
-                          // beside the image, and pinching the image to it made
-                          // every poster look starved.
-                          aspectRatio: suggestion.type.imageAspectRatio,
-                          child: suggestion.images?.primary != null
-                              ? FladderImage(image: suggestion.images?.primary, fit: BoxFit.cover)
-                              : _RemoteThumbnail(item: suggestion),
+          final heroTag = _heroTag(suggestion);
+          // The look's row, at the measure every picker row has; the picture in
+          // one slot for every shape, so the titles start in one column
+          // whether the art is a poster, a square or a still.
+          final year = suggestion.overview.yearAired;
+          return Padding(
+            padding: LookRowMetrics.inset,
+            child: LookButton(
+              role: LookRole.row,
+              height: null,
+              padding: LookRowMetrics.padding,
+              // The arrow keys' pick wears the look's selected fill.
+              selected: suggestionsBoxController.highlightedSuggestion == suggestion,
+              onTap: () => suggestionsBoxController.select(suggestion),
+              child: Row(
+                spacing: LookRowMetrics.gap,
+                children: [
+                  SizedBox(
+                    width: _thumbSlot.width,
+                    height: _thumbSlot.height,
+                    child: Center(
+                      child: Hero(
+                        tag: heroTag,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: AspectRatio(
+                            // The artwork's own shape, fitted into the slot.
+                            aspectRatio: suggestion.type.imageAspectRatio,
+                            child: suggestion.images?.primary != null
+                                ? FladderImage(image: suggestion.images?.primary, fit: BoxFit.cover)
+                                : _RemoteThumbnail(item: suggestion),
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Flexible(
-                              child: Text(
-                            suggestion.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          )),
-                          if (suggestion.overview.yearAired.toString().isNotEmpty)
-                            Flexible(
-                                child: Opacity(
-                                    opacity: 0.45, child: Text(suggestion.overview.yearAired?.toString() ?? ""))),
-                        ],
-                      ),
+                  ),
+                  Expanded(
+                    child: LookRowText(
+                      title: suggestion.name,
+                      // An episode by its show and number: ten of them read
+                      // "Episode · 2022" with nothing to tell them apart.
+                      subtitle: switch (suggestion) {
+                        EpisodeModel episode => [
+                            if (episode.seriesName?.isNotEmpty == true) episode.seriesName!,
+                            episode.seasonEpisodeLabel(context.localized),
+                          ].join(' · '),
+                        _ => [
+                            suggestion.type.label(context.localized),
+                            if (year != null) '$year',
+                          ].join(' · '),
+                      },
+                      subtitleLines: 1,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           );
@@ -311,7 +393,6 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
           }
           return [];
         },
-      ),
     );
   }
 }
@@ -349,5 +430,39 @@ class _RemoteThumbnail extends ConsumerWidget {
                 ),
           orElse: () => fallback,
         );
+  }
+}
+
+/// Dims everything from its own top edge down, across the whole window, and
+/// draws [child] over that: the page under an opaque suggestions panel, with
+/// the field above it left as it is. A paint only - nothing is laid out or
+/// hit outside the panel - drawn in the panel's own overlay, which clips it
+/// to the window.
+class _DimBelow extends SingleChildRenderObjectWidget {
+  const _DimBelow({required this.color, required super.child});
+
+  final Color color;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderDimBelow(color);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderDimBelow renderObject) => renderObject.color = color;
+}
+
+class _RenderDimBelow extends RenderProxyBox {
+  _RenderDimBelow(this._color);
+
+  Color _color;
+  set color(Color value) {
+    if (value == _color) return;
+    _color = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    context.canvas.drawRect(Rect.fromLTWH(offset.dx - 10000, offset.dy, 20000, 10000), Paint()..color = _color);
+    super.paint(context, offset);
   }
 }

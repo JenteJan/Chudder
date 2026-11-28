@@ -1,0 +1,53 @@
+// The Search tab, empty and with results.
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'harness/screen_app.dart';
+
+void main() {
+  renderScreen('search_empty', (r) async {
+    await r.open('/search');
+    await r.capture('search_empty');
+  });
+
+  renderScreen('search_results', (r) async {
+    await r.open('/search');
+    final field = find.byType(TextField);
+    expect(field, findsWidgets);
+    if (r.size.isTv) {
+      // A remote types on the app's own keyboard: the field itself is read
+      // only, so typing into it did nothing and both captures were the empty
+      // page. The keyboard's done hands the text to the field's submit.
+      final textField = r.tester.widget<TextField>(field.first);
+      textField.controller!.text = 'the';
+      textField.onSubmitted!('the');
+      await r.settle(rounds: 16);
+      expect(find.text('Deep Field'), findsNothing, reason: 'the TV search kept its query');
+      await r.capture('search_results');
+      return;
+    }
+    await r.tester.enterText(field.first, 'the');
+    await r.settle(rounds: 16);
+    await r.capture('search_suggestions');
+    // Enter: the suggestions close and the results fill the page.
+    await r.tester.testTextInput.receiveAction(TextInputAction.search);
+    await r.settle(rounds: 16);
+    await r.capture('search_results');
+  });
+
+  // The arrow keys and Enter open a suggestion, as a tap on it does. Enter on
+  // the highlighted one used to only close the list.
+  renderScreen('search_pick', sizes: const [ScreenSize.desktop], (r) async {
+    await r.open('/search');
+    await r.tester.enterText(find.byType(TextField).first, 'the');
+    await r.settle(rounds: 16);
+    expect(find.text('Series · 2019'), findsOneWidget, reason: 'the suggestions are up');
+    await press(r, LogicalKeyboardKey.arrowDown);
+    await press(r, LogicalKeyboardKey.enter);
+    await r.settle(rounds: 8);
+    expect(r.router.currentUrl, contains('details'));
+  });
+}

@@ -6,10 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:chudder/models/syncing/transcode_download_model.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/size_formatting.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 Future<void> showTranscodeSettingsPopup({
   required BuildContext context,
@@ -29,7 +32,7 @@ Future<void> showTranscodeSettingsPopup({
   await showDialog(
     context: context,
     builder: (context) {
-      return Dialog(
+      return LookDialog(
         child: Padding(
           padding: const EdgeInsets.all(8.0),
           child: TranscodeSettingsPopup(
@@ -124,10 +127,7 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 4,
               children: [
-                Text(
-                  context.localized.downloadQualityTitle,
-                  style: theme.textTheme.titleLarge,
-                ),
+                Text(context.localized.downloadQualityTitle, style: LookPanel.titleStyle(context)),
                 // What the sizes below are for, so "~4 GB" has a meaning.
                 Text(
                   widget.scope != null
@@ -143,42 +143,40 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  RadioGroup<DownloadQualityPreset>(
-                    groupValue: preset,
-                    onChanged: (value) {
-                      if (value != null) choose(value);
-                    },
-                    child: Column(
-                      children: DownloadQualityPreset.values.map((value) {
-                        final size = sizeFor(context, value);
-                        return RadioListTile<DownloadQualityPreset>(
-                          value: value,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                          title: Row(
-                            spacing: 8,
-                            children: [
-                              Flexible(child: Text(value.label(context))),
-                              if (value == recommended)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.primaryContainer,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    context.localized.recommended,
-                                    style: theme.textTheme.labelSmall
-                                        ?.copyWith(color: theme.colorScheme.onPrimaryContainer),
-                                  ),
+                  // The look's rows, each the one stop with its radio a
+                  // picture of the choice: the Material radio tiles took only
+                  // a faint wash when a remote landed on them.
+                  Column(
+                    children: DownloadQualityPreset.values.map((value) {
+                      final size = sizeFor(context, value);
+                      return LookTile.radio(
+                        value: value == preset,
+                        onTap: () => choose(value),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        title: Row(
+                          spacing: 8,
+                          children: [
+                            Flexible(child: Text(value.label(context))),
+                            if (value == recommended)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            [value.description(context), ?size].join('  ·  '),
-                          ),
-                        );
-                      }).toList(),
-                    ),
+                                child: Text(
+                                  context.localized.recommended,
+                                  style: theme.textTheme.labelSmall
+                                      ?.copyWith(color: theme.colorScheme.onPrimaryContainer),
+                                ),
+                              ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          [value.description(context), ?size].join('  ·  '),
+                        ),
+                      );
+                    }).toList(),
                   ),
                   AnimatedFadeSize(
                     child: preset == DownloadQualityPreset.custom ? _customControls(context) : const SizedBox.shrink(),
@@ -188,37 +186,37 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
             ),
           ),
           if (widget.showAlwaysOption)
-            CheckboxListTile(
+            LookTile.checkbox(
               value: alwaysUseThese,
-              onChanged: (value) => setState(() => alwaysUseThese = value ?? false),
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
+              markLeading: true,
               title: Text(context.localized.downloadQualityAlways),
               subtitle: Text(context.localized.downloadQualityAlwaysDesc),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              onTap: () {
+                final value = !alwaysUseThese;
+                setState(() => alwaysUseThese = value);
+              },
             ),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(
-                onPressed: () {
+              LookDialogAction.cancel(
+                label: context.localized.cancel,
+                onTap: () {
                   if (widget.onClosed != null) {
                     widget.onClosed!();
                   }
                   Navigator.of(context).pop();
                 },
-                child: Text(
-                  context.localized.cancel,
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
               ),
               const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: () {
+              LookDialogAction(
+                label: context.localized.set,
+                onTap: () {
                   widget.onChanged(currentModel);
                   widget.onAlways?.call(alwaysUseThese);
                   Navigator.of(context).pop();
                 },
-                child: Text(context.localized.set),
               ),
             ],
           )

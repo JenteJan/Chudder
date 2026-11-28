@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/screens/shared/look_style.dart';
+
 class AdaptiveFab {
   final BuildContext context;
   final String title;
@@ -24,9 +26,8 @@ class AdaptiveFab {
       key: key,
       tooltip: title,
       onPressed: onPressed,
-      style: IconButton.styleFrom(
-        backgroundColor: backgroundColor,
-      ),
+      // The look's tonal fill, lit up with the look on focus.
+      style: lookTonalIconStyle(context, rest: backgroundColor),
       icon: Padding(
         padding: const EdgeInsets.all(8.0),
         child: child,

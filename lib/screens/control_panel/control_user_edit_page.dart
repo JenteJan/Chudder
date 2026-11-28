@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/control_panel/control_users_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
@@ -16,6 +15,8 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/user_icon.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 
 enum EditOptions {
@@ -95,37 +96,24 @@ class _ControlUserEditPageState extends ConsumerState<ControlUserEditPage> {
                         ],
                       ),
                     ),
-                    IconButton(
-                      onPressed: () => context.tabsRouter.navigate(const ControlUsersRoute()),
-                      icon: const Icon(IconsaxPlusBold.close_square),
-                    )
+                    LookCloseButton(onTap: () => context.tabsRouter.navigate(const ControlUsersRoute())),
                   ],
                 ),
                 const Divider(),
-                SegmentedButton(
-                    segments: EditOptions.values
-                        .map(
-                          (e) => ButtonSegment<EditOptions>(
-                            value: e,
-                            label: Text(
-                              switch (e) {
-                                EditOptions.general => context.localized.general,
-                                EditOptions.access => context.localized.access,
-                                EditOptions.parentalControl => context.localized.parentalControl,
-                                EditOptions.password => context.localized.password,
-                              },
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    selected: {selectedOption},
-                    showSelectedIcon: false,
-                    multiSelectionEnabled: false,
-                    onSelectionChanged: (value) {
-                      setState(() {
-                        selectedOption = value.first;
-                      });
-                    }),
+                LookChoiceChips<EditOptions>(
+                  scrollable: true,
+                  options: {
+                    for (final e in EditOptions.values)
+                      e: switch (e) {
+                        EditOptions.general => context.localized.general,
+                        EditOptions.access => context.localized.access,
+                        EditOptions.parentalControl => context.localized.parentalControl,
+                        EditOptions.password => context.localized.password,
+                      },
+                  },
+                  selected: selectedOption,
+                  onSelected: (value) => setState(() => selectedOption = value),
+                ),
                 const Divider(),
                 switch (selectedOption) {
                   EditOptions.general => UserGeneralTab(

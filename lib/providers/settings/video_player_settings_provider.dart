@@ -107,8 +107,22 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   void setScreensaver(Screensaver? value) => state = state.copyWith(screensaver: value ?? Screensaver.black);
   void setMinimizedVideoAsWindow(bool? value) => state = state.copyWith(minimizedVideoAsWindow: value ?? true);
 
+  /// Where the volume tops out right now: the limit set, but only while mpv
+  /// is the player - MDK and a cast device stop at 100. Every slider, wheel,
+  /// key and unmute goes through this.
+  double get maxVolume {
+    final player = ref.read(videoPlayerProvider);
+    return state.maxVolumeFor(casting: player.isCasting, backend: player.backend);
+  }
+
   void setVolume(double value) {
-    _setVolume(value);
+    _setVolume(value.clamp(0.0, maxVolume).toDouble());
+  }
+
+  /// Lowering the limit brings a volume above it down to it.
+  void setVolumeLimit(double value) {
+    state = state.copyWith(volumeLimit: value);
+    if (state.internalVolume > maxVolume) _setVolume(maxVolume);
   }
 
   /// Volume to come back to when unmuting; kept here so every mute button in
@@ -157,7 +171,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   }
 
   void steppedVolume(int i) {
-    final value = (state.volume + i).clamp(0, 100).toDouble();
+    final value = (state.volume + i).clamp(0, maxVolume).toDouble();
     _setVolume(value);
   }
 

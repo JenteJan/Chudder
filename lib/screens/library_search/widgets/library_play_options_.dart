@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 Future<void> showLibraryPlayOptions(
   BuildContext context,
@@ -43,7 +46,8 @@ class LibraryPlayOptions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Dialog(
+    final dPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+    return LookDialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 500),
         child: Padding(
@@ -53,38 +57,43 @@ class LibraryPlayOptions extends ConsumerWidget {
             children: [
               Text(
                 label,
-                style: Theme.of(context).textTheme.titleLarge,
+                style: LookPanel.titleStyle(context),
               ),
               const Divider(),
               Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // The remote lands on the first; a pointer or a finger
+                  // does not need the focus mark on a tile it has not chosen.
                   if (playVideos != null)
-                    TextButton(
-                      onPressed: () {
+                    LookTile(
+                      autofocus: dPad,
+                      title: Text(context.localized.playVideos),
+                      onTap: () {
                         Navigator.of(context).pop();
                         playVideos?.call();
                       },
-                      child: Text(context.localized.playVideos),
                     ),
                   if (playMusic != null)
-                    TextButton(
-                      onPressed: () {
+                    LookTile(
+                      autofocus: dPad && playVideos == null,
+                      title: Text(context.localized.playMusic),
+                      onTap: () {
                         Navigator.of(context).pop();
                         playMusic?.call();
                       },
-                      child: Text(context.localized.playMusic),
                     ),
                   if (viewGallery != null)
-                    TextButton(
-                      onPressed: () {
+                    LookTile(
+                      autofocus: dPad && playVideos == null && playMusic == null,
+                      title: Text(context.localized.viewPhotos),
+                      onTap: () {
                         Navigator.of(context).pop();
                         viewGallery?.call();
                       },
-                      child: Text(context.localized.viewPhotos),
                     )
-                ].addInBetween(const SizedBox(height: 8)),
+                ].addInBetween(const SizedBox(height: 4)),
               )
             ],
           ),

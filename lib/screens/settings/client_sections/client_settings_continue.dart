@@ -8,6 +8,7 @@ import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 /// How Continue watching and Next up are shown, wherever they are: the home
 /// page, its banner and every library - and whether wide cards play.
@@ -30,22 +31,19 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
         label: Text(context.localized.settingsCombineContinueTitle),
         subLabel: Text(context.localized.settingsCombineContinueDesc),
         onTap: () => setCombined(!combined),
-        trailing: Switch(value: combined, onChanged: setCombined),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: combined),
       ),
       SettingsListTile(
         label: Text(context.localized.settingsWideContinueTitle),
         subLabel: Text(context.localized.settingsWideContinueDesc),
         onTap: () => setWide(!wide),
-        trailing: Switch(value: wide, onChanged: setWide),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: wide),
       ),
       SettingsListTile(
         label: Text(context.localized.settingsCardPreviewsTitle),
         subLabel: Text(context.localized.settingsCardPreviewsDesc),
         onTap: () => notifier.update((current) => current.copyWith(cardPreviews: !previews)),
-        trailing: Switch(
-          value: previews,
-          onChanged: (value) => notifier.update((current) => current.copyWith(cardPreviews: value)),
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: previews),
       ),
     ],
   );

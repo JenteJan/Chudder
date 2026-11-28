@@ -6,6 +6,10 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/settings/widgets/button_look_picker.dart';
+import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/settings/client_settings_page.dart';
 import 'package:chudder/screens/settings/player_settings_page.dart';
@@ -17,6 +21,7 @@ import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/theme_extensions.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 /// The search field at the top of the Settings list.
 ///
@@ -48,8 +53,6 @@ class SettingsSearchField extends StatelessWidget {
       child: OutlinedTextField(
         controller: controller,
         textInputAction: TextInputAction.search,
-        borderRadius: BorderRadius.circular(24),
-        fillColor: context.colors.surfaceContainerHighest,
         onChanged: onChanged,
         onSubmitted: onChanged,
         searchQuery: suggestions,
@@ -60,15 +63,14 @@ class SettingsSearchField extends StatelessWidget {
           prefixIcon: const Icon(IconsaxPlusLinear.search_normal_1),
           suffixIcon: query.isEmpty
               ? null
-              : IconButton(
-                  icon: const Icon(IconsaxPlusLinear.close_circle),
-                  tooltip: context.localized.clear,
-                  onPressed: () {
+              : LookIconButton(
+                tooltip: context.localized.clear,
+                onTap: () {
                     controller.clear();
                     onChanged('');
                   },
-                ),
-          border: InputBorder.none,
+                icon: const Icon(LookCloseButton.glyph),
+              ),
         ),
       ),
     );
@@ -275,7 +277,9 @@ class _BreadcrumbHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SettingsListGroupTitle(
-      label: InkWell(
+      label: FocusButton(
+        borderRadius: FladderTheme.smallShape.borderRadius,
+        darkOverlay: false,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -412,6 +416,14 @@ void _collectText(BuildContext context, Widget? widget, List<String> out, {int d
       recurse(tile.label);
       recurse(tile.subLabel);
       if (tile.current != null) out.add(tile.current!);
+    case ButtonLookPicker _:
+      // Cards rather than a row: indexed by what they are called, so
+      // "button", "glass" or "spotlight" finds them.
+      out.add(context.localized.buttonLook);
+      out.add(context.localized.buttonLookDesc);
+      for (final look in ButtonLook.values) {
+        out.add(look.label(context));
+      }
     case SettingsListChild child:
       recurse(child.child);
     case SettingsListGroupTitle title:

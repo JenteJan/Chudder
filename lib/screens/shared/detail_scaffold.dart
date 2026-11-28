@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:palette_generator_master/palette_generator_master.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/routes/zoom_opening.dart';
 import 'package:chudder/widgets/shared/edge_faded_image.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -12,26 +13,21 @@ import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
-import 'package:chudder/providers/sync/sync_provider_helpers.dart';
-import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/window_title_provider.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
-import 'package:chudder/screens/syncing/sync_button.dart';
-import 'package:chudder/screens/syncing/downloaded_item_view.dart';
 import 'package:chudder/shaders/fade_edges.dart';
-import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
-import 'package:chudder/widgets/navigation_scaffold/components/settings_user_icon.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 import 'package:chudder/widgets/shared/ambient_artwork.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/theme_overwrite.dart';
@@ -145,6 +141,25 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
 
   WindowTitleNotifier? _windowTitleNotifier;
 
+  /// Whether the page is scrolled away from its top, which is when the top
+  /// row's buttons get a scrim behind them. A notifier so that only the scrim
+  /// rebuilds, and only when this flips - not the page on every scroll frame.
+  final ValueNotifier<bool> _scrolled = ValueNotifier(false);
+
+  /// How far down the scrolled scrim is solid: the top row's padding, its
+  /// tallest button (the touch back button, 48) and a little air.
+  double _scrimSolid(double safeTop, double topBar) => safeTop + topBar + 12 + 48 + 8;
+
+  /// The scrim's fade below that.
+  static const double _scrimFade = 28;
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
+      _scrolled.value = notification.metrics.pixels > 8;
+    }
+    return false;
+  }
+
   void _pushTitle() {
     final isCurrent = ModalRoute.of(context)?.isCurrent ?? false;
     if (!isCurrent) return;
@@ -170,6 +185,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   @override
   void dispose() {
     _windowTitleNotifier?.removeTitle(this);
+    _scrolled.dispose();
     super.dispose();
   }
 
@@ -259,7 +275,6 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final horizontalBasePadding = size.width / 25;
     final safeArea = MediaQuery.paddingOf(context);
-    final backGroundColor = Theme.of(context).colorScheme.surface.withValues(alpha: 0.8);
     final maxHeight = detailArtworkHeight(context);
     final sideBarPadding = AdaptiveLayout.of(context).sideBarWidth;
     final topBarPadding = AdaptiveLayout.of(context).topBarHeight;
@@ -324,250 +339,248 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
               policy: GlobalFallbackTraversalPolicy(),
               child: Stack(
                 children: [
-                  SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    child: Stack(
-                      children: [
-                        if (offerMetadataFetch)
-                          Positioned(
-                            top: topBarPadding + safeArea.top + 72,
-                            left: sideBarPadding,
-                            right: 0,
-                            child: Center(
-                              child: FilledButton.tonalIcon(
-                                icon: const Icon(IconsaxPlusLinear.global_refresh),
-                                label: Text(context.localized.refreshMetadata),
-                                onPressed: () async {
-                                  final pageItem = item;
-                                  if (pageItem == null) return;
-                                  await showRefreshPopup(context, pageItem.id, pageItem.name);
-                                  // The server takes a moment; the page reads
-                                  // the item again once it has had it.
-                                  await Future<void>.delayed(const Duration(seconds: 3));
-                                  if (mounted) await widget.onRefresh?.call();
-                                },
+                  NotificationListener<ScrollNotification>(
+                    onNotification: _onScroll,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      child: Stack(
+                        children: [
+                          if (offerMetadataFetch)
+                            Positioned(
+                              top: topBarPadding + safeArea.top + 72,
+                              left: sideBarPadding,
+                              right: 0,
+                              child: Center(
+                                child: LookButton(
+                                  role: LookRole.secondary,
+                                  onTap: () async {
+                                    final pageItem = item;
+                                    if (pageItem == null) return;
+                                    await showRefreshPopup(context, pageItem.id, pageItem.name);
+                                    // The server takes a moment; the page reads
+                                    // the item again once it has had it.
+                                    await Future<void>.delayed(const Duration(seconds: 3));
+                                    if (mounted) await widget.onRefresh?.call();
+                                  },
+                                  icon: const Icon(IconsaxPlusLinear.global_refresh),
+                                  child: Text(context.localized.refreshMetadata),
+                                ),
                               ),
                             ),
-                          ),
-                        if (phoneArtwork)
-                          _PhoneArtwork(image: backgroundImage!, height: maxHeight)
-                        else ...[
-                          SizedBox(
-                            height: maxHeight,
-                            width: size.width,
-                            child: FladderImage(
-                              image: backgroundImage,
-                              blurOnly: !widget.posterFillsContent,
-                            ),
-                          ),
-                          if (backgroundImage != null && !widget.posterFillsContent)
+                          if (phoneArtwork)
+                            _PhoneArtwork(image: backgroundImage!, height: maxHeight)
+                          else ...[
                             SizedBox(
                               height: maxHeight,
                               width: size.width,
-                              child: Padding(
-                                padding: EdgeInsetsDirectional.only(
-                                  start: sideBarPadding / 1.5,
-                                  top: topBarPadding / 1.5,
-                                ),
-                                // Sits at the top of the band. The band is measured
-                                // from the picture rather than the other way around
-                                // (see [detailArtworkHeight]), so there is nothing
-                                // below it worth centring in.
-                                child: Align(
-                                  alignment: Alignment.topCenter,
-                                  child: RepaintBoundary(
-                                    child: SizedBox(
-                                      width: double.infinity,
-                                      height: backdropHeight,
-                                      child: DetailBackdropImage(
-                                        fades: EdgeFades(
-                                          left: sideBarPadding > 0 && !isRtl ? 0.05 : 0.0,
-                                          right: sideBarPadding > 0 && isRtl ? 0.05 : 0.0,
-                                          top: topBarPadding > 0 ? 0.1 : 0.0,
-                                          bottom: 0.2,
-                                        ),
-                                        image: ResizeImage(
-                                          backgroundImage!.imageProvider,
-                                          height: maxHeight ~/ 1.5,
+                              child: FladderImage(
+                                image: backgroundImage,
+                                blurOnly: !widget.posterFillsContent,
+                              ),
+                            ),
+                            if (backgroundImage != null && !widget.posterFillsContent)
+                              SizedBox(
+                                height: maxHeight,
+                                width: size.width,
+                                child: Padding(
+                                  padding: EdgeInsetsDirectional.only(
+                                    start: sideBarPadding / 1.5,
+                                    top: topBarPadding / 1.5,
+                                  ),
+                                  // Sits at the top of the band. The band is measured
+                                  // from the picture rather than the other way around
+                                  // (see [detailArtworkHeight]), so there is nothing
+                                  // below it worth centring in.
+                                  child: Align(
+                                    alignment: Alignment.topCenter,
+                                    child: RepaintBoundary(
+                                      child: SizedBox(
+                                        width: double.infinity,
+                                        height: backdropHeight,
+                                        child: DetailBackdropImage(
+                                          fades: EdgeFades(
+                                            left: sideBarPadding > 0 && !isRtl ? 0.05 : 0.0,
+                                            right: sideBarPadding > 0 && isRtl ? 0.05 : 0.0,
+                                            top: topBarPadding > 0 ? 0.1 : 0.0,
+                                            bottom: 0.2,
+                                          ),
+                                          image: ResizeImage(
+                                            backgroundImage!.imageProvider,
+                                            height: maxHeight ~/ 1.5,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
+                            Container(
+                              width: double.infinity,
+                              height: maxHeight + 10,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: widget.posterFillsContent
+                                      ? [
+                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0),
+                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
+                                          Theme.of(context).colorScheme.surface.withValues(alpha: 1),
+                                        ]
+                                      : [
+                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0),
+                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.10),
+                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
+                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
+                                          Theme.of(context).colorScheme.surface,
+                                        ],
+                                ),
+                              ),
                             ),
+                          ],
                           Container(
-                            width: double.infinity,
-                            height: maxHeight + 10,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: widget.posterFillsContent
-                                    ? [
-                                        Theme.of(context).colorScheme.surface.withValues(alpha: 0),
-                                        Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
-                                        Theme.of(context).colorScheme.surface.withValues(alpha: 1),
-                                      ]
-                                    : [
-                                        Theme.of(context).colorScheme.surface.withValues(alpha: 0),
-                                        Theme.of(context).colorScheme.surface.withValues(alpha: 0.10),
-                                        Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
-                                        Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
-                                        Theme.of(context).colorScheme.surface,
-                                      ],
+                            height: size.height,
+                            width: size.width,
+                            color: widget.backgroundColor,
+                          ),
+                          FocusScope(
+                            autofocus: true,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: size.height,
+                                maxWidth: size.width,
+                              ),
+                              // Clear of the phone's bottom bar, and of the
+                              // player bar when one is up.
+                              child: Padding(
+                                padding: EdgeInsets.only(bottom: safeArea.bottom),
+                                // Kept off the side bar: the rows that scroll
+                                // sideways - the episodes - ran on under it,
+                                // their artwork behind the bar's icons. The
+                                // artwork band above is not clipped; it is
+                                // meant to run under the bar.
+                                child: _ContentColumnClip(
+                                  start: sideBarPadding > 0 ? sideBarPadding + 6 : 0,
+                                  child: widget.content(
+                                    context,
+                                    contentPadding,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
                         ],
-                        Container(
-                          height: size.height,
-                          width: size.width,
-                          color: widget.backgroundColor,
+                      ),
+                    ),
+                  ),
+                  // Scrolled, the top row's buttons sat straight on whatever
+                  // passed under them - the back arrow on a genre chip, the
+                  // pill over the pickers. A scrim from the page's own colour
+                  // fades in behind them once the page leaves its top.
+                  //
+                  // A soft shade, as on the overview pages: the buttons carry
+                  // their own panes, and a solid band of the page's colour
+                  // read as a lid (in a light theme, a hard white slab).
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: _scrimSolid(safeArea.top, topBarPadding) + _scrimFade,
+                    child: IgnorePointer(
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _scrolled,
+                        builder: (context, scrolled, child) => AnimatedOpacity(
+                          opacity: scrolled ? 1 : 0,
+                          duration: const Duration(milliseconds: 200),
+                          child: child,
                         ),
-                        FocusScope(
-                          autofocus: true,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: size.height,
-                              maxWidth: size.width,
-                            ),
-                            // Clear of the phone's bottom bar, and of the
-                            // player bar when one is up.
-                            child: Padding(
-                              padding: EdgeInsets.only(bottom: safeArea.bottom),
-                              child: widget.content(
-                                context,
-                                contentPadding,
-                              ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Theme.of(context).colorScheme.surface.withValues(alpha: 0.55),
+                                Theme.of(context).colorScheme.surface.withValues(alpha: 0),
+                              ],
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                  //Top row buttons
+                  // Top row: the same bar as Home's - the back button where
+                  // Home has its menu, then SyncPlay, Cast and this page's
+                  // menu as separate round buttons where Home has SyncPlay,
+                  // Cast and the profile. The download button and the profile
+                  // used to sit here too, in one pill: downloading is in the
+                  // menu (with its progress), the profile is on Home.
                   IconTheme(
                     data: IconThemeData(color: Theme.of(context).colorScheme.onSurface),
                     child: Padding(
                       padding: topRowPadding,
-                      child: Row(
-                        children: [
-                          // A remote has its own back button, so this one is only
-                          // clutter there. The rest of the row is not - it
-                          // carries SyncPlay and Cast on detail screens.
-                          if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad)
-                            IconButton.filledTonal(
-                              style: IconButton.styleFrom(
-                                backgroundColor: backGroundColor,
+                      child: SizedBox(
+                        height: ChromeIconButton.backgroundSize,
+                        child: Row(
+                          spacing: 12,
+                          children: [
+                            // A remote has its own back button, so this one is
+                            // only clutter there.
+                            if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad)
+                              frostChrome(
+                                context,
+                                IconButton.filledTonal(
+                                  style: chromeButtonStyle(context).copyWith(
+                                    shape: const WidgetStatePropertyAll(CircleBorder()),
+                                  ),
+                                  onPressed: () => context.router.popBack(),
+                                  icon: const BackButtonIcon(),
+                                ),
                               ),
-                              onPressed: () => context.router.popBack(),
-                              icon: Padding(
-                                padding:
-                                    EdgeInsets.all(AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer ? 0 : 4),
-                                child: const BackButtonIcon(),
-                              ),
-                            ),
-                          const Spacer(),
-                          AnimatedSize(
-                            duration: const Duration(milliseconds: 250),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                  color: backGroundColor, borderRadius: FladderTheme.defaultShape.borderRadius),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (item != null) ...[
-                                    ref.watch(syncedItemProvider(item)).when(
-                                          error: (error, stackTrace) => const SizedBox.shrink(),
-                                          data: (syncedItem) {
-                                            if (syncedItem == null &&
-                                                ref.read(userProvider.select(
-                                                  (value) => value?.canDownload ?? false,
-                                                )) &&
-                                                item?.syncAble == true) {
-                                              return IconButton(
-                                                tooltip: context.localized.sync,
-                                                onPressed: () =>
-                                                    ref.read(syncProvider.notifier).addSyncItem(context, item!),
-                                                icon: const Icon(
-                                                  IconsaxPlusLinear.import,
-                                                ),
-                                              );
-                                            } else if (syncedItem != null) {
-                                              return IconButton(
-                                                tooltip: context.localized.syncDetails,
-                                                onPressed: () => showSyncItemDetails(context, syncedItem, ref),
-                                                icon: SyncButton(item: item!, syncedItem: syncedItem),
-                                              );
-                                            }
-                                            return const SizedBox.shrink();
-                                          },
-                                          loading: () => const SizedBox.shrink(),
-                                        ),
-                                    Builder(
-                                      builder: (context) {
-                                        // Reload lives in the menu now rather than
-                                        // as a button of its own: pull-to-refresh
-                                        // and every action already reload the
-                                        // page, so the button mostly did nothing
-                                        // anyone could see.
-                                        final newActions = [
-                                          ...?widget.actions?.call(context),
-                                          if (widget.onRefresh != null) ...[
-                                            ItemActionDivider(),
-                                            ItemActionButton(
-                                              icon: const Icon(IconsaxPlusLinear.refresh),
-                                              label: Text(context.localized.refresh),
-                                              action: () => context.refreshData(),
-                                            ),
-                                          ],
-                                        ];
-                                        // The same sheet as the play row's own
-                                        // menu: the state buttons on top, the
-                                        // page's other actions under them.
-                                        final pageItem = item;
-                                        return IconButton(
-                                          tooltip: context.localized.moreOptions,
-                                          onPressed: newActions.isEmpty
-                                              ? null
-                                              : () => pageItem != null
-                                                  ? showItemActionsSheet(context, ref, pageItem, actions: newActions)
-                                                  : showBottomSheetPill(
-                                                      context: context,
-                                                      content: (context, scrollController) => ListView(
-                                                        controller: scrollController,
-                                                        shrinkWrap: true,
-                                                        children: newActions.listTileItems(context, useIcons: true),
-                                                      ),
-                                                    ),
-                                          icon: Icon(
-                                            Icons.more_vert_rounded,
-                                            color: Theme.of(context).colorScheme.onSurface,
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ],
-                                  // Detail screens carry them in this row; the
-                                  // sticky corner pair is for the overview
-                                  // screens, which have no row like this.
-                                  const PlaybackChromeActions(background: false),
-                                  if (AdaptiveLayout.layoutModeOf(context) == LayoutMode.single ||
-                                      AdaptiveLayout.viewSizeOf(context) == ViewSize.phone)
-                                    Container(
-                                      margin: const EdgeInsets.symmetric(horizontal: 6),
-                                      child: const SizedBox(
-                                        height: 30,
-                                        width: 30,
-                                        child: SettingsUserIcon(),
+                            const Spacer(),
+                            const PlaybackChromeActions(),
+                            if (item != null || widget.actions != null || widget.onRefresh != null)
+                              Builder(
+                                builder: (context) {
+                                  // Reload lives in the menu rather than as a
+                                  // button of its own: pull-to-refresh and every
+                                  // action already reload the page.
+                                  final newActions = [
+                                    ...?widget.actions?.call(context),
+                                    if (widget.onRefresh != null) ...[
+                                      ItemActionDivider(),
+                                      ItemActionButton(
+                                        icon: const Icon(IconsaxPlusLinear.refresh),
+                                        label: Text(context.localized.refresh),
+                                        action: () => context.refreshData(),
                                       ),
-                                    ),
-                                ],
+                                    ],
+                                  ];
+                                  // The same sheet as the play row's own menu:
+                                  // the state buttons on top, the page's other
+                                  // actions (downloading among them) under them.
+                                  final pageItem = item;
+                                  return ChromeIconButton(
+                                    background: true,
+                                    tooltip: context.localized.moreOptions,
+                                    onTap: newActions.isEmpty
+                                        ? () {}
+                                        : () => pageItem != null
+                                            ? showItemActionsSheet(context, ref, pageItem, actions: newActions)
+                                            : showBottomSheetPill(
+                                                context: context,
+                                                content: (context, scrollController) => ListView(
+                                                  controller: scrollController,
+                                                  shrinkWrap: true,
+                                                  children: newActions.listTileItems(context, useIcons: true),
+                                                ),
+                                              ),
+                                    icon: const Icon(Icons.more_vert_rounded),
+                                  );
+                                },
                               ),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -579,6 +592,44 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
       ),
     );
   }
+}
+
+/// Clips a detail page's content to the column beside the side bar, so a row
+/// that scrolls sideways ends at the bar instead of running on under it.
+class _ContentColumnClip extends StatelessWidget {
+  const _ContentColumnClip({required this.start, required this.child});
+
+  final double start;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (start <= 0) return child;
+    return ClipRect(
+      clipper: _ColumnClipper(start, Directionality.of(context)),
+      child: child,
+    );
+  }
+}
+
+class _ColumnClipper extends CustomClipper<Rect> {
+  _ColumnClipper(this.start, this.direction);
+
+  final double start;
+  final TextDirection direction;
+
+  @override
+  Rect getClip(Size size) {
+    // Open above and below: only the side the bar is on is cut. Focus marks
+    // and shadows that reach past the top or bottom keep their room.
+    const far = 100000.0;
+    return direction == TextDirection.rtl
+        ? Rect.fromLTRB(-far, -far, size.width - start, size.height + far)
+        : Rect.fromLTRB(start, -far, size.width + far, size.height + far);
+  }
+
+  @override
+  bool shouldReclip(_ColumnClipper old) => old.start != start || old.direction != direction;
 }
 
 /// A phone's detail artwork: the backdrop across the whole width, cut in at

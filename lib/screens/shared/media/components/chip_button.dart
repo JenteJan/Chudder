@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
-import 'package:chudder/screens/shared/flat_button.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
 
-class ChipButton extends StatefulWidget {
+/// A genre, studio or tag: something to pick, so the look's chip.
+class ChipButton extends StatelessWidget {
   final String label;
   final Function()? onPressed;
 
@@ -12,46 +13,20 @@ class ChipButton extends StatefulWidget {
   const ChipButton({required this.label, this.onPressed, this.icon, super.key});
 
   @override
-  State<ChipButton> createState() => _ChipButtonState();
-}
-
-class _ChipButtonState extends State<ChipButton> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    // Inverted while selected: a chip is small and low-contrast, and an
-    // outline alone was hard to pick out from across a room. Selected, it
-    // swaps its two colours - dark on light becomes light on dark.
-    final background = _focused ? colors.onSurface : colors.onSurface.withValues(alpha: 0.15);
-    final foreground = _focused ? colors.surface : colors.onSurface;
-    return Card(
-      color: background,
-      shadowColor: Colors.transparent,
-      child: FlatButton(
-        onTap: widget.onPressed,
-        onFocusChange: (focused) {
-          if (focused != _focused) setState(() => _focused = focused);
-          // To the page's focus line like every other button; without this a
-          // chip stayed wherever the last move had left the page.
-          if (focused) context.ensureVisible();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 4,
-            children: [
-              if (widget.icon != null) Icon(widget.icon, size: 15, color: foreground),
-              Text(
-                widget.label,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: foreground),
-              ),
-            ],
-          ),
-        ),
-      ),
+    // No margin of its own: the row it sits in spaces it as the buttons
+    // under it are spaced. The 4 px the card it used to sit in needed set the
+    // first chip in from the page's edge and doubled the gap between chips.
+    //
+    // To the page's focus line like every other button; without this a chip
+    // stayed wherever the last move had left the page.
+    return LookChip(
+      onTap: onPressed,
+      onFocusChanged: (focused) {
+        if (focused) context.ensureVisible();
+      },
+      icon: icon == null ? null : Icon(icon),
+      label: Text(label),
     );
   }
 }

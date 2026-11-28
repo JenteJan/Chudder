@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'package:iconsax_plus/iconsax_plus.dart';
+
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 class SettingsListTileCheckbox extends StatelessWidget {
@@ -25,15 +29,15 @@ class SettingsListTileCheckbox extends StatelessWidget {
     return SettingsListTile(
       label: label,
       subLabel: subLabel,
+      enabled: onChanged != null,
       onTap: onChanged != null
           ? () {
               onChanged!(!value);
             }
           : null,
-      trailing: Switch(
-        value: value,
-        onChanged: onChanged,
-      ),
+      // The app's one switch, a picture of the setting: the row is the
+      // control, so the remote has one stop per setting, not two.
+      trailing: LookStateMark(kind: LookMarkKind.toggle, value: value),
     );
   }
 }
@@ -121,6 +125,12 @@ class SettingsListTile extends StatelessWidget {
   final bool trailingInlineWithLabel;
   final Color? contentColor;
   final Function()? onTap;
+
+  /// Off dims the row. Left out, a row is off only when it has nothing to
+  /// press at all: one with no [onTap] whose [trailing] is the control (a
+  /// picker, a number field) is at full strength - dimmed, every picker row
+  /// of the player settings read as disabled.
+  final bool? enabled;
   const SettingsListTile({
     required this.label,
     this.subLabel,
@@ -132,20 +142,76 @@ class SettingsListTile extends StatelessWidget {
     this.trailingInlineWithLabel = false,
     this.contentColor,
     this.onTap,
+    this.enabled,
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
+    final rowEnabled = enabled ?? (onTap != null || trailing != null);
     final iconWidget = icon != null ? Icon(icon) : null;
+    final classic = ButtonLookData.of(context).look == ButtonLook.classic;
 
+    return LayoutBuilder(builder: (context, constraints) {
+      return Container(
+        // Classic keeps its open-ended highlight, which meets the pane beside
+        // it; the other looks mark the selected row their own way.
+        decoration: BoxDecoration(
+          color: selected && classic ? Theme.of(context).colorScheme.surfaceContainerLow : Colors.transparent,
+          borderRadius: const BorderRadiusDirectional.only(
+            topStart: Radius.circular(12),
+            bottomStart: Radius.circular(12),
+          ),
+        ),
+        margin: EdgeInsets.zero,
+        // The look's row: a wash under the mouse and the remote's mark - a
+        // ring, a glow, or the row lit - in the row's own corners.
+        child: onTap == null && rowEnabled
+            // Nothing to press on the row itself: its words at the look's
+            // resting strength, without the dimming of a disabled button.
+            ? Builder(builder: (context) {
+                final ink = contentColor ?? ButtonLookData.of(context).restContent;
+                return IconTheme.merge(
+                  data: IconThemeData(color: ink),
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(color: ink),
+                    child: Builder(builder: (context) => _content(context, constraints, iconWidget, classic)),
+                  ),
+                );
+              })
+            : LookButton(
+                role: LookRole.row,
+                selected: selected && !classic,
+                onTap: onTap,
+                autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && autoFocus,
+                content: contentColor,
+                height: null,
+                padding: EdgeInsets.zero,
+                onFocusChanged: (value) {
+                  if (value) {
+                    context.ensureVisible();
+                  }
+                },
+                child: Builder(builder: (context) => _content(context, constraints, iconWidget, classic)),
+              ),
+      );
+    });
+  }
+
+  Widget _content(BuildContext context, BoxConstraints constraints, Widget? iconWidget, bool classic) {
+    // What the look gave the content (dark on a lit row), for the
+    // label, the icon and the hint line alike.
+    final content = DefaultTextStyle.of(context).style.color ?? Theme.of(context).colorScheme.onSurface;
     final leadingWidget = (leading ?? iconWidget) != null
         ? Padding(
             padding: const EdgeInsetsDirectional.only(end: 12.0),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 125),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: selected ? 1 : 0),
+                color: Theme.of(context)
+                    .colorScheme
+                    .primaryContainer
+                    .withValues(alpha: selected && classic ? 1 : 0),
                 borderRadius: BorderRadius.circular(selected ? 5 : 20),
               ),
               child: Padding(
@@ -155,113 +221,94 @@ class SettingsListTile extends StatelessWidget {
             ),
           )
         : leading;
-    return LayoutBuilder(builder: (context, constraints) {
-      return Container(
-        decoration: BoxDecoration(
-          color: selected ? Theme.of(context).colorScheme.surfaceContainerLow : Colors.transparent,
-          borderRadius: const BorderRadiusDirectional.only(
-            topStart: Radius.circular(8),
-            bottomStart: Radius.circular(8),
-          ),
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(
+        horizontal: 16,
+        vertical: 6,
+      ).copyWith(
+        start: (leading ?? iconWidget) != null ? 4 : null,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: 50,
         ),
-        margin: EdgeInsets.zero,
-        // A button with the ring, not a bare ink well: this is the row a
-        // remote walks through most, and it was the one with no mark at all.
-        child: FocusButton(
-          onTap: onTap,
-          autoFocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && autoFocus,
-          borderRadius: const BorderRadiusDirectional.only(
-            topStart: Radius.circular(8),
-            bottomStart: Radius.circular(8),
-          ),
-          onFocusChanged: (value) {
-            if (value) {
-              context.ensureVisible();
-            }
-          },
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 16,
-              vertical: 6,
-            ).copyWith(
-              start: (leading ?? iconWidget) != null ? 4 : null,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                minHeight: 50,
+        child: Row(
+          mainAxisSize: MainAxisSize.max,
+          spacing: 4,
+          children: [
+            if (leadingWidget != null)
+              DefaultTextStyle.merge(
+                style: TextStyle(color: content),
+                child: IconTheme(
+                  data: IconThemeData(color: content),
+                  child: leadingWidget,
+                ),
               ),
-              child: Row(
+            Expanded(
+              flex: 1,
+              child: Column(
                 mainAxisSize: MainAxisSize.max,
-                spacing: 4,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (leadingWidget != null)
-                    DefaultTextStyle.merge(
-                      style: TextStyle(
-                        color: contentColor ?? Theme.of(context).colorScheme.onSurface,
-                      ),
-                      child: IconTheme(
-                        data: IconThemeData(
-                          color: contentColor ?? Theme.of(context).colorScheme.onSurface,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Material(
+                          color: Colors.transparent,
+                          textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(color: content),
+                          child: label,
                         ),
-                        child: leadingWidget,
                       ),
-                    ),
-                  Expanded(
-                    flex: 1,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.max,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Material(
-                                color: Colors.transparent,
-                                textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(color: contentColor),
-                                child: label,
-                              ),
-                            ),
-                            if (trailing != null && trailingInlineWithLabel) ...[
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: ExcludeFocusTraversal(
-                                  excluding: onTap != null,
-                                  child: trailing!,
-                                ),
-                              ),
-                            ]
-                          ],
-                        ),
-                        if (subLabel != null)
-                          Material(
-                            color: Colors.transparent,
-                            textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                                  color:
-                                      (contentColor ?? Theme.of(context).colorScheme.onSurface).withValues(alpha: 0.65),
-                                ),
-                            child: subLabel,
+                      if (trailing != null && trailingInlineWithLabel) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: ExcludeFocusTraversal(
+                            excluding: onTap != null,
+                            child: trailing!,
                           ),
-                      ],
-                    ),
-                  ),
-                  if (trailing != null && !trailingInlineWithLabel)
-                    ConstrainedBox(
-                      constraints: BoxConstraints(minWidth: 50, maxWidth: constraints.maxWidth * 0.5),
-                      child: ExcludeFocusTraversal(
-                        excluding: onTap != null,
-                        child: Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 16),
-                          child: trailing,
                         ),
-                      ),
-                    )
+                      ]
+                    ],
+                  ),
+                  // The quieter line in the body's weight: in the label's
+                  // semibold it flattened a row's title and hint into one.
+                  if (subLabel != null)
+                    Material(
+                      color: Colors.transparent,
+                      textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w400,
+                            color: content.withValues(alpha: 0.7),
+                          ),
+                      child: subLabel,
+                    ),
                 ],
               ),
             ),
-          ),
+            // A row that opens something (a picker, a folder, a dialog) and
+            // shows its value under its label says so at its end, as the rows
+            // beside it do with their value pills: without it Path, Download
+            // quality or Time-out read as plain text. Rows with an icon of
+            // their own are a list of places (the settings' own list).
+            if (trailing == null && onTap != null && (leading ?? iconWidget) == null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 16),
+                child: Icon(IconsaxPlusLinear.arrow_right_3, size: 18, color: content.withValues(alpha: 0.7)),
+              ),
+            if (trailing != null && !trailingInlineWithLabel)
+              ConstrainedBox(
+                constraints: BoxConstraints(minWidth: 50, maxWidth: constraints.maxWidth * 0.5),
+                child: ExcludeFocusTraversal(
+                  excluding: onTap != null,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 16),
+                    child: trailing,
+                  ),
+                ),
+              )
+          ],
         ),
-      );
-    });
+      ),
+    );
   }
 }

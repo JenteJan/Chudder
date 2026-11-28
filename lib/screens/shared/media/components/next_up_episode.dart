@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/items/episode_model.dart';
-import 'package:chudder/screens/details_screens/components/media_stream_information.dart';
+import 'package:chudder/screens/shared/media/components/track_picker_button.dart';
 import 'package:chudder/screens/shared/media/episode_posters.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -93,16 +93,11 @@ onPlay: () => nextEpisode.play(context, ref),
                       mainAxisAlignment: MainAxisAlignment.start,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        MediaStreamInformation(
-                          mediaStream: nextEpisode.mediaStreams,
-                          onVersionIndexChanged: (index) => onChanged?.call(nextEpisode.copyWith(
-                            mediaStreams: nextEpisode.mediaStreams.copyWith(versionStreamIndex: index),
-                          )),
-                          onAudioIndexChanged: (index) => onChanged?.call(nextEpisode.copyWith(
-                              mediaStreams: nextEpisode.mediaStreams.copyWith(defaultAudioStreamIndex: index))),
-                          onSubIndexChanged: (index) => onChanged?.call(nextEpisode.copyWith(
-                              mediaStreams: nextEpisode.mediaStreams.copyWith(defaultSubStreamIndex: index))),
+                        TrackPickerRow(
+                          streams: nextEpisode.mediaStreams,
+                          onChanged: (streams) => onChanged?.call(nextEpisode.copyWith(mediaStreams: streams)),
                         ),
+                        const SizedBox(height: 12),
                         if (nextEpisode.overview.summary.isNotEmpty)
                           SafeHtml(episodeSummary, textStyle: Theme.of(context).textTheme.titleMedium),
                       ],

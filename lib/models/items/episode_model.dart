@@ -129,22 +129,23 @@ class EpisodeModel extends ItemStreamModel with EpisodeModelMappable {
   String? subTextShort(AppLocalizations l10n) => seasonEpisodeLabel(l10n);
 
   @override
-  String? label(AppLocalizations l10n) => "${subTextShort(l10n)} - $name";
+  String? label(AppLocalizations l10n) => "${subTextShort(l10n)} · $name";
 
-  /// `S1 - E1: The episode's name`, on the one line a card keeps for it.
-  ///
-  /// Not [label] or [episodeLabel]: both join with " - ", and the season and
-  /// episode are already held apart by one of those, so those read as
-  /// "S1 - E1 - Name". Too long for the card slides along to show the rest -
-  /// see [MarqueeText] - which is what the second line used to be for.
+  /// `S1 E1 · The episode's name`, on the one line a card keeps for it: the
+  /// app's one separator, as [label] and [episodeLabel] have it. Too long for
+  /// the card slides along to show the rest - see [MarqueeText] - which is
+  /// what the second line used to be for.
   @override
-  String? subTextCombined(AppLocalizations l10n) => "${seasonEpisodeLabel(l10n)}: $subText";
+  String? subTextCombined(AppLocalizations l10n) => "${seasonEpisodeLabel(l10n)} · $subText";
 
   @override
   bool get playAble => switch (status) {
         EpisodeStatus.available => true,
         _ => false,
       };
+
+  @override
+  String actionButtonLabel(AppLocalizations l10n) => playButtonLabel(l10n);
 
   @override
   String playButtonLabel(AppLocalizations l10n) {
@@ -158,7 +159,9 @@ class EpisodeModel extends ItemStreamModel with EpisodeModelMappable {
   String seasonEpisodeLabel(AppLocalizations l10n) {
     final seasonStr = season.toString();
     final episodeRangeStr = episodeRange;
-    return "${seasonAnnotation(l10n)}$seasonStr - ${episodeAnnotation(l10n)}$episodeRangeStr";
+    // "S1 E3": the two held apart by a space, the one separator (" · ")
+    // left for what follows.
+    return "${seasonAnnotation(l10n)}$seasonStr ${episodeAnnotation(l10n)}$episodeRangeStr";
   }
 
   int get episodeCount {
@@ -180,12 +183,11 @@ class EpisodeModel extends ItemStreamModel with EpisodeModelMappable {
   }
 
   String episodeLabel(AppLocalizations l10n) {
-    return "${seasonEpisodeLabel(l10n)} - $subText";
+    return "${seasonEpisodeLabel(l10n)} · $subText";
   }
 
-  String get fullName {
-    return "$episodeRange. $subText";
-  }
+  /// "E3 · Name".
+  String fullName(AppLocalizations l10n) => "${episodeAnnotation(l10n)}$episodeRange · $subText";
 
   @override
   bool get syncAble => playAble;

@@ -21,7 +21,9 @@ import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/selectable_icon_button.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 
 /// An actor, a director, anyone: who they are at the top and what they were
 /// in underneath.
@@ -75,7 +77,7 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
       },
       backDrops: _backdropOf([...?details?.movies, ...?details?.series]),
       content: (context, padding) => Padding(
-        padding: const EdgeInsets.only(bottom: 64),
+        padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
         child: Column(
           mainAxisSize: MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -102,33 +104,49 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
             if (details?.overview.summary.isNotEmpty ?? false)
               Padding(
                 padding: padding.copyWith(top: 20),
-                child: ExpandingText(text: details!.overview.summary),
+                // A reading measure: across a desktop the biography ran as
+                // one line a thousand pixels long.
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: ExpandingText(text: details!.overview.summary),
+                  ),
+                ),
               ),
             const SizedBox(height: 24),
-            if (details?.movies.isNotEmpty ?? false)
-              PosterRow(
-                contentPadding: padding,
-                posters: details?.movies ?? [],
-                label: context.localized.mediaTypeMovie(details?.movies.length ?? 2),
-              ),
-            if (details?.series.isNotEmpty ?? false)
-              PosterRow(
-                contentPadding: padding,
-                posters: details?.series ?? [],
-                label: context.localized.mediaTypeSeries(details?.series.length ?? 2),
-              ),
-            if (details?.seerrMovies.isNotEmpty ?? false)
-              SeerrPosterRow(
-                contentPadding: padding,
-                posters: details?.seerrMovies ?? [],
-                label: context.localized.seerrMovies,
-              ),
-            if (details?.seerrSeries.isNotEmpty ?? false)
-              SeerrPosterRow(
-                contentPadding: padding,
-                posters: details?.seerrSeries ?? [],
-                label: context.localized.seerrSeries,
-              ),
+            // A section's gap between the rows, as on every other page: they
+            // sat a few pixels apart and read as one block.
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: sectionSpacing,
+              children: [
+                if (details?.movies.isNotEmpty ?? false)
+                  PosterRow(
+                    contentPadding: padding,
+                    posters: details?.movies ?? [],
+                    label: context.localized.mediaTypeMovie(details?.movies.length ?? 2),
+                  ),
+                if (details?.series.isNotEmpty ?? false)
+                  PosterRow(
+                    contentPadding: padding,
+                    posters: details?.series ?? [],
+                    label: context.localized.mediaTypeSeries(details?.series.length ?? 2),
+                  ),
+                if (details?.seerrMovies.isNotEmpty ?? false)
+                  SeerrPosterRow(
+                    contentPadding: padding,
+                    posters: details?.seerrMovies ?? [],
+                    label: context.localized.seerrMovies,
+                  ),
+                if (details?.seerrSeries.isNotEmpty ?? false)
+                  SeerrPosterRow(
+                    contentPadding: padding,
+                    posters: details?.seerrSeries ?? [],
+                    label: context.localized.seerrSeries,
+                  ),
+              ],
+            ),
           ],
         ),
       ),
@@ -179,7 +197,12 @@ class _PersonHeader extends StatelessWidget {
               child: SelectableText(
                 name,
                 textAlign: isPhone ? TextAlign.center : TextAlign.start,
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+                // The title scale of the other details pages: at the
+                // headline size a name sat small under a full backdrop.
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineLarge
+                    ?.copyWith(fontSize: isPhone ? 32 : 40, fontWeight: FontWeight.bold, height: 1.15),
               ),
             ),
             if (showFavourite)
@@ -191,7 +214,7 @@ class _PersonHeader extends StatelessWidget {
                 tooltip: favourite ? context.localized.removeAsFavorite : context.localized.addAsFavorite,
                 onPressed: onFavourite,
                 selected: favourite,
-                backgroundColor: favourite ? const Color(0xFFE0304A) : null,
+                backgroundColor: favourite ? kFavouriteRed : null,
                 iconColor: favourite ? Colors.white : null,
                 selectedIcon: IconsaxPlusBold.heart,
                 icon: IconsaxPlusLinear.heart,

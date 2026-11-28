@@ -1,0 +1,202 @@
+// The player: full screen with its controls up (paused), the floating window
+// over a details page, and the mini player bar over a details page. On a
+// phone held upright also a film on its own (the list under the picture is
+// what is like it) and a film with a queue behind it.
+
+import 'package:flutter/material.dart';
+
+import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/details_screens/movie_detail_screen.dart';
+import 'package:chudder/screens/video_player/components/video_player_queue.dart';
+import 'package:chudder/screens/video_player/components/video_player_related.dart';
+import 'package:chudder/screens/video_player/video_player.dart';
+import 'package:chudder/screens/video_player/video_player_route.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
+
+import 'harness/screen_app.dart';
+
+/// An episode of The Night Ferry, paused 18 minutes in, with the rest of its
+/// season queued.
+List<Override> _playing(ScreenRender r, VideoPlayerState state) => [
+  playBackModel.overrideWith((ref) {
+    final episodes = [
+      for (var e = 1; e <= 8; e++) ItemBaseModel.fromBaseDto(r.cat.get('ep-0-2-$e'), ref) as EpisodeModel,
+    ];
+    final item = episodes[2];
+    return DirectPlaybackModel(
+      item: item,
+      media: const Media(url: 'film'),
+      mediaStreams: item.mediaStreams,
+      queue: episodes,
+    );
+  }),
+  mediaPlaybackProvider.overrideWith(
+    (ref) => MediaPlaybackModel(
+      state: state,
+      playing: false,
+      position: const Duration(minutes: 18, seconds: 24),
+      duration: const Duration(minutes: 47),
+      buffer: const Duration(minutes: 21),
+    ),
+  ),
+];
+
+/// The Lantern Keeper, paused 18 minutes in, with [queued] more films lined up
+/// after it.
+List<Override> _playingFilm(ScreenRender r, {int queued = 0}) => [
+  playBackModel.overrideWith((ref) {
+    final films = [for (var i = 0; i <= queued; i++) ItemBaseModel.fromBaseDto(r.cat.get('movie-$i'), ref)];
+    return DirectPlaybackModel(
+      item: films.first,
+      media: const Media(url: 'film'),
+      mediaStreams: films.first.streamModel ?? MediaStreamsModel(versionStreams: const []),
+      queue: films,
+    );
+  }),
+  mediaPlaybackProvider.overrideWith(
+    (ref) => MediaPlaybackModel(
+      state: VideoPlayerState.fullScreen,
+      playing: false,
+      position: const Duration(minutes: 18, seconds: 24),
+      duration: const Duration(minutes: 128),
+      buffer: const Duration(minutes: 21),
+    ),
+  ),
+];
+
+Future<void> _openPlayer(ScreenRender r, String path, List<Override> overrides) async {
+  await r.open(path, overrides: overrides);
+  r.container.read(isVideoPlayerRouteOpenProvider.notifier).state = true;
+  r.router.navigatorKey.currentState!.push(VideoPlayerRoute());
+  await r.settle(rounds: 16);
+  expect(find.byType(VideoPlayer), findsOneWidget);
+}
+
+void main() {
+  renderScreen('player_full', (r) async {
+    await r.open('/details?id=ep-0-2-3', overrides: [..._playing(r, VideoPlayerState.fullScreen)]);
+    r.container.read(isVideoPlayerRouteOpenProvider.notifier).state = true;
+    r.router.navigatorKey.currentState!.push(VideoPlayerRoute());
+    await r.settle(rounds: 16);
+    expect(find.byType(VideoPlayer), findsOneWidget);
+    await r.capture('player_full');
+  });
+
+  renderScreen('player_portrait_film', sizes: [ScreenSize.phone], (r) async {
+    await _openPlayer(r, '/details?id=movie-0', _playingFilm(r));
+    expect(find.byType(PlayerRelatedInline), findsOneWidget);
+    await r.capture('player_portrait_film');
+  });
+
+  // An ultrawide film (the catalogue's are 2.39:1) is letterboxed in a 16:9
+  // band; a pinch on the picture fills the band, a pinch back letterboxes it.
+  renderScreen('player_portrait_pinch', sizes: [ScreenSize.phone], (r) async {
+    await _openPlayer(r, '/details?id=movie-0', _playingFilm(r));
+    final settings = r.container.read(videoPlayerSettingsProvider.notifier);
+    bool filled() => r.container.read(videoPlayerSettingsProvider).fillScreen;
+    expect(filled(), isFalse);
+    final width = r.size.size.width;
+    final centre = Offset(width / 2, MediaQuery.paddingOf(r.tester.element(find.byType(VideoPlayer))).top + width * 9 / 32);
+    Future<void> pinch(double from, double to) async {
+      final a = await r.tester.startGesture(centre - Offset(from, 0), pointer: 7);
+      final b = await r.tester.startGesture(centre + Offset(from, 0), pointer: 8);
+      await r.tester.pump();
+      for (var i = 1; i <= 6; i++) {
+        final d = from + (to - from) * i / 6;
+        await a.moveTo(centre - Offset(d, 0));
+        await b.moveTo(centre + Offset(d, 0));
+        await r.tester.pump(const Duration(milliseconds: 16));
+      }
+      await a.up();
+      await b.up();
+      await r.settle(rounds: 4);
+    }
+
+    await pinch(40, 120);
+    expect(filled(), isTrue, reason: 'pinching out fills the band');
+    await r.capture('player_portrait_pinched');
+    await pinch(120, 40);
+    expect(filled(), isFalse, reason: 'pinching in letterboxes it again');
+    settings.setFillScreen(false);
+  });
+
+  renderScreen('player_portrait_queue', sizes: [ScreenSize.phone], (r) async {
+    await _openPlayer(r, '/details?id=movie-0', _playingFilm(r, queued: 4));
+    expect(find.byType(PlayerQueueInline), findsOneWidget);
+    await r.capture('player_portrait_queue');
+  });
+
+  // A remote cannot drag a window, so the television keeps the bar instead.
+  renderScreen('player_window', sizes: [ScreenSize.phone, ScreenSize.tablet, ScreenSize.desktop], (r) async {
+    // On the Home tab's own stack, as a film opened from Home is: a page
+    // linked to straight (/details) covers Home and its bar, with no room
+    // kept for the bar.
+    await r.open(
+      '/dashboard/details?id=movie-0',
+      overrides: [
+        ..._playing(r, VideoPlayerState.minimized),
+        floatingVideoWindowOverrideProvider.overrideWith((ref) => true),
+      ],
+    );
+    await r.capture('player_window');
+    expect(find.byType(FloatingVideoWindow).evaluate().isNotEmpty || r.size == ScreenSize.phone, isTrue);
+    // A tap brings its controls up on touch; a pointer has them on hover.
+    final window = find.byType(FloatingVideoWindow);
+    if (window.evaluate().isNotEmpty && !r.size.isDesktop) {
+      final box = find.descendant(of: window, matching: find.byType(MouseRegion)).first;
+      await r.tester.tapAt(r.tester.getCenter(box));
+      await r.settle(rounds: 3);
+      await r.capture('player_window_controls');
+    }
+  });
+
+  renderScreen('player_bar', (r) async {
+    // On the Home tab's own stack, as a film opened from Home is: a page
+    // linked to straight (/details) covers Home and its bar, with no room
+    // kept for the bar.
+    await r.open(
+      '/dashboard/details?id=movie-0',
+      overrides: [
+        ..._playing(r, VideoPlayerState.minimized),
+        floatingVideoWindowOverrideProvider.overrideWith((ref) => false),
+      ],
+    );
+    expect(find.byType(FloatingPlayerBar), findsWidgets);
+    await r.capture('player_bar');
+    // The end of the page: the last of it must clear the bar.
+    await r.scroll(20000);
+    await r.scroll(20000);
+    await r.capture('player_bar_end');
+  });
+
+  // A page linked to straight (/details) is on the root stack, over Home: the
+  // bar floats over it from the overlay above the router, and the page must
+  // still keep its end clear of it.
+  renderScreen('player_bar_root', (r) async {
+    await r.open(
+      '/details?id=movie-0',
+      overrides: [
+        ..._playing(r, VideoPlayerState.minimized),
+        floatingVideoWindowOverrideProvider.overrideWith((ref) => false),
+      ],
+    );
+    expect(find.byType(FloatingPlayerBar), findsWidgets);
+    await r.scroll(20000);
+    await r.scroll(20000);
+    await r.capture('player_bar_root_end');
+    final bar = r.tester.getRect(find.byType(FloatingPlayerBar).last);
+    final page = MediaQuery.paddingOf(r.tester.element(find.byType(MovieDetailScreen)));
+    expect(page.bottom, greaterThanOrEqualTo(bar.height), reason: 'the page leaves the bar its room');
+  });
+}

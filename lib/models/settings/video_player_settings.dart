@@ -98,6 +98,9 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(32) int bufferSize,
     PlayerOptions? playerOptions,
     @Default(100) double internalVolume,
+    /// How far the volume goes, 100 to [boostedVolumeMax]: past 100 the
+    /// player amplifies, where it can (mpv on a desktop).
+    @Default(100) double volumeLimit,
     Set<DeviceOrientation>? allowedOrientations,
     @Default(AutoNextType.smart) AutoNextType nextVideoType,
     /// Offer a similar unwatched film or show at the end when nothing is
@@ -141,6 +144,24 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// lines, in milliseconds. VLC's 50 by default.
     @Default(50) int subtitleDelayStepMs,
   }) = _VideoPlayerSettingsModel;
+
+  /// The furthest [volumeLimit] goes.
+  static const double boostedVolumeMax = 200;
+
+  /// Only mpv on a desktop amplifies: a phone's volume is the system's, and
+  /// a browser's media element stops at 100%.
+  static bool get volumeBoostSupported =>
+      !kIsWeb &&
+      {TargetPlatform.windows, TargetPlatform.macOS, TargetPlatform.linux}.contains(defaultTargetPlatform);
+
+  /// Where the volume tops out: every slider, wheel and key goes up to this.
+  double get maxVolume => volumeBoostSupported ? volumeLimit.clamp(100.0, boostedVolumeMax) : 100;
+
+  /// [maxVolume] for the player that is playing: only mpv amplifies, so MDK
+  /// stops at 100, and so does a cast device, whose volume is its own 0-100.
+  /// Without a player yet ([backend] null) it is the one that will start.
+  double maxVolumeFor({required bool casting, PlayerOptions? backend}) =>
+      casting || (backend ?? wantedPlayer) != PlayerOptions.libMPV ? 100 : maxVolume;
 
   double get volume {
     if ({TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform)) {

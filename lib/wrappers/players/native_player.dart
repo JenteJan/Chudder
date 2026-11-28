@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'package:chudder/screens/video_player/components/media_info_tag.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/offline_playback_model.dart';
@@ -215,7 +216,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
           TvPlaybackModel() => PlaybackType.tv,
           _ => PlaybackType.direct,
         },
-        videoInformation: model.item.streamModel?.mediaInfoTag ?? " ",
+        // Never "null null": the format and size only when they are known.
+        videoInformation: MediaInfoTag.textOf(model.item.streamModel) ?? " ",
       ),
       url: model.media?.url ?? "",
     );

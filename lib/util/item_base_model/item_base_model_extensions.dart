@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/book_model.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/album_model.dart';
@@ -33,6 +34,7 @@ import 'package:chudder/screens/metadata/identifty_screen.dart';
 import 'package:chudder/screens/metadata/info_screen.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
@@ -52,7 +54,9 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/pop_up/delete_file.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 extension ItemBaseModelsBooleans on List<ItemBaseModel> {
   Map<FladderItemType, List<ItemBaseModel>> get groupedItems {
     Map<FladderItemType, List<ItemBaseModel>> groupedItems = {};
@@ -201,7 +205,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
         if (playAble)
           ItemActionButton(
             action: () => play(context, ref),
-            icon: const Icon(IconsaxPlusLinear.play),
+            icon: const ChudderPlayIcon(),
             label: Text(playButtonLabel(context.localized)),
           ),
       if (!exclude.contains(ItemActions.addToQueue))
@@ -498,6 +502,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             }
           },
           label: Text(context.localized.delete),
+          danger: true,
         ),
       if (!exclude.contains(ItemActions.identify) && identifiable && isAdmin)
         ItemActionButton(
@@ -599,10 +604,12 @@ Future<void> _showTrackLyricsPopup(BuildContext context, WidgetRef ref, AudioMod
   return showDialog<void>(
     context: context,
     builder: (context) {
-      return AlertDialog(
+      return LookAlertDialog(
         title: Text(context.localized.lyrics),
-        content: SizedBox(
-          width: 540,
+        // Held to most of the screen's height, so the lyrics scroll in
+        // their own list with its scrollbar rather than the dialog's.
+        content: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: 540, maxWidth: 540, maxHeight: MediaQuery.sizeOf(context).height * 0.6),
           child: FutureBuilder(
             future: ref.read(jellyApiProvider).audioItemIdLyricsGet(itemId: track.id),
             builder: (context, snapshot) {
@@ -610,7 +617,7 @@ Future<void> _showTrackLyricsPopup(BuildContext context, WidgetRef ref, AudioMod
                 return const Center(
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
-                    child: CircularProgressIndicator(),
+                    child: LookSpinner(),
                   ),
                 );
               }
@@ -628,9 +635,9 @@ Future<void> _showTrackLyricsPopup(BuildContext context, WidgetRef ref, AudioMod
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.localized.close),
+          LookDialogAction.cancel(
+            label: context.localized.close,
+            onTap: () => Navigator.of(context).pop(),
           ),
         ],
       );
@@ -645,16 +652,18 @@ Future<void> _showTrackLyricsPopupWithTimeline(
   return showDialog<void>(
     context: context,
     builder: (context) {
-      return AlertDialog(
+      return LookAlertDialog(
         title: Text(context.localized.lyrics),
-        content: SizedBox(
-          width: 540,
+        // Held to most of the screen's height, so the lyrics scroll in
+        // their own list with its scrollbar rather than the dialog's.
+        content: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: 540, maxWidth: 540, maxHeight: MediaQuery.sizeOf(context).height * 0.6),
           child: _buildLyricsTimelineList(context, timeline),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.localized.close),
+          LookDialogAction.cancel(
+            label: context.localized.close,
+            onTap: () => Navigator.of(context).pop(),
           ),
         ],
       );

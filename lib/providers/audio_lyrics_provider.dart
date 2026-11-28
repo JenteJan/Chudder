@@ -337,7 +337,8 @@ class AudioLyricsNotifier extends StateNotifier<AudioLyricsState> {
   }
 
   Future<void> seekToLine(SyncedLyricLine line) async {
-    await ref.read(videoPlayerProvider).seek(line.start);
+    // Through SyncPlay, like every seek a person makes.
+    await ref.read(videoPlayerProvider.notifier).userSeek(line.start);
     updatePosition(line.start);
   }
 

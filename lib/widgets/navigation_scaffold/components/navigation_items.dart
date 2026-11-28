@@ -199,6 +199,25 @@ List<Widget> buildMusicDashboardNavItems(
   ];
 }
 
+/// Whether the page at [url] is the library [viewId] on its own: a library
+/// page opened on that one library and no saved filter.
+///
+/// Read from the url's query rather than by looking for "parentId=" and an id in
+/// it, which only matched while another parameter happened to follow - a
+/// library opened with nothing else in its address lit nothing.
+bool isLibraryPageOf(String url, String viewId) {
+  if (url.contains('filter')) return false;
+  final parents = Uri.tryParse(url)?.queryParametersAll['parentId'] ?? const [];
+  return parents.length == 1 && parents.first == viewId;
+}
+
+/// Whether one of the bar's own library or filter entries lights up for the
+/// page at [url]. Then that entry is the one lit, and the tab the page was
+/// opened on is not: two lit entries at once said nothing about where you are.
+bool sideBarEntryClaims(String url, Iterable<ViewModel> views, Iterable<LibraryFiltersModel> filters) =>
+    views.any((view) => isLibraryPageOf(url, view.id)) ||
+    filters.any((filter) => url.contains(filter.navKey.toString()));
+
 class CombinedViewNavigationItem extends ConsumerWidget {
   final String label;
   final String pathKey;
@@ -366,8 +385,7 @@ class ViewNavigationItem extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final routerUrl = context.router.currentUrl;
-    final selected = routerUrl.contains("parentId=${view.id}&") && !routerUrl.contains("filter");
+    final selected = isLibraryPageOf(context.router.currentUrl, view.id);
 
     final actions = [
       ItemActionButton(

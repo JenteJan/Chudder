@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/fake/fake_jellyfin_open_api.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/login_screen_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -18,7 +19,10 @@ import 'package:chudder/providers/discovery_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/screens/login/login_screen_credentials.dart';
+import 'package:chudder/screens/login/login_user_grid.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
+import '../helpers/look_capture.dart';
 import 'dpad_walk.dart';
 
 class _QuickConnectApi extends FakeJellyfinOpenApi {
@@ -62,6 +66,7 @@ final _server = ServerLoginModel(
 );
 
 Future<void> _open(WidgetTester tester, LoginScreenModel state) async {
+  await loadLookCaptureFonts(tester);
   SharedPreferences.setMockInitialValues({});
   await pumpDpad(
     tester,
@@ -95,6 +100,18 @@ void main() {
     expect(find.text('482913'), findsOneWidget);
     final walk = await walkDpad(tester);
     walk.expectStartsInside(find.byType(LoginScreenCredentials));
+    // The remote starts on the first thing there is to press, not on the
+    // code, which is only to read and is no stop at all.
+    walk.expectStartsInside(find.ancestor(of: find.text('Use a password instead'), matching: find.byType(LookButton)));
+    final codeStops = walk.reached.where((node) {
+      final context = node.context;
+      if (context == null || !context.mounted) return false;
+      return find
+          .descendant(of: find.byElementPredicate((e) => identical(e, context)), matching: find.text('482913'))
+          .evaluate()
+          .isNotEmpty;
+    });
+    expect(codeStops, isEmpty, reason: 'the code is not a stop for the remote');
     walk.expectAllReachable(within: find.byType(LoginScreenCredentials));
     await _close(tester);
   });
@@ -109,5 +126,45 @@ void main() {
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(LoginScreenCredentials));
     await _close(tester);
+  });
+
+  testWidgets('saved accounts: every profile by remote, starting on the last one used', (tester) async {
+    await loadLookCaptureFonts(tester);
+    SharedPreferences.setMockInitialValues({});
+    AccountModel account(String id, String name, int day) => AccountModel(
+      name: name,
+      id: id,
+      avatar: '',
+      lastUsed: DateTime(2026, 11, day),
+      credentials: CredentialsModel.internal(url: 'https://media.example.com', serverName: 'Home Media', token: 't'),
+    );
+    final opened = <String>[];
+    await pumpDpad(
+      tester,
+      overrides: [sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance())],
+      child: Center(
+        child: LoginUserGrid(
+          users: [account('a', 'Jamie', 1), account('b', 'Robin', 3), account('c', 'Kids', 2)],
+          onPressed: (user) => opened.add(user.name),
+        ),
+      ),
+    );
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(find.ancestor(of: find.text('Robin'), matching: find.byType(LookButton)));
+    walk.expectAllReachable(within: find.byType(LoginUserGrid));
+    for (final name in ['Jamie', 'Robin', 'Kids']) {
+      expect(
+        walk.reached.any((node) =>
+            node.context?.mounted == true &&
+            find
+                .descendant(of: find.byElementPredicate((e) => identical(e, node.context)), matching: find.text(name))
+                .evaluate()
+                .isNotEmpty),
+        isTrue,
+        reason: '$name is a stop',
+      );
+    }
+    // One server among them: no server line under each name.
+    expect(find.text('Home Media'), findsNothing);
   });
 }

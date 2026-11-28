@@ -6,11 +6,13 @@ import 'package:markdown_widget/widget/markdown.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/update_provider.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
-import 'package:chudder/screens/shared/media/external_urls.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/theme_extensions.dart';
 import 'package:chudder/util/update_checker.dart';
+import 'package:chudder/widgets/shared/look_link_button.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 class SettingsUpdateInformation extends ConsumerStatefulWidget {
   const SettingsUpdateInformation({super.key});
@@ -55,12 +57,7 @@ class _SettingsUpdateInformationState extends ConsumerState<SettingsUpdateInform
             onTap: () => ref
                 .read(clientSettingsProvider.notifier)
                 .update((value) => value.copyWith(checkForUpdates: !checkForUpdate)),
-            trailing: Switch(
-              value: checkForUpdate,
-              onChanged: (value) => ref
-                  .read(clientSettingsProvider.notifier)
-                  .update((value) => value.copyWith(checkForUpdates: !checkForUpdate)),
-            ),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: checkForUpdate),
           ),
           if (latestRelease != null)
             UpdateInformation(
@@ -109,22 +106,19 @@ class UpdateInformation extends StatelessWidget {
         ),
         ...releaseInfo.preferredDownloads.entries.map(
           (entry) {
-            return FilledButton(
-              onPressed: () => launchUrl(context, entry.value),
-              child: Text(
-                entry.key.prettifyKey(),
-              ),
+            return LookLinkButton(
+              url: entry.value,
+              role: LookRole.primary,
+              label: entry.key.prettifyKey(),
             );
           },
         ),
         const Divider(),
         ...releaseInfo.otherDownloads.entries.map(
           (entry) {
-            return ElevatedButton(
-              onPressed: () => launchUrl(context, entry.value),
-              child: Text(
-                entry.key.prettifyKey(),
-              ),
+            return LookLinkButton(
+              url: entry.value,
+              label: entry.key.prettifyKey(),
             );
           },
         )

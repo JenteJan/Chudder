@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/chapters_model.dart';
-import 'package:chudder/screens/shared/flat_button.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/humanize_duration.dart';
@@ -14,6 +16,8 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 /// The chapters of the item you are looking at, behind their own heading.
@@ -91,9 +95,9 @@ class _ChapterRowState extends ConsumerState<ChapterRow> {
 
 /// The heading, and on a remote the whole of the control.
 ///
-/// A [FlatButton] rather than the list's own title bar: that one wraps its
-/// label in an [ExcludeFocus], which is right for a heading that only names
-/// the row under it and wrong for one that opens it.
+/// A button of its own rather than the list's own title bar: that one wraps
+/// its label in an [ExcludeFocus], which is right for a heading that only
+/// names the row under it and wrong for one that opens it.
 class _ChapterHeader extends StatelessWidget {
   final EdgeInsets contentPadding;
   final String label;
@@ -114,9 +118,12 @@ class _ChapterHeader extends StatelessWidget {
       padding: contentPadding,
       child: Align(
         alignment: AlignmentDirectional.centerStart,
-        child: FlatButton(
+        child: LookButton(
+          role: LookRole.plain,
           onTap: onTap,
-          onFocusChange: (value) {
+          height: null,
+          padding: EdgeInsets.zero,
+          onFocusChanged: (value) {
             if (value) context.ensureVisible();
           },
           child: Padding(
@@ -140,7 +147,9 @@ class _ChapterHeader extends StatelessWidget {
                     // the filled one.
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: enabled ? null : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+                          color: enabled
+                              ? DefaultTextStyle.of(context).style.color
+                              : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72),
                         ),
                   ),
                 ),
@@ -151,10 +160,9 @@ class _ChapterHeader extends StatelessWidget {
                       turns: expanded ? 0.5 : 0,
                       duration: const Duration(milliseconds: 250),
                       curve: Curves.fastOutSlowIn,
-                      child: Icon(
+                      child: const Icon(
                         IconsaxPlusLinear.arrow_down,
                         size: 18,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -181,12 +189,18 @@ class _ChapterCard extends StatelessWidget {
       ];
     }
 
+    final radius = lookCardRadius(context);
     return FocusButton(
+      ringOnHover: true,
+      borderRadius: radius,
+      // Plays from the chapter, as its menu's one entry does: pressing the
+      // card itself did nothing, though it looked as pressable as any other.
+      onTap: onPressed == null ? null : () => onPressed!(chapter),
       onSecondaryTapDown: (details) async {
         Offset localPosition = details.globalPosition;
         RelativeRect position =
             RelativeRect.fromLTRB(localPosition.dx, localPosition.dy, localPosition.dx, localPosition.dy);
-        await showMenu(
+        await showLookMenu(
           context: context,
           position: position,
           items: generateActions().popupMenuItems(),
@@ -208,10 +222,10 @@ class _ChapterCard extends StatelessWidget {
       },
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: FladderTheme.smallShape.borderRadius,
+          borderRadius: radius,
           color: Theme.of(context).colorScheme.surfaceContainer,
         ),
-        foregroundDecoration: FladderTheme.defaultPosterDecoration,
+        foregroundDecoration: FladderTheme.defaultPosterDecoration.copyWith(borderRadius: radius),
         child: AspectRatio(
           aspectRatio: 1.75,
           child: CachedNetworkImage(
@@ -248,13 +262,14 @@ class _ChapterCard extends StatelessWidget {
           Align(
             alignment: Alignment.bottomRight,
             child: ExcludeFocus(
-              child: PopupMenuButton(
-                tooltip: context.localized.options,
-                icon: const Icon(
-                  Icons.more_vert,
-                  color: Colors.white,
+              child: Builder(
+                builder: (buttonContext) => CardHoverOptions(
+                  onPressed: () => showLookMenu(
+                    context: buttonContext,
+                    position: menuPositionBelow(buttonContext),
+                    items: generateActions().popupMenuItems(),
+                  ),
                 ),
-                itemBuilder: (context) => generateActions().popupMenuItems(),
               ),
             ),
           )

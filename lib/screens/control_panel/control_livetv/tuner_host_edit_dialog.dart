@@ -5,10 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/control_panel/control_tuner_edit_provider.dart';
 import 'package:chudder/screens/control_panel/control_livetv/device_discovery_dialog.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 class TunerHostEditDialog extends ConsumerWidget {
   final TunerHostInfo? tunerHost;
@@ -34,7 +39,7 @@ class TunerHostEditDialog extends ConsumerWidget {
     final state = ref.watch(controlTunerEditProvider(tunerHost));
     final notifier = ref.read(controlTunerEditProvider(tunerHost).notifier);
 
-    return AlertDialog(
+    return LookAlertDialog(
       title: Text(tunerHost == null ? context.localized.addTunerDevice : context.localized.editTunerDevice),
       content: SingleChildScrollView(
         child: Column(
@@ -42,10 +47,11 @@ class TunerHostEditDialog extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (!state.isEditMode) ...[
-              FilledButton.icon(
-                onPressed: () => _discoverDevices(context, ref),
+              LookButton(
+                role: LookRole.secondary,
+                onTap: () => _discoverDevices(context, ref),
                 icon: const Icon(Icons.search),
-                label: Text(context.localized.detectDevices),
+                child: Text(context.localized.detectDevices),
               ),
               const SizedBox(height: 16),
             ],
@@ -73,9 +79,8 @@ class TunerHostEditDialog extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 8),
-            OutlinedTextField(
-              controller: TextEditingController(text: state.friendlyName)
-                ..selection = TextSelection.collapsed(offset: state.friendlyName.length),
+            _StateTextField(
+              text: state.friendlyName,
               label: context.localized.friendlyName,
               onChanged: notifier.updateFriendlyName,
             ),
@@ -86,16 +91,16 @@ class TunerHostEditDialog extends ConsumerWidget {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.localized.cancel),
+        LookDialogAction.cancel(
+          label: context.localized.cancel,
+          onTap: () => Navigator.of(context).pop(),
         ),
-        TextButton(
-          onPressed: () {
+        LookDialogAction(
+          label: context.localized.save,
+          onTap: () {
             final tunerHost = notifier.buildTunerHostInfo();
             Navigator.of(context).pop(tunerHost);
           },
-          child: Text(context.localized.save),
         ),
       ],
     );
@@ -103,101 +108,149 @@ class TunerHostEditDialog extends ConsumerWidget {
 
   List<Widget> _buildM3uFields(BuildContext context, ControlTunerEditModel state, ControlTunerEdit notifier) {
     return [
-      OutlinedTextField(
-        controller: TextEditingController(text: state.url)
-          ..selection = TextSelection.collapsed(offset: state.url.length),
+      _StateTextField(
+        text: state.url,
         label: context.localized.fileOrUrl,
         onChanged: notifier.updateUrl,
       ),
       const SizedBox(height: 8),
-      OutlinedTextField(
-        controller: TextEditingController(text: state.userAgent)
-          ..selection = TextSelection.collapsed(offset: state.userAgent.length),
+      _StateTextField(
+        text: state.userAgent,
         label: context.localized.userAgentOptional,
         onChanged: notifier.updateUserAgent,
       ),
       const SizedBox(height: 8),
-      OutlinedTextField(
-        controller: TextEditingController(text: state.tunerCount.toString())
-          ..selection = TextSelection.collapsed(offset: state.tunerCount.toString().length),
+      _StateTextField(
+        text: state.tunerCount.toString(),
         label: context.localized.concurrentStreams,
         placeHolder: context.localized.concurrentStreamsHint,
         keyboardType: TextInputType.number,
         onChanged: notifier.updateTunerCount,
       ),
       const SizedBox(height: 8),
-      OutlinedTextField(
-        controller: TextEditingController(text: state.fallbackBitrateMbps.toString())
-          ..selection = TextSelection.collapsed(offset: state.fallbackBitrateMbps.toString().length),
+      _StateTextField(
+        text: state.fallbackBitrateMbps.toString(),
         label: context.localized.fallbackMaxBitrate,
         keyboardType: TextInputType.number,
         onChanged: notifier.updateFallbackBitrate,
       ),
       const SizedBox(height: 8),
-      SwitchListTile(
-        title: Text(context.localized.allowFmp4Container),
+      LookTile.toggle(
         value: state.allowFmp4Container,
-        onChanged: notifier.updateAllowFmp4Container,
+        title: Text(context.localized.allowFmp4Container),
+        onTap: () => notifier.updateAllowFmp4Container(!state.allowFmp4Container),
       ),
-      SwitchListTile(
-        title: Text(context.localized.allowStreamSharing),
+      LookTile.toggle(
         value: state.allowStreamSharing,
-        onChanged: notifier.updateAllowStreamSharing,
+        title: Text(context.localized.allowStreamSharing),
+        onTap: () => notifier.updateAllowStreamSharing(!state.allowStreamSharing),
       ),
-      SwitchListTile(
-        title: Text(context.localized.enableStreamLooping),
+      LookTile.toggle(
         value: state.enableStreamLooping,
-        onChanged: notifier.updateEnableStreamLooping,
+        title: Text(context.localized.enableStreamLooping),
+        onTap: () => notifier.updateEnableStreamLooping(!state.enableStreamLooping),
       ),
-      SwitchListTile(
-        title: Text(context.localized.ignoreDts),
+      LookTile.toggle(
         value: state.ignoreDts,
-        onChanged: notifier.updateIgnoreDts,
+        title: Text(context.localized.ignoreDts),
+        onTap: () => notifier.updateIgnoreDts(!state.ignoreDts),
       ),
-      SwitchListTile(
-        title: Text(context.localized.readAtNativeFramerate),
+      LookTile.toggle(
         value: state.readAtNativeFramerate,
-        onChanged: notifier.updateReadAtNativeFramerate,
+        title: Text(context.localized.readAtNativeFramerate),
+        onTap: () => notifier.updateReadAtNativeFramerate(!state.readAtNativeFramerate),
       ),
     ];
   }
 
   List<Widget> _buildHdhomerunFields(BuildContext context, ControlTunerEditModel state, ControlTunerEdit notifier) {
     return [
-      OutlinedTextField(
-        controller: TextEditingController(text: state.url)
-          ..selection = TextSelection.collapsed(offset: state.url.length),
+      _StateTextField(
+        text: state.url,
         label: context.localized.tunerIpAddress,
         onChanged: notifier.updateUrl,
       ),
       const SizedBox(height: 8),
-      OutlinedTextField(
-        controller: TextEditingController(text: state.fallbackBitrateMbps.toString())
-          ..selection = TextSelection.collapsed(offset: state.fallbackBitrateMbps.toString().length),
+      _StateTextField(
+        text: state.fallbackBitrateMbps.toString(),
         label: context.localized.fallbackMaxBitrate,
         keyboardType: TextInputType.number,
         onChanged: notifier.updateFallbackBitrate,
       ),
       const SizedBox(height: 8),
-      OutlinedTextField(
-        controller: TextEditingController(text: state.tunerCount.toString())
-          ..selection = TextSelection.collapsed(offset: state.tunerCount.toString().length),
+      _StateTextField(
+        text: state.tunerCount.toString(),
         label: context.localized.concurrentStreams,
         placeHolder: context.localized.concurrentStreamsHint,
         keyboardType: TextInputType.number,
         onChanged: notifier.updateTunerCount,
       ),
       const SizedBox(height: 8),
-      SwitchListTile(
-        title: Text(context.localized.importFavoritesOnly),
+      LookTile.toggle(
         value: state.importFavoritesOnly,
-        onChanged: notifier.updateImportFavoritesOnly,
+        title: Text(context.localized.importFavoritesOnly),
+        onTap: () => notifier.updateImportFavoritesOnly(!state.importFavoritesOnly),
       ),
-      SwitchListTile(
-        title: Text(context.localized.allowHWTranscoding),
+      LookTile.toggle(
         value: state.allowHWTranscoding,
-        onChanged: notifier.updateAllowHWTranscoding,
+        title: Text(context.localized.allowHWTranscoding),
+        onTap: () => notifier.updateAllowHWTranscoding(!state.allowHWTranscoding),
       ),
     ];
   }
+}
+
+/// A field showing [text] from the editor's state. Its controller lives with
+/// it: one made in build was a new controller on every keystroke (the state
+/// changes with each), never disposed, and it put the caret back at the end
+/// - typing in the middle of an address jumped away.
+class _StateTextField extends StatefulWidget {
+  const _StateTextField({
+    required this.text,
+    required this.label,
+    required this.onChanged,
+    this.placeHolder,
+    this.keyboardType,
+  });
+
+  final String text;
+  final String label;
+  final String? placeHolder;
+  final TextInputType? keyboardType;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_StateTextField> createState() => _StateTextFieldState();
+}
+
+class _StateTextFieldState extends State<_StateTextField> {
+  late final TextEditingController _controller = TextEditingController(text: widget.text);
+
+  @override
+  void didUpdateWidget(_StateTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Only a change from elsewhere (another tuner type picked); what was typed
+    // is already there, with the caret where it was.
+    if (widget.text != _controller.text && widget.text != oldWidget.text) {
+      _controller.value = TextEditingValue(
+        text: widget.text,
+        selection: TextSelection.collapsed(offset: widget.text.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => OutlinedTextField(
+        controller: _controller,
+        label: widget.label,
+        placeHolder: widget.placeHolder,
+        keyboardType: widget.keyboardType,
+        onChanged: widget.onChanged,
+      );
 }

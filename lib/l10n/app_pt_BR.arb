@@ -763,7 +763,6 @@
             }
         }
     },
-    "aboutCreatedBy": "Criado por DonutWare",
     "aboutSocials": "Social",
     "aboutVersion": "Versão: {version}",
     "@aboutVersion": {

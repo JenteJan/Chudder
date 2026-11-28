@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 /// Segment skipping - intro, recap, commercial, preview - for the minimized
 /// players.
@@ -43,10 +46,9 @@ class _MinimizedSegmentSkipState extends ConsumerState<MinimizedSegmentSkip> {
     Future(() {
       if (!mounted) return;
       final skipped = ref.read(mediaPlaybackProvider).skippedSegments;
-      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(skippedSegments: {
-            ...skipped,
-            remember,
-          }));
+      ref
+          .read(mediaPlaybackProvider.notifier)
+          .update((state) => state.copyWith(skippedSegments: {...skipped, remember}));
     });
   }
 
@@ -55,9 +57,13 @@ class _MinimizedSegmentSkipState extends ConsumerState<MinimizedSegmentSkip> {
     final segments = ref.watch(playBackModel.select((value) => value?.mediaSegments));
     if (segments == null) return const SizedBox.shrink();
 
-    final position = ref.watch(mediaPlaybackProvider.select((value) => value.position));
-    final segment = segments.atPosition(position);
-    if (segment == null || segment.type == MediaSegmentType.outro) {
+    // The position only inside a segment: outside one - most of a film -
+    // nothing here changes with it, and this rebuilt with every tick.
+    final position = ref.watch(
+      mediaPlaybackProvider.select((value) => segments.atPosition(value.position) == null ? null : value.position),
+    );
+    final segment = position == null ? null : segments.atPosition(position);
+    if (position == null || segment == null || segment.type == MediaSegmentType.outro) {
       if (_autoSkipping != null) _autoSkipping = null;
       return const SizedBox.shrink();
     }
@@ -75,7 +81,8 @@ class _MinimizedSegmentSkipState extends ConsumerState<MinimizedSegmentSkip> {
 
     final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
     final skipped = ref.watch(mediaPlaybackProvider.select((value) => value.skippedSegments));
-    final autoSkip = !buffering &&
+    final autoSkip =
+        !buffering &&
         (skipType == SegmentSkip.skip || (skipType == SegmentSkip.skipOnce && !skipped.contains(segment.skipId))) &&
         ref.read(videoPlayerProvider.notifier).canAutoSkipSegment(segment);
 
@@ -94,3 +101,91 @@ class _MinimizedSegmentSkipState extends ConsumerState<MinimizedSegmentSkip> {
     return widget.builder(context, segment, () => _skip(segment), visibility == SegmentVisibility.partially);
   }
 }
+
+/// The skip button of a minimized surface, in the full player's style (its
+/// `SkipSegmentButton`): a raised button with "Skip Intro" and the skip glyph.
+/// [compact] keeps only the glyph, with the label in its tooltip, for a row
+/// with no room for words; [scale] sizes it to the surface.
+class MinimizedSkipButton extends StatelessWidget {
+  const MinimizedSkipButton({
+    required this.segment,
+    required this.onSkip,
+    this.dimmed = false,
+    this.compact = false,
+    this.scale = 1,
+    this.maxWidth,
+    this.overMedia = false,
+    super.key,
+  });
+
+  final MediaSegment segment;
+  final VoidCallback onSkip;
+
+  /// Faded once the segment is well underway: in the way more than it is
+  /// useful by then, but still working.
+  final bool dimmed;
+  final bool compact;
+  final double scale;
+  final double? maxWidth;
+
+  /// On the picture (the floating window) rather than a bar.
+  final bool overMedia;
+
+  /// About how wide it lays out, for a row deciding what fits.
+  static double widthFor({required bool compact, double scale = 1}) => (compact ? 44 : 150) * scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = context.localized.skipButtonLabel(segment.type.label(context));
+    final glyph = Icon(Icons.skip_next_rounded, size: 20 * scale);
+    // A secondary of the look, as the full player's skip is: tonal in
+    // Classic, frosted glass over the picture, quiet in Spotlight until the
+    // remote is on it.
+    final button = LookButton(
+      role: LookRole.secondary,
+      overMedia: overMedia,
+      onTap: onSkip,
+      tooltip: compact ? label : null,
+      height: 34 * scale,
+      minWidth: 36 * scale,
+      padding: EdgeInsets.symmetric(horizontal: (compact ? 8 : 14) * scale),
+      child: compact
+          ? glyph
+          : DefaultTextStyle.merge(
+              style: TextStyle(fontSize: 14 * scale),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  glyph,
+                ],
+              ),
+            ),
+    );
+    return AnimatedOpacity(
+      opacity: dimmed ? 0.45 : 1,
+      duration: const Duration(milliseconds: 500),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth ?? double.infinity),
+        child: button,
+      ),
+    );
+  }
+}
+
+/// Whether [MinimizedSegmentSkip] has a button on offer right now, without
+/// building it: for a row that has to make room for it. A select on the
+/// position, so it only rebuilds what asks when the answer changes.
+bool minimizedSegmentSkipOffered(WidgetRef ref) => ref.watch(_offeredProvider);
+
+final _offeredProvider = Provider.autoDispose<bool>((ref) {
+  final segments = ref.watch(playBackModel.select((value) => value?.mediaSegments));
+  if (segments == null) return false;
+  final position = ref.watch(mediaPlaybackProvider.select((value) => value.position));
+  final segment = segments.atPosition(position);
+  if (segment == null || segment.type == MediaSegmentType.outro) return false;
+  final skipType = ref.watch(videoPlayerSettingsProvider.select((value) => value.segmentSkipSettings[segment.type]));
+  if (skipType == null || skipType == SegmentSkip.none) return false;
+  if (segment.visibility(position) == SegmentVisibility.hidden) return false;
+  return segment.end - position >= const Duration(seconds: 1);
+});

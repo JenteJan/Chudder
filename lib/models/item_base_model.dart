@@ -179,6 +179,13 @@ class ItemBaseModel with ItemBaseModelMappable {
   String playButtonLabel(AppLocalizations l10n) =>
       progress != 0 ? l10n.resume(name.maxLength()) : l10n.play(name.maxLength());
 
+  /// The details page's main button: "Resume" or "Play", the page already
+  /// saying what it is of ("Resume The Odyssey" under the title The Odyssey
+  /// said it twice). An episode names itself (see its override): on a show's
+  /// page the button plays whichever episode is next.
+  String actionButtonLabel(AppLocalizations l10n) =>
+      progress != 0 ? l10n.resume('').replaceAll(RegExp(r'\s+'), ' ').trim() : l10n.playLabel;
+
   Widget get detailScreenWidget {
     switch (this) {
       case PersonModel _:

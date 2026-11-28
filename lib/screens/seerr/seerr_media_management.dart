@@ -7,6 +7,7 @@ import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/seerr_user_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/media/external_urls.dart';
 import 'package:chudder/seerr/seerr_models.dart';
@@ -16,7 +17,9 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/modal_side_sheet.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 Future<void> showMediaManagementSheet({
   required BuildContext context,
   required SeerrDashboardPosterModel mediaInfo,
@@ -26,13 +29,15 @@ Future<void> showMediaManagementSheet({
     await showModalSideSheet(
       context,
       header: Column(
-        spacing: 8,
+        spacing: 2,
         mainAxisAlignment: MainAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
+        // What is being managed is the title; what the sheet is, the
+        // quieter line under it.
         children: [
-          Flexible(child: Text(context.localized.settings)),
-          Flexible(child: Text(mediaInfo.title, style: Theme.of(context).textTheme.headlineSmall)),
+          Flexible(child: Text(mediaInfo.title)),
+          Flexible(child: Text(context.localized.settings, style: LookPanel.subtitleStyle(context))),
         ],
       ),
       content: _MediaManagementActions(
@@ -43,6 +48,9 @@ Future<void> showMediaManagementSheet({
   } else {
     await showBottomSheetPill(
       context: context,
+      // Its subject on top, as the side sheet has it: a bare band over the
+      // first row said nothing of what the actions were for.
+      title: mediaInfo.title,
       content: (context, scrollController) => _MediaManagementActions(
         poster: mediaInfo,
         onActionComplete: onActionComplete,
@@ -181,7 +189,7 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
           const Center(
             child: Padding(
               padding: EdgeInsets.all(24),
-              child: CircularProgressIndicator(),
+              child: LookSpinner(),
             ),
           )
         else
@@ -233,24 +241,13 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
 
   Future<void> _removeFromService() async {
     final seerrService = ref.read(seerrApiProvider);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.localized.delete),
-        content: Text(
+    final confirmed = await showLookConfirm(
+      context,
+      danger: true,
+      title: context.localized.delete,
+      message:
           isTvSeries ? context.localized.removeSeriesFromSonarrConfirm : context.localized.removeMovieFromRadarrConfirm,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.localized.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.localized.delete),
-          ),
-        ],
-      ),
+      confirmLabel: context.localized.delete,
     );
 
     if (confirmed != true) return;
@@ -268,24 +265,12 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
 
   Future<void> _markAsAvailable() async {
     final seerrService = ref.read(seerrApiProvider);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.localized.delete),
-        content: Text(
+    final confirmed = await showLookConfirm(
+      context,
+      title: isTvSeries ? context.localized.markAllSeasonsAsAvailable : context.localized.markAsAvailable,
+      message:
           isTvSeries ? context.localized.markAllSeasonsAsAvailableConfirm : context.localized.markAsAvailableConfirm,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.localized.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.localized.ok),
-          ),
-        ],
-      ),
+      confirmLabel: context.localized.ok,
     );
 
     if (confirmed != true) return;
@@ -306,27 +291,12 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
 
   Future<void> _deleteData() async {
     final seerrService = ref.read(seerrApiProvider);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.localized.delete),
-        content: Text(
-          context.localized.deleteSeerrDataConfirm(isTvSeries ? "Sonarr" : "Radarr"),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.localized.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.localized.delete),
-          ),
-        ],
-      ),
+    final confirmed = await showLookConfirm(
+      context,
+      danger: true,
+      title: context.localized.delete,
+      message: context.localized.deleteSeerrDataConfirm(isTvSeries ? "Sonarr" : "Radarr"),
+      confirmLabel: context.localized.delete,
     );
 
     if (confirmed != true) return;

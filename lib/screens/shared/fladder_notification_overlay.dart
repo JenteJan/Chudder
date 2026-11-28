@@ -4,9 +4,13 @@ import 'dart:collection';
 import 'package:flutter/material.dart';
 
 import 'package:chudder/models/api_result.dart';
-import 'package:chudder/theme.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 class FladderSnack {
   static final FladderSnack _instance = FladderSnack._internal();
@@ -301,17 +305,17 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
   void _showActionDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => LookAlertDialog(
         title: Text(widget.message),
         actions: [
-          FilledButton(
-            autofocus: true,
-            onPressed: () {
+          LookDialogAction(
+            label: widget.actionLabel ?? context.localized.ok,
+            onTap: () {
               Navigator.of(dialogContext).pop();
               widget.onActionPressed?.call();
               widget.onDismiss();
             },
-            child: Text(widget.actionLabel ?? context.localized.ok),
+            autofocus: true,
           ),
         ],
       ),
@@ -395,33 +399,21 @@ class _NotificationCard extends StatelessWidget {
     // They all arrive from the top now, so up is the way to send one back.
     const dismissDirection = DismissDirection.vertical;
 
-    final radius = FladderTheme.largeShape.borderRadius;
+    final radius = BorderRadius.circular(32);
 
     // A raised surface with the app's own outline, rather than a slab of the
     // accent colour: every other floating thing here - cards, sheets, dialogs -
     // is built from the surface roles, and a saturated panel with inverted text
     // read as something gone wrong rather than as a passing notice.
     final scheme = Theme.of(context).colorScheme;
-    final backgroundColor = scheme.surfaceContainerHigh;
     final foregroundColor = scheme.onSurface;
 
     return Dismissible(
       key: ValueKey(message),
       direction: dismissDirection,
       onDismissed: (_) => onDismiss(),
-      child: Container(
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          borderRadius: radius,
-          border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withAlpha(60),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
+      child: _SnackSurface(
+        radius: radius,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           child: Row(
@@ -449,19 +441,18 @@ class _NotificationCard extends StatelessWidget {
                   ),
                 ),
               if (showAction)
-                FilledButton(
-                  onPressed: () {
+                LookButton(
+                  role: LookRole.primary,
+                  onTap: () {
                     onActionPressed!();
                     onDismiss();
                   },
                   child: Text(actionLabel!),
                 ),
               if (showCloseButton && !showAction)
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: onDismiss,
-                  color: foregroundColor,
-                ),
+                // The theme's colours, so the look can mark it when the
+                // remote lands on it (a pinned colour vanished on a lit fill).
+                LookCloseButton(onTap: onDismiss),
             ],
           ),
         ),
@@ -487,5 +478,46 @@ class NotificationManagerInitializer extends StatelessWidget {
     });
 
     return child;
+  }
+}
+
+/// The snack's card: the raised surface with its outline in classic, and the
+/// look's panel - frosted glass, a plain spotlight surface - in the others,
+/// the same as the dialogs and sheets. [radius] is its corners in every look;
+/// its fill is the look's own (the panel's, classic's raised surface).
+class _SnackSurface extends StatelessWidget {
+  const _SnackSurface({required this.radius, required this.child});
+
+  final BorderRadius radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final shadow = [
+      BoxShadow(
+        color: Colors.black.withAlpha(60),
+        blurRadius: 18,
+        offset: const Offset(0, 6),
+      ),
+    ];
+    final look = ButtonLookData.of(context).look;
+    if (look == ButtonLook.classic) {
+      return Container(
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHigh,
+          borderRadius: radius,
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          boxShadow: shadow,
+        ),
+        child: child,
+      );
+    }
+    // A shadow under frosted glass only shows through it as a dark slab.
+    if (look == ButtonLook.glass) return LookPanel(radius: radius, child: child);
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: shadow),
+      child: LookPanel(radius: radius, child: child),
+    );
   }
 }

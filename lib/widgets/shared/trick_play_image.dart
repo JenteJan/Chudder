@@ -86,10 +86,7 @@ class _TrickPlayImageState extends ConsumerState<TrickPlayImage> {
       final Uint8List bytes = response.bodyBytes;
       final ui.Codec codec = await ui.instantiateImageCodec(bytes);
       final ui.FrameInfo frameInfo = await codec.getNextFrame();
-      if (!_isMounted) return;
-      setState(() {
-        image = frameInfo.image;
-      });
+      _show(frameInfo.image, url);
     } else {
       throw Exception('Failed to load network image');
     }
@@ -99,10 +96,21 @@ class _TrickPlayImageState extends ConsumerState<TrickPlayImage> {
     final Uint8List bytes = await File(path).readAsBytes();
     final ui.Codec codec = await ui.instantiateImageCodec(bytes);
     final ui.FrameInfo frameInfo = await codec.getNextFrame();
-    if (!_isMounted) return;
-    setState(() {
-      image = frameInfo.image;
-    });
+    _show(frameInfo.image, path);
+  }
+
+  /// Puts [decoded], the sheet at [url], on screen - unless the preview has
+  /// moved on to another sheet while it loaded, or is gone. A sheet is a grid
+  /// of frames at full size, megabytes each: the one it replaces is let go of
+  /// at once rather than whenever the collector gets to it.
+  void _show(ui.Image decoded, String url) {
+    if (!_isMounted || url != currentUrl) {
+      decoded.dispose();
+      return;
+    }
+    final previous = image;
+    setState(() => image = decoded);
+    previous?.dispose();
   }
 }
 
@@ -127,8 +135,9 @@ class _TrickPlayPainter extends CustomPainter {
     canvas.drawImageRect(image, srcRect, dstRect, paint);
   }
 
+  // Another frame of the same sheet is another offset: never repainting left
+  // the preview on the first frame it showed until the sheet changed.
   @override
-  bool shouldRepaint(CustomPainter oldDelegate) {
-    return false;
-  }
+  bool shouldRepaint(_TrickPlayPainter oldDelegate) =>
+      oldDelegate.image != image || oldDelegate.offset != offset || oldDelegate.model != model;
 }

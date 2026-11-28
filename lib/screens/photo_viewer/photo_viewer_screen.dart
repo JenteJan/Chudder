@@ -20,6 +20,7 @@ import 'package:chudder/providers/window_title_provider.dart';
 import 'package:chudder/screens/photo_viewer/photo_viewer_controls.dart';
 import 'package:chudder/screens/photo_viewer/simple_video_player.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
@@ -31,8 +32,11 @@ import 'package:chudder/widgets/shared/animated_icon.dart';
 import 'package:chudder/widgets/shared/elevated_icon.dart';
 import 'package:chudder/widgets/shared/hover_widget.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 @RoutePage()
 class PhotoViewerScreen extends ConsumerStatefulWidget {
   final List<PhotoModel>? items;
@@ -261,7 +265,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                         ),
                       switch (state.extendedImageLoadState) {
                         LoadState.loading => const Center(
-                            child: CircularProgressIndicator(strokeCap: StrokeCap.round),
+                            child: LookSpinner(),
                           ),
                         LoadState.completed => switch (photo.internalType) {
                             FladderItemType.video => SimpleVideoPlayer(
@@ -286,8 +290,9 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                                         style: Theme.of(context).textTheme.bodyLarge,
                                       ),
                                       const SizedBox(height: 6),
-                                      FilledButton.tonal(
-                                        onPressed: () => state.reLoadImage(),
+                                      LookButton(
+                                        role: LookRole.secondary,
+                                        onTap: () => state.reLoadImage(),
                                         child: Text(context.localized.retry),
                                       )
                                     ],
@@ -346,10 +351,12 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                     alignment: Alignment.centerRight,
                     width: 50,
                     height: MediaQuery.sizeOf(context).height * 0.5,
-                    child: IconButton.filledTonal(
-                      style:
-                          IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                      onPressed: () =>
+                    // The look's own button over the picture.
+                    child: LookIconButton(
+                      role: LookRole.secondary,
+                      overMedia: true,
+                      tooltip: MaterialLocalizations.of(context).nextPageTooltip,
+                      onTap: () =>
                           controller.nextPage(duration: const Duration(milliseconds: 125), curve: Curves.easeInOut),
                       icon: const Icon(IconsaxPlusBold.arrow_right_1),
                     ),
@@ -370,10 +377,11 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                     alignment: Alignment.centerLeft,
                     width: 50,
                     height: MediaQuery.sizeOf(context).height * 0.5,
-                    child: IconButton.filledTonal(
-                      style:
-                          IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-                      onPressed: () =>
+                    child: LookIconButton(
+                      role: LookRole.secondary,
+                      overMedia: true,
+                      tooltip: MaterialLocalizations.of(context).previousPageTooltip,
+                      onTap: () =>
                           controller.previousPage(duration: const Duration(milliseconds: 125), curve: Curves.easeInOut),
                       icon: const Icon(IconsaxPlusBold.arrow_left),
                     ),

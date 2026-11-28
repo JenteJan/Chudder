@@ -20,9 +20,11 @@ import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/simple_duration_picker.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 @RoutePage()
 class ClientSettingsPage extends ConsumerStatefulWidget {
@@ -111,12 +113,7 @@ List<Widget> buildClientSettingsItems(
           onTap: () => ref
               .read(clientSettingsProvider.notifier)
               .update((current) => current.copyWith(mouseDragSupport: !clientSettings.mouseDragSupport)),
-          trailing: Switch(
-            value: clientSettings.mouseDragSupport,
-            onChanged: (value) => ref
-                .read(clientSettingsProvider.notifier)
-                .update((current) => current.copyWith(mouseDragSupport: !clientSettings.mouseDragSupport)),
-          ),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.mouseDragSupport),
         ),
       ]),
       const SizedBox(height: 12),
@@ -141,44 +138,16 @@ List<Widget> buildClientSettingsItems(
         ),
         contentColor: Theme.of(context).colorScheme.error,
         onTap: () {
-          showDialog(
-            context: context,
-            builder: (context) => Dialog(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      context.localized.clearAllSettingsQuestion,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      context.localized.unableToReverseAction,
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        FilledButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: Text(context.localized.cancel),
-                        ),
-                        const SizedBox(width: 8),
-                        ElevatedButton(
-                          onPressed: () async {
-                            await ref.read(sharedPreferencesProvider).clear();
-                            context.router.push(LoginRoute());
-                          },
-                          child: Text(context.localized.clear),
-                        )
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          showLookConfirm(
+            context,
+            danger: true,
+            title: context.localized.clearAllSettingsQuestion,
+            message: context.localized.unableToReverseAction,
+            confirmLabel: context.localized.clear,
+            onConfirm: (dialogContext) async {
+              await ref.read(sharedPreferencesProvider).clear();
+              if (context.mounted) context.router.push(LoginRoute());
+            },
           );
         },
       ),

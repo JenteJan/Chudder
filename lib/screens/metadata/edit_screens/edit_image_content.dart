@@ -4,6 +4,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/theme.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/item_editing_model.dart';
 import 'package:chudder/providers/edit_item_provider.dart';
@@ -14,7 +16,10 @@ import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 class EditImageContent extends ConsumerStatefulWidget {
   final ImageType type;
   const EditImageContent({required this.type, super.key});
@@ -122,27 +127,13 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
           : "${image.providerName} - ${image.language} \n${image.width}x${image.height}";
 
       Future<void> showDeleteDialog() async {
-        await showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(context.localized.deleteImage),
-            content: Text(context.localized.deleteImagePermanent),
-            actions: [
-              ElevatedButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.cancel)),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.error,
-                  foregroundColor: Theme.of(context).colorScheme.onError,
-                  iconColor: Theme.of(context).colorScheme.onError,
-                ),
-                onPressed: () async {
-                  await ref.read(editItemProvider.notifier).deleteImage(widget.type, image);
-                  if (context.mounted) Navigator.of(context).pop();
-                },
-                child: Text(context.localized.deleteFromServer),
-              )
-            ],
-          ),
+        await showLookConfirm(
+          context,
+          danger: true,
+          title: context.localized.deleteImage,
+          message: context.localized.deleteImagePermanent,
+          confirmLabel: context.localized.deleteFromServer,
+          onConfirm: (_) => ref.read(editItemProvider.notifier).deleteImage(widget.type, image),
         );
       }
 
@@ -154,32 +145,37 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
       // Delete lives one step further away than it used to: a long press or
       // right-click opens this, and only its second entry removes the file.
       Future<void> showServerImageMenu() async {
-        final errorColor = Theme.of(context).colorScheme.error;
         await showDialog(
           context: context,
-          builder: (context) => SimpleDialog(
+          builder: (context) => LookAlertDialog(
             title: Text(context.localized.serverImage),
-            children: [
-              if (canHide)
-                ListTile(
-                  leading: Icon(isHidden ? IconsaxPlusLinear.eye : IconsaxPlusLinear.eye_slash),
-                  title: Text(isHidden ? context.localized.showInRotation : context.localized.hideFromRotation),
-                  subtitle: Text(context.localized.rotationThisDeviceOnly),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    toggleHidden();
-                  },
-                ),
-              ListTile(
-                leading: Icon(IconsaxPlusLinear.trash, color: errorColor),
-                title: Text(context.localized.deleteFromServer, style: TextStyle(color: errorColor)),
-                subtitle: Text(context.localized.deleteImagePermanent),
-                onTap: () async {
-                  Navigator.of(context).pop();
-                  await showDeleteDialog();
-                },
-              ),
-            ],
+            contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                  if (canHide)
+                    LookTile(
+                      leading: Icon(isHidden ? IconsaxPlusLinear.eye : IconsaxPlusLinear.eye_slash),
+                      title: Text(isHidden ? context.localized.showInRotation : context.localized.hideFromRotation),
+                      subtitle: Text(context.localized.rotationThisDeviceOnly),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        toggleHidden();
+                      },
+                    ),
+                  LookTile(
+                    danger: true,
+                    leading: const Icon(IconsaxPlusLinear.trash),
+                    title: Text(context.localized.deleteFromServer),
+                    subtitle: Text(context.localized.deleteImagePermanent),
+                    onTap: () async {
+                      Navigator.of(context).pop();
+                      await showDeleteDialog();
+                    },
+                  ),
+              ],
+            ),
           ),
         );
       }
@@ -203,7 +199,7 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
                 aspectRatio: image.ratio,
                 child: Container(
                   foregroundDecoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: FladderTheme.smallShape.borderRadius,
                     border: Border.all(
                         color: isServerImage
                             ? Theme.of(context).colorScheme.primary.withValues(alpha: isHidden ? 0.4 : 1)
@@ -291,13 +287,12 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
         ),
         SettingsListTile(
           label: Text(context.localized.includeAllLanguages),
-          trailing: Switch(
-            value: includeAllImages,
-            onChanged: (value) {
-              ref.read(editItemProvider.notifier).setIncludeImages(value);
-              loadAll();
-            },
-          ),
+          // The row is the control; the switch is its picture.
+          onTap: () {
+            ref.read(editItemProvider.notifier).setIncludeImages(!includeAllImages);
+            loadAll();
+          },
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: includeAllImages),
         ),
         Text(
           widget.type == ImageType.backdrop ? "$hintLabel\n${context.localized.backdropRotationHint}" : hintLabel,
@@ -320,7 +315,7 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
                   ),
                   children: allImageCards,
                 ),
-                if (loading) const Center(child: CircularProgressIndicator(strokeCap: StrokeCap.round)),
+                if (loading) const Center(child: LookSpinner()),
                 if (!loading && allImageCards.isEmpty) Center(child: Text("No ${widget.type.value}s found"))
               ],
             ),

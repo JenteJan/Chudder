@@ -1,10 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:chudder/screens/shared/animated_fade_size.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 class PassCodeInput extends ConsumerStatefulWidget {
   final ValueChanged<String> passCode;
@@ -15,7 +19,6 @@ class PassCodeInput extends ConsumerStatefulWidget {
 }
 
 class _PassCodeInputState extends ConsumerState<PassCodeInput> {
-  final iconSize = 45.0;
   final passCodeLength = 4;
   var currentPasscode = "";
 
@@ -46,85 +49,123 @@ class _PassCodeInputState extends ConsumerState<PassCodeInput> {
     return false;
   }
 
+  /// The pad's measure: a key, the gap between keys, and the width of a row
+  /// of three - the code's cells above take the same width, so the two line
+  /// up rather than the cells running past the keys.
+  static const double _keySize = 64;
+  static const double _gap = 16;
+  static const double _padWidth = _keySize * 3 + _gap * 2;
+  static const double _cellGap = 10;
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    final look = ButtonLookData.of(context);
+    final colors = Theme.of(context).colorScheme;
+    // Rounded enough to echo the round keys under them.
+    final cellRadius = BorderRadius.circular(math.max(look.rowRadius, 16));
+    Widget keys(List<Widget> row) => Row(mainAxisSize: MainAxisSize.min, spacing: _gap, children: row);
+    return LookAlertDialog(
       scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.max,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.generate(
-              passCodeLength,
-              (index) => Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: SizedBox(
-                    height: iconSize * 1.2,
-                    width: iconSize * 1.2,
-                    child: Card(
-                      child: Transform.translate(
-                        offset: const Offset(0, 5),
-                        child: AnimatedFadeSize(
-                          child: Text(
-                            currentPasscode.length > index ? "*" : "",
-                            style: Theme.of(context).textTheme.displayLarge?.copyWith(fontSize: 60),
+      content: Center(
+        child: SizedBox(
+          width: _padWidth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: _gap,
+            children: [
+              // The code so far: the look's field, a dot for each digit, the
+              // next one to fill marked the way a focused field is.
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  spacing: _cellGap,
+                  children: List.generate(passCodeLength, (index) {
+                    final filled = currentPasscode.length > index;
+                    final next = currentPasscode.length == index;
+                    return Expanded(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 120),
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: look.secondaryFill,
+                          borderRadius: cellRadius,
+                          border: next
+                              ? Border.all(color: look.look == ButtonLook.glass ? look.ringColor : colors.primary, width: 2)
+                              : (look.secondaryBorder == null ? null : Border.all(color: look.secondaryBorder!)),
+                        ),
+                        alignment: Alignment.center,
+                        child: AnimatedScale(
+                          duration: const Duration(milliseconds: 120),
+                          scale: filled ? 1 : 0,
+                          child: Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(color: colors.onSurface, shape: BoxShape.circle),
                           ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
                 ),
               ),
-            ).toList(),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.of([1, 2, 3]).map((e) => passCodeNumber(e)).toList(),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.of([4, 5, 6]).map((e) => passCodeNumber(e)).toList(),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: List.of([7, 8, 9]).map((e) => passCodeNumber(e)).toList(),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              backSpaceButton,
-              passCodeNumber(0),
-              clearAllButton,
+              keys([1, 2, 3].map(passCodeNumber).toList()),
+              keys([4, 5, 6].map(passCodeNumber).toList()),
+              keys([7, 8, 9].map(passCodeNumber).toList()),
+              keys([backSpaceButton, passCodeNumber(0), clearAllButton]),
             ],
-          )
-        ],
+          ),
+        ),
       ),
     );
   }
 
+  /// One key of the pad: the look's button, round. Every key is the one
+  /// style; clearing says what it does with its red mark, not a second fill.
+  Widget _key({
+    required Widget child,
+    required VoidCallback onTap,
+    Color? content,
+    bool autofocus = false,
+  }) {
+    const size = _keySize;
+    // Classic's tonal secondary tinted all twelve keys in the accent, with
+    // accent figures: heavy for a pad. A neutral key with plain figures,
+    // the accent left for the remote's mark and the cell to fill next - as
+    // the other looks' keys already are.
+    final classic = ButtonLookData.of(context).look == ButtonLook.classic;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return LookButton(
+      role: LookRole.secondary,
+      autofocus: autofocus,
+      fill: classic ? onSurface.withValues(alpha: 0.08) : null,
+      content: content,
+      width: size,
+      height: size,
+      padding: EdgeInsets.zero,
+      radius: BorderRadius.circular(size),
+      onTap: onTap,
+      // The figure's colour, not the key's: only the clear key has a colour
+      // of its own (its red), and classic marks focus with a ring, so the
+      // figures keep theirs when the remote lands.
+      child: classic && content == null
+          ? DefaultTextStyle.merge(
+              style: TextStyle(color: onSurface),
+              child: IconTheme.merge(data: IconThemeData(color: onSurface), child: child),
+            )
+          : child,
+    );
+  }
+
   Widget passCodeNumber(int value) {
-    return IconButton.filled(
+    return _key(
       autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? value == 1 : false,
-      onPressed: () {
+      onTap: () {
         addToPassCode(value.toString());
       },
-      style: ButtonStyle(
-        backgroundColor: WidgetStatePropertyAll(Theme.of(context).cardColor),
-        iconColor: WidgetStatePropertyAll(Theme.of(context).colorScheme.onSurfaceVariant),
-      ),
-      icon: Container(
-        width: iconSize,
-        height: iconSize,
-        alignment: Alignment.center,
-        child: Text(
-          value.toString(),
-          style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold),
-        ),
+      child: Text(
+        value.toString(),
+        // Size and weight only: the colour is the key's own, from the look.
+        style: TextStyle(fontSize: Theme.of(context).textTheme.displaySmall?.fontSize, fontWeight: FontWeight.bold),
       ),
     );
   }
@@ -151,29 +192,26 @@ class _PassCodeInputState extends ConsumerState<PassCodeInput> {
   }
 
   Widget get clearAllButton {
-    return IconButton.filled(
-      style: ButtonStyle(
-        backgroundColor: WidgetStatePropertyAll(Theme.of(context).colorScheme.errorContainer),
-        iconColor: WidgetStatePropertyAll(Theme.of(context).colorScheme.onErrorContainer),
-      ),
-      onPressed: () {
+    return _key(
+      content: Theme.of(context).colorScheme.error,
+      onTap: () {
         setState(() {
           currentPasscode = "";
         });
       },
-      icon: Icon(
+      child: const Icon(
         Icons.clear_rounded,
-        size: iconSize,
+        size: 30,
       ),
     );
   }
 
   Widget get backSpaceButton {
-    return IconButton.filled(
-      onPressed: () => backSpace(),
-      icon: Icon(
+    return _key(
+      onTap: () => backSpace(),
+      child: const Icon(
         Icons.backspace_rounded,
-        size: iconSize,
+        size: 26,
       ),
     );
   }

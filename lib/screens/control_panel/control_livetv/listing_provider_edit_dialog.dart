@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 
-import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/control_panel/control_tuner_edit_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
-import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 class ListingProviderEditDialog extends StatefulWidget {
   final ListingsProviderInfo? provider;
@@ -101,7 +105,7 @@ class _ListingProviderEditDialogState extends State<ListingProviderEditDialog> {
   Widget build(BuildContext context) {
     final availableTuners = widget.availableTuners ?? [];
 
-    return AlertDialog(
+    return LookAlertDialog(
       title: Text(widget.provider == null ? context.localized.addEpgProvider : context.localized.editEpgProvider),
       content: SingleChildScrollView(
         child: Column(
@@ -191,10 +195,13 @@ class _ListingProviderEditDialogState extends State<ListingProviderEditDialog> {
                 onAdd: () => _addTag(_kidsCategories, _kidsCategoryController),
                 onRemove: (tag) => _removeTag(_kidsCategories, tag),
               ),
-              SwitchListTile(
+              LookTile.toggle(
                 value: _enableAllTuners,
-                onChanged: (enable) => setState(() => _enableAllTuners = enable),
                 title: Text(context.localized.enableAllTuners),
+                onTap: () {
+                  final enable = !_enableAllTuners;
+                  setState(() => _enableAllTuners = enable);
+                },
               ),
               if (!_enableAllTuners) ...[
                 Column(
@@ -205,9 +212,12 @@ class _ListingProviderEditDialogState extends State<ListingProviderEditDialog> {
                     ...availableTuners.map((tuner) {
                       final id = tuner.id ?? tuner.url ?? tuner.friendlyName ?? '';
                       final enabled = _enabledTuners.contains(id);
-                      return SwitchListTile(
+                      return LookTile.toggle(
                         value: enabled,
-                        onChanged: (value) {
+                        title: Text(tuner.friendlyName ?? tuner.url ?? id),
+                        subtitle: tuner.url != null ? Text(tuner.url!) : null,
+                        onTap: () {
+                          final value = !enabled;
                           setState(() {
                             if (value) {
                               if (!_enabledTuners.contains(id)) _enabledTuners.add(id);
@@ -216,8 +226,6 @@ class _ListingProviderEditDialogState extends State<ListingProviderEditDialog> {
                             }
                           });
                         },
-                        title: Text(tuner.friendlyName ?? tuner.url ?? id),
-                        subtitle: tuner.url != null ? Text(tuner.url!) : null,
                       );
                     }),
                     Wrap(
@@ -235,12 +243,13 @@ class _ListingProviderEditDialogState extends State<ListingProviderEditDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.localized.cancel),
+        LookDialogAction.cancel(
+          label: context.localized.cancel,
+          onTap: () => Navigator.of(context).pop(),
         ),
-        TextButton(
-          onPressed: () {
+        LookDialogAction(
+          label: context.localized.save,
+          onTap: () {
             final provider = ListingsProviderInfo(
               id: widget.provider?.id,
               type: _selectedType.value,
@@ -258,7 +267,6 @@ class _ListingProviderEditDialogState extends State<ListingProviderEditDialog> {
             );
             Navigator.of(context).pop(provider);
           },
-          child: Text(context.localized.save),
         ),
       ],
     );
@@ -305,30 +313,26 @@ class _TagInput extends StatelessWidget {
             runSpacing: 4,
             children: items
                 .map(
-                  (t) => FocusButton(
-                    borderRadius: BorderRadius.circular(32),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer.withAlpha(175),
-                        borderRadius: BorderRadius.circular(32),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          spacing: 8,
-                          children: [
-                            Text(t),
-                            const Icon(
-                              IconsaxPlusLinear.close_square,
-                              size: 18,
-                            )
-                          ],
-                        ),
-                      ),
-                    ),
+                  // The look's chip, the same as every other chip, where it
+                  // was a hand-drawn pill of its own.
+                  (t) => LookButton(
+                    role: LookRole.chip,
+                    selected: true,
+                    height: null,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     onTap: () => onRemove(t),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(t),
+                        const Icon(
+                          LookCloseButton.glyph,
+                          size: 18,
+                        )
+                      ],
+                    ),
                   ),
                 )
                 .toList(),

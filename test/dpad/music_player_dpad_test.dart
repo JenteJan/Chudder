@@ -1,0 +1,253 @@
+// The music player, its queue and the bar's play button, by remote and by
+// finger.
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:chudder/models/items/audio_model.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/playback_queue_state.dart';
+import 'package:chudder/models/syncing/sync_settings_model.dart';
+import 'package:chudder/models/syncing/sync_item.dart';
+import 'package:chudder/providers/audio_lyrics_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
+import 'package:chudder/screens/video_player/audio_player_full_screen.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/video_player_queue.dart';
+import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/music_player_bar_content.dart';
+
+import 'dpad_fakes.dart';
+import 'dpad_walk.dart';
+
+AudioModel _track(int number) => AudioModel(
+  name: 'Track $number',
+  id: 'track-$number',
+  album: 'Album',
+  albumId: 'album',
+  overview: const OverviewModel(),
+  parentId: 'album',
+  playlistId: null,
+  images: null,
+  childCount: null,
+  primaryRatio: null,
+  userData: const UserData(),
+  parentImages: null,
+  mediaStreams: MediaStreamsModel(versionStreams: const []),
+);
+
+/// Lyrics that never load: no server here.
+class _NoLyrics extends AudioLyricsNotifier {
+  _NoLyrics(super.ref);
+
+  @override
+  Future<void> loadForTrack(String? itemId) async {}
+}
+
+/// No downloads: the item menu asks whether the track is on the device.
+class _NoSync extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
+  _NoSync() : super(SyncSettingsModel());
+
+  @override
+  Future<SyncedItem?> getSyncedItem(String? id) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The player without its start-up, counting the play/pause presses that
+/// go through SyncPlay's way in.
+class _CountingPlayer extends VideoPlayerNotifier {
+  _CountingPlayer(super.ref);
+
+  static int userPlayOrPauseCalls = 0;
+
+  @override
+  Future<void> userPlayOrPause() async => userPlayOrPauseCalls++;
+}
+
+/// The app runs inside a router, and the player listens to its back button.
+class _Host extends RouterDelegate<Object> with ChangeNotifier {
+  _Host(this.child);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+
+  @override
+  Future<bool> popRoute() async => false;
+
+  @override
+  Future<void> setNewRoutePath(Object configuration) async {}
+}
+
+Widget _routed(Widget child) => Router(routerDelegate: _Host(child), backButtonDispatcher: RootBackButtonDispatcher());
+
+void main() {
+  final tracks = [for (var i = 1; i <= 5; i++) _track(i)];
+  final PlaybackModel playing = DirectPlaybackModel(
+    item: tracks.first,
+    media: const Media(url: 'track'),
+    queue: tracks,
+    playbackQueue: PlaybackQueueState.fromQueue(tracks, initialItemId: tracks.first.id).addToNextUp([_track(9)]),
+  );
+  late SharedPreferences preferences;
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    preferences = await SharedPreferences.getInstance();
+  });
+  List<Override> music() => [
+    sharedPreferencesProvider.overrideWithValue(preferences),
+    playBackModel.overrideWith((ref) => playing),
+    audioLyricsProvider.overrideWith((ref) => _NoLyrics(ref)),
+    syncProvider.overrideWith((ref) => _NoSync()),
+  ];
+  List<Override> overrides() => [...playerFakes, ...music()];
+
+  testWidgets('the full-screen music player: every control by remote', (tester) async {
+    // Tall enough for the whole queue at once: the walk jumps from stop to
+    // stop without the list scrolling along, so a row left below the fold
+    // would find nothing under it.
+    await pumpDpad(
+      tester,
+      overrides: overrides(),
+      size: const Size(1920, 1700),
+      child: _routed(const AudioPlayerFullScreen()),
+    );
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(AudioPlayerFullScreen));
+
+    // The light play button, not a tonal Material one.
+    expect(find.byType(PlayerPlayButton), findsOneWidget);
+    // No count of the queue anywhere.
+    expect(find.textContaining('items'), findsNothing);
+  });
+
+  testWidgets('the full-screen music player: down from the end of the queue reaches play', (tester) async {
+    await pumpDpad(tester, overrides: overrides(), child: _routed(const AudioPlayerFullScreen()));
+    focusNodeIn(find.ancestor(of: find.text('Track 9'), matching: find.byType(FocusButton)).first).requestFocus();
+    await tester.pumpAndSettle();
+    bool onPlay() =>
+        FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<PlayerPlayButton>() != null;
+    for (var i = 0; i < 12 && !onPlay(); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    expect(onPlay(), isTrue, reason: 'the queue scrolls along and hands over to the seek bar, then play');
+  });
+
+  testWidgets('the full-screen music player: ⋯ opens the item sheet, the queue opens the side panel', (tester) async {
+    await pumpDpad(tester, overrides: overrides(), child: _routed(const AudioPlayerFullScreen()));
+
+    await tester.tap(find.byTooltip('Options').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ItemQuickToggles), findsOneWidget, reason: 'the shared item sheet, favourite and all');
+    expect(find.text('Playback information'), findsOneWidget);
+    final sheet = await walkDpad(tester);
+    sheet.expectAllReachable(within: find.byType(BottomSheet));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Queue').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(VideoPlayerQueue), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing, reason: 'not the old centred dialog');
+  });
+
+  testWidgets('the music queue panel: every track, its menu and clearing "up next" by remote', (tester) async {
+    await openDpad(tester, (context) => showPlayerQueue(context, context as WidgetRef), overrides: overrides());
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(find.byType(VideoPlayerQueue));
+    walk.expectAllReachable(within: find.byType(VideoPlayerQueue));
+    // Both of music's sections, and no count under the title.
+    expect(find.text('Up next'), findsOneWidget);
+    expect(find.text('Clear'), findsOneWidget);
+    expect(find.textContaining('items'), findsNothing);
+  });
+
+  testWidgets("the phone bar's play goes through SyncPlay's userPlayOrPause", (tester) async {
+    _CountingPlayer.userPlayOrPauseCalls = 0;
+    await pumpDpad(
+      tester,
+      size: const Size(400, 800),
+      overrides: [
+        userProvider.overrideWith(AdminUser.new),
+        ...music(),
+        videoPlayerProvider.overrideWith(_CountingPlayer.new),
+      ],
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(
+          height: 75,
+          child: LayoutBuilder(
+            builder: (context, constraints) => MusicFloatingPlayerBarContent(
+              constraints: constraints,
+              item: tracks.first,
+              itemActions: const [],
+              showExpandButton: false,
+              onShowExpandButton: (_) {},
+              openFullScreenPlayer: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(PlayerPlayButton));
+    await tester.pump();
+    expect(_CountingPlayer.userPlayOrPauseCalls, 1);
+
+    // The rest of the bar waits behind its ⋯.
+    await tester.tap(find.byTooltip('Options'));
+    await tester.pumpAndSettle();
+    for (final label in ['Previous', 'Next', 'Shuffle', 'Stop']) {
+      expect(find.text(label), findsOneWidget, reason: '$label is reachable from the phone bar');
+    }
+  });
+
+  testWidgets('the wide music bar: every control by remote', (tester) async {
+    await pumpDpad(
+      tester,
+      size: const Size(1280, 800),
+      overrides: overrides(),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(
+          height: 85,
+          // As the bar holds it: its controls are the player's, on the app's
+          // surface (without this glass drew them bare, as if on no bar).
+          child: PlayerControlPlace(
+            overMedia: false,
+            child: LayoutBuilder(
+              builder: (context, constraints) => MusicFloatingPlayerBarContent(
+                constraints: constraints,
+                item: tracks.first,
+                itemActions: const [],
+                showExpandButton: false,
+                onShowExpandButton: (_) {},
+                openFullScreenPlayer: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(PlayerPlayButton), findsOneWidget);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(MusicFloatingPlayerBarContent));
+  });
+}

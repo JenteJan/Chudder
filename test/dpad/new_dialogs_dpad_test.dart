@@ -34,6 +34,7 @@ import 'package:chudder/screens/video_player/components/remember_languages_promp
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/settings_transfer.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 import 'dpad_fakes.dart';
@@ -204,12 +205,12 @@ void main() {
     walk.expectAllReachable(within: find.byType(Dialog));
 
     // Select on a rule opens it, and everything in it is a press away.
-    final rule = find.ancestor(of: find.text('JA'), matching: find.byType(ListTile));
+    final rule = find.ancestor(of: find.text('JA'), matching: find.byType(FocusButton)).first;
     focusNodeIn(rule).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
-    final editor = find.byType(AlertDialog);
+    final editor = find.byType(LookAlertDialog);
     expect(editor, findsOneWidget);
     final inEditor = await walkDpad(tester);
     inEditor.expectStartsInside(editor);

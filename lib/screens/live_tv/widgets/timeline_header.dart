@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:chudder/screens/live_tv/widgets/guide_constants.dart';
+import 'package:chudder/util/localization_helper.dart';
 
 class TimelineHeader extends StatelessWidget {
   final ScrollController horizontalScrollController;
@@ -26,11 +27,13 @@ class TimelineHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final metrics = GuideMetrics.of(context);
+    final tick = Theme.of(context).colorScheme.onSurface.withAlpha(50);
     return SizedBox(
       height: timeLineTopPadding,
       child: Row(
         children: [
-          const SizedBox(width: GuideConstants.leftColumnWidth),
+          SizedBox(width: metrics.channelColumn),
           Expanded(
             child: SingleChildScrollView(
               controller: horizontalScrollController,
@@ -42,41 +45,21 @@ class TimelineHeader extends StatelessWidget {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    ...timeLabels.where((t) => t.isAfter(startDate)).map(
-                      (t) {
-                        final leftPos = (t.difference(startDate).inMinutes * GuideConstants.widthPerMinute)
-                            .toDouble()
-                            .clamp(0.0, timelineWidth);
-                        return [
-                          PositionedDirectional(
-                            start: leftPos,
-                            bottom: 0,
-                            child: Container(
-                              width: 2,
-                              height: timeLineTopPadding / 2,
-                              color: Theme.of(context).colorScheme.onSurface.withAlpha(50),
-                            ),
-                          ),
-                          PositionedDirectional(
-                            start: leftPos + 2,
-                            bottom: 0,
-                            child: SizedBox(
-                              width: 48.0,
-                              height: timeLineTopPadding / 2,
-                              child: Align(
-                                alignment: Alignment.bottomCenter,
-                                child: Text(
-                                  "${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}",
-                                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ].toList();
-                      },
-                    ).expand((element) => element),
+                    for (final t in timeLabels.where((t) => t.isAfter(startDate))) ...[
+                      PositionedDirectional(
+                        start: metrics.widthOf(t.difference(startDate)).clamp(0.0, timelineWidth),
+                        bottom: 0,
+                        child: Container(width: 2, height: timeLineTopPadding / 2, color: tick),
+                      ),
+                      PositionedDirectional(
+                        start: metrics.widthOf(t.difference(startDate)).clamp(0.0, timelineWidth) + 6,
+                        bottom: 4,
+                        child: Text(
+                          context.localized.formattedTime(t),
+                          style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

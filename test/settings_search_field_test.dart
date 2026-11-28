@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/screens/settings/settings_search.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -128,9 +129,9 @@ void main() {
     expect(_focused(), 'field');
     await _press(tester, LogicalKeyboardKey.enter);
 
-    await tester.tap(find.widgetWithText(ElevatedButton, 'v'));
+    await tester.tap(find.widgetWithText(LookButton, 'v'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ElevatedButton, 'i'));
+    await tester.tap(find.widgetWithText(LookButton, 'i'));
     await tester.pumpAndSettle();
     expect(changes, ['v', 'vi'], reason: 'each key reaches the page while the keyboard is open');
     expect(find.text('Video scaling'), findsOneWidget);

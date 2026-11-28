@@ -16,9 +16,15 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/focused_outlined_text_field.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/seerr/seerr_models.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/fladder_config.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/filled_button_await.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 final _stackTracePattern = RegExp(r'\n#\d');
 String _sanitizeErrorMessage(Object error) {
   final str = error.toString();
@@ -328,20 +334,16 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
     }
   }
 
+  /// Runs [action] unless one is already under way. The buttons stay
+  /// pressable while one runs, only doing nothing: a button with nothing to
+  /// do leaves the focus tree, and the remote's selection fell off it.
+  Future<void>? _unlessBusy(Future<void> Function() action) => processing ? null : action();
+
   Widget _header(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            context.localized.seerr,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-        ),
-        IconButton(
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(IconsaxPlusBold.close_circle),
-        ),
-      ],
+    return LookPanelHeader(
+      title: context.localized.seerr,
+      padding: EdgeInsets.zero,
+      close: LookCloseButton(onTap: () => Navigator.of(context).pop()),
     );
   }
 
@@ -408,8 +410,9 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            FilledButton(
-              onPressed: processing ? null : _logout,
+            LookAwaitButton(
+              role: LookRole.primary,
+              onTap: () => _unlessBusy(_logout),
               child: Text(context.localized.logout),
             ),
           ],
@@ -470,8 +473,8 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton(
-                  onPressed: _addHeader,
+                LookIconButton(
+                  onTap: _addHeader,
                   icon: const Icon(IconsaxPlusBold.add_circle),
                 ),
               ],
@@ -483,9 +486,13 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
                 runSpacing: 8,
                 children: customHeaders.entries
                     .map(
-                      (e) => InputChip(
+                      // The whole chip removes it: a remote cannot reach the
+                      // little delete mark inside a Material input chip.
+                      (e) => LookChip(
+                        icon: const Icon(LookCloseButton.glyph),
+                        tooltip: context.localized.delete,
                         label: Text('${e.key}: ${e.value}'),
-                        onDeleted: () => _removeHeader(e.key),
+                        onTap: () => _removeHeader(e.key),
                       ),
                     )
                     .toList(),
@@ -494,22 +501,11 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: SegmentedButton<SeerrAuthTab>(
-            segments: SeerrAuthTab.values
-                .map(
-                  (tab) => ButtonSegment(
-                    value: tab,
-                    label: Text(tab.label(context)),
-                  ),
-                )
-                .toList(),
-            selected: {selectedTab},
-            onSelectionChanged: (value) {
-              setState(() {
-                selectedTab = value.first;
-              });
-            },
-            showSelectedIcon: false,
+          child: LookChoiceChips<SeerrAuthTab>(
+            scrollable: true,
+            options: {for (final tab in SeerrAuthTab.values) tab: tab.label(context)},
+            selected: selectedTab,
+            onSelected: (tab) => setState(() => selectedTab = tab),
           ),
         ),
         AnimatedFadeSize(child: _authForm()),
@@ -528,16 +524,15 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
               label: context.localized.seerrAuthApiKey,
               controller: apiKeyController,
               keyboardType: TextInputType.visiblePassword,
-              onSubmitted: (_) => _useApiKey(),
+              onSubmitted: (_) => _unlessBusy(_useApiKey),
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                FilledButton(
-                  onPressed: processing ? null : _useApiKey,
-                  child: processing
-                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator())
-                      : Text(context.localized.save),
+                LookAwaitButton(
+                  role: LookRole.primary,
+                  onTap: () => _unlessBusy(_useApiKey),
+                  child: Text(context.localized.save),
                 ),
               ],
             ),
@@ -564,7 +559,7 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
                     textInputAction: TextInputAction.done,
                     keyboardType: TextInputType.visiblePassword,
                     label: context.localized.password,
-                    onSubmitted: (_) => _loginLocal(),
+                    onSubmitted: (_) => _unlessBusy(_loginLocal),
                   ),
                 ],
               ),
@@ -572,11 +567,10 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                FilledButton(
-                  onPressed: processing ? null : _loginLocal,
-                  child: processing
-                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator())
-                      : Text(context.localized.login),
+                LookAwaitButton(
+                  role: LookRole.primary,
+                  onTap: () => _unlessBusy(_loginLocal),
+                  child: Text(context.localized.login),
                 ),
               ],
             ),
@@ -602,7 +596,7 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
                     textInputAction: TextInputAction.done,
                     keyboardType: TextInputType.visiblePassword,
                     label: context.localized.password,
-                    onSubmitted: (_) => _loginJellyfin(),
+                    onSubmitted: (_) => _unlessBusy(_loginJellyfin),
                   ),
                 ],
               ),
@@ -610,11 +604,10 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                FilledButton(
-                  onPressed: processing ? null : _loginJellyfin,
-                  child: processing
-                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator())
-                      : Text(context.localized.login),
+                LookAwaitButton(
+                  role: LookRole.primary,
+                  onTap: () => _unlessBusy(_loginJellyfin),
+                  child: Text(context.localized.login),
                 ),
               ],
             ),
@@ -637,10 +630,13 @@ class _SeerrConnectionDialogState extends ConsumerState<SeerrConnectionDialog> {
           spacing: 12,
           children: [
             _header(context),
-            if (loading)
+            // The spinner in place of the form only while the session is first
+            // looked up: swapped in while a sign-in waits, it took the form
+            // away and the remote's selection with it.
+            if (loading && !processing)
               const Padding(
                 padding: EdgeInsets.all(16),
-                child: CircularProgressIndicator(strokeCap: StrokeCap.round),
+                child: LookSpinner(),
               )
             else
               AnimatedFadeSize(child: seerrUser != null ? _loggedInContent() : _authContent()),

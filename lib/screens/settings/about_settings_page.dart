@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/funding_model.dart' as funding;
 import 'package:chudder/screens/crash_screen/crash_screen.dart';
@@ -12,9 +11,12 @@ import 'package:chudder/screens/settings/widgets/settings_update_information.dar
 import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/shared/fladder_logo.dart';
 import 'package:chudder/screens/shared/media/external_urls.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/application_info.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_link_button.dart';
 
 class _Socials {
   final String label;
@@ -29,11 +31,6 @@ const socials = [
     'Github',
     'https://github.com/JenteJan/Chudder',
     FaIcon(FontAwesomeIcons.githubAlt),
-  ),
-  _Socials(
-    'Weblate',
-    'https://hosted.weblate.org/projects/fladder/',
-    Icon(IconsaxPlusLinear.global),
   ),
 ];
 
@@ -70,12 +67,13 @@ class AboutSettingsPage extends ConsumerWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            FilledButton.tonal(
-              onPressed: () => showLicensePage(
+            LookButton(
+              role: LookRole.secondary,
+              onTap: () => showLicensePage(
                 context: context,
                 applicationIcon: const ChudderIcon(size: 55),
                 applicationVersion: applicationInfo.versionPlatformBuild,
-                applicationLegalese: "DonutWare",
+                applicationLegalese: "JenteJan · based on Fladder by DonutWare",
                 useRootNavigator: true,
               ),
               child: Text(context.localized.aboutLicenses),
@@ -85,8 +83,9 @@ class AboutSettingsPage extends ConsumerWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            FilledButton.tonal(
-              onPressed: () => showDialog(
+            LookButton(
+              role: LookRole.secondary,
+              onTap: () => showDialog(
                 context: context,
                 builder: (context) => const CrashScreen(),
               ),
@@ -116,14 +115,15 @@ class _SocialsSection extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: socials
               .map(
-                (e) => IconButton.filledTonal(
-                  onPressed: () => launchUrl(context, e.url),
-                  icon: Column(
-                    children: [
-                      e.icon,
-                      Text(e.label),
-                    ],
-                  ),
+                // The look's tile, the same as the sponsors' under it.
+                (e) => LookLinkButton(
+                  url: e.url,
+                  role: LookRole.tile,
+                  stacked: true,
+                  height: 64,
+                  minWidth: 64,
+                  icon: e.icon,
+                  label: e.label,
                 ),
               )
               .toList()
@@ -171,36 +171,33 @@ class _SponsorsSection extends StatelessWidget {
               alignment: WrapAlignment.center,
               children: funding.sponsors
                   .map(
-                    (sponsor) => Tooltip(
-                      message: sponsor.platform,
-                      child: IconButton.filledTonal(
-                        onPressed: () => launchUrl(context, sponsor.url),
-                        style: IconButton.styleFrom(
-                          padding: const EdgeInsets.all(12),
-                          minimumSize: const Size(64, 64),
-                          backgroundColor: sponsor.color?.withAlpha(75),
-                          side: BorderSide(
-                            color: sponsor.color?.withAlpha(150) ?? Theme.of(context).colorScheme.primary,
-                            width: 2,
+                    // The look's tile in the sponsor's own colour. The pinned
+                    // outline it had replaced the theme's focus side, so a
+                    // remote landed on it with no ring at all.
+                    (sponsor) => LookButton(
+                      role: LookRole.tile,
+                      tooltip: sponsor.platform,
+                      onTap: () => launchUrl(context, sponsor.url),
+                      fill: sponsor.color?.withAlpha(75),
+                      padding: const EdgeInsets.all(12),
+                      minWidth: 64,
+                      height: 64,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            sponsor.icon,
+                            color: sponsor.color,
                           ),
-                        ),
-                        icon: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              sponsor.icon,
-                              color: sponsor.color,
+                          Flexible(
+                            child: Text(
+                              sponsor.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall,
                             ),
-                            Flexible(
-                              child: Text(
-                                sponsor.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelSmall,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   )

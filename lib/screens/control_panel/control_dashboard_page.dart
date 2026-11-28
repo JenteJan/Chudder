@@ -15,10 +15,12 @@ import 'package:chudder/screens/control_panel/widgets/control_panel_card.dart';
 import 'package:chudder/screens/control_panel/widgets/control_panel_info_item.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 
 @RoutePage()
@@ -34,7 +36,6 @@ class _ControlDashboardPageState extends ConsumerState<ControlDashboardPage> {
   Widget build(BuildContext context) {
     final controlDashboard = ref.watch(controlDashboardProvider);
     final dashboardProvider = ref.read(controlDashboardProvider.notifier);
-    final isSinglePage = AdaptiveLayout.layoutModeOf(context) == LayoutMode.single;
     final itemCounts = controlDashboard.itemCounts;
 
     final storagePaths = controlDashboard.storagePaths;
@@ -63,7 +64,7 @@ class _ControlDashboardPageState extends ConsumerState<ControlDashboardPage> {
               ],
             ),
           ),
-          _SystemButtons(dashboardProvider: dashboardProvider, isSinglePage: isSinglePage),
+          _SystemButtons(dashboardProvider: dashboardProvider),
           if (itemCounts != null) ...[
             _ItemCount(itemCounts: itemCounts),
           ],
@@ -88,17 +89,13 @@ class _ControlDashboardPageState extends ConsumerState<ControlDashboardPage> {
                             spacing: 12,
                             children: [
                               Flexible(
-                                child: LinearProgressIndicator(
+                                child: _ProgressBar(
                                   value: (e.currentProgressPercentage != null)
                                       ? (e.currentProgressPercentage! / 100)
                                       : null,
-                                  minHeight: 8,
-                                  borderRadius: BorderRadius.circular(16),
-                                  backgroundColor: Theme.of(context).colorScheme.primary,
-                                  color: Theme.of(context).colorScheme.primaryContainer,
                                 ),
                               ),
-                              Text("${e.currentProgressPercentage?.toStringAsFixed(2) ?? "0"}%"),
+                              Text("${e.currentProgressPercentage?.round() ?? 0}%"),
                             ],
                           ),
                         ],
@@ -135,7 +132,7 @@ class _ControlDashboardPageState extends ConsumerState<ControlDashboardPage> {
                 },
               ),
             ),
-          if (storagePaths != null) _StoragePaths(storage: storagePaths),
+          if (storagePaths != null && _StoragePaths.hasAny(storagePaths)) _StoragePaths(storage: storagePaths),
         ],
       ),
     );
@@ -147,6 +144,16 @@ class _StoragePaths extends StatelessWidget {
   const _StoragePaths({
     required this.storage,
   });
+
+  /// Only a card with something in it: the server can report no folders,
+  /// and an empty card read as broken.
+  static bool hasAny(SystemStorageDto storage) => [
+        storage.programDataFolder,
+        storage.webFolder,
+        storage.cacheFolder,
+        storage.logFolder,
+        storage.transcodingTempFolder,
+      ].any((folder) => folder != null);
 
   @override
   Widget build(BuildContext context) {
@@ -177,13 +184,7 @@ class _StoragePaths extends StatelessWidget {
                         ),
                   ),
                   Text(storage.path ?? "--"),
-                  LinearProgressIndicator(
-                    value: totalSpace == 0 ? 0 : usedSpace / totalSpace,
-                    minHeight: 8,
-                    borderRadius: BorderRadius.circular(16),
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                  ),
+                  _ProgressBar(value: totalSpace == 0 ? 0 : usedSpace / totalSpace),
                   Align(
                       alignment: Alignment.centerRight,
                       child: Text(
@@ -241,72 +242,61 @@ class _ItemCount extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final localized = context.localized;
+    // Every kind its own label and number, in one even grid: the series
+    // count sat beside the episodes label and read as belonging to it.
+    final entries = [
+      (FladderItemType.movie, itemCounts.movieCount),
+      (FladderItemType.series, itemCounts.seriesCount),
+      (FladderItemType.episode, itemCounts.episodeCount),
+      (FladderItemType.musicAlbum, itemCounts.albumCount),
+      (FladderItemType.audio, itemCounts.songCount),
+      (FladderItemType.book, itemCounts.bookCount),
+      (FladderItemType.boxset, itemCounts.boxSetCount),
+    ].where((entry) => (entry.$2 ?? 0) != 0);
+    final cells = [
+      for (final (type, count) in entries)
+        ControlPanelInfoItem(
+          icon: Icon(type.icon),
+          label: type.label(localized, count: count ?? 1),
+          info: count.toString(),
+        ),
+    ];
     return ControlPanelCard(
-      title: context.localized.count,
+      title: localized.count,
       navigationChild: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
-        children: [
-          if (itemCounts.movieCount != 0)
-            ControlPanelInfoItem(
-              icon: Icon(FladderItemType.movie.icon),
-              label: FladderItemType.movie.label(context.localized, count: itemCounts.movieCount ?? 1),
-              info: itemCounts.movieCount.toString(),
-            ),
-          if (itemCounts.seriesCount != 0) ...[
-            Row(
-              spacing: 12,
-              children: [
-                Icon(FladderItemType.series.icon),
-                Expanded(
-                  child: ControlPanelInfoItem(
-                    label: FladderItemType.series.label(context.localized, count: itemCounts.seriesCount ?? 1),
-                    info: itemCounts.seriesCount.toString(),
-                  ),
-                ),
-                Expanded(
-                  child: ControlPanelInfoItem(
-                    label: FladderItemType.episode.label(context.localized, count: itemCounts.episodeCount ?? 1),
-                    info: itemCounts.episodeCount.toString(),
-                  ),
-                )
-              ],
-            ),
-          ],
-          if (itemCounts.albumCount != 0)
-            Row(
-              spacing: 12,
-              children: [
-                Icon(FladderItemType.musicAlbum.icon),
-                Expanded(
-                  child: ControlPanelInfoItem(
-                    label: FladderItemType.musicAlbum.label(context.localized, count: itemCounts.albumCount ?? 1),
-                    info: itemCounts.albumCount.toString(),
-                  ),
-                ),
-                Expanded(
-                  child: ControlPanelInfoItem(
-                    label: FladderItemType.audio.label(context.localized, count: itemCounts.songCount ?? 1),
-                    info: itemCounts.songCount.toString(),
-                  ),
-                )
-              ],
-            ),
-          if (itemCounts.bookCount != 0)
-            ControlPanelInfoItem(
-              icon: Icon(FladderItemType.book.icon),
-              label: FladderItemType.book.label(context.localized, count: itemCounts.bookCount ?? 1),
-              info: itemCounts.bookCount.toString(),
-            ),
-          if (itemCounts.boxSetCount != 0)
-            ControlPanelInfoItem(
-              icon: Icon(FladderItemType.boxset.icon),
-              label: FladderItemType.boxset.label(context.localized, count: itemCounts.boxSetCount ?? 1),
-              info: itemCounts.boxSetCount.toString(),
-            ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 24.0;
+          final columns = constraints.maxWidth >= 420 ? 2 : 1;
+          final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+          return Wrap(
+            spacing: gap,
+            runSpacing: 8,
+            children: [for (final cell in cells) SizedBox(width: width, child: cell)],
+          );
+        },
       ),
+    );
+  }
+}
+
+/// A task's or a disk's progress: the part done in the accent at full
+/// strength on a faint track. It was drawn the other way round, the done
+/// part dark and the rest bright, and read as nearly finished.
+class _ProgressBar extends StatelessWidget {
+  final double? value;
+  const _ProgressBar({required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return LinearProgressIndicator(
+      value: value,
+      minHeight: 6,
+      borderRadius: BorderRadius.circular(16),
+      backgroundColor: scheme.onSurface.withValues(alpha: 0.14),
+      color: scheme.primary,
     );
   }
 }
@@ -314,102 +304,83 @@ class _ItemCount extends StatelessWidget {
 class _SystemButtons extends StatelessWidget {
   const _SystemButtons({
     required this.dashboardProvider,
-    required this.isSinglePage,
   });
 
   final ControlDashboard dashboardProvider;
-  final bool isSinglePage;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          FilledButton(
-            onPressed: () {
-              showDefaultAlertDialog(
-                context,
-                context.localized.scanAllLibraries,
-                null,
-                (context) {
-                  dashboardProvider.refreshLibrary();
-                  context.pop();
-                },
-                context.localized.accept,
-                (context) => context.pop(),
-                context.localized.cancel,
-              );
-            },
-            child: Row(
-              mainAxisSize: isSinglePage ? MainAxisSize.max : MainAxisSize.min,
-              spacing: 8,
-              children: [
-                const Icon(IconsaxPlusLinear.refresh),
-                Text(context.localized.scanAllLibraries),
-              ],
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              showDefaultAlertDialog(
-                context,
-                context.localized.restartServer,
-                null,
-                (context) {
-                  dashboardProvider.restartServer();
-                  context.pop();
-                },
-                context.localized.accept,
-                (context) => context.pop(),
-                context.localized.cancel,
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.errorContainer,
-              foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
-            ),
-            child: Row(
-              spacing: 8,
-              mainAxisSize: isSinglePage ? MainAxisSize.max : MainAxisSize.min,
-              children: [
-                const Icon(IconsaxPlusLinear.refresh_2),
-                Text(context.localized.restartServer),
-              ],
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              showDefaultAlertDialog(
-                context,
-                context.localized.shutDownServer,
-                null,
-                (context) {
-                  dashboardProvider.shutdownServer();
-                  context.pop();
-                },
-                context.localized.accept,
-                (context) => context.pop(),
-                context.localized.cancel,
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.errorContainer,
-              foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
-            ),
-            child: Row(
-              spacing: 8,
-              mainAxisSize: isSinglePage ? MainAxisSize.max : MainAxisSize.min,
-              children: [
-                const Icon(Icons.power_rounded),
-                Text(context.localized.shutDownServer),
-              ],
-            ),
-          )
-        ],
-      ),
+    // Sized to their words on every width, side by side as far as they fit,
+    // in line with the cards' left edge: full width on a phone, the two red
+    // ones were the loudest things on the page and the easiest to hit by
+    // mistake. Both still ask first, and the question's button is the solid
+    // red one; here a restart is the quiet secondary button and shutting down
+    // the same with red words - the danger said, not shouted.
+    final error = Theme.of(context).colorScheme.error;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        LookButton(
+          role: LookRole.primary,
+          icon: const Icon(IconsaxPlusLinear.refresh),
+          onTap: () {
+            showDefaultAlertDialog(
+              context,
+              context.localized.scanAllLibraries,
+              null,
+              (context) {
+                dashboardProvider.refreshLibrary();
+                context.pop();
+              },
+              context.localized.accept,
+              (context) => context.pop(),
+              context.localized.cancel,
+              danger: false,
+            );
+          },
+          child: Text(context.localized.scanAllLibraries),
+        ),
+        LookButton(
+          role: LookRole.secondary,
+          icon: const Icon(IconsaxPlusLinear.refresh_2),
+          onTap: () {
+            showDefaultAlertDialog(
+              context,
+              context.localized.restartServer,
+              null,
+              (context) {
+                dashboardProvider.restartServer();
+                context.pop();
+              },
+              context.localized.accept,
+              (context) => context.pop(),
+              context.localized.cancel,
+            );
+          },
+          child: Text(context.localized.restartServer),
+        ),
+        LookButton(
+          role: LookRole.secondary,
+          content: error,
+          icon: const Icon(Icons.power_rounded),
+          onTap: () {
+            showDefaultAlertDialog(
+              context,
+              context.localized.shutDownServer,
+              null,
+              (context) {
+                dashboardProvider.shutdownServer();
+                context.pop();
+              },
+              context.localized.accept,
+              (context) => context.pop(),
+              context.localized.cancel,
+            );
+          },
+          child: Text(context.localized.shutDownServer),
+        ),
+      ],
     );
   }
 }

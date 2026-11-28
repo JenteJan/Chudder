@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -13,6 +12,7 @@ import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/screens/video_player/components/video_subtitle_controls.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -40,15 +40,15 @@ void main() {
   testWidgets('shifting a file\'s timing: the amount and both buttons by remote', (tester) async {
     await openDpad(tester, (context) => askShift(context), overrides: playerFakes);
     final walk = await walkDpad(tester);
-    walk.expectStartsInside(find.byType(AlertDialog));
-    walk.expectAllReachable(within: find.byType(AlertDialog));
+    walk.expectStartsInside(find.byType(LookAlertDialog));
+    walk.expectAllReachable(within: find.byType(LookAlertDialog));
   });
 
   testWidgets('the frame-rate fix: every rate and both buttons by remote', (tester) async {
     await openDpad(tester, (context) => askFrameRate(context, videoRate: 23.976), overrides: playerFakes);
     final walk = await walkDpad(tester);
-    walk.expectStartsInside(find.byType(AlertDialog));
-    walk.expectAllReachable(within: find.byType(AlertDialog));
+    walk.expectStartsInside(find.byType(LookAlertDialog));
+    walk.expectAllReachable(within: find.byType(LookAlertDialog));
   });
 
   testWidgets('picking a language: the search and the languages by remote', (tester) async {
@@ -83,8 +83,8 @@ void main() {
       overrides: [...playerFakes, subtitleFileActionsProvider.overrideWith((ref) => _Actions(ref))],
     );
     final walk = await walkDpad(tester);
-    walk.expectStartsInside(find.byType(AlertDialog));
-    walk.expectAllReachable(within: find.byType(AlertDialog));
+    walk.expectStartsInside(find.byType(LookAlertDialog));
+    walk.expectAllReachable(within: find.byType(LookAlertDialog));
   });
 
   testWidgets('the subtitle style: every slider and button by remote', (tester) async {

@@ -8,6 +8,7 @@ import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/screens/video_player/components/video_subtitle_controls.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 class SubtitleEditor extends ConsumerStatefulWidget {
   const SubtitleEditor({super.key});
@@ -32,7 +33,7 @@ class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
           children: [
             Row(
               children: [
-                const BackButton(),
+                const LookBackButton(),
                 Text(
                   context.localized.subtitleConfigurator,
                   style: Theme.of(context).textTheme.headlineMedium,

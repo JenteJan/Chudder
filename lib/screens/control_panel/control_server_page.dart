@@ -13,6 +13,7 @@ import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 @RoutePage()
 class ControlServerPage extends ConsumerStatefulWidget {
@@ -101,12 +102,8 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
                 onTap: () => provider.update(
                   serverConfig.copyWith(quickConnectEnabled: !serverConfig.quickConnectEnabled),
                 ),
-                trailing: Switch(
-                  value: serverConfig.quickConnectEnabled,
-                  onChanged: (value) => provider.update(
-                    serverConfig.copyWith(quickConnectEnabled: value),
-                  ),
-                ),
+                // A picture of the state: the row is the control.
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: serverConfig.quickConnectEnabled),
               ),
             ],
           ),

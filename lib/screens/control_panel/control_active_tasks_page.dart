@@ -10,7 +10,9 @@ import 'package:chudder/providers/control_panel/control_active_tasks_provider.da
 import 'package:chudder/screens/control_panel/widgets/control_panel_card.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/extensions/day_of_week_extensions.dart';
@@ -22,6 +24,9 @@ import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 @RoutePage()
 class ControlActiveTasksPage extends ConsumerWidget {
@@ -70,8 +75,10 @@ class ControlActiveTasksPage extends ConsumerWidget {
                             spacing: 12,
                             children: [
                               if (!dPadMode)
-                                IconButton.filledTonal(
-                                  onPressed: () {
+                                LookIconButton(
+                                  role: LookRole.secondary,
+                                  tooltip: context.localized.settings,
+                                  onTap: () {
                                     showDialogAdaptive(
                                       context: context,
                                       builder: (context) => _TimerSettings(taskId: e.id ?? ""),
@@ -104,7 +111,7 @@ class ControlActiveTasksPage extends ConsumerWidget {
                                               color: Theme.of(context).colorScheme.primaryContainer,
                                             ),
                                           ),
-                                          Text("${e.currentProgressPercentage?.toStringAsFixed(2) ?? "0"}%"),
+                                          Text("${e.currentProgressPercentage?.round() ?? 0}%"),
                                         ],
                                       ],
                                     ),
@@ -133,14 +140,16 @@ class ControlActiveTasksPage extends ConsumerWidget {
                               if (!dPadMode)
                                 ExcludeFocusTraversal(
                                   child: switch (e.state) {
-                                    TaskState.running => IconButton(
-                                        icon: const Icon(Icons.stop_rounded),
-                                        onPressed: () => provider.stopTask(taskId: e.id!),
-                                      ),
-                                    TaskState.idle => IconButton(
-                                        icon: const Icon(Icons.play_arrow_rounded),
-                                        onPressed: () => provider.startTask(taskId: e.id!),
-                                      ),
+                                    TaskState.running => LookIconButton(
+                                      tooltip: context.localized.stop,
+                                      onTap: () => provider.stopTask(taskId: e.id!),
+                                      icon: const Icon(Icons.stop_rounded),
+                                    ),
+                                    TaskState.idle => LookIconButton(
+                                      tooltip: context.localized.start,
+                                      onTap: () => provider.startTask(taskId: e.id!),
+                                      icon: const Icon(Icons.play_arrow_rounded),
+                                    ),
                                     _ => const SizedBox.shrink()
                                   },
                                 )
@@ -177,21 +186,15 @@ class _TimerSettings extends ConsumerWidget {
           spacing: 8,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(task.name ?? "", style: Theme.of(context).textTheme.titleLarge),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
-                )
-              ],
-            ),
-            const Divider(),
+            LookPanelHeader(title: task.name ?? "", padding: EdgeInsets.zero, close: const LookDialogCloseButton()),
             Text(task.description ?? "", style: Theme.of(context).textTheme.bodyMedium),
-            FilledButton.icon(
+            // Adding a trigger is part of the list, not the dialog's answer:
+            // the look's secondary button above the triggers.
+            LookButton(
+              role: LookRole.secondary,
               autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-              onPressed: () {
+              icon: const Icon(IconsaxPlusBold.add),
+              onTap: () {
                 showDialogAdaptive(
                   context: context,
                   builder: (context) => _NewTaskTrigger(onCreate: (trigger) {
@@ -204,8 +207,7 @@ class _TimerSettings extends ConsumerWidget {
                   }),
                 );
               },
-              icon: const Icon(IconsaxPlusBold.add),
-              label: Text(context.localized.newTrigger),
+              child: Text(context.localized.newTrigger),
             ),
             if (triggers.isNotEmpty) ...[
               ...triggers.map(
@@ -222,21 +224,32 @@ class _TimerSettings extends ConsumerWidget {
               ),
             ],
             const Divider(),
-            FilledButton.tonal(
-              onPressed: () {
-                switch (task.state) {
-                  case TaskState.running:
-                    ref.read(controlActiveTasksProvider.notifier).stopTask(taskId: task.id!);
-                    break;
-                  case TaskState.idle:
-                    ref.read(controlActiveTasksProvider.notifier).startTask(taskId: task.id!);
-                    break;
-                  default:
-                    break;
-                }
-              },
-              child: Text(task.state == TaskState.running ? context.localized.stop : context.localized.start),
-            )
+            // The dialog's own buttons, at their size, on the end.
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              spacing: 8,
+              children: [
+                LookDialogAction.cancel(
+                  label: context.localized.close,
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+                LookDialogAction(
+                  label: task.state == TaskState.running ? context.localized.stop : context.localized.start,
+                  onTap: () {
+                    switch (task.state) {
+                      case TaskState.running:
+                        ref.read(controlActiveTasksProvider.notifier).stopTask(taskId: task.id!);
+                        break;
+                      case TaskState.idle:
+                        ref.read(controlActiveTasksProvider.notifier).startTask(taskId: task.id!);
+                        break;
+                      default:
+                        break;
+                    }
+                  },
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -290,11 +303,8 @@ class _NewTaskTriggerState extends State<_NewTaskTrigger> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(context.localized.newTaskTrigger, style: Theme.of(context).textTheme.titleLarge),
-              IconButton(
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => Navigator.of(context).pop(),
-              )
+              Flexible(child: Text(context.localized.newTaskTrigger, style: LookPanel.titleStyle(context))),
+              const LookDialogCloseButton(),
             ],
           ),
           const Divider(),
@@ -376,21 +386,31 @@ class _NewTaskTriggerState extends State<_NewTaskTrigger> {
               });
             },
           ),
-          FilledButton(
-            onPressed: () {
-              final trigger = TaskTriggerInfo(
-                type: _selectedType,
-                dayOfWeek: _selectedType == TaskTriggerInfoType.weeklytrigger ? _selectedDay : null,
-                timeOfDayTicks: _selectedType != TaskTriggerInfoType.intervaltrigger
-                    ? (_selectedTime.hour * 60 + _selectedTime.minute) * 600000000
-                    : null,
-                maxRuntimeTicks: timeLimitInHours != null ? Duration(hours: timeLimitInHours!).toRuntimeTicks : null,
-                intervalTicks:
-                    _selectedType == TaskTriggerInfoType.intervaltrigger ? _selectedInterval.toRuntimeTicks : null,
-              );
-              widget.onCreate(trigger);
-            },
-            child: Text(context.localized.create),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            spacing: 8,
+            children: [
+              LookDialogAction.cancel(
+                label: context.localized.cancel,
+                onTap: () => Navigator.of(context).pop(),
+              ),
+              LookDialogAction(
+                label: context.localized.create,
+                onTap: () {
+                  final trigger = TaskTriggerInfo(
+                    type: _selectedType,
+                    dayOfWeek: _selectedType == TaskTriggerInfoType.weeklytrigger ? _selectedDay : null,
+                    timeOfDayTicks: _selectedType != TaskTriggerInfoType.intervaltrigger
+                        ? (_selectedTime.hour * 60 + _selectedTime.minute) * 600000000
+                        : null,
+                    maxRuntimeTicks: timeLimitInHours != null ? Duration(hours: timeLimitInHours!).toRuntimeTicks : null,
+                    intervalTicks:
+                        _selectedType == TaskTriggerInfoType.intervaltrigger ? _selectedInterval.toRuntimeTicks : null,
+                  );
+                  widget.onCreate(trigger);
+                },
+              ),
+            ],
           )
         ],
       ),
@@ -433,33 +453,34 @@ class _TaskTriggerItem extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        spacing: 8,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              if (trigger.maxRuntimeTicks != null && trigger.maxRuntimeTicks! > 0)
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  context.localized.taskTriggerTimeLimitSub(
-                      trigger.maxRuntimeTicks?.fromRuntimeTicks.toLogicalDuration(context) ?? ""),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
-                      ),
+                  label,
+                  style: Theme.of(context).textTheme.bodyMedium,
                 ),
-            ],
+                if (trigger.maxRuntimeTicks != null && trigger.maxRuntimeTicks! > 0)
+                  Text(
+                    context.localized.taskTriggerTimeLimitSub(
+                        trigger.maxRuntimeTicks?.fromRuntimeTicks.toLogicalDuration(context) ?? ""),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
+                        ),
+                  ),
+              ],
+            ),
           ),
-          IconButton.filled(
-            onPressed: onDelete,
-            style: IconButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.errorContainer,
-              foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
-            ),
-            icon: const Icon(
-              IconsaxPlusBold.trash,
-            ),
+          // A row's own remove: a quiet red glyph, not a solid red disc
+          // louder than the dialog's own buttons.
+          LookIconButton(
+            tooltip: context.localized.delete,
+            content: Theme.of(context).colorScheme.error,
+            onTap: onDelete,
+            icon: const Icon(IconsaxPlusLinear.trash),
           )
         ],
       ),

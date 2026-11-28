@@ -13,6 +13,7 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/option_dialogue.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 /// What the artwork caches occupy on disk right now.
 final imageCacheUsageProvider = FutureProvider.autoDispose<int>((ref) => CustomCacheManager.diskUsage());
@@ -23,13 +24,12 @@ List<Widget> buildClientSettingsImageCache(BuildContext context, WidgetRef ref) 
   final usage = kIsWeb ? null : ref.watch(imageCacheUsageProvider).value;
   final savingMemory = ref.watch(lowMemoryProvider.select((value) => value.active));
 
-  Widget option<T>(T type, bool selected, Function tap, String title, [String? subtitle]) => CheckboxListTile(
-        contentPadding: EdgeInsets.zero,
+  Widget option<T>(T type, bool selected, Function tap, String title, [String? subtitle]) => LookTile.checkbox(
         value: selected,
-        onChanged: (_) => tap(),
         title: Text(title),
         subtitle: subtitle != null ? Text(subtitle) : null,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        onTap: () => tap(),
       );
 
   Widget policyTile(ImageKind kind, String label) {

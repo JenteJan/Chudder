@@ -10,6 +10,8 @@ import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/search/search_screen.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/string_extensions.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/util/localization_helper.dart';
 
 class FloatingSearchBar extends ConsumerStatefulWidget {
   final List<Widget> trailing;
@@ -61,24 +63,24 @@ class _FloatingSearchBarState extends ConsumerState<FloatingSearchBar> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (context.router.canPop())
-                    IconButton(
-                      onPressed: () => context.router.maybePop(),
-                      icon: const Icon(Icons.arrow_back),
-                    ),
+                    LookBackButton(onTap: () => context.router.maybePop()),
                   const SizedBox(width: 8),
                   Expanded(
                       child: Text(
                     widget.hintText,
                     style: Theme.of(context).textTheme.bodyLarge,
                   )),
-                  IconButton(
-                    onPressed: () => openAction(),
+                  LookIconButton(
+                    tooltip: context.localized.search,
+                    onTap: () => openAction(),
                     icon: const Icon(
                       Icons.search_rounded,
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => showHomeTab(context.router.root, HomeTabs.settings),
+                  LookIconButton(
+                    tooltip: context.localized.settings,
+                    iconSize: 28,
+                    onTap: () => showHomeTab(context.router.root, HomeTabs.settings),
                     icon: ClipRRect(
                       borderRadius: BorderRadius.circular(200),
                       child: CachedNetworkImage(

@@ -74,4 +74,13 @@ void main() {
     await tester.pumpWidget(host(_streams(hdr: true)));
     expect(find.descendant(of: find.byType(MediaInfoTag), matching: find.byType(Focus)), findsNothing);
   });
+
+  // A channel's stream knows neither its format nor its size: the live TV
+  // bar showed a chip reading "null null" beside "Direct".
+  test('with nothing known there is no tag at all, never "null"', () {
+    final none = MediaStreamsModel(versionStreams: const []);
+    expect(MediaInfoTag.textOf(none), isNull);
+    expect(MediaInfoTag.textOf(null), isNull);
+    expect(MediaInfoTag.textOf(_streams(hdr: true)), isNot(contains('null')));
+  });
 }

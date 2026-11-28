@@ -1,5 +1,6 @@
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,11 +17,11 @@ class PosterSizeWidget extends ConsumerWidget {
         children: [
           Tooltip(
             message: 'Set poster size',
-            child: IconButton(
-              onPressed: () =>
+            child: LookIconButton(
+              content: iconColor ?? Theme.of(context).colorScheme.onSurface,
+              onTap: () =>
                   ref.read(clientSettingsProvider.notifier).update((current) => current.copyWith(posterSize: 1)),
               icon: const Icon(Icons.photo_size_select_large_rounded),
-              color: iconColor ?? Theme.of(context).colorScheme.onSurface,
             ),
           ),
           SizedBox(

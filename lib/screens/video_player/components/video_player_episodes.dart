@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
@@ -13,13 +14,14 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/shared/media/episode_posters.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/fladder_image.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/humanize_duration.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
 
 /// The episodes of the show [current] belongs to, as far as [queue] holds
 /// them, in queue order.
@@ -38,10 +40,13 @@ List<EpisodeModel> browsableEpisodes(ItemBaseModel? current, List<ItemBaseModel>
   if (current is! EpisodeModel) return const [];
   final episodes = queue.whereType<EpisodeModel>().where((episode) => episode.parentId == current.parentId).toList();
   int season(EpisodeModel episode) => episode.season == 0 ? 1 << 30 : episode.season;
-  mergeSort(episodes, compare: (a, b) {
-    final bySeason = season(a).compareTo(season(b));
-    return bySeason != 0 ? bySeason : a.episode.compareTo(b.episode);
-  });
+  mergeSort(
+    episodes,
+    compare: (a, b) {
+      final bySeason = season(a).compareTo(season(b));
+      return bySeason != 0 ? bySeason : a.episode.compareTo(b.episode);
+    },
+  );
   return episodes;
 }
 
@@ -58,58 +63,42 @@ Future<void> showPlayerEpisodes(BuildContext context, WidgetRef ref) {
   final episodes = browsableEpisodes(current, model?.queue ?? const []);
   if (current is! EpisodeModel || episodes.length < 2) return Future.value();
 
-  final navigator = Navigator.of(context, rootNavigator: true);
-  // The player paints itself in the dark theme through a Theme of its own.
-  // showDialog carries that into what it opens; a general dialog does not,
-  // so it is carried by hand or the panel comes up in the app's light theme.
-  final themes = InheritedTheme.capture(from: context, to: navigator.context);
-
-  return showGeneralDialog(
-    context: context,
-    useRootNavigator: true,
-    barrierDismissible: true,
-    barrierLabel: context.localized.close,
-    barrierColor: Colors.black.withValues(alpha: 0.45),
-    transitionDuration: const Duration(milliseconds: 260),
-    transitionBuilder: (context, animation, secondaryAnimation, child) {
-      final fromSide = _fromSide(context);
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
-      return FadeTransition(
-        opacity: curved,
-        child: SlideTransition(
-          position:
-              Tween(begin: fromSide ? const Offset(0.12, 0) : const Offset(0, 0.12), end: Offset.zero).animate(curved),
-          child: child,
-        ),
-      );
-    },
-    pageBuilder: (context, animation, secondaryAnimation) {
-      return themes.wrap(
-        TvDialogFrame(
-          child: Align(
-            alignment: _fromSide(context) ? AlignmentDirectional.centerEnd : Alignment.bottomCenter,
-            child: _EpisodePanel(episodes: episodes, currentEpisode: current),
-          ),
-        ),
-      );
-    },
+  return showPlayerSidePanel(
+    context,
+    builder: (context) => _EpisodePanel(episodes: episodes, currentEpisode: current),
   );
 }
-
-/// Whether the panel comes in from the side or up from the bottom. A window
-/// wider than it is tall has room beside the picture; an upright phone has
-/// room under it.
-bool _fromSide(BuildContext context) => MediaQuery.orientationOf(context) == Orientation.landscape;
 
 /// How tall one episode is in the list. Fixed, so the list can be opened at
 /// the episode that is playing without laying out everything above it.
 const double _tileExtent = 100;
 
+/// The show's episodes as part of the page, under the picture on a phone held
+/// upright. Nothing when there is no show to browse - see [canBrowseEpisodes].
+class PlayerEpisodesInline extends ConsumerWidget {
+  const PlayerEpisodesInline({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final model = ref.watch(playBackModel);
+    final current = model?.item;
+    final episodes = browsableEpisodes(current, model?.queue ?? const []);
+    if (current is! EpisodeModel || episodes.length < 2) return const SizedBox.shrink();
+    // Keyed by the episode, so moving to the next one opens on it again.
+    return _EpisodePanel(key: ValueKey(current.id), episodes: episodes, currentEpisode: current, embedded: true);
+  }
+}
+
 class _EpisodePanel extends ConsumerStatefulWidget {
   final List<EpisodeModel> episodes;
   final EpisodeModel currentEpisode;
 
-  const _EpisodePanel({required this.episodes, required this.currentEpisode});
+  const _EpisodePanel({required this.episodes, required this.currentEpisode, this.embedded = false, super.key});
+
+  /// Part of the page - under the picture on a phone held upright - rather
+  /// than a panel over it: no frame, no close button, and picking an episode
+  /// leaves the page where it is.
+  final bool embedded;
 
   @override
   ConsumerState<_EpisodePanel> createState() => _EpisodePanelState();
@@ -203,7 +192,7 @@ class _EpisodePanelState extends ConsumerState<_EpisodePanel> {
   void _select(EpisodeModel episode) {
     // Read ahead of the pop: the panel and its ref are on the way out after it.
     final helper = ref.read(playbackModelHelper);
-    Navigator.of(context).pop();
+    if (!widget.embedded) Navigator.of(context).pop();
     if (episode.id == widget.currentEpisode.id) return;
     helper.loadNewVideo(episode);
   }
@@ -220,130 +209,62 @@ class _EpisodePanelState extends ConsumerState<_EpisodePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final size = MediaQuery.sizeOf(context);
-    final fromSide = _fromSide(context);
     final episodes = _visible;
     final blurUpcoming =
         ref.watch(clientSettingsProvider.select((value) => value.blurUpcomingEpisodes)) && !widget.episodes.allPlayed;
     final isDPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
     final seasonNames = seasonNamesFor(context, widget.episodes, const [], bySeason: _bySeason);
 
-    final hairline = BorderSide(color: colors.onSurface.withValues(alpha: 0.08));
-    return Material(
-      color: colors.surface.withValues(alpha: 0.94),
-      shape: fromSide
-          ? Border(left: hairline)
-          : RoundedRectangleBorder(
-              side: hairline,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: fromSide ? math.min(460, size.width * 0.9) : size.width,
-        height: fromSide ? size.height : size.height * 0.75,
-        child: SafeArea(
-          left: false,
-          top: fromSide,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Header(
-                title: widget.currentEpisode.seriesName ?? widget.currentEpisode.name,
-                subtitle: context.localized.seasonEpisodeCount(_bySeason.length, widget.episodes.length),
+    final header = PlayerSidePanelHeader(
+      title: widget.currentEpisode.seriesName ?? widget.currentEpisode.name,
+      // No counts: the season chips and the list say it (as the queue has none).
+      subtitle: '',
+      showClose: !widget.embedded,
+    );
+    final chips = [
+      if (_bySeason.length > 1)
+        _SeasonChips(names: seasonNames, selected: _season, selectedNode: _selectedChip, onSelected: _setSeason),
+    ];
+    final list = Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _stepSeason,
+        child: ListView.builder(
+          controller: _scroll,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          itemExtent: _tileExtent,
+          itemCount: episodes.length,
+          itemBuilder: (context, index) {
+            final episode = episodes[index];
+            final isCurrent = episode.id == widget.currentEpisode.id;
+            final position = _season == null ? index : widget.episodes.indexOf(episode);
+            return _EpisodeTile(
+              episode: episode,
+              focusNode: _nodeFor(episode),
+              isCurrent: isCurrent,
+              blur: blurUpcoming && position > _currentIndex,
+              // A remote opens on the episode that is playing rather
+              // than on the close button.
+              autoFocus: isCurrent && isDPad,
+              onTap: () => _select(episode),
+              onMore: () => showItemActionsSheet(
+                context,
+                ref,
+                episode,
+                actions: episode.generateActions(context, ref, exclude: {ItemActions.play}),
               ),
-              if (_bySeason.length > 1)
-                _SeasonChips(
-                  names: seasonNames,
-                  selected: _season,
-                  selectedNode: _selectedChip,
-                  onSelected: _setSeason,
-                ),
-              Divider(height: 1, color: hairline.color),
-              Expanded(
-                child: Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: _stepSeason,
-                  child: ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemExtent: _tileExtent,
-                    itemCount: episodes.length,
-                    itemBuilder: (context, index) {
-                      final episode = episodes[index];
-                      final isCurrent = episode.id == widget.currentEpisode.id;
-                      final position = _season == null ? index : widget.episodes.indexOf(episode);
-                      return _EpisodeTile(
-                        episode: episode,
-                        focusNode: _nodeFor(episode),
-                        isCurrent: isCurrent,
-                        blur: blurUpcoming && position > _currentIndex,
-                        // A remote opens on the episode that is playing rather
-                        // than on the close button.
-                        autoFocus: isCurrent && isDPad,
-                        onTap: () => _select(episode),
-                        onMore: () => showItemActionsSheet(
-                          context,
-                          ref,
-                          episode,
-                          actions: episode.generateActions(context, ref, exclude: {ItemActions.play}),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  final String title;
-  final String subtitle;
-
-  const _Header({required this.title, required this.subtitle});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 8, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: context.localized.close,
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded),
-          ),
-        ],
-      ),
-    );
+      );
+    if (widget.embedded) {
+      final hairline = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [header, ...chips, Divider(height: 1, color: hairline), Expanded(child: list)],
+      );
+    }
+    return PlayerSidePanel(header: header, belowHeader: chips, child: list);
   }
 }
 
@@ -357,8 +278,12 @@ class _SeasonChips extends StatelessWidget {
   /// Worn by the selected pill.
   final FocusNode selectedNode;
 
-  const _SeasonChips(
-      {required this.names, required this.selected, required this.selectedNode, required this.onSelected});
+  const _SeasonChips({
+    required this.names,
+    required this.selected,
+    required this.selectedNode,
+    required this.onSelected,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -420,31 +345,15 @@ class _ChipState extends State<_Chip> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(999);
-    return FocusButton(
+    // The app's one chip, as every season and filter is.
+    return LookChip(
       // Keyed by the node it wears: FocusButton takes its node once, and the
       // selected pill's node moves with the selection.
       key: widget.focusNode == null ? null : ValueKey(widget.focusNode),
+      selected: widget.selected,
       focusNode: widget.focusNode,
       onTap: widget.onTap,
-      borderRadius: radius,
-      darkOverlay: false,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          color: widget.selected ? colors.primary : colors.onSurface.withValues(alpha: 0.10),
-        ),
-        child: Text(
-          widget.label,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: widget.selected ? colors.onPrimary : colors.onSurface,
-                fontWeight: widget.selected ? FontWeight.w600 : null,
-              ),
-        ),
-      ),
+      label: Text(widget.label),
     );
   }
 }
@@ -476,37 +385,49 @@ class _EpisodeTile extends ConsumerWidget {
     final colors = theme.colorScheme;
     final played = episode.userData.played;
     final progress = episode.userData.progress;
-    final muted = colors.onSurface.withValues(alpha: 0.6);
-    final radius = BorderRadius.circular(10);
-
-    final meta = isCurrent
-        ? Text(
-            context.localized.nowPlaying,
-            style: theme.textTheme.bodySmall?.copyWith(color: colors.primary, fontWeight: FontWeight.w600),
-          )
-        : Text(
-            episode.overview.runTime?.humanize ?? "",
-            style: theme.textTheme.bodySmall?.copyWith(color: muted),
-          );
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      child: FocusButton(
+      // The look's row, the one playing as its selected one. A wash on hover,
+      // as the queue's and the pickers' rows have, not a darkening.
+      child: LookButton(
+        role: LookRole.row,
+        selected: isCurrent,
         focusNode: focusNode,
-        autoFocus: autoFocus,
+        autofocus: autoFocus,
         onTap: onTap,
         onLongPress: onMore,
         onSecondaryTapDown: (_) => onMore(),
-        borderRadius: radius,
-        child: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            color: isCurrent ? colors.primary.withValues(alpha: 0.14) : null,
-          ),
-          child: Row(
+        height: null,
+        padding: const EdgeInsets.all(8),
+        child: Builder(builder: (context) {
+          // The words take the row's colour from the look - dark on a lit
+          // spotlight row - in their own strengths of it.
+          final ink = DefaultTextStyle.of(context).style.color ?? colors.onSurface;
+          final lit = lookButtonLit(context);
+          final muted = ink.withValues(alpha: 0.6 * ink.a);
+          final meta = isCurrent
+              ? Text(
+                  context.localized.nowPlaying,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: lit ? ink : colors.primary, fontWeight: FontWeight.w600),
+                )
+              : switch (episode.overview.runTime?.humanize) {
+                  // None: no empty line under the title, which then sat
+                  // above the middle of its still.
+                  final String runTime when runTime.isNotEmpty =>
+                    Text(runTime, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+                  _ => null,
+                };
+          return Row(
             children: [
-              _Still(episode: episode, isCurrent: isCurrent, played: played, progress: progress, blur: blur),
+              PlayerPanelStill(
+                image: episode.images?.primary,
+                isCurrent: isCurrent,
+                played: played,
+                progress: progress,
+                blur: blur,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -519,95 +440,25 @@ class _EpisodeTile extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyLarge?.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: played && !isCurrent ? muted : null,
+                        color: played && !isCurrent ? muted : ink,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    meta,
+                    if (meta != null) ...[const SizedBox(height: 2), meta],
                     if (episode.overview.summary.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
                         episode.overview.summary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurface.withValues(alpha: 0.5)),
+                        style: theme.textTheme.bodySmall?.copyWith(color: ink.withValues(alpha: 0.6 * ink.a)),
                       ),
                     ],
                   ],
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Still extends StatelessWidget {
-  final EpisodeModel episode;
-  final bool isCurrent;
-  final bool played;
-  final double progress;
-  final bool blur;
-
-  const _Still({
-    required this.episode,
-    required this.isCurrent,
-    required this.played,
-    required this.progress,
-    required this.blur,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return SizedBox(
-      width: 136,
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            color: colors.surfaceContainerHighest,
-            border: isCurrent ? Border.all(color: colors.primary, width: 2) : null,
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Opacity(
-                opacity: played && !isCurrent ? 0.55 : 1,
-                child: FladderImage(
-                  image: episode.images?.primary,
-                  blurOnly: blur,
-                  decodeHeight: 160,
-                  placeHolder: Icon(Icons.local_movies_outlined, color: colors.onSurface.withValues(alpha: 0.3)),
-                ),
-              ),
-              if (played && !isCurrent)
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(color: colors.primary, shape: BoxShape.circle),
-                    child: Icon(Icons.check_rounded, size: 12, color: colors.onPrimary),
-                  ),
-                ),
-              if (!played && progress > 0)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: LinearProgressIndicator(
-                    minHeight: 3,
-                    value: progress / 100,
-                    color: colors.primary,
-                    backgroundColor: Colors.black.withValues(alpha: 0.5),
-                  ),
-                ),
-            ],
-          ),
-        ),
+          );
+        }),
       ),
     );
   }

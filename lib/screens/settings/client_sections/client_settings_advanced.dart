@@ -17,6 +17,7 @@ import 'package:chudder/screens/settings/widgets/settings_message_box.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/option_dialogue.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 
 List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
   return settingsListGroup(
@@ -33,11 +34,11 @@ List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
             items: ViewSize.values,
             allowMultiSelection: true,
             selected: ref.read(homeSettingsProvider.select((value) => value.layoutStates.toList())),
-            itemBuilder: (type, selected, tap) => CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
+            itemBuilder: (type, selected, tap) => LookTile.checkbox(
               value: selected,
-              onChanged: (value) => tap(),
               title: Text(type.label(context)),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              onTap: () => tap(),
             ),
           );
           ref.read(homeSettingsProvider.notifier).setViewSize(newItems.toSet());
@@ -83,11 +84,11 @@ List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
             items: LayoutMode.values,
             allowMultiSelection: true,
             selected: ref.read(homeSettingsProvider.select((value) => value.screenLayouts.toList())),
-            itemBuilder: (type, selected, tap) => CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
+            itemBuilder: (type, selected, tap) => LookTile.checkbox(
               value: selected,
-              onChanged: (value) => tap(),
               title: Text(type.label(context)),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              onTap: () => tap(),
             ),
           );
           ref.read(homeSettingsProvider.notifier).setLayoutModes(newItems.toSet());
@@ -129,19 +130,13 @@ List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
           onTap: () => ref
               .read(clientSettingsProvider.notifier)
               .useSystemIME(!ref.read(clientSettingsProvider.select((value) => value.useSystemIME))),
-          trailing: Switch(
-            value: ref.watch(clientSettingsProvider.select((value) => value.useSystemIME)),
-            onChanged: (value) => ref.read(clientSettingsProvider.notifier).useSystemIME(value),
-          ),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(clientSettingsProvider.select((value) => value.useSystemIME))),
         ),
       SettingsListTile(
         label: Text(context.localized.incognitoModeGlobal),
         subLabel: Text(context.localized.incognitoModeDesc),
         onTap: () => ref.read(incognitoModeProvider.notifier).state = !ref.read(incognitoModeProvider),
-        trailing: Switch(
-          value: ref.watch(incognitoModeProvider),
-          onChanged: (value) => ref.read(incognitoModeProvider.notifier).state = value,
-        ),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(incognitoModeProvider)),
       ),
       if (defaultTargetPlatform == TargetPlatform.android)
         Column(

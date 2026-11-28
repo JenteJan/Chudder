@@ -10,11 +10,14 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/application_info.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/settings_transfer.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 SettingsBundle _collect(WidgetRef ref) => SettingsBundle.collect(
       ref.read(sharedPreferencesProvider),
@@ -104,7 +107,7 @@ class _ImportSettingsDialogState extends State<ImportSettingsDialog> {
     final scheme = theme.colorScheme;
     final bundle = widget.bundle;
     final available = SettingsSection.values.where(bundle.sections.containsKey).toList();
-    return AlertDialog(
+    return LookAlertDialog(
       icon: const Icon(IconsaxPlusLinear.document_download),
       title: Text(context.localized.settingsImportTitle),
       content: ConstrainedBox(
@@ -120,13 +123,16 @@ class _ImportSettingsDialogState extends State<ImportSettingsDialog> {
               ),
               const SizedBox(height: 8),
               for (final section in available)
-                CheckboxListTile(
+                LookTile.checkbox(
                   value: _chosen.contains(section),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
+                  markLeading: true,
                   title: Text(settingsSectionLabel(context, section)),
-                  onChanged: (value) => setState(() => value == true ? _chosen.add(section) : _chosen.remove(section)),
+                  dense: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  onTap: () {
+                    final value = !(_chosen.contains(section));
+                    setState(() => value == true ? _chosen.add(section) : _chosen.remove(section));
+                  },
                 ),
               const SizedBox(height: 8),
               Row(
@@ -147,10 +153,13 @@ class _ImportSettingsDialogState extends State<ImportSettingsDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.localized.cancel)),
-        FilledButton(
-          onPressed: _chosen.isEmpty ? null : () => Navigator.of(context).pop(_chosen),
-          child: Text(context.localized.settingsImportApply),
+        LookDialogAction.cancel(
+          label: context.localized.cancel,
+          onTap: () => Navigator.of(context).pop(),
+        ),
+        LookDialogAction(
+          label: context.localized.settingsImportApply,
+          onTap: _chosen.isEmpty ? null : () => Navigator.of(context).pop(_chosen),
         ),
       ],
     );

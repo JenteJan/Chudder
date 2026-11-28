@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/screens/shared/flat_button.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
 class ExpandingText extends ConsumerStatefulWidget {
@@ -59,10 +61,15 @@ class _ExpandingTextState extends ConsumerState<ExpandingText> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // The same heading every row on the page has: bold, with the
+            // row header's small gap under it.
             if (widget.showTitle)
-              Text(
-                context.localized.overview,
-                style: Theme.of(context).textTheme.titleLarge,
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  context.localized.overview,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                ),
               ),
             SafeHtml(
               widget.text.substring(0, !expanded ? maxLength.clamp(0, widget.text.length) : widget.text.length - 1) +
@@ -72,11 +79,17 @@ class _ExpandingTextState extends ConsumerState<ExpandingText> {
             if (canExpand && !useFlatButton)
               Transform.translate(
                 offset: const Offset(-10, 0),
-                child: TextButton.icon(
-                  onPressed: toggleState,
-                  icon: Icon(expanded ? IconsaxPlusLinear.arrow_up_1 : IconsaxPlusLinear.arrow_down),
-                  label: Text(expanded ? context.localized.showLess : context.localized.showMore),
-                  iconAlignment: IconAlignment.end,
+                child: LookButton(
+                  role: LookRole.plain,
+                  onTap: toggleState,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      Text(expanded ? context.localized.showLess : context.localized.showMore),
+                      Icon(expanded ? IconsaxPlusLinear.arrow_up_1 : IconsaxPlusLinear.arrow_down),
+                    ],
+                  ),
                 ),
               ),
           ],

@@ -8,12 +8,17 @@ import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/providers/discovery_consent_provider.dart';
 import 'package:chudder/providers/discovery_provider.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/fladder_config.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/theme_extensions.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 class DiscoverServersWidget extends ConsumerStatefulWidget {
   final List<CredentialsModel> serverCredentials;
   final Function(DiscoveryInfo server) onPressed;
@@ -78,8 +83,6 @@ class _DiscoverServersWidgetState extends ConsumerState<DiscoverServersWidget> {
                 context.localized.saved,
                 style: context.textTheme.bodyLarge,
               ),
-              const Spacer(),
-              const Opacity(opacity: 0.65, child: Icon(IconsaxPlusLinear.bookmark, size: 16)),
             ],
           ),
           const SizedBox(height: 4),
@@ -102,16 +105,14 @@ class _DiscoverServersWidgetState extends ConsumerState<DiscoverServersWidget> {
                 style: context.textTheme.bodyLarge,
               ),
               const Spacer(),
+              // Only the way to look again, once there has been a look; a
+              // lone glyph beside the heading said nothing.
               if (scanning)
-                IconButton(
+                LookIconButton(
                   tooltip: context.localized.findServers,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 16,
-                  onPressed: discoverdServersStream?.isLoading == true ? null : _scan,
+                  onTap: discoverdServersStream?.isLoading == true ? null : _scan,
                   icon: const Icon(IconsaxPlusBold.airdrop),
-                )
-              else
-                const Opacity(opacity: 0.65, child: Icon(IconsaxPlusBold.airdrop, size: 16)),
+                ),
             ],
           ),
           const SizedBox(height: 4),
@@ -119,17 +120,18 @@ class _DiscoverServersWidgetState extends ConsumerState<DiscoverServersWidget> {
             const Center(
               child: SizedBox.square(
                 dimension: 24.0,
-                child: CircularProgressIndicator(strokeCap: StrokeCap.round),
+                child: LookSpinner(),
               ),
             )
           else if (discoverdServersStream == null)
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                FilledButton.tonalIcon(
-                  onPressed: _scan,
+                LookButton(
+                  role: LookRole.secondary,
+                  onTap: _scan,
                   icon: const Icon(IconsaxPlusBold.airdrop),
-                  label: Text(context.localized.findServers),
+                  child: Text(context.localized.findServers),
                 ),
                 const SizedBox(height: 8),
                 Opacity(
@@ -171,7 +173,7 @@ class _DiscoverServersWidgetState extends ConsumerState<DiscoverServersWidget> {
             loading: () => const Center(
               child: SizedBox.square(
                 dimension: 24.0,
-                child: CircularProgressIndicator(strokeCap: StrokeCap.round),
+                child: LookSpinner(),
               ),
             ),
           ),
@@ -194,25 +196,38 @@ class _ServerInfoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     // Selected, a card keeps its colours and wears the ring, as the account
     // cards do. A button turned inside out left this text pale on pale.
+    // Glass: its see-through pane with the hairline and the server's picture
+    // white on a faint pane - no opaque slab, no accent.
+    final scheme = Theme.of(context).colorScheme;
+    final look = ButtonLookData.of(context).look;
+    final glass = look == ButtonLook.glass;
     return FocusButton(
       onTap: () => onPressed(server),
       darkOverlay: false,
       borderRadius: FladderTheme.defaultShape.borderRadius,
       child: Card(
         margin: EdgeInsets.zero,
-        shape: FladderTheme.defaultShape,
+        color: glass ? LookPanel.fillFor(look, scheme) : null,
+        shape: glass
+            ? RoundedRectangleBorder(
+                borderRadius: FladderTheme.defaultShape.borderRadius,
+                side: LookPanel.hairlineFor(look, scheme),
+              )
+            : FladderTheme.defaultShape,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
           child: Row(
             mainAxisSize: MainAxisSize.max,
             children: [
               Card(
-                color: Theme.of(context).colorScheme.primaryContainer,
+                color: glass ? scheme.onSurface.withValues(alpha: 0.10) : scheme.primaryContainer,
+                elevation: glass ? 0 : null,
                 child: Padding(
                   padding: const EdgeInsets.all(8.0),
                   child: Icon(
                     IconsaxPlusBold.driver,
-                    color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    // The page's own ink: white on white in a light theme.
+                    color: glass ? scheme.onSurface : scheme.onPrimaryContainer,
                   ),
                 ),
               ),
@@ -234,7 +249,7 @@ class _ServerInfoCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Opacity(opacity: 0.7, child: Icon(IconsaxPlusLinear.arrow_right_3, size: 18))
+              const Opacity(opacity: 0.7, child: Icon(IconsaxPlusLinear.arrow_right_3, size: 20))
             ].addInBetween(const SizedBox(width: 12)),
           ),
         ),

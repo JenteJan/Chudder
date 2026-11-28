@@ -22,10 +22,11 @@ import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/language_names.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
-import 'package:chudder/util/position_provider.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/shared/anchored_popover.dart';
 import 'package:chudder/widgets/shared/button_group.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 /// Where a type belongs in the type filter's list: the kind of media a mixed
 /// library most often mixes leads (a film library's movies and shows), then
@@ -214,7 +215,9 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
         icon: switch (favourites) {
           true => const Icon(IconsaxPlusBold.heart),
           false => const Icon(IconsaxPlusBold.heart_slash),
-          null => null,
+          // A toggle always leads with its icon - outlined while off - so
+          // it never reads as one of the drop-downs beside it.
+          null => const Icon(IconsaxPlusLinear.heart),
         },
         label: Text(context.localized.favorites),
         onLongPress: () => libraryProvider.setFavourites(null),
@@ -286,7 +289,7 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
       if (librarySearchResults.filters.types[FladderItemType.series] == true)
         ExpressiveButton(
           isSelected: !hideEmpty,
-          icon: !hideEmpty ? const Icon(IconsaxPlusBold.ghost) : null,
+          icon: Icon(!hideEmpty ? IconsaxPlusBold.ghost : IconsaxPlusLinear.ghost),
           label: Text(!hideEmpty ? context.localized.hideEmpty : context.localized.showEmpty),
           onPressed: libraryProvider.toggleEmptyShows,
         ),
@@ -296,7 +299,7 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
       // what it does.
       ExpressiveButton(
         isSelected: recursive == true,
-        icon: recursive == true ? const Icon(IconsaxPlusBold.tick_circle) : null,
+        icon: Icon(recursive == true ? IconsaxPlusBold.folder_open : IconsaxPlusLinear.folder_2),
         label: Text(context.localized.includeSubfolders),
         onPressed: () => libraryProvider.toggleRecursive(),
       ),
@@ -309,17 +312,9 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
     // as heavily as the field, and could land on the one nothing draws.
     return FocusTraversalGroup(
       policy: GlobalFallbackTraversalPolicy(),
-      child: Row(
-        spacing: 4,
-        children: chips.mapIndexed(
-          (index, element) {
-            final position = index == 0
-                ? PositionContext.first
-                : (index == chips.length - 1 ? PositionContext.last : PositionContext.middle);
-            return PositionProvider(position: position, child: element);
-          },
-        ).toList(),
-      ),
+      // Each its own chip, apart: welded into one track the toggles and the
+      // drop-downs were one strip of look-alike cells.
+      child: Row(spacing: 8, children: chips),
     );
   }
 }
@@ -337,13 +332,9 @@ Widget _dropChip(
   return ExpressiveButton(
     isSelected: selected,
     icon: icon,
-    label: Row(
-      spacing: 6,
-      children: [
-        label,
-        Icon(open ? IconsaxPlusLinear.arrow_up_2 : IconsaxPlusLinear.arrow_down, size: 16),
-      ],
-    ),
+    label: label,
+    dropDown: true,
+    open: open,
     onPressed: onPressed,
   );
 }
@@ -383,22 +374,14 @@ class _SortChip extends StatelessWidget {
           PopoverHeader(title: Text(context.localized.sortBy)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: SegmentedButton<SortingOrder>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: SortingOrder.values
-                  .map((e) => ButtonSegment(
-                        value: e,
-                        // One line whatever the language: "Descending" wrapped
-                        // under its arrow at this width.
-                        label: Text(e.label(context), maxLines: 1, softWrap: false, overflow: TextOverflow.fade),
-                        icon: Icon(e == SortingOrder.ascending
-                            ? IconsaxPlusLinear.arrow_up_3
-                            : IconsaxPlusLinear.arrow_down_1),
-                      ))
-                  .toList(),
-              selected: {order},
-              onSelectionChanged: (value) => libraryProvider.setSortOrder(value.first),
+            child: LookChoiceChips<SortingOrder>(
+              options: {for (final e in SortingOrder.values) e: e.label(context)},
+              icons: {
+                for (final e in SortingOrder.values)
+                  e: Icon(e == SortingOrder.ascending ? IconsaxPlusLinear.arrow_up_3 : IconsaxPlusLinear.arrow_down_1),
+              },
+              selected: order,
+              onSelected: libraryProvider.setSortOrder,
             ),
           ),
           const SizedBox(height: 6),
@@ -746,8 +729,9 @@ class _YearStepper extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          onPressed: () => onStep(-1),
+        LookIconButton(
+          tooltip: context.localized.stepDown,
+          onTap: () => onStep(-1),
           icon: const Icon(IconsaxPlusLinear.minus),
         ),
         SizedBox(
@@ -759,8 +743,9 @@ class _YearStepper extends StatelessWidget {
                 Theme.of(context).textTheme.titleMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
         ),
-        IconButton(
-          onPressed: () => onStep(1),
+        LookIconButton(
+          tooltip: context.localized.stepUp,
+          onTap: () => onStep(1),
           icon: const Icon(IconsaxPlusLinear.add),
         ),
       ],

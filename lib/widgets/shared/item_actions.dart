@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:collection/collection.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
 
 abstract class ItemAction {
   Widget toMenuItemButton();
@@ -54,6 +56,10 @@ class ItemActionButton extends ItemAction {
   /// tell them apart from the rest. An `ItemActions` value in practice; any
   /// enum here, to keep this file free of the item model.
   final Enum? kind;
+
+  /// Destroys or removes something (delete, remove from): its label and icon
+  /// in the error colour wherever it is drawn, as [LookActionRow.danger].
+  final bool danger;
   ItemActionButton({
     this.selected = false,
     this.icon,
@@ -62,6 +68,7 @@ class ItemActionButton extends ItemAction {
     this.backgroundColor,
     this.foregroundColor,
     this.kind,
+    this.danger = false,
   });
 
   ItemActionButton copyWith({
@@ -72,6 +79,7 @@ class ItemActionButton extends ItemAction {
     Color? backgroundColor,
     Color? foregroundColor,
     Enum? kind,
+    bool? danger,
   }) {
     return ItemActionButton(
       selected: selected ?? this.selected,
@@ -81,75 +89,80 @@ class ItemActionButton extends ItemAction {
       backgroundColor: backgroundColor ?? this.backgroundColor,
       foregroundColor: foregroundColor ?? this.foregroundColor,
       kind: kind ?? this.kind,
+      danger: danger ?? this.danger,
     );
   }
+
+  /// The colour the item brings: its own, or the error colour of a [danger]
+  /// one.
+  Color? _ownForeground(BuildContext context) =>
+      foregroundColor ?? (danger ? Theme.of(context).colorScheme.error : null);
 
   Color _resolveForegroundColor(BuildContext context) {
     final theme = Theme.of(context);
     final baseColor =
-        foregroundColor ?? (selected ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface);
+        _ownForeground(context) ?? (selected ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface);
     return baseColor.withAlpha(action == null ? 75 : 255);
   }
 
-  Color _resolveBackgroundColor(BuildContext context) {
-    final theme = Theme.of(context);
-    return backgroundColor ?? (selected ? theme.colorScheme.primaryContainer : Colors.transparent);
-  }
-
   @override
-  MenuItemButton toMenuItemButton() => MenuItemButton(
-        leadingIcon: icon,
-        onPressed: action,
-        style: ButtonStyle(
-          backgroundColor: backgroundColor == null ? null : WidgetStatePropertyAll(backgroundColor),
-          foregroundColor: foregroundColor == null ? null : WidgetStatePropertyAll(foregroundColor),
-          iconColor: foregroundColor == null ? null : WidgetStatePropertyAll(foregroundColor),
-        ),
-        child: label,
+  Widget toMenuItemButton() => Builder(
+        builder: (context) {
+          final own = _ownForeground(context);
+          return MenuItemButton(
+            leadingIcon: icon,
+            onPressed: action,
+            style: ButtonStyle(
+              backgroundColor: backgroundColor == null ? null : WidgetStatePropertyAll(backgroundColor),
+              foregroundColor: own == null ? null : WidgetStatePropertyAll(own),
+              iconColor: own == null ? null : WidgetStatePropertyAll(own),
+            ),
+            child: label,
+          );
+        },
       );
 
   @override
-  Widget toButton() => backgroundColor != null
-      ? IconButton.filled(
-          onPressed: action,
-          style: ButtonStyle(
-            backgroundColor: WidgetStatePropertyAll(backgroundColor),
-            foregroundColor: WidgetStatePropertyAll(foregroundColor),
-          ),
-          icon: icon ?? const SizedBox.shrink(),
-        )
-      : IconButton(
-          tooltip: label != null ? (label is Text ? (label as Text).data : null) : null,
-          onPressed: action,
-          icon: icon ?? const SizedBox.shrink(),
-        );
+  Widget toButton() => Builder(
+        // The look's icon button, filled in the given colours when it has
+        // them; the look's focus mark round it either way.
+        builder: (context) => LookButton(
+          role: backgroundColor != null ? LookRole.secondary : LookRole.plain,
+          width: 40,
+          height: 40,
+          padding: EdgeInsets.zero,
+          radius: BorderRadius.circular(40),
+          fill: backgroundColor,
+          content: _ownForeground(context),
+          tooltip: label is Text ? (label as Text).data : null,
+          onTap: action == null ? null : () => action!(),
+          child: IconTheme.merge(data: const IconThemeData(size: 20), child: icon ?? const SizedBox.shrink()),
+        ),
+      );
 
   @override
   PopupMenuItem toPopupMenuItem({bool useIcons = false}) {
-    return PopupMenuItem(
+    return LookPopupMenuItem(
       onTap: action,
       enabled: action != null,
+      selected: selected,
       child: Builder(
         builder: (context) {
-          final resolvedForegroundColor = _resolveForegroundColor(context);
+          // In classic the colours are the item's own; in the other looks the
+          // row decides them (a lit row goes dark), unless the item brings a
+          // colour that means something.
+          final classic = ButtonLookData.of(context).look == ButtonLook.classic;
+          final resolvedForegroundColor = classic || _ownForeground(context) != null
+              ? _resolveForegroundColor(context)
+              : (DefaultTextStyle.of(context).style.color ?? _resolveForegroundColor(context))
+                  .withAlpha(action == null ? 75 : 255);
 
-          final child = useIcons
-              ? Padding(
-                  padding: const EdgeInsets.all(4.0),
-                  child: Row(
-                    children: [
-                      ?icon,
-                      const SizedBox(width: 8),
-                      if (label != null) Flexible(child: label!),
-                    ],
-                  ),
-                )
-              : Row(
-                  children: [
-                    if (label != null) Expanded(child: label!),
-                    if (selected) Icon(IconsaxPlusBold.tick_square, size: 24, color: resolvedForegroundColor),
-                  ],
-                );
+          final child = _LookMenuRowContent(
+            icon: useIcons ? icon : null,
+            leadingSlot: useIcons,
+            label: label,
+            selected: selected,
+          );
 
           return IconTheme(
             data: IconThemeData(color: resolvedForegroundColor),
@@ -170,63 +183,53 @@ class ItemActionButton extends ItemAction {
 
   @override
   Widget toListItem(BuildContext context, {bool useIcons = false, bool shouldPop = true}) {
-    final foregroundColor = _resolveForegroundColor(context);
-    final background = _resolveBackgroundColor(context);
-    return ElevatedButton(
-      autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && selected,
-      style: ButtonStyle(
-        backgroundColor: WidgetStatePropertyAll(background),
-        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
-        minimumSize: const WidgetStatePropertyAll(Size(50, 50)),
-        elevation: const WidgetStatePropertyAll(0),
-        foregroundColor: WidgetStatePropertyAll(foregroundColor),
-        iconColor: WidgetStatePropertyAll(foregroundColor),
-      ),
-      onPressed: () {
-        if (shouldPop) {
-          Navigator.of(context).pop();
-        }
-        action?.call();
-      },
-      child: useIcons
-          ? Builder(
-              builder: (context) {
-                return IconTheme(
-                  data: IconThemeData(color: foregroundColor),
-                  child: Row(
-                    children: [
-                      ?icon,
-                      const SizedBox(width: 8),
-                      if (label != null) Flexible(child: label!),
-                    ],
-                  ),
-                );
+    // A row in the look's way: the selected entry tinted the look's way, the
+    // remote's mark a ring, a glow or the row lit. Colours an item brings (a
+    // red Remove) are kept at rest. It was an ElevatedButton with its colours
+    // pinned for every state, so focus showed nothing but a ring.
+    //
+    // The measure of every list row ([LookRowMetrics]): inset from the
+    // sheet's edge, 48 tall, the icon in the same slot a choice keeps for
+    // its mark. An action reads at full strength - the look's quiet rest
+    // colour made a sheet of actions look disabled - and one with nothing
+    // to do is dimmed by its button.
+    final selectedRow = selected && backgroundColor == null;
+    final enabled = action != null;
+    return Padding(
+      padding: LookRowMetrics.inset,
+      child: LookButton(
+        role: LookRole.row,
+        selected: selectedRow,
+        autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && selected,
+        fill: backgroundColor,
+        content: _ownForeground(context) ?? (selectedRow ? null : Theme.of(context).colorScheme.onSurface),
+        height: null,
+        padding: LookRowMetrics.padding,
+        onTap: !enabled
+            ? null
+            : () {
+                if (shouldPop) {
+                  Navigator.of(context).pop();
+                }
+                action?.call();
               },
-            )
-          : DefaultTextStyle.merge(
-              style: TextStyle(color: foregroundColor),
-              child: label ?? const SizedBox.shrink(),
-            ),
+        child: _LookMenuRowContent(icon: useIcons ? icon : null, leadingSlot: useIcons, label: label, selected: false),
+      ),
     );
   }
 
   @override
   Widget toGroupButton(BuildContext context, {required bool useIcons, required bool shouldPop}) {
-    final backgroundColor =
-        selected ? Theme.of(context).colorScheme.primaryContainer : Theme.of(context).colorScheme.surfaceContainer;
-    final foregroundColor =
-        selected ? Theme.of(context).colorScheme.onPrimaryContainer : Theme.of(context).colorScheme.onSurface;
-
     final labelWidget = label ?? const Text("");
-    final textStyle =
-        Theme.of(context).textTheme.bodyLarge?.copyWith(color: foregroundColor, fontWeight: FontWeight.bold) ??
-            TextStyle(
-              color: foregroundColor,
-              fontWeight: FontWeight.bold,
-            );
     return Builder(
       builder: (buttonContext) {
-        return FocusButton(
+        return LookButton(
+          role: LookRole.chip,
+          selected: selected,
+          // A compact chip, the size the app's chips are.
+          height: 32,
+          minWidth: 60,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           onTap: () {
             if (shouldPop) {
               Navigator.of(context).pop();
@@ -241,21 +244,116 @@ class ItemActionButton extends ItemAction {
               );
             }
           },
-          child: Container(
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            alignment: Alignment.center,
-            constraints: const BoxConstraints(minHeight: 40, minWidth: 60),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: DefaultTextStyle(
-              style: textStyle,
-              child: labelWidget,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 24),
+            child: Center(
+              widthFactor: 1,
+              child: DefaultTextStyle.merge(
+                style: const TextStyle(fontWeight: FontWeight.bold),
+                child: labelWidget,
+              ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// What a menu row or a sheet row of actions shows: the icon in the row's
+/// leading slot (the slot a choice keeps for its mark, so words line up), the
+/// label at the start, a tick at the end for the chosen one.
+class _LookMenuRowContent extends StatelessWidget {
+  const _LookMenuRowContent({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    this.leadingSlot = false,
+  });
+
+  final Widget? icon;
+
+  /// Keep the icon's slot when this entry has none, so in a list of icons its
+  /// words still start in line with its neighbours'.
+  final bool leadingSlot;
+  final Widget? label;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = DefaultTextStyle.of(context).style.color;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: LookRowMetrics.minHeight),
+      child: Row(
+        spacing: LookRowMetrics.gap,
+        children: [
+          if (icon != null || leadingSlot)
+            SizedBox(
+              width: LookRowMetrics.leadingWidth,
+              child: IconTheme.merge(
+                data: const IconThemeData(size: LookRowMetrics.iconSize),
+                child: Center(child: icon),
+              ),
+            ),
+          Expanded(
+            child: DefaultTextStyle.merge(
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: ink, fontWeight: FontWeight.w500),
+              textAlign: TextAlign.start,
+              child: Align(alignment: AlignmentDirectional.centerStart, child: label ?? const SizedBox.shrink()),
+            ),
+          ),
+          if (selected) Icon(IconsaxPlusBold.tick_circle, size: LookRowMetrics.iconSize, color: ink),
+        ],
+      ),
+    );
+  }
+}
+
+/// A [PopupMenuItem] drawn as a row of the button look: classic is the
+/// Material item as it always was; glass and spotlight rows take the look's
+/// hover and its remote mark (lit, in spotlight) instead of a flat ink wash
+/// with no ring.
+///
+/// For a menu entry that is not an [ItemAction] (a row with a picture of its
+/// own), shown with [showLookMenu].
+class LookPopupMenuItem<T> extends PopupMenuItem<T> {
+  const LookPopupMenuItem({
+    super.value,
+    super.onTap,
+    super.enabled,
+    this.selected = false,
+    required super.child,
+    super.key,
+  });
+
+  final bool selected;
+
+  @override
+  PopupMenuItemState<T, PopupMenuItem<T>> createState() => _LookPopupMenuItemState<T>();
+}
+
+class _LookPopupMenuItemState<T> extends PopupMenuItemState<T, LookPopupMenuItem<T>> {
+  @override
+  Widget build(BuildContext context) {
+    if (ButtonLookData.of(context).look == ButtonLook.classic) return super.build(context);
+    // The rows of the look's menu surface: the list rows' padding, inset
+    // from the menu's edge, full strength at rest (spotlight's quiet rest
+    // colour read as disabled in a menu), stretched to the menu's width so
+    // every label starts in one line.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      child: SizedBox(
+        width: double.infinity,
+        child: LookButton(
+          role: LookRole.row,
+          selected: widget.selected,
+          content: widget.selected ? null : Theme.of(context).colorScheme.onSurface,
+          onTap: widget.enabled ? handleTap : null,
+          height: null,
+          padding: LookRowMetrics.padding,
+          child: buildChild() ?? const SizedBox.shrink(),
+        ),
+      ),
     );
   }
 }

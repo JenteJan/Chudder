@@ -1,6 +1,7 @@
 // The settings-profile dialogs, by remote.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -13,6 +14,9 @@ import 'package:chudder/screens/settings/client_sections/client_settings_sync.da
 import 'package:chudder/util/settings_sync/sync_engine.dart';
 import 'package:chudder/util/settings_sync/sync_model.dart';
 import 'package:chudder/util/settings_transfer.dart';
+import 'package:chudder/widgets/shared/look_menu_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 import 'dpad_fakes.dart';
@@ -130,7 +134,7 @@ void main() {
     expect(find.text('Undo all of it'), findsOneWidget);
     expect(find.textContaining('Undo the change to'), findsNWidgets(2));
     walk = await walkDpad(tester);
-    walk.expectAllReachable(within: find.byType(AlertDialog).last);
+    walk.expectAllReachable(within: find.byType(LookAlertDialog).last);
   });
 
   testWidgets('devices: this one to rename, the others to forget', (tester) async {
@@ -165,5 +169,32 @@ void main() {
     final walk = await walkDpad(tester);
     walk.expectStartsInside(find.byType(SyncSetupDialog));
     walk.expectAllReachable(within: find.byType(SyncSetupDialog));
+  });
+
+  testWidgets("profiles: the menu beside a row is the look's sheet by remote, its entries reachable", (tester) async {
+    await openDpad(
+      tester,
+      (context) => showTvDialog(context: context, builder: (_) => const SyncProfilesDialog()),
+      overrides: await _overrides(),
+    );
+    final menus = find.descendant(of: find.byType(SyncProfilesDialog), matching: find.byType(LookMenuButton));
+    expect(menus, findsWidgets, reason: 'a look button beside each profile, not a Material popup button');
+    expect(find.byType(PopupMenuButton), findsNothing);
+    focusNodeIn(menus.first).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final sheet = find.byType(LookSheet);
+    expect(sheet, findsOneWidget);
+    expect(find.descendant(of: sheet, matching: find.text('Rename')), findsOneWidget);
+    expect(find.descendant(of: sheet, matching: find.text('Delete')), findsOneWidget);
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(sheet);
+    walk.expectAllReachable(within: sheet);
+    // Back closes the sheet and leaves the dialog where it was.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(LookSheet), findsNothing);
+    expect(find.byType(SyncProfilesDialog), findsOneWidget);
   });
 }

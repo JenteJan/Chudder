@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 
 class FlatButton extends StatefulWidget {
@@ -60,7 +62,8 @@ class _FlatButtonState extends State<FlatButton> {
     if (!_hasInteraction) {
       return widget.child ?? Container();
     }
-    final radius = widget.borderRadiusGeometry ?? BorderRadius.circular(10);
+    final look = ButtonLookData.of(context);
+    final radius = widget.borderRadiusGeometry ?? (FladderTheme.smallShape.borderRadius as BorderRadius);
     final button = Stack(
       fit: StackFit.passthrough,
       children: [
@@ -74,7 +77,7 @@ class _FlatButtonState extends State<FlatButton> {
           child: Material(
             type: MaterialType.transparency,
             clipBehavior: widget.clipBehavior,
-            borderRadius: widget.borderRadiusGeometry ?? FladderTheme.defaultShape.borderRadius,
+            borderRadius: radius,
             elevation: 0,
             child: InkWell(
               autofocus: widget.autoFocus,
@@ -90,9 +93,12 @@ class _FlatButtonState extends State<FlatButton> {
               borderRadius: radius,
               // The ring is the mark; Material's wash under it is not wanted.
               focusColor: Colors.transparent,
-              splashColor: widget.splashColor ?? Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
-              hoverColor: widget.showFeedback ? null : Colors.transparent,
-              splashFactory: InkSparkle.splashFactory,
+              // The look's wash on hover and press, as on every other
+              // button; no ripple, which nothing else in the app has.
+              splashColor: widget.splashColor ?? Colors.transparent,
+              highlightColor: widget.showFeedback ? look.pressWash : Colors.transparent,
+              hoverColor: widget.showFeedback ? look.hoverWash : Colors.transparent,
+              splashFactory: widget.splashColor != null ? InkSparkle.splashFactory : NoSplash.splashFactory,
             ),
           ),
         ),
@@ -100,6 +106,9 @@ class _FlatButtonState extends State<FlatButton> {
       ],
     );
     if (!widget.focusRing) return button;
+    // Glass marks it with its glow, as its buttons are; the ring otherwise,
+    // as the cards (spotlight's lit fill cannot go over a picture).
+    if (look.focusMark == FocusMark.glow) return LookFocusMark(visible: _focused, radius: radius, child: button);
     return FocusRing(visible: _focused, borderRadius: radius, child: button);
   }
 }

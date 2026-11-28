@@ -9,8 +9,9 @@ import 'package:chudder/models/account_model.dart';
 import 'package:chudder/providers/auth_provider.dart';
 import 'package:chudder/screens/shared/user_icon.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/list_padding.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 class LoginUserGrid extends ConsumerWidget {
   final List<AccountModel> users;
@@ -34,6 +35,7 @@ class LoginUserGrid extends ConsumerWidget {
     final neededWidth = crossAxisCount * mainAxisExtent + (crossAxisCount - 1) * 24.0;
 
     final lastUsedAccount = users.sorted((a, b) => a.lastUsed.compareTo(b.lastUsed)).lastOrNull;
+    final showServers = users.map((user) => user.credentials.url).toSet().length > 1;
 
     return SizedBox(
       width: neededWidth,
@@ -55,8 +57,15 @@ class LoginUserGrid extends ConsumerWidget {
             key: Key(user.id),
             child: AspectRatio(
               aspectRatio: 1.0,
-              child: FocusButton(
-                autoFocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && lastUsedAccount != null
+              // The look's tile: its focus mark (ring, glow, or lit) round
+              // the whole profile, the same as every other button.
+              child: LookButton(
+                role: LookRole.tile,
+                height: null,
+                padding: const EdgeInsets.all(10),
+                fill: Colors.transparent,
+                border: Colors.transparent,
+                autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && lastUsedAccount != null
                     ? user.sameIdentity(lastUsedAccount)
                     : false,
                 onTap: () => editMode ? onLongPress?.call(user) : onPressed?.call(user),
@@ -64,76 +73,80 @@ class LoginUserGrid extends ConsumerWidget {
                   InputDevice.dPad || InputDevice.pointer => () => onLongPress?.call(user),
                   InputDevice.touch => null,
                 },
-                darkOverlay: false,
                 child: Stack(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.all(8.0),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: UserIcon(
-                              labelStyle: Theme.of(context).textTheme.headlineMedium,
-                              user: user,
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: UserIcon(
+                            labelStyle: Theme.of(context).textTheme.headlineMedium,
+                            user: user,
+                          ),
+                        ),
+                        // The name alone; a lock only when the profile asks
+                        // for something before it opens.
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.max,
+                          spacing: 4,
+                          children: [
+                            if (user.authMethod == Authentication.passcode ||
+                                user.authMethod == Authentication.biometrics)
+                              Icon(user.authMethod.icon, size: 16),
+                            Flexible(
+                              // The colour the tile gave its content: dark
+                              // on a lit tile.
+                              child: Builder(
+                                builder: (context) => Text(
+                                  user.name,
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                        color: DefaultTextStyle.of(context).style.color,
+                                      ),
+                                ),
+                              ),
                             ),
-                          ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.max,
-                            children: [
-                              Icon(
-                                user.authMethod.icon,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 4),
-                              Flexible(
+                          ],
+                        ),
+                        // Which server, only when there is more than one to
+                        // tell apart.
+                        if (showServers && user.credentials.serverName.isNotEmpty)
+                          Builder(builder: (context) {
+                            final ink = (DefaultTextStyle.of(context).style.color ?? Colors.white)
+                                .withValues(alpha: 0.75);
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.max,
+                              spacing: 4,
+                              children: [
+                                Icon(IconsaxPlusBold.driver_2, size: 14, color: ink),
+                                Flexible(
                                   child: Text(
-                                user.name,
-                                maxLines: 2,
-                                softWrap: true,
-                              )),
-                            ],
-                          ),
-                          if (user.credentials.serverName.isNotEmpty)
-                            Opacity(
-                              opacity: 0.75,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.max,
-                                children: [
-                                  const Icon(
-                                    IconsaxPlusBold.driver_2,
-                                    size: 14,
+                                    user.credentials.serverName,
+                                    maxLines: 2,
+                                    softWrap: true,
+                                    style: TextStyle(color: ink),
                                   ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      user.credentials.serverName,
-                                      maxLines: 2,
-                                      softWrap: true,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                        ].addInBetween(const SizedBox(width: 4, height: 4)),
-                      ),
+                                ),
+                              ],
+                            );
+                          }),
+                      ].addInBetween(const SizedBox(width: 4, height: 4)),
                     ),
                     if (editMode)
                       Align(
                         alignment: Alignment.topRight,
-                        child: Padding(
-                          padding: const EdgeInsets.all(8.0),
-                          child: Card(
-                            color: Theme.of(context).colorScheme.errorContainer,
-                            child: const Padding(
-                              padding: EdgeInsets.all(8.0),
-                              child: Icon(
-                                IconsaxPlusBold.edit_2,
-                                size: 14,
-                              ),
+                        child: Card(
+                          color: Theme.of(context).colorScheme.errorContainer,
+                          child: const Padding(
+                            padding: EdgeInsets.all(8.0),
+                            child: Icon(
+                              IconsaxPlusBold.edit_2,
+                              size: 14,
                             ),
                           ),
                         ),

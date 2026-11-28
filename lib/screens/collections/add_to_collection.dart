@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
-import 'package:square_progress_indicator/square_progress_indicator.dart';
 
 import 'package:chudder/models/boxset_model.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -10,40 +9,53 @@ import 'package:chudder/providers/collections_provider.dart';
 import 'package:chudder/screens/collections/open_containing_collection.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/alert_content.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 Future<void> addItemToCollection(BuildContext context, List<ItemBaseModel> item) {
   // A sheet on a phone, like every other thing an item's menu opens there;
   // it used to take over the whole screen.
   if (AdaptiveLayout.viewSizeOf(context) < ViewSize.tablet) {
-    return showModalBottomSheet(
+    // The sheet keeps itself above the keyboard (for the name of a new
+    // collection) and to 85% of the screen.
+    return showLookModalBottomSheet(
       context: context,
-      isScrollControlled: true,
-      useRootNavigator: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) => DismissOnOverscroll(
-        child: Padding(
-          // Above the keyboard, for the name of a new collection.
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85),
-            child: AddToCollection(items: item, showClose: false, opener: context),
+      // The sheet's own header carries the title and the refresh.
+      builder: (sheetContext) => LookSheet(
+        title: item.length == 1
+            ? sheetContext.localized.addToCollection
+            : sheetContext.localized.addItemsToCollection(item.length),
+        actions: [
+          Consumer(
+            builder: (context, ref, _) => LookIconButton(
+              tooltip: context.localized.refresh,
+              onTap: () => ref.read(collectionsProvider.notifier).setItems(item),
+              icon: const Icon(IconsaxPlusLinear.refresh),
+            ),
           ),
-        ),
+        ],
+        child: AddToCollection(items: item, showClose: false, opener: context),
       ),
     );
   }
   return showDialogAdaptive(
     context: context,
-    builder: (dialogContext) => AddToCollection(
-      items: item,
-      opener: context,
+    // A list of names: as wide as a name needs, not the whole television.
+    builder: (dialogContext) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560),
+      child: AddToCollection(
+        items: item,
+        opener: context,
+      ),
     ),
   );
 }
@@ -93,44 +105,56 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
   Widget build(BuildContext context) {
     final collectionProvider = ref.watch(provider);
     return ActionContent(
-      title: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              if (widget.items.length == 1)
-                Text(
-                  context.localized.addToCollection,
-                  style: Theme.of(context).textTheme.titleLarge,
-                )
-              else
-                Text(
-                  context.localized.addItemsToCollection(widget.items.length),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              IconButton(
-                onPressed: () => ref.read(provider.notifier).setItems(widget.items),
-                icon: const Icon(IconsaxPlusLinear.refresh),
-              )
-            ],
-          ),
-          if (widget.items.length == 1) ItemBottomSheetPreview(item: widget.items.first),
-        ],
-      ),
+      title: !widget.showClose && widget.items.length != 1
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // In a sheet the sheet's header has the title and the refresh.
+                if (widget.showClose)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.items.length == 1
+                              ? context.localized.addToCollection
+                              : context.localized.addItemsToCollection(widget.items.length),
+                          style: LookPanel.titleStyle(context),
+                        ),
+                      ),
+                      LookIconButton(
+                        tooltip: context.localized.refresh,
+                        onTap: () => ref.read(provider.notifier).setItems(widget.items),
+                        icon: const Icon(IconsaxPlusLinear.refresh),
+                      ),
+                    ],
+                  ),
+                if (widget.items.length == 1) ItemBottomSheetPreview(item: widget.items.first),
+              ],
+            ),
       child: Column(
+        // As tall as the rows, not the room the dialog may take.
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Flexible(
-                child: OutlinedTextField(
-                  label: context.localized.addToNewCollection,
-                  controller: controller,
-                  onChanged: (value) => setState(() {}),
+          // In line with the rows under it, which keep room for the
+          // look's focus mark.
+          Padding(
+            padding: LookRowMetrics.inset,
+            child: Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: OutlinedTextField(
+                    label: context.localized.addToNewCollection,
+                    controller: controller,
+                    onChanged: (value) => setState(() {}),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 32),
-              IconButton(
-                  onPressed: controller.text.isNotEmpty
+                LookIconButton(
+                  role: LookRole.secondary,
+                  tooltip: context.localized.add,
+                  onTap: controller.text.isNotEmpty
                       ? () async {
                           await ref.read(provider.notifier).addToNewCollection(
                                 name: controller.text,
@@ -138,70 +162,49 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
                           setState(() => controller.text = '');
                         }
                       : null,
-                  icon: const Icon(Icons.add_rounded)),
-            ],
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ],
+            ),
           ),
-          if (collectionProvider.isLoading && collectionProvider.collections.isEmpty) const CircularProgressIndicator(),
+          if (collectionProvider.isLoading && collectionProvider.collections.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: LookSpinner()),
+            ),
           Flexible(
             child: ListView(
               shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               children: [
                 ..._ordered(collectionProvider.collections).map(
-                  (e) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        spacing: 4,
-                        children: [
-                          Expanded(
-                            child: FocusButton(
-                              onTap: () => toggleCollection(e.key, e.value == true),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(8),
-                                  color: e.value == true
-                                      ? Theme.of(context).colorScheme.primaryContainer
-                                      : Theme.of(context).colorScheme.surfaceContainer,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          e.key.name,
-                                          style: Theme.of(context).textTheme.bodyLarge,
-                                        ),
-                                      ),
-                                      SquareProgressIndicator(
-                                        color: Theme.of(context).colorScheme.primary,
-                                        value: e.value == null && collectionProvider.isLoading ? null : 0,
-                                        child: Checkbox(
-                                          value: e.value,
-                                          tristate: true,
-                                          onChanged: (value) async => toggleCollection(e.key, value ?? false),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          // Beside the row, not in it, so a remote reaches it
-                          // with right; only for one it is in.
-                          if (e.value == true)
-                            IconButton(
-                              tooltip: context.localized.goToCollection,
-                              onPressed: () => _open(e.key),
-                              icon: const Icon(IconsaxPlusLinear.export_3),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
+                  (e) => LookChoiceRow(
+                    // The look's choice row: a tick on the ones it is in, the
+                    // look's selected fill, one stop for the pad and pointer.
+                    title: e.key.name,
+                    mark: LookChoiceMark.check,
+                    selected: e.value == true,
+                    autofocus: false,
+                    onTap: () => toggleCollection(e.key, e.value == true),
+                    trailing: e.value == null && collectionProvider.isLoading
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: LookSpinner(),
+                          )
+                        : null,
+                    // Beside the row, not in it, so a remote reaches it with
+                    // right; only for one it is in. The others keep its room,
+                    // so every row ends in one line.
+                    menu: e.value == true
+                        ? LookIconButton(
+                            tooltip: context.localized.goToCollection,
+                            onTap: () => _open(e.key),
+                            size: 44,
+                            iconSize: 22,
+                            icon: const Icon(IconsaxPlusLinear.export_3),
+                          )
+                        : const SizedBox(width: 44),
+                  ),
                 ),
               ],
             ),
@@ -210,10 +213,10 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
       ),
       actions: [
         if (widget.showClose)
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.localized.close),
-          )
+          LookDialogAction(
+            label: context.localized.close,
+            onTap: () => Navigator.of(context).pop(),
+          ),
       ],
     );
   }

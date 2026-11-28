@@ -12,7 +12,10 @@ import 'package:chudder/screens/shared/media/external_urls.dart' as ext;
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/clipboard_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// Sign-in by Quick Connect, on the page: asks the server for a code as soon
 /// as it is shown, puts the code up large, and keeps asking whether someone
 /// has approved it. [onApproved] gets the secret to sign in with.
@@ -102,7 +105,13 @@ class _QuickConnectPanelState extends ConsumerState<QuickConnectPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        Text(context.localized.loginSignInWithCode, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
+        // A label under the step's one heading ("Sign in"), not a second
+        // heading of its own.
+        Text(
+          context.localized.loginSignInWithCode,
+          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          textAlign: TextAlign.center,
+        ),
         Opacity(
           opacity: 0.8,
           child: Text(
@@ -115,8 +124,8 @@ class _QuickConnectPanelState extends ConsumerState<QuickConnectPanel> {
         SizedBox(
           height: 96,
           child: switch (codeState) {
-            _CodeState.requesting => const Center(child: CircularProgressIndicator(strokeCap: StrokeCap.round)),
-            _ when showCode => _CodeBox(code: code, autofocus: !touch),
+            _CodeState.requesting => const Center(child: LookSpinner()),
+            _ when showCode => _CodeBox(code: code, pressable: !dPad),
             _CodeState.expired => _CodeNotice(
               icon: IconsaxPlusLinear.timer_1,
               text: context.localized.loginCodeExpired,
@@ -132,8 +141,8 @@ class _QuickConnectPanelState extends ConsumerState<QuickConnectPanel> {
               spacing: 10,
               children: [
                 const SizedBox.square(
-                  dimension: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2, strokeCap: StrokeCap.round),
+                  dimension: 18,
+                  child: LookSpinner(),
                 ),
                 Flexible(
                   child: Opacity(
@@ -157,30 +166,41 @@ class _QuickConnectPanelState extends ConsumerState<QuickConnectPanel> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            // The look's buttons: the new code a filled one once it is what
+            // is needed, plain beside the code while it is still good.
             if (!dPad && codeState == _CodeState.waiting)
-              TextButton.icon(
-                onPressed: openWebQuickConnect,
-                icon: const Icon(IconsaxPlusLinear.export_1, size: 18),
-                label: Text(context.localized.openJellyfinQuickConnect),
+              LookButton(
+                role: LookRole.plain,
+                onTap: openWebQuickConnect,
+                child: _iconLabel(IconsaxPlusLinear.export_1, context.localized.openJellyfinQuickConnect),
               ),
             if (codeState == _CodeState.expired || codeState == _CodeState.failed)
-              FilledButton.tonalIcon(
+              LookButton(
+                role: LookRole.secondary,
                 autofocus: !touch,
-                onPressed: requestCode,
-                icon: const Icon(IconsaxPlusLinear.refresh, size: 18),
-                label: Text(context.localized.loginNewCode),
+                onTap: requestCode,
+                child: _iconLabel(IconsaxPlusLinear.refresh, context.localized.loginNewCode),
               )
             else
-              TextButton.icon(
-                onPressed: codeState == _CodeState.waiting ? requestCode : null,
-                icon: const Icon(IconsaxPlusLinear.refresh, size: 18),
-                label: Text(context.localized.loginNewCode),
+              LookButton(
+                role: LookRole.plain,
+                onTap: codeState == _CodeState.waiting ? requestCode : null,
+                child: _iconLabel(IconsaxPlusLinear.refresh, context.localized.loginNewCode),
               ),
           ],
         ),
       ],
     );
   }
+
+  Widget _iconLabel(IconData icon, String label) => Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          Icon(icon, size: 18),
+          Flexible(child: Text(label)),
+        ],
+      );
 
   Future<void> openWebQuickConnect() async {
     final baseUrl = ref.read(serverUrlProvider);
@@ -192,36 +212,55 @@ class _QuickConnectPanelState extends ConsumerState<QuickConnectPanel> {
   }
 }
 
+/// The code, large. Something to read, so on a remote it is not a stop -
+/// the first press landed on it and did nothing anyone could see; with a
+/// mouse or a finger a tap copies it. A quiet pane with a hairline in every
+/// look, not the tonal fill a disabled button wears.
 class _CodeBox extends StatelessWidget {
   final String code;
-  final bool autofocus;
-  const _CodeBox({required this.code, required this.autofocus});
+  final bool pressable;
+  const _CodeBox({required this.code, required this.pressable});
+
+  static const _radius = BorderRadius.all(Radius.circular(16));
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Center(
-      child: Material(
-        color: theme.colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          autofocus: autofocus,
-          onTap: () => context.copyToClipboard(code),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-            child: Text(
-              code,
-              style: theme.textTheme.displaySmall?.copyWith(
-                color: theme.colorScheme.onSecondaryContainer,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 10,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-              semanticsLabel: code.split('').join(' '),
-            ),
+    final ink = theme.colorScheme.onSurface;
+    final fill = ink.withValues(alpha: 0.06);
+    final border = ink.withValues(alpha: 0.14);
+    Widget digits(BuildContext context) => Text(
+          code,
+          style: theme.textTheme.displaySmall?.copyWith(
+            color: DefaultTextStyle.of(context).style.color ?? ink,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 10,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
+          semanticsLabel: code.split('').join(' '),
+        );
+    const padding = EdgeInsets.symmetric(horizontal: 28, vertical: 14);
+    if (!pressable) {
+      return Center(
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(color: fill, borderRadius: _radius, border: Border.all(color: border)),
+          child: DefaultTextStyle.merge(style: TextStyle(color: ink), child: Builder(builder: digits)),
         ),
+      );
+    }
+    return Center(
+      child: LookButton(
+        role: LookRole.secondary,
+        radius: _radius,
+        height: null,
+        padding: padding,
+        fill: fill,
+        content: ink,
+        border: border,
+        tooltip: MaterialLocalizations.of(context).copyButtonLabel,
+        onTap: () => context.copyToClipboard(code),
+        child: Builder(builder: digits),
       ),
     );
   }

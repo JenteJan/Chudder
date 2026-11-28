@@ -673,6 +673,7 @@ class PlaybackModelHelper {
         final playbackType = await showPlaybackTypeSelection(
           context: context,
           options: options,
+          current: playbackTypeOf(oldModel),
         );
 
         if (!context.mounted) return null;
@@ -772,12 +773,23 @@ class PlaybackModelHelper {
       // The previous item's tracks carry on to the next, unless the language
       // preferences have something to say about where playback just went.
       final carryOver = !preferred.overrides;
+      // A described track carries on only when someone chose it; one that
+      // came in as a file's default stays with that file - see
+      // [avoidDescribedAudio].
+      final previousAudio = oldModel?.mediaStreams?.currentAudioStream;
+      final carriedAudio = previousAudio != null &&
+              isDescribedAudio(previousAudio) &&
+              !(oldModel?.mediaStreams?.pickedByHand ?? false)
+          ? null
+          : previousAudio;
       final audioStreamIndex = selectAudioStream(
           carryOver &&
               ref.read(userProvider.select((value) => value?.userConfiguration?.rememberAudioSelections ?? true)),
-          oldModel?.mediaStreams?.currentAudioStream,
+          carriedAudio,
           newStreamModel?.audioStreams,
-          newStreamModel?.defaultAudioStreamIndex);
+          newStreamModel?.fromPreference == true
+              ? newStreamModel?.defaultAudioStreamIndex
+              : avoidDescribedAudio(newStreamModel?.audioStreams, newStreamModel?.defaultAudioStreamIndex));
 
       final subStreamIndex = selectSubStream(
           carryOver &&

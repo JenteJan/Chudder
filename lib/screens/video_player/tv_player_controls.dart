@@ -7,11 +7,10 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
-import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
-import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/screens/shared/media/components/item_logo.dart';
 import 'package:chudder/screens/video_player/components/syncplay_command_indicator.dart';
@@ -27,12 +26,17 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/input_handler.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/fade_and_drop.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
-import 'package:chudder/widgets/syncplay/syncplay_badge.dart';
 import 'package:chudder/widgets/syncplay/syncplay_button.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/screens/video_player/components/media_info_tag.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -63,20 +67,22 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
     () => mounted ? toggleOverlay(value: false) : null,
   );
 
-  double? previousVolume;
-
   final fadeDuration = const Duration(milliseconds: 350);
   bool showOverlay = true;
   bool wasPlaying = false;
   SystemUiMode? _currentSystemUiMode;
 
-  late final double topPadding = MediaQuery.of(context).viewPadding.top;
-  late final double bottomPadding = MediaQuery.of(context).viewPadding.bottom;
-
   @override
   void initState() {
     super.initState();
     timer.reset();
+  }
+
+  @override
+  void dispose() {
+    // The fade-out timer outlived the controls and fired on a dead state.
+    timer.cancel();
+    super.dispose();
   }
 
   @override
@@ -98,48 +104,55 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
             if (ref.read(subtitleTimingProvider.notifier).back()) return;
             minimizePlayer(context);
           },
-          child: MouseRegion(
-            cursor: showOverlay ? SystemMouseCursors.basic : SystemMouseCursors.none,
-            onExit: (event) => toggleOverlay(value: false),
-            onEnter: (event) => toggleOverlay(value: true),
-            onHover: AdaptiveLayout.of(context).isDesktop || kIsWeb ? (event) => toggleOverlay(value: true) : null,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: GestureDetector(
-                    onTap: initInputDevice == InputDevice.pointer
-                        ? () => ref.read(videoPlayerProvider.notifier).userPlayOrPause()
-                        : () => toggleOverlay(),
-                    onDoubleTap:
-                        initInputDevice == InputDevice.pointer ? () => fullScreenHelper.toggleFullScreen(ref) : null,
-                  ),
-                ),
-                if (AdaptiveLayout.of(context).isDesktop)
-                  Consumer(builder: (context, ref, child) {
-                    final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
-                    final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
-                    return playButton(playing, buffering);
-                  }),
-                IgnorePointer(
-                  ignoring: !showOverlay,
-                  child: AnimatedOpacity(
-                    duration: fadeDuration,
-                    opacity: showOverlay ? 1 : 0,
-                    child: Column(
-                      children: [
-                        topButtons(context),
-                        const Spacer(),
-                        bottomButtons(context),
-                      ],
+          // On the picture, whatever the app's theme: white controls with
+          // the look's marks made for video. The icon buttons here used to
+          // take the app's tinted grey, the SyncPlay one beside them white.
+          child: MediaControlsTheme(
+            child: MouseRegion(
+              cursor: showOverlay ? SystemMouseCursors.basic : SystemMouseCursors.none,
+              onExit: (event) => toggleOverlay(value: false),
+              onEnter: (event) => toggleOverlay(value: true),
+              onHover: AdaptiveLayout.of(context).isDesktop || kIsWeb ? (event) => toggleOverlay(value: true) : null,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      onTap: initInputDevice == InputDevice.pointer
+                          ? () => ref.read(videoPlayerProvider.notifier).userPlayOrPause()
+                          : () => toggleOverlay(),
+                      onDoubleTap:
+                          initInputDevice == InputDevice.pointer ? () => fullScreenHelper.toggleFullScreen(ref) : null,
                     ),
                   ),
-                ),
-                const VideoPlayerSeekIndicator(),
-                const VideoPlayerVolumeIndicator(),
-                const VideoPlayerScreenshotIndicator(),
-                SubtitleTimingBar(controlsVisible: showOverlay),
-                const SyncPlayCommandIndicator(),
-              ],
+                  if (AdaptiveLayout.of(context).isDesktop)
+                    Consumer(builder: (context, ref, child) {
+                      final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+                      final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
+                      return playButton(playing, buffering);
+                    }),
+                  IgnorePointer(
+                    ignoring: !showOverlay,
+                    // Gone once faded out, rather than rebuilding the hidden
+                    // bar with every position tick.
+                    child: FadeAndDrop(
+                      duration: fadeDuration,
+                      visible: showOverlay,
+                      child: Column(
+                        children: [
+                          topButtons(context),
+                          const Spacer(),
+                          bottomButtons(context),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const VideoPlayerSeekIndicator(),
+                  const VideoPlayerVolumeIndicator(),
+                  const VideoPlayerScreenshotIndicator(),
+                  SubtitleTimingBar(controlsVisible: showOverlay),
+                  const SyncPlayCommandIndicator(),
+                ],
+              ),
             ),
           ),
         ),
@@ -158,12 +171,13 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                 ? 0
                 : 1,
         duration: const Duration(milliseconds: 250),
-        child: IconButton.outlined(
-          onPressed: () => ref.read(videoPlayerProvider).play(),
-          isSelected: true,
-          iconSize: 65,
-          tooltip: "Resume video",
-          icon: const ChudderPlayIcon(),
+        // The player's play button, and through userPlayOrPause: the raw
+        // play() it called resumed only this screen and never told a
+        // SyncPlay group, whose next command paused it again.
+        child: PlayerPlayButton(
+          size: 88,
+          playing: false,
+          onPressed: playing || buffering ? null : () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
         ),
       ),
     );
@@ -218,18 +232,18 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                           ],
                         ),
                       ),
-                    const SyncPlayBadge(),
                     // In-player access to the SyncPlay sheet (join/leave, state,
-                    // playback-offset trim). Unique hero tag to avoid clashing
-                    // with the nav SyncPlay FAB.
+                    // playback-offset trim).
                     const SyncPlayButton(),
                     if (initInputDevice == InputDevice.touch)
                       Align(
                         alignment: Alignment.centerRight,
-                        child: Tooltip(
-                            message: context.localized.stop,
-                            child: IconButton(
-                                onPressed: () => closePlayer(), icon: const Icon(IconsaxPlusLinear.close_square))),
+                        child: MinimizedIconButton(
+                          tooltip: context.localized.stop,
+                          overMedia: true,
+                          onPressed: () => closePlayer(),
+                          icon: const Icon(LookCloseButton.glyph),
+                        ),
                       ),
                   ],
                 ),
@@ -243,7 +257,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
 
   Widget bottomButtons(BuildContext context) {
     return Consumer(builder: (context, ref, child) {
-      final mediaPlayback = ref.watch(mediaPlaybackProvider);
+      final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
       final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
       final isTvModel = ref.watch(playBackModel.select((value) => value.runtimeType == TvPlaybackModel));
       return Container(
@@ -265,7 +279,15 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: progressBar(mediaPlayback),
+                // The bar alone follows the position; the buttons under it
+                // do not rebuild with every tick.
+                child: RepaintBoundary(
+                  child: Consumer(builder: (context, ref, _) {
+                    ref.watch(mediaPlaybackProvider
+                        .select((value) => (value.position, value.duration, value.buffer, value.buffering)));
+                    return progressBar(ref.read(mediaPlaybackProvider));
+                  }),
+                ),
               ),
               const SizedBox(height: 8),
               Row(
@@ -277,11 +299,15 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                     child: Row(
                       spacing: 4,
                       children: <Widget>[
-                        IconButton(
+                        MinimizedIconButton(
+                          tooltip: context.localized.options,
+                          overMedia: true,
                           onPressed: () => showVideoPlayerOptions(context, () => minimizePlayer(context)),
                           icon: const Icon(IconsaxPlusLinear.more),
                         ),
-                        IconButton(
+                        MinimizedIconButton(
+                          tooltip: context.localized.playerOpenGuide,
+                          overMedia: true,
                           onPressed: () => widget.showGuide(true),
                           icon: const Icon(IconsaxPlusBold.slider_vertical),
                         ),
@@ -292,12 +318,11 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                     previousButton,
                     seekBackwardButton(ref),
                   ],
-                  IconButton.filledTonal(
-                    iconSize: 38,
-                    onPressed: () {
-                      ref.read(videoPlayerProvider.notifier).userPlayOrPause();
-                    },
-                    icon: mediaPlayback.playing ? const Icon(IconsaxPlusBold.pause) : const ChudderPlayIcon(),
+                  // The player's play button, round, as on every other player.
+                  PlayerPlayButton(
+                    size: 54,
+                    playing: playing,
+                    onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
                   ),
                   if (!isTvModel) ...[
                     seekForwardButton(ref),
@@ -310,31 +335,32 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                       spacing: 8,
                       children: [
                         if (initInputDevice == InputDevice.pointer || AdaptiveLayout.of(context).isDesktop)
-                          Tooltip(
-                            message: context.localized.stop,
-                            child: IconButton(
-                              onPressed: () => closePlayer(),
-                              icon: const Icon(IconsaxPlusLinear.close_square),
-                            ),
+                          MinimizedIconButton(
+                            tooltip: context.localized.stop,
+                            overMedia: true,
+                            onPressed: () => closePlayer(),
+                            icon: const Icon(LookCloseButton.glyph),
                           ),
                         const Spacer(),
                         if (AdaptiveLayout.viewSizeOf(context) >= ViewSize.tablet &&
                             ref.read(videoPlayerProvider).hasPlayer) ...{
                           if (bitRateOptions?.isNotEmpty == true)
-                            Tooltip(
-                              message: context.localized.qualityOptionsTitle,
-                              child: IconButton(
-                                onPressed: () => openQualityOptions(context),
-                                icon: const Icon(IconsaxPlusLinear.speedometer),
-                              ),
+                            MinimizedIconButton(
+                              tooltip: context.localized.qualityOptionsTitle,
+                              overMedia: true,
+                              onPressed: () => openQualityOptions(context),
+                              icon: const Icon(IconsaxPlusLinear.speedometer),
                             ),
                         },
                         if ((initInputDevice == InputDevice.pointer || AdaptiveLayout.of(context).isDesktop) &&
                             AdaptiveLayout.viewSizeOf(context) > ViewSize.phone) ...[
+                          // Full screen before the volume: the slider keeps
+                          // left and right for itself, and a remote could not
+                          // get past it to a button after it.
+                          const FullScreenButton(),
                           VideoVolumeSlider(
                             onChanged: () => resetTimer(),
                           ),
-                          const FullScreenButton(),
                         ]
                       ],
                     ),
@@ -405,18 +431,17 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                   ),
                 ),
                 if (playbackModel.labelWhileCasting(context, ref.read(videoPlayerProvider).castTranscoding) != null)
-                  InkWell(
+                  LookButton(
+                    role: LookRole.secondary,
+                    overMedia: true,
+                    height: null,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     onTap: () => showVideoPlaybackInformation(context),
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        child: Text(
-                          playbackModel.labelWhileCasting(context, ref.read(videoPlayerProvider).castTranscoding) ?? "",
-                        ),
-                      ),
+                    child: Text(
+                      playbackModel.labelWhileCasting(context, ref.read(videoPlayerProvider).castTranscoding) ?? "",
                     ),
                   ),
-                if (item?.streamModel?.mediaInfoTag != null) ...{
+                if (MediaInfoTag.textOf(item?.streamModel) != null) ...{
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -477,21 +502,13 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
     return Consumer(
       builder: (context, ref, child) {
         final previousVideo = ref.watch(playBackModel.select((value) => value?.previousVideo));
-        return Tooltip(
-          message: previousVideo?.detailedName(context.localized) ?? "",
-          textAlign: TextAlign.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
-          ),
-          textStyle: Theme.of(context).textTheme.labelLarge,
-          child: IconButton(
-            onPressed: loadPreviousVideo(ref, video: previousVideo),
-            iconSize: 30,
-            icon: const Icon(
-              IconsaxPlusLinear.backward,
-            ),
-          ),
+        return MinimizedIconButton(
+          tooltip: previousVideo?.detailedName(context.localized) ?? context.localized.prevVideo,
+          overMedia: true,
+          size: 46,
+          iconSize: 30,
+          onPressed: loadPreviousVideo(ref, video: previousVideo),
+          icon: const Icon(IconsaxPlusLinear.backward),
         );
       },
     );
@@ -507,21 +524,13 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
     return Consumer(
       builder: (context, ref, child) {
         final nextVideo = ref.watch(playBackModel.select((value) => value?.nextVideo));
-        return Tooltip(
-          message: nextVideo?.detailedName(context.localized) ?? "",
-          textAlign: TextAlign.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
-          ),
-          textStyle: Theme.of(context).textTheme.labelLarge,
-          child: IconButton(
-            onPressed: loadNextVideo(ref, video: nextVideo),
-            iconSize: 30,
-            icon: const Icon(
-              IconsaxPlusLinear.forward,
-            ),
-          ),
+        return MinimizedIconButton(
+          tooltip: nextVideo?.detailedName(context.localized) ?? context.localized.nextVideo,
+          overMedia: true,
+          size: 46,
+          iconSize: 30,
+          onPressed: loadNextVideo(ref, video: nextVideo),
+          icon: const Icon(IconsaxPlusLinear.forward),
         );
       },
     );
@@ -534,24 +543,24 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   }
 
   Widget seekBackwardButton(WidgetRef ref) {
-    final backwardSpeed =
-        ref.read(userProvider.select((value) => value?.userSettings?.skipBackDuration.inSeconds ?? 30));
-    return IconButton(
+    final backwardSpeed = playerSkipSeconds(ref, forward: false);
+    return MinimizedIconButton(
       onPressed: () => seekBack(ref, seconds: backwardSpeed),
       tooltip: "-$backwardSpeed",
-      iconSize: 40,
+      overMedia: true,
+      size: 56,
       icon: Stack(
         alignment: Alignment.center,
         children: [
           const Icon(
             IconsaxPlusBroken.refresh,
-            size: 45,
+            size: 42,
           ),
           Transform.translate(
             offset: const Offset(0, 1),
             child: Text(
               "-$backwardSpeed",
-              style: Theme.of(context).textTheme.bodySmall,
+              style: TextStyle(fontSize: Theme.of(context).textTheme.bodySmall?.fontSize),
             ),
           ),
         ],
@@ -560,12 +569,12 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   }
 
   Widget seekForwardButton(WidgetRef ref) {
-    final forwardSpeed =
-        ref.read(userProvider.select((value) => value?.userSettings?.skipForwardDuration.inSeconds ?? 30));
-    return IconButton(
+    final forwardSpeed = playerSkipSeconds(ref, forward: true);
+    return MinimizedIconButton(
       onPressed: () => seekForward(ref, seconds: forwardSpeed),
       tooltip: forwardSpeed.toString(),
-      iconSize: 40,
+      overMedia: true,
+      size: 56,
       icon: Stack(
         alignment: Alignment.center,
         children: [
@@ -573,14 +582,14 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
             flipX: true,
             child: const Icon(
               IconsaxPlusBroken.refresh,
-              size: 45,
+              size: 42,
             ),
           ),
           Transform.translate(
             offset: const Offset(0, 1),
             child: Text(
               forwardSpeed.toString(),
-              style: Theme.of(context).textTheme.bodySmall,
+              style: TextStyle(fontSize: Theme.of(context).textTheme.bodySmall?.fontSize),
             ),
           ),
         ],
@@ -625,6 +634,11 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
     if (showOverlay == (value ?? !showOverlay)) return;
     setState(() => showOverlay = (value ?? !showOverlay));
     resetTimer();
+    // Said out loud, as the main player does: the floating SyncPlay word keeps
+    // out of the way of the controls only when it knows they are up.
+    Future.microtask(() {
+      if (mounted) ref.read(playerControlsVisibleProvider.notifier).state = showOverlay;
+    });
 
     final desiredMode = showOverlay ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky;
 
@@ -697,7 +711,16 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
 
     MediaSegment? segment = mediaSegments?.atPosition(position);
 
-    final volume = ref.read(videoPlayerSettingsProvider.select((value) => value.volume));
+    // With the controls up on a remote, up and down walk between their rows
+    // (the channel, SyncPlay, the buttons along the bottom) instead of
+    // turning the volume: the top row could not be reached at all. The
+    // remote has volume keys of its own, and hidden controls still take them.
+    if (initInputDevice == InputDevice.dPad &&
+        showOverlay &&
+        (value == VideoHotKeys.volumeUp || value == VideoHotKeys.volumeDown)) {
+      resetTimer();
+      return false;
+    }
 
     switch (value) {
       case VideoHotKeys.playPause:
@@ -735,10 +758,8 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
         return false;
 
       case VideoHotKeys.mute:
-        if (volume != 0) {
-          previousVolume = volume;
-        }
-        ref.read(videoPlayerSettingsProvider.notifier).setVolume(volume == 0 ? (previousVolume ?? 100) : 0);
+        // The app's one mute, which remembers the level to come back to.
+        ref.read(videoPlayerSettingsProvider.notifier).toggleMute();
         return true;
       case VideoHotKeys.nextVideo:
         loadNextVideo(ref)?.call();

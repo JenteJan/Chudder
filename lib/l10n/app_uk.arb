@@ -766,7 +766,6 @@
             }
         }
     },
-    "aboutCreatedBy": "Створено DonutWare",
     "addedToPlaylist": "Додано до плейлиста {playlistName}",
     "@addedToPlaylist": {
         "placeholders": {

@@ -31,7 +31,7 @@ class _ThemeOverwriteState extends ConsumerState<ThemeOverwrite> {
   /// every component's style on top of the result. Both used to run in `build`,
   /// which is once per rebuild of the page underneath - and a window being
   /// dragged to a new size is a rebuild every frame.
-  (Color?, Object?, Brightness, Color?)? _themeKey;
+  (Color?, Object?, Brightness, Color?, Object?, ThemeData?)? _themeKey;
   ThemeData? _theme;
 
   @override
@@ -62,14 +62,19 @@ class _ThemeOverwriteState extends ConsumerState<ThemeOverwrite> {
 
     final schemeVariant = ref.watch(clientSettingsProvider.select((value) => value.schemeVariant));
     final amoledBlack = ref.watch(clientSettingsProvider.select((value) => value.amoledBlack));
+    final look = ref.watch(clientSettingsProvider.select((value) => value.buttonLook));
     final isDarkTheme = Theme.brightnessOf(context) == Brightness.dark;
     final effectiveColor = widget.image != null ? _dominantColor : widget.color;
     final amoledOverwrite = amoledBlack && isDarkTheme ? Colors.black : null;
 
     final brightness = Theme.brightnessOf(context);
-    final key = (effectiveColor, schemeVariant, brightness, amoledOverwrite);
+    // Without an item colour the page wears the app's own theme, so that
+    // theme is part of what it is made of: left out, a changed accent or
+    // scheme kept the old one on an open details page until it was left.
+    final parent = effectiveColor == null ? Theme.of(context) : null;
+    final key = (effectiveColor, schemeVariant, brightness, amoledOverwrite, look, parent);
 
-    // Only when one of the four things it is made of has actually changed.
+    // Only when one of the things it is made of has actually changed.
     if (_themeKey != key || _theme == null) {
       final newColorScheme = effectiveColor != null
           ? ColorScheme.fromSeed(
@@ -79,12 +84,16 @@ class _ThemeOverwriteState extends ConsumerState<ThemeOverwrite> {
             )
           : null;
 
-      _theme = newColorScheme != null
-          ? FladderTheme.theme(newColorScheme, schemeVariant).copyWith(
+      // The amoled surfaces go onto the scheme the look made, not the raw
+      // seed's: copying the seed's back undid the look's own colours (glass's
+      // white primary turned the item's accent again on every details page).
+      final base = newColorScheme != null ? FladderTheme.theme(newColorScheme, schemeVariant, look: look) : null;
+      _theme = base != null
+          ? base.copyWith(
               scaffoldBackgroundColor: amoledOverwrite,
               cardColor: amoledOverwrite,
               canvasColor: amoledOverwrite,
-              colorScheme: newColorScheme.copyWith(
+              colorScheme: base.colorScheme.copyWith(
                 surface: amoledOverwrite,
                 surfaceContainerHighest: amoledOverwrite,
                 surfaceContainerLow: amoledOverwrite,

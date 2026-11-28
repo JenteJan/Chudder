@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
@@ -69,16 +70,9 @@ class CategoryChip<T> extends StatelessWidget {
       anchorBuilder: (context, controller) => ExpressiveButton(
         isSelected: selection,
         icon: selection ? Icon(activeIcon ?? IconsaxPlusBold.archive_tick) : null,
-        label: Row(
-          spacing: 6,
-          children: [
-            label,
-            Icon(
-              controller.isOpen ? IconsaxPlusLinear.arrow_up_2 : IconsaxPlusLinear.arrow_down,
-              size: 16,
-            )
-          ],
-        ),
+        label: label,
+        dropDown: true,
+        open: controller.isOpen,
         onPressed: items.isNotEmpty ? controller.toggle : null,
       ),
       popoverBuilder: (context, controller) => _CategoryPanel<T>(
@@ -211,13 +205,14 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
         if (searchable)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-            child: TextField(
-              autofocus: false,
+            // The app's one field, in the look's box, and reachable by a
+            // remote with its keyboard like every other.
+            child: OutlinedTextField(
+              typeDirectly: true,
               decoration: InputDecoration(
                 prefixIcon: const Icon(IconsaxPlusLinear.search_normal_1),
                 hintText: context.localized.search,
                 isDense: true,
-                border: const OutlineInputBorder(),
               ),
               onChanged: (value) => setState(() => _query = value),
             ),

@@ -22,6 +22,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
     json['playerOptions'],
   ),
   internalVolume: (json['internalVolume'] as num?)?.toDouble() ?? 100,
+  volumeLimit: (json['volumeLimit'] as num?)?.toDouble() ?? 100,
   allowedOrientations: (json['allowedOrientations'] as List<dynamic>?)
       ?.map((e) => $enumDecode(_$DeviceOrientationEnumMap, e))
       .toSet(),
@@ -95,6 +96,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'bufferSize': instance.bufferSize,
   'playerOptions': _$PlayerOptionsEnumMap[instance.playerOptions],
   'internalVolume': instance.internalVolume,
+  'volumeLimit': instance.volumeLimit,
   'allowedOrientations': instance.allowedOrientations
       ?.map((e) => _$DeviceOrientationEnumMap[e]!)
       .toList(),

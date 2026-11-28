@@ -56,6 +56,8 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
   }
 
   void onSeekEnd() {
+    // The timer can outlive the indicator (the controls rebuilt under it).
+    if (!mounted) return;
     setState(() {
       visible = false;
     });
@@ -65,7 +67,9 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
     if (seekPosition == 0) return;
     final mediaPlayback = ref.read(mediaPlaybackProvider);
     final newPosition = (mediaPlayback.position.inSeconds + seekPosition).clamp(0, mediaPlayback.duration.inSeconds);
-    ref.read(videoPlayerProvider).seek(Duration(seconds: newPosition));
+    // Through SyncPlay, like every other seek a person makes: straight to the
+    // player, it moved this device alone and the group pulled it back.
+    ref.read(videoPlayerProvider.notifier).userSeek(Duration(seconds: newPosition));
   }
 
   void onSeekStart(int value) {
@@ -89,7 +93,11 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
     // The controls outlive this widget; a total left behind would leave the
     // scrubber parked somewhere the player never went.
     final pending = _pendingSeek;
-    Future.microtask(() => pending.state = 0);
+    Future.microtask(() {
+      if (pending.mounted) pending.state = 0;
+    });
+    timer?.cancel();
+    timer = null;
     super.dispose();
   }
 

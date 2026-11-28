@@ -8,6 +8,7 @@ import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/gapped_container_shape.dart';
+import 'package:chudder/widgets/shared/fade_and_drop.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/trick_play_image.dart';
 import 'package:flutter/material.dart';
@@ -136,6 +137,9 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                         // Route seek through SyncPlay if active
                         widget.onPositionChanged(Duration(milliseconds: e.toInt()));
                         await Future.delayed(const Duration(milliseconds: 250));
+                        // The bar may be gone by now (the controls hid, the
+                        // player closed): nothing left to resume or redraw.
+                        if (!mounted) return;
                         if (_wasPlaying && !ref.read(isSyncPlayActiveProvider)) {
                           // Route play through SyncPlay if active
                           ref.read(videoPlayerProvider.notifier).userPlay();
@@ -282,7 +286,10 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                       child: Center(
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 125),
-                          height: isVisible ? sliderHeight * 3.5 : sliderHeight,
+                          // A handle standing in the gap even at rest: as
+                          // tall as the track it was a dot, floating in the
+                          // gap the track leaves for it, and read as a glitch.
+                          height: isVisible ? sliderHeight * 3.5 : sliderHeight * 2.5,
                           width: sliderHeight,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
@@ -323,119 +330,132 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
 
   Widget chapterCard(BuildContext context, Duration duration, bool visible, {required double left}) {
     const double height = 350;
-    final currentStream = ref.watch(playBackModel.select((value) => value));
-    final chapter = (currentStream?.chapters ?? []).getChapterFromDuration(duration);
-    final trickPlay = currentStream?.trickPlay;
-    final screenWidth = MediaQuery.of(context).size.width;
-    final delta = widget.scrubDelta;
-    final clockStyle = (widget.remote ? Theme.of(context).textTheme.titleMedium : Theme.of(context).textTheme.titleSmall)
-        ?.copyWith(fontWeight: FontWeight.bold);
+    final screenWidth = MediaQuery.sizeOf(context).width;
     return Positioned(
       left: left.clamp(-10, screenWidth - (chapterCardWidth + 45)),
       child: IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
+        // Built only while it is up or fading out: at rest it was laid out
+        // under the bar with every tick, its trickplay sheet decoded for a
+        // preview nobody could see.
+        child: FadeAndDrop(
+          visible: visible,
           duration: const Duration(milliseconds: 250),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: height, maxWidth: chapterCardWidth),
-            child: Transform.translate(
-              offset: const Offset(0, -height - 10),
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: AnimatedSize(
+          builder: (context) => Consumer(builder: (context, ref, _) => _card(context, ref, duration, height)),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, WidgetRef ref, Duration duration, double height) {
+    final currentStream = ref.watch(playBackModel);
+    final chapter = (currentStream?.chapters ?? []).getChapterFromDuration(duration);
+    final trickPlay = currentStream?.trickPlay;
+    final delta = widget.scrubDelta;
+    final clockStyle = (widget.remote ? Theme.of(context).textTheme.titleMedium : Theme.of(context).textTheme.titleSmall)
+        ?.copyWith(fontWeight: FontWeight.bold);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: height, maxWidth: chapterCardWidth),
+      child: Transform.translate(
+        offset: Offset(0, -height - 10),
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 250),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  AnimatedContainer(
                     duration: const Duration(milliseconds: 250),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 250),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 250),
-                            child: ClipRRect(
-                              borderRadius: const BorderRadius.all(Radius.circular(8)),
-                              child: trickPlay == null || trickPlay.images.isEmpty
-                                  ? chapter != null
-                                      ? Image(
-                                          image: chapter.imageProvider,
-                                          fit: BoxFit.contain,
-                                        )
-                                      : const SizedBox.shrink()
-                                  : AspectRatio(
-                                      aspectRatio: trickPlay.width.toDouble() / trickPlay.height.toDouble(),
-                                      child: TrickPlayImage(
-                                        trickPlay,
-                                        position: duration,
-                                      ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 250),
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.all(Radius.circular(8)),
+                        child: trickPlay == null || trickPlay.images.isEmpty
+                            ? chapter != null
+                                ? Image(
+                                    // Decoded for the card, not at the size the server
+                                    // keeps it.
+                                    image: ResizeImage.resizeIfNeeded(
+                                      (chapterCardWidth * MediaQuery.devicePixelRatioOf(context)).round(),
+                                      null,
+                                      chapter.imageProvider,
                                     ),
+                                    fit: BoxFit.contain,
+                                  )
+                                : const SizedBox.shrink()
+                            : AspectRatio(
+                                aspectRatio: trickPlay.width.toDouble() / trickPlay.height.toDouble(),
+                                child: TrickPlayImage(
+                                  trickPlay,
+                                  position: duration,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                  Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      Transform.translate(
+                        offset: const Offset(0, 10),
+                        child: Transform.rotate(
+                          angle: -math.pi / 4,
+                          child: Container(
+                            height: 30,
+                            width: 30,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.surface,
+                              borderRadius: BorderRadius.circular(8),
                             ),
                           ),
                         ),
-                        Stack(
-                          alignment: Alignment.bottomCenter,
-                          children: [
-                            Transform.translate(
-                              offset: const Offset(0, 10),
-                              child: Transform.rotate(
-                                angle: -math.pi / 4,
-                                child: Container(
-                                  height: 30,
-                                  width: 30,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.surface,
-                                    borderRadius: BorderRadius.circular(8),
+                      ),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surface,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.max,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              if (chapter?.name.isNotEmpty ?? false)
+                                Flexible(
+                                  child: Text(
+                                    chapter?.name.capitalize() ?? "",
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.bold),
                                   ),
                                 ),
+                              Text(
+                                duration.readAbleDuration,
+                                textAlign: TextAlign.center,
+                                style: clockStyle,
                               ),
-                            ),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surface,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(8.0),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.max,
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    if (chapter?.name.isNotEmpty ?? false)
-                                      Flexible(
-                                        child: Text(
-                                          chapter?.name.capitalize() ?? "",
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleSmall
-                                              ?.copyWith(fontWeight: FontWeight.bold),
-                                        ),
-                                      ),
-                                    Text(
-                                      duration.readAbleDuration,
-                                      textAlign: TextAlign.center,
-                                      style: clockStyle,
-                                    ),
-                                    // How far the walk has come from where the
-                                    // film is: the clock alone says where, not
-                                    // whether that is a minute on or an hour.
-                                    if (delta != null && delta != Duration.zero)
-                                      Text(
-                                        "${delta.isNegative ? '-' : '+'}${delta.abs().readAbleDuration}",
-                                        textAlign: TextAlign.center,
-                                        style: clockStyle?.copyWith(color: Theme.of(context).colorScheme.primary),
-                                      ),
-                                  ].addInBetween(const SizedBox(width: 8)),
+                              // How far the walk has come from where the
+                              // film is: the clock alone says where, not
+                              // whether that is a minute on or an hour.
+                              if (delta != null && delta != Duration.zero)
+                                Text(
+                                  "${delta.isNegative ? '-' : '+'}${delta.abs().readAbleDuration}",
+                                  textAlign: TextAlign.center,
+                                  style: clockStyle?.copyWith(color: Theme.of(context).colorScheme.primary),
                                 ),
-                              ),
-                            ),
-                          ],
+                            ].addInBetween(const SizedBox(width: 8)),
+                          ),
                         ),
-                      ].addPadding(const EdgeInsets.symmetric(vertical: 4)),
-                    ),
+                      ),
+                    ],
                   ),
-                ),
+                ].addPadding(const EdgeInsets.symmetric(vertical: 4)),
               ),
             ),
           ),

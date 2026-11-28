@@ -451,7 +451,6 @@
             }
         }
     },
-    "aboutCreatedBy": "تم إنشاؤه بواسطة DonutWare",
     "aboutSocials": "وسائل التواصل الاجتماعي",
     "aboutLicenses": "التراخيص",
     "unableToSyncItem": "تعذر مزامنة {item}، حدث خطأ ما",

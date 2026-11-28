@@ -15,7 +15,7 @@ import 'package:chudder/screens/details_screens/components/item_toggle_buttons.d
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/screens/shared/media/components/media_header.dart';
 import 'package:chudder/screens/shared/media/components/poster_overlays.dart';
-import 'package:chudder/theme.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -186,9 +186,13 @@ class _TVPosterItem extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final overlayColor = Theme.of(context).colorScheme.surfaceContainer.harmonizeWith(Colors.black);
 
-    final radius = FladderTheme.defaultShape.borderRadius;
+    // The look's card corner, for the card and its ring both: the ring used
+    // to be drawn at 12 round a card cut at 16.
+    final radius = lookCardRadius(context);
 
     return FocusButton(
+      ringOnHover: true,
+      borderRadius: radius,
       onTap: onTap,
       onLongPress: () => _showBottomSheet(context, ref),
       onSecondaryTapDown: (details) => _showContextMenu(context, ref),

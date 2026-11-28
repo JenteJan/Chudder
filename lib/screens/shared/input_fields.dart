@@ -5,7 +5,13 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+/// A whole number to type in, with its unit after it ("30 Seconds"): as wide
+/// as four digits and the unit, in the same weight and height as the value
+/// pills of the rows beside it. A fixed box clipped "30" to "3" behind a long
+/// unit.
 class IntInputField extends ConsumerWidget {
   final int? value;
   final TextEditingController? controller;
@@ -21,24 +27,54 @@ class IntInputField extends ConsumerWidget {
     super.key,
   });
 
+  /// How many digits the box has room for.
+  static const int digits = 4;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(
-        minWidth: 60,
-        maxWidth: 135,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: OutlinedTextField(
-          controller: controller ?? TextEditingController(text: (value ?? 0).toString()),
-          keyboardType: const TextInputType.numberWithOptions(decimal: false, signed: false),
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          textInputAction: TextInputAction.done,
-          onSubmitted: (value) => onSubmitted?.call(int.tryParse(value)),
-          textAlign: TextAlign.center,
-          suffix: suffix,
-          placeHolder: placeHolder,
+    final theme = Theme.of(context);
+    final style = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final unitStyle = style?.copyWith(fontWeight: FontWeight.w500, color: theme.colorScheme.onSurfaceVariant);
+    double widthOf(String text, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    final unit = suffix;
+    // The field's own inset (14 a side), the digits, and the unit with its
+    // gap; a hair over so the caret never pushes a digit out.
+    final width = 28 + widthOf('0' * digits, style) + (unit == null ? 0 : 6 + widthOf(unit, unitStyle)) + 4;
+    return SizedBox(
+      width: width,
+      child: OutlinedTextField(
+        controller: controller ?? TextEditingController(text: (value ?? 0).toString()),
+        keyboardType: const TextInputType.numberWithOptions(decimal: false, signed: false),
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        textInputAction: TextInputAction.done,
+        onSubmitted: (value) => onSubmitted?.call(int.tryParse(value)),
+        textAlign: TextAlign.end,
+        style: style,
+        borderRadius: ButtonLookData.of(context).radiusFor(LookRole.secondary),
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          hintText: placeHolder,
+          suffix: unit == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 6),
+                  child: Text(unit, style: unitStyle),
+                ),
         ),
       ),
     );
@@ -85,18 +121,17 @@ class _TextInputFieldDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Dialog(
+    return LookDialog(
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           spacing: 8,
           children: [
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleLarge,
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(title, style: LookPanel.titleStyle(context)),
             ),
-            const Divider(),
             Text(
               description,
               style: Theme.of(context).textTheme.bodyMedium,

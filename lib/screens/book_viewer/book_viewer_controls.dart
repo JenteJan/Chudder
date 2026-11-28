@@ -16,12 +16,15 @@ import 'package:chudder/screens/book_viewer/book_viewer_chapters.dart';
 import 'package:chudder/screens/book_viewer/book_viewer_settings.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/input_handler.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/throttler.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 class BookViewController {
   bool controlsVisible = true;
 
@@ -175,7 +178,12 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
-                              const BackButton(),
+                              LookIconButton(
+                                overMedia: true,
+                                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                                onTap: () => Navigator.of(context).maybePop(),
+                                icon: const BackButtonIcon(),
+                              ),
                               const SizedBox(
                                 width: 16,
                               ),
@@ -224,24 +232,11 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                                 Row(
                                   children: [
                                     const SizedBox(width: 8),
-                                    Tooltip(
-                                      message: bookViewerSettings.readDirection == ReadDirection.leftToRight
-                                          ? previousChapter?.name != null
-                                              ? "Load ${previousChapter?.name}"
-                                              : ""
-                                          : nextChapter?.name != null
-                                              ? "Load ${nextChapter?.name}"
-                                              : "",
-                                      child: IconButton.filled(
-                                        onPressed: bookViewerSettings.readDirection == ReadDirection.leftToRight
-                                            ? previousChapter != null
-                                                ? () async => await loadNextBook(previousChapter)
-                                                : null
-                                            : nextChapter != null
-                                                ? () async => await loadNextBook(nextChapter)
-                                                : null,
-                                        icon: const Icon(IconsaxPlusLinear.backward),
-                                      ),
+                                    _chapterButton(
+                                      bookViewerSettings.readDirection == ReadDirection.leftToRight
+                                          ? previousChapter
+                                          : nextChapter,
+                                      IconsaxPlusLinear.backward,
                                     ),
                                     const SizedBox(width: 8),
                                     Flexible(
@@ -265,24 +260,11 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    Tooltip(
-                                      message: bookViewerSettings.readDirection == ReadDirection.leftToRight
-                                          ? nextChapter?.name != null
-                                              ? "Load ${nextChapter?.name}"
-                                              : ""
-                                          : previousChapter?.name != null
-                                              ? "Load ${previousChapter?.name}"
-                                              : "",
-                                      child: IconButton.filled(
-                                        onPressed: bookViewerSettings.readDirection == ReadDirection.leftToRight
-                                            ? nextChapter != null
-                                                ? () async => await loadNextBook(nextChapter)
-                                                : null
-                                            : previousChapter != null
-                                                ? () async => await loadNextBook(previousChapter)
-                                                : null,
-                                        icon: const Icon(IconsaxPlusLinear.forward),
-                                      ),
+                                    _chapterButton(
+                                      bookViewerSettings.readDirection == ReadDirection.leftToRight
+                                          ? nextChapter
+                                          : previousChapter,
+                                      IconsaxPlusLinear.forward,
                                     ),
                                     const SizedBox(width: 8),
                                   ],
@@ -294,19 +276,25 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                                   children: [
                                     Transform.flip(
                                       flipX: bookViewerSettings.readDirection == ReadDirection.rightToLeft,
-                                      child: IconButton(
-                                          onPressed: () => widget.controller
+                                      child: LookIconButton(
+                                          overMedia: true,
+                                          tooltip: MaterialLocalizations.of(context).firstPageTooltip,
+                                          onTap: () => widget.controller
                                               .animateToPage(1, duration: pageAnimDuration, curve: pageAnimCurve),
                                           icon: const Icon(IconsaxPlusLinear.backward)),
                                     ),
-                                    IconButton(
-                                      onPressed: () {
+                                    LookIconButton(
+                                      overMedia: true,
+                                      tooltip: context.localized.settings,
+                                      onTap: () {
                                         showBookViewerSettings(context);
                                       },
                                       icon: const Icon(IconsaxPlusLinear.setting_2),
                                     ),
-                                    IconButton(
-                                      onPressed: chapters.length > 1
+                                    LookIconButton(
+                                      overMedia: true,
+                                      tooltip: context.localized.chapter(2),
+                                      onTap: chapters.length > 1
                                           ? () {
                                               showBookViewerChapters(
                                                 context,
@@ -317,7 +305,7 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                                                 },
                                               );
                                             }
-                                          : () => FladderSnack.show("No other chapters", context: context),
+                                          : () => FladderSnack.show(context.localized.bookNoOtherChapters, context: context),
                                       icon: const Icon(IconsaxPlusLinear.bookmark_2),
                                     )
                                   ],
@@ -328,16 +316,16 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                         ),
                       ),
                     } else
-                      const Center(
+                      Center(
                         child: Card(
                           child: Padding(
-                            padding: EdgeInsets.all(8.0),
+                            padding: const EdgeInsets.all(8.0),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.menu_book_rounded),
-                                SizedBox(width: 8),
-                                Text("Unable to load book"),
+                                const Icon(Icons.menu_book_rounded),
+                                const SizedBox(width: 8),
+                                Text(context.localized.bookUnableToLoad),
                               ],
                             ),
                           ),
@@ -363,7 +351,7 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                         ),
                         const SizedBox(width: 16),
                       },
-                      const CircularProgressIndicator(strokeCap: StrokeCap.round),
+                      const LookSpinner(),
                     ],
                   ),
                 ),
@@ -407,6 +395,15 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
       ),
     ];
   }
+
+  /// The look's main round button that opens [chapter], named by it; dimmed
+  /// when there is no chapter that way.
+  Widget _chapterButton(BookModel? chapter, IconData icon) => LookIconButton(
+        role: LookRole.primary,
+        tooltip: chapter?.name != null ? context.localized.bookLoadChapter(chapter!.name) : null,
+        onTap: chapter != null ? () async => await loadNextBook(chapter) : null,
+        icon: Icon(icon),
+      );
 
   Future<void> loadNextBook(BookModel? book) async {
     await ref.read(bookViewerProvider.notifier).fetchBook(book);

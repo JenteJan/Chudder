@@ -10,6 +10,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 class BottomMenuBar extends ConsumerWidget {
   final List<ItemAction> actions;
@@ -48,7 +49,7 @@ class BottomMenuBar extends ConsumerWidget {
                 backgroundColor: theme.colorScheme.primary,
                 foregroundColor: theme.colorScheme.onPrimary,
                 elevation: 0,
-                shape: FladderTheme.largeShape,
+                shape: FladderTheme.defaultShape,
               ),
             ),
             child: fabAction!,
@@ -70,40 +71,46 @@ class BottomMenuBar extends ConsumerWidget {
               child: AnimatedOpacity(
                 duration: const Duration(milliseconds: 300),
                 opacity: !combined && !(extended || sticky) ? 0.0 : 1.0,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: sticky ? theme.colorScheme.primaryContainer : theme.colorScheme.surface,
-                    borderRadius: FladderTheme.largeShape.borderRadius,
-                    border: Border.all(
-                      color: theme.colorScheme.primary.withAlpha(sticky ? 255 : 0),
-                      width: 2,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: AnimatedFadeSize(
-                            duration: const Duration(milliseconds: 250),
-                            alignment: Alignment.centerRight,
-                            child: extended || sticky
-                                ? Row(
-                                    children: [...actions.reversed.map((e) => e.toButton())],
-                                  )
-                                : const SizedBox.shrink(key: ValueKey('empty')),
+                // The look's own surface: frosted glass with its hairline,
+                // spotlight's container, classic's raised panel. It was the
+                // page's opaque surface in every look, a slab over the
+                // posters. Held open (sticky) it keeps classic's tint and the
+                // accent edge that says so.
+                child: Container(
+                  foregroundDecoration: sticky
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: theme.colorScheme.primary, width: 2),
+                        )
+                      : null,
+                  child: LookPanel(
+                    radius: BorderRadius.circular(28),
+                    padding: const EdgeInsets.all(8),
+                    color: sticky ? theme.colorScheme.primaryContainer : null,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: AnimatedFadeSize(
+                              duration: const Duration(milliseconds: 250),
+                              alignment: Alignment.centerRight,
+                              child: extended || sticky
+                                  ? Row(
+                                      children: [...actions.reversed.map((e) => e.toButton())],
+                                    )
+                                  : const SizedBox.shrink(key: ValueKey('empty')),
+                            ),
                           ),
                         ),
-                      ),
-                      if (actionButton != null && combined)
-                        SizedBox.square(
-                          dimension: 48,
-                          child: actionButton,
-                        ),
-                    ],
+                        if (actionButton != null && combined)
+                          SizedBox.square(
+                            dimension: 48,
+                            child: actionButton,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -10,8 +10,14 @@ import 'package:chudder/models/bazarr_credentials_model.dart';
 import 'package:chudder/providers/subtitles/bazarr_client.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
+import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 Future<void> showBazarrConnectionDialog(BuildContext context) {
   return showDialogAdaptive(
     context: context,
@@ -32,7 +38,6 @@ class _BazarrConnectionDialogState extends ConsumerState<BazarrConnectionDialog>
   late final TextEditingController _url;
   late final TextEditingController _key;
   bool _checking = false;
-  bool _showKey = false;
   String? _error;
   String? _connectedVersion;
 
@@ -106,42 +111,27 @@ class _BazarrConnectionDialogState extends ConsumerState<BazarrConnectionDialog>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 14,
           children: [
-            Row(
-              children: [
-                Expanded(child: Text('Bazarr', style: theme.textTheme.titleLarge)),
-                IconButton(
-                  tooltip: context.localized.close,
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(IconsaxPlusLinear.close_circle),
-                ),
-              ],
+            LookPanelHeader(
+              title: 'Bazarr',
+              padding: EdgeInsets.zero,
+              close: LookCloseButton(onTap: () => Navigator.of(context).pop()),
             ),
             Text(context.localized.bazarrExplainer, style: theme.textTheme.bodyMedium),
-            TextField(
+            OutlinedTextField(
               controller: _url,
               keyboardType: TextInputType.url,
               autocorrect: false,
-              decoration: InputDecoration(
-                labelText: context.localized.bazarrAddress,
-                hintText: 'http://192.168.1.10:6767',
-                border: const OutlineInputBorder(),
-              ),
+              label: context.localized.bazarrAddress,
+              placeHolder: 'http://192.168.1.10:6767',
               onChanged: (_) => setState(() => _connectedVersion = null),
             ),
-            TextField(
+            // A password field: hidden, with the field's own eye to show it.
+            OutlinedTextField(
               controller: _key,
               autocorrect: false,
-              obscureText: !_showKey,
-              decoration: InputDecoration(
-                labelText: context.localized.bazarrApiKey,
-                helperText: context.localized.bazarrApiKeyWhere,
-                helperMaxLines: 3,
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _showKey = !_showKey),
-                  icon: Icon(_showKey ? IconsaxPlusLinear.eye_slash : IconsaxPlusLinear.eye),
-                ),
-              ),
+              keyboardType: TextInputType.visiblePassword,
+              label: context.localized.bazarrApiKey,
+              subLabel: context.localized.bazarrApiKeyWhere,
               onChanged: (_) => setState(() => _connectedVersion = null),
               onSubmitted: (_) => _check(),
             ),
@@ -159,22 +149,33 @@ class _BazarrConnectionDialogState extends ConsumerState<BazarrConnectionDialog>
               spacing: 12,
               children: [
                 if (connected)
-                  TextButton(
-                    style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
-                    onPressed: _checking
-                        ? null
-                        : () {
-                            ref.read(userProvider.notifier).setBazarrCredentials(null);
-                            Navigator.of(context).pop();
-                          },
+                  // Red text that stays red under the remote's mark.
+                  LookButton(
+                    role: LookRole.plain,
+                    content: theme.colorScheme.error,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    // Pressable while a check runs, only doing nothing then.
+                    onTap: () {
+                      if (_checking) return;
+                      ref.read(userProvider.notifier).setBazarrCredentials(null);
+                      Navigator.of(context).pop();
+                    },
                     child: Text(context.localized.bazarrDisconnect),
                   ),
-                FilledButton.icon(
-                  onPressed: _checking ? null : () => _check(),
+                // Still pressable while it checks, so a remote keeps its
+                // place on it; a second press waits for the first.
+                LookButton(
+                  role: LookRole.primary,
+                  onTap: () {
+                    if (!_checking) _check();
+                  },
                   icon: _checking
-                      ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      ? SizedBox.square(
+                          dimension: 16,
+                          child: LookSpinner(color: ButtonLookData.of(context).primaryContent),
+                        )
                       : const Icon(IconsaxPlusLinear.link),
-                  label: Text(context.localized.bazarrConnect),
+                  child: Text(context.localized.bazarrConnect),
                 ),
               ],
             ),

@@ -3,53 +3,10 @@ import 'dart:developer';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_custom_tabs/flutter_custom_tabs.dart' as customtab;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart' as urilauncher;
 import 'package:url_launcher/url_launcher_string.dart';
 
-import 'package:chudder/models/items/item_shared_models.dart';
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/sticky_header_text.dart';
-
-class ExternalUrlsRow extends ConsumerWidget {
-  final List<ExternalUrls>? urls;
-  const ExternalUrlsRow({
-    this.urls,
-    super.key,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(argumentsStateProvider).htpcMode) {
-      return const SizedBox.shrink();
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        StickyHeaderText(
-          label: context.localized.external,
-        ),
-        Transform.translate(
-          offset: const Offset(-12, 0),
-          child: Wrap(
-            children: urls
-                    ?.map(
-                      (url) => TextButton(
-                        onPressed: () => launchUrl(context, url.url),
-                        child: Text(url.name),
-                      ),
-                    )
-                    .toList() ??
-                [],
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 /// Whether [link] is a web address that is safe to hand to the system.
 ///

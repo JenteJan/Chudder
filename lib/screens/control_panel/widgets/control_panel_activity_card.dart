@@ -11,6 +11,7 @@ import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/humanize_duration.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/trick_play_image.dart';
 
 class ControlPanelActivityCard extends StatefulWidget {
@@ -143,16 +144,23 @@ class _ControlPanelActivityCardState extends State<ControlPanelActivityCard> {
                     if (nowPlayingItem != null)
                       Align(
                         alignment: Alignment.topRight,
-                        child: IconButton(
-                          icon: Icon(
-                            expanded ? Icons.expand_less : Icons.expand_more,
-                            color: Theme.of(context).colorScheme.onTertiaryContainer,
+                        // On a remote the card itself expands and collapses
+                        // (and holding select opens the item), so the chevron
+                        // is the pointer's and not a stop the pad cannot reach.
+                        child: ExcludeFocus(
+                          excluding: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+                          child: LookIconButton(
+                            tooltip: expanded ? context.localized.showLess : context.localized.showMore,
+                            onTap: () {
+                              setState(() {
+                                expanded = !expanded;
+                              });
+                            },
+                            icon: Icon(
+                              expanded ? Icons.expand_less : Icons.expand_more,
+                              color: Theme.of(context).colorScheme.onTertiaryContainer,
+                            ),
                           ),
-                          onPressed: () {
-                            setState(() {
-                              expanded = !expanded;
-                            });
-                          },
                         ),
                       ),
                     if (calculatedProgress != null)
@@ -265,12 +273,16 @@ class _ControlPanelActivityCardState extends State<ControlPanelActivityCard> {
                         constraints: const BoxConstraints(maxHeight: 125),
                         child: AspectRatio(
                           aspectRatio: 0.7,
-                          child: FocusButton(
-                            onTap: () => nowPlayingItem.navigateTo(context),
-                            child: Container(
-                              decoration: FladderTheme.defaultPosterDecoration,
-                              clipBehavior: Clip.hardEdge,
-                              child: FladderImage(image: nowPlayingItem.getPosters?.primary),
+                          // Held select on the card opens the item on a remote.
+                          child: ExcludeFocus(
+                            excluding: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+                            child: FocusButton(
+                              onTap: () => nowPlayingItem.navigateTo(context),
+                              child: Container(
+                                decoration: FladderTheme.defaultPosterDecoration,
+                                clipBehavior: Clip.hardEdge,
+                                child: FladderImage(image: nowPlayingItem.getPosters?.primary),
+                              ),
                             ),
                           ),
                         ),

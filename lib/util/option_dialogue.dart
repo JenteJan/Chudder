@@ -2,6 +2,8 @@ import 'dart:collection';
 
 import 'package:flutter/material.dart';
 
+import 'package:chudder/widgets/shared/look_panel.dart';
+
 Future<List<T>> openMultiSelectOptions<T>(
   BuildContext context, {
   required String label,
@@ -16,7 +18,7 @@ Future<List<T>> openMultiSelectOptions<T>(
   await showDialog(
     context: context,
     builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
+      builder: (context, setState) => LookAlertDialog(
         title: Text(label),
         content: SizedBox(
           width: MediaQuery.of(context).size.width * 0.85,

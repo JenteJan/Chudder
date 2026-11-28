@@ -2,12 +2,20 @@ import 'package:flutter/material.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/models/subtitles/release_info.dart';
 import 'package:chudder/models/subtitles/subtitle_match.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 /// One language the finder offers as a chip.
 class FinderLanguage {
   const FinderLanguage(this.code, this.label);
@@ -255,26 +263,34 @@ class _SubtitleFinderViewState extends State<SubtitleFinderView> {
 
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
+    final look = ButtonLookData.of(context);
+    final glass = look.look == ButtonLook.glass;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 12, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
+          // The look's quiet pane in glass, which keeps to white: its
+          // accent tile was the one purple thing on the sheet.
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: theme.colorScheme.primaryContainer,
+              color: glass ? look.secondaryFill : theme.colorScheme.primaryContainer,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(IconsaxPlusBold.subtitle, color: theme.colorScheme.onPrimaryContainer),
+            child: Icon(
+              IconsaxPlusBold.subtitle,
+              color: glass ? theme.colorScheme.onSurface : theme.colorScheme.onPrimaryContainer,
+            ),
           ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 2,
               children: [
-                Text(context.localized.subtitleFinderTitle, style: theme.textTheme.titleLarge),
+                // Every panel's title.
+                Text(context.localized.subtitleFinderTitle, style: LookPanel.titleStyle(context)),
                 Text(
                   widget.itemName,
                   maxLines: 2,
@@ -284,11 +300,9 @@ class _SubtitleFinderViewState extends State<SubtitleFinderView> {
               ],
             ),
           ),
-          IconButton(
-            tooltip: context.localized.close,
-            onPressed: widget.onClose,
-            icon: const Icon(IconsaxPlusLinear.close_circle),
-          ),
+          // The one close of the app's panels: a circled cross in a round
+          // focus mark read as two rings.
+          LookCloseButton(onTap: widget.onClose),
         ],
       ),
     );
@@ -322,39 +336,39 @@ class _SubtitleFinderViewState extends State<SubtitleFinderView> {
   Widget _languageRow(BuildContext context) {
     final selected = widget.language;
     final known = widget.languages.any((l) => l.code == selected);
-    final chips = <Widget>[
-      for (final language in widget.languages)
-        ChoiceChip(
-          label: Text(language.label),
-          selected: language.code == selected,
-          onSelected: (_) => widget.onLanguage(language.code),
-        ),
-      if (!known && selected != null) ChoiceChip(label: Text(selected.toUpperCase()), selected: true),
-      if (widget.onMoreLanguages != null)
-        ActionChip(
-          avatar: const Icon(IconsaxPlusLinear.add, size: 18),
-          label: Text(context.localized.subtitleFinderMoreLanguages),
-          onPressed: widget.onMoreLanguages,
-        ),
-      if (widget.onHearingImpaired != null)
-        Tooltip(
-          message: context.localized.subtitleFinderHearingImpairedHint,
-          child: FilterChip(
-            label: Text(context.localized.subtitleFinderSdh),
-            selected: widget.preferHearingImpaired == true,
-            onSelected: (value) => widget.onHearingImpaired!(value ? true : null),
-          ),
-        ),
-    ];
     // One line that scrolls sideways: wrapped onto three lines on a phone
-    // it pushed the results off the screen.
+    // it pushed the results off the screen. The app's one row of chips: the
+    // languages to pick from, then more languages and SDH in the same chips.
     return SizedBox(
       height: 40,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: chips.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) => Center(child: chips[index]),
+      // From the left, as the rest of the sheet is.
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: LookChoiceChips<String>(
+          scrollable: true,
+          options: {
+            for (final language in widget.languages) language.code: language.label,
+            if (!known && selected != null) selected: selected.toUpperCase(),
+          },
+          selected: selected,
+          onSelected: widget.onLanguage,
+          trailing: [
+            if (widget.onMoreLanguages != null)
+              LookChip(
+                icon: const Icon(IconsaxPlusLinear.add),
+                label: Text(context.localized.subtitleFinderMoreLanguages),
+                onTap: widget.onMoreLanguages,
+              ),
+            if (widget.onHearingImpaired != null)
+              LookChip(
+                tooltip: context.localized.subtitleFinderHearingImpairedHint,
+                icon: widget.preferHearingImpaired == true ? const Icon(Icons.check_rounded) : null,
+                label: Text(context.localized.subtitleFinderSdh),
+                selected: widget.preferHearingImpaired == true,
+                onTap: () => widget.onHearingImpaired!(widget.preferHearingImpaired == true ? null : true),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -414,7 +428,7 @@ class _SubtitleFinderViewState extends State<SubtitleFinderView> {
               style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
               onPressed: widget.downloadingKey == null ? widget.onLetBazarrChoose : null,
               icon: choosing
-                  ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const SizedBox.square(dimension: 16, child: LookSpinner())
                   : const Icon(IconsaxPlusLinear.magic_star, size: 18),
               label:
                   Text(choosing ? phaseLabel(context, widget.phase, widget.phaseSeconds) : context.localized.subtitleFinderLetBazarrChoose),
@@ -553,14 +567,16 @@ class _FileStrip extends StatelessWidget {
             spacing: 8,
             children: [
               Icon(IconsaxPlusLinear.video_square, size: 16, color: scheme.onSurfaceVariant),
+              // As the app's other small headings: no capitals, readable size.
               Text(
-                context.localized.subtitleFinderYourFile.toUpperCase(),
-                style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0.8),
+                context.localized.subtitleFinderYourFile,
+                style: theme.textTheme.labelMedium
+                    ?.copyWith(fontSize: 12.5, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
               ),
               if (file?.fromBazarr == true)
                 _Pill(text: 'Bazarr', color: scheme.tertiaryContainer, foreground: scheme.onTertiaryContainer),
               const Spacer(),
-              if (loading) const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              if (loading) const SizedBox.square(dimension: 14, child: LookSpinner()),
               if (note != null)
                 Tooltip(
                   message: note,
@@ -622,7 +638,7 @@ class _SourceBadge extends StatelessWidget {
         spacing: 6,
         children: [
           if (searching)
-            SizedBox.square(dimension: 12, child: CircularProgressIndicator(strokeWidth: 1.6, color: foreground))
+            SizedBox.square(dimension: 12, child: LookSpinner(color: foreground))
           else
             Icon(
               problem != null ? IconsaxPlusLinear.info_circle : IconsaxPlusLinear.tick_circle,
@@ -652,16 +668,11 @@ class _SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
+    // The count beside its heading: at the far end of the line it stood
+    // on its own.
+    return LookSectionLabel(
+      '$title · $count',
       padding: const EdgeInsets.fromLTRB(10, 16, 10, 6),
-      child: Row(
-        spacing: 8,
-        children: [
-          Text(title, style: theme.textTheme.titleSmall),
-          Text('$count', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-        ],
-      ),
     );
   }
 }
@@ -677,9 +688,11 @@ class _UnlikelyToggle extends StatelessWidget {
     final theme = Theme.of(context);
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: FladderTheme.smallShape.borderRadius,
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
+      child: FocusButton(
+        borderRadius: FladderTheme.smallShape.borderRadius,
+        darkOverlay: false,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -754,15 +767,20 @@ class _ResultCard extends StatelessWidget {
       if (candidate.uploaded != null) '${candidate.uploaded!.year}',
     ];
 
-    final useButton = best
-        ? FilledButton(onPressed: enabled ? onUse : null, child: Text(useLabel))
-        : FilledButton.tonal(onPressed: enabled ? onUse : null, child: Text(useLabel));
+    // The look's own buttons: Material's tonal one was purple in glass.
+    final useButton = LookButton(
+      role: best ? LookRole.primary : LookRole.secondary,
+      onTap: enabled ? onUse : null,
+      child: Text(useLabel),
+    );
     // On a phone the button beside the text left the release name a few
     // letters a line.
     final narrow = MediaQuery.sizeOf(context).width < 520;
 
+    final look = ButtonLookData.of(context);
     final background = best
-        ? scheme.primaryContainer.withValues(alpha: 0.45)
+        // Glass marks it its own way, a brighter pane: no accent in glass.
+        ? (look.look == ButtonLook.glass ? look.rowSelectedFill : scheme.primaryContainer.withValues(alpha: 0.45))
         : match.isUnlikely
             ? scheme.surfaceContainerLow
             : scheme.surfaceContainerHigh.withValues(alpha: 0.7);

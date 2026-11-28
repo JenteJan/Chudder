@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -15,9 +16,12 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/deep_link_helper.dart';
-import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/shared/filled_button_await.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 Future<void> openAuthLinkDialog(
   BuildContext context, {
@@ -77,164 +81,169 @@ class _AuthLinkDialogState extends State<AuthLinkDialog> {
     super.dispose();
   }
 
+  // Black modules on a white tile with a quiet zone, in every look: phone
+  // cameras read a code by its dark-on-light contrast, and some scanners
+  // would not read the accent-tinted (or white-on-dark) code at all.
+  static const _qrInk = Color(0xFF000000);
+  static const _qrPaper = Color(0xFFFFFFFF);
+
   late final qrDecoration = PrettyQrDecoration(
     image: PrettyQrDecorationImage(
       image: Image.asset("icons/chudder_notification_icon.png").image,
-      colorFilter: ColorFilter.mode(
-        Theme.of(context).colorScheme.primary,
-        BlendMode.srcIn,
-      ),
-      scale: 0.25,
+      colorFilter: const ColorFilter.mode(_qrInk, BlendMode.srcIn),
+      scale: 0.2,
       isAntiAlias: true,
       padding: const EdgeInsets.all(8),
       clipper: const PrettyQrCircleClipper(),
     ),
     quietZone: const PrettyQrPixelsQuietZone(24),
-    background: Theme.of(context).colorScheme.surfaceContainer,
+    background: _qrPaper,
     // ignore: experimental_member_use
-    shape: PrettyQrShape.custom(
-      PrettyQrSmoothSymbol(
-        roundFactor: 1,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-      finderPattern: PrettyQrSmoothSymbol(
-        color: Theme.of(context).colorScheme.primary,
-      ),
-      alignmentPatterns: PrettyQrSmoothSymbol(
-        color: Theme.of(context).colorScheme.primary,
-      ),
+    shape: const PrettyQrShape.custom(
+      PrettyQrSmoothSymbol(roundFactor: 1, color: _qrInk),
+      finderPattern: PrettyQrSmoothSymbol(color: _qrInk),
+      alignmentPatterns: PrettyQrSmoothSymbol(color: _qrInk),
     ),
   );
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
+    final dPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+    return LookDialog(
+      constraints: const BoxConstraints(maxWidth: 880),
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
         child: SingleChildScrollView(
-          child: IntrinsicHeight(
-            child: Row(
-              spacing: 16,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 12,
-                    children: [
-                      Text(
-                        context.localized.generateLoginLink(widget.user.name),
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      Container(
-                        width: 275,
-                        height: 275,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        clipBehavior: Clip.hardEdge,
-                        child: PrettyQrView(
-                          qrImage: QrImage(
-                            QrCode.fromData(data: linkUrl, errorCorrectLevel: QrErrorCorrectLevel.M),
-                          ),
-                          decoration: qrDecoration,
-                        ),
-                      ),
-                      Flexible(
-                        child: FocusButton(
-                          onTap: () => _copyLink(),
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              // The panels' one header: the title at the start, the close at
+              // the end of its line.
+              LookPanelHeader(
+                title: context.localized.generateLoginLink(widget.user.name),
+                padding: EdgeInsets.zero,
+                close: const LookCloseButton(),
+              ),
+              IntrinsicHeight(
+                child: Row(
+                  spacing: 24,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 275,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 12,
+                        children: [
+                          Container(
+                            width: 275,
+                            height: 275,
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surfaceContainer,
+                              color: _qrPaper,
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Text(
-                              linkUrl,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodyMedium,
+                            clipBehavior: Clip.hardEdge,
+                            child: PrettyQrView(
+                              qrImage: QrImage(
+                                QrCode.fromData(data: linkUrl, errorCorrectLevel: QrErrorCorrectLevel.H),
+                              ),
+                              decoration: qrDecoration,
                             ),
                           ),
-                        ),
+                          // The link itself, pressed to copy it: the look's
+                          // button, so a remote sees where it is.
+                          LookButton(
+                            role: LookRole.secondary,
+                            tooltip: context.localized.copyLoginLink,
+                            onTap: () => _copyLink(),
+                            height: null,
+                            width: 275,
+                            radius: BorderRadius.circular(12),
+                            padding: const EdgeInsets.all(10),
+                            child: Text(
+                              linkUrl,
+                              maxLines: 4,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w400),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        spacing: 8,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            context.localized.linkData,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          // Every label above its field, filled or not: the
+                          // empty Seerr field read as a field with no name.
+                          OutlinedTextField(
+                            controller: serverTextController,
+                            label: context.localized.server,
+                            showPlaceHolderUnfocused: true,
+                            onChanged: (_) => setState(_updateLink),
+                          ),
+                          OutlinedTextField(
+                            controller: seerrTextController,
+                            label: context.localized.seerr,
+                            showPlaceHolderUnfocused: true,
+                            onChanged: (_) => setState(_updateLink),
+                          ),
+                          OutlinedTextField(
+                            controller: usernameController,
+                            label: context.localized.username,
+                            showPlaceHolderUnfocused: true,
+                            onChanged: (_) => setState(_updateLink),
+                          ),
+                          OutlinedTextField(
+                            controller: passwordController,
+                            label: context.localized.password,
+                            showPlaceHolderUnfocused: true,
+                            keyboardType: TextInputType.visiblePassword,
+                            autocorrect: false,
+                            subLabel: context.localized.passwordNotRequired,
+                            textInputAction: TextInputAction.done,
+                            onChanged: (_) => setState(_updateLink),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: Column(
-                    spacing: 8,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        context.localized.linkData,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      OutlinedTextField(
-                        controller: serverTextController,
-                        label: context.localized.server,
-                        onChanged: (_) => setState(_updateLink),
-                      ),
-                      OutlinedTextField(
-                        controller: seerrTextController,
-                        label: context.localized.seerr,
-                        onChanged: (_) => setState(_updateLink),
-                      ),
-                      OutlinedTextField(
-                        controller: usernameController,
-                        label: context.localized.username,
-                        onChanged: (_) => setState(_updateLink),
-                      ),
-                      OutlinedTextField(
-                        controller: passwordController,
-                        label: context.localized.password,
-                        keyboardType: TextInputType.visiblePassword,
-                        autocorrect: false,
-                        subLabel: context.localized.passwordNotRequired,
-                        textInputAction: TextInputAction.done,
-                        onChanged: (_) => setState(_updateLink),
-                      ),
-                      const Expanded(child: Divider()),
-                      FilledButtonAwait.tonal(
-                        onPressed: () => SharePlus.instance.share(
-                          ShareParams(text: linkUrl),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 8,
-                          children: [
-                            const Icon(IconsaxPlusLinear.share),
-                            Text(context.localized.shareLoginLink),
-                          ],
-                        ),
-                      ),
-                      FilledButtonAwait.tonal(
-                        onPressed: _shareQr,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 8,
-                          children: [
-                            const Icon(IconsaxPlusLinear.command_square),
-                            Text(context.localized.shareQRCode),
-                          ],
-                        ),
-                      ),
-                      FilledButton.tonal(
-                        autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-                        onPressed: () => context.pop(),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 8,
-                          children: [
-                            const Icon(IconsaxPlusLinear.close_circle),
-                            Text(context.localized.close),
-                          ],
-                        ),
-                      ),
-                    ],
+              ),
+              // The dialog's own buttons at the foot, at their size, on the
+              // end: three full-width slabs stacked were heavier than the
+              // form they served. Sharing waits on the share sheet.
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  LookDialogAction.cancel(
+                    label: context.localized.close,
+                    autofocus: dPad,
+                    onTap: () => context.pop(),
                   ),
-                ),
-              ],
-            ),
+                  LookDialogAction.secondary(
+                    icon: const Icon(IconsaxPlusLinear.command_square),
+                    label: context.localized.shareQRCode,
+                    onTap: _shareQr,
+                  ),
+                  LookDialogAction(
+                    icon: const Icon(IconsaxPlusLinear.share),
+                    label: context.localized.shareLoginLink,
+                    onTap: () async => SharePlus.instance.share(ShareParams(text: linkUrl)),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

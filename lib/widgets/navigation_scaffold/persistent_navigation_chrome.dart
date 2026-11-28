@@ -3,14 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart' hide AutoRouter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/providers/library_filters_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/minimized_player_overlay.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/home_destinations.dart';
 
@@ -109,15 +113,45 @@ class _PersistentNavigationChromeState extends ConsumerState<PersistentNavigatio
     final showBar = _wantsBar(widget.router, layout, tvLayout: tvLayout);
     final expanded = ref.watch(clientSettingsProvider.select((value) => value.expandSideBar));
 
+    // The mini player bar over a page that is not Home (see
+    // [MinimizedPlayerOverlay]) covers the bottom of it, and the page was
+    // never told: the end of every list, a page's last buttons, sat under
+    // the bar. Its height goes into the pages' bottom padding, as Home's
+    // scaffold adds it for the bar inside it. Home itself takes it back off
+    // (see [RootPlayerBarInset]) - it is under the page, not under the bar.
+    final barInset = rootPlayerBarInset(context, ref, widget.router.current.name);
+    final mediaQuery = MediaQuery.of(context);
+
     // The pages keep clear of the bar the way Home's do. Always the same
-    // wrapper whether or not the bar is up, so the navigator inside is never
-    // rebuilt.
+    // wrappers whether or not the bars are up, so the navigator inside is
+    // never rebuilt.
     return AdaptiveLayout(
       key: sideNavigationPageLayerKey,
       data: showBar ? layout.copyWith(sideBarWidth: SideNavigationRail.widthFor(context, expanded: expanded)) : layout,
-      child: widget.child,
+      child: MediaQuery(
+        data: mediaQuery.copyWith(
+          padding: mediaQuery.padding.copyWith(bottom: mediaQuery.padding.bottom + barInset),
+        ),
+        child: RootPlayerBarInset(inset: barInset, child: widget.child),
+      ),
     );
   }
+}
+
+/// How much of the pages' bottom padding is the mini player bar's while it
+/// floats over a page that is not Home. Home's scaffold, underneath that page,
+/// subtracts it again: it fits its own bar itself, and counting this one too
+/// lifted its bottom bar off the floor while the page above slid in.
+class RootPlayerBarInset extends InheritedWidget {
+  const RootPlayerBarInset({required this.inset, required super.child, super.key});
+
+  final double inset;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RootPlayerBarInset>()?.inset ?? 0;
+
+  @override
+  bool updateShouldNotify(RootPlayerBarInset oldWidget) => inset != oldWidget.inset;
 }
 
 /// The bar, built inside the navigator's overlay.
@@ -186,9 +220,18 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
     // On Home the lit entry is the active tab, asked of the tabs router; on
     // any other page it is whichever entry claims that page, if one does.
     final activeTab = widget.router.innerRouterOf<TabsRouter>(HomeRoute.name)?.activeIndex;
-    final currentIndex = routeName == HomeRoute.name && activeTab != null
-        ? destinations.indexWhere((destination) => destination.tab.index == activeTab)
-        : destinations.indexWhere((destination) => destination.activeRouteName == routeName);
+    // A library the bar lists, opened on a tab, lights its own entry instead
+    // of the tab's: exactly one entry is lit.
+    final libraryClaimed = sideBarEntryClaims(
+      widget.router.currentUrl,
+      ref.watch(viewsProvider.select((value) => value.views)),
+      ref.watch(userLibraryFilters).where((filter) => filter.showInSideBar),
+    );
+    final currentIndex = libraryClaimed
+        ? -1
+        : routeName == HomeRoute.name && activeTab != null
+            ? destinations.indexWhere((destination) => destination.tab.index == activeTab)
+            : destinations.indexWhere((destination) => destination.activeRouteName == routeName);
 
     // Settings has no entry among the others: the profile picture is its.
     final settingsSelected = settingsTabShown(widget.router);

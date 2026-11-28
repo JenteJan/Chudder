@@ -7,8 +7,11 @@ import 'package:intl/intl.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/providers/auth_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 class LoginEditUser extends ConsumerWidget {
   final AccountModel user;
@@ -17,7 +20,7 @@ class LoginEditUser extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return AlertDialog(
+    return LookAlertDialog(
       title: Center(child: Text(user.name)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -40,13 +43,14 @@ class LoginEditUser extends ConsumerWidget {
                 Text(user.credentials.url),
                 if (onTapServer != null) ...{
                   const SizedBox(width: 8),
-                  IconButton.filledTonal(
-                    onPressed: () {
+                  LookButton(
+                    role: LookRole.secondary,
+                    width: 40,
+                    padding: EdgeInsets.zero,
+                    onTap: () {
                       onTapServer?.call(user.credentials.url);
                     },
-                    icon: const Icon(
-                      Icons.send_rounded,
-                    ),
+                    child: const Icon(Icons.send_rounded, size: 20),
                   )
                 }
               ],
@@ -78,21 +82,26 @@ class LoginEditUser extends ConsumerWidget {
             waitDuration: const Duration(milliseconds: 500),
             child: SizedBox(
               height: 50,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  iconColor: Colors.white,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () async {
+              // The look's danger button: it was the one red-on-white button
+              // with literal colours, and lost them under the remote's ring.
+              child: LookButton(
+                role: LookRole.danger,
+                height: null,
+                onTap: () async {
                   await ref.read(sharedUtilityProvider).removeAccount(user);
                   ref.read(authProvider.notifier).getSavedAccounts();
                   if (context.mounted) {
                     Navigator.of(context).pop();
                   }
                 },
-                icon: const Icon(Icons.remove_rounded),
-                label: const Text("Remove user"),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Icon(Icons.remove_rounded),
+                    Text("Remove user"),
+                  ],
+                ),
               ),
             ),
           ),

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+
 IconData getBackIcon(BuildContext context) {
   if (kIsWeb) {
     // Always use 'Icons.arrow_back' as a back_button icon in web.
@@ -28,12 +31,11 @@ class ElevatedIconButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return IconButton(
-      onPressed: onPressed,
-      style: IconButtonTheme.of(context).style?.copyWith(
-            backgroundColor: WidgetStatePropertyAll(color?.withValues(alpha: 0.15)),
-          ),
-      color: color,
+    // The look's tonal icon button, its icon in [color] when it has one.
+    return LookIconButton(
+      role: LookRole.secondary,
+      onTap: onPressed,
+      content: color,
       icon: Icon(icon),
     );
   }

@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/playback/playback_queue_source.dart';
 import 'package:chudder/screens/shared/media/track_list.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/selectable_icon_button.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 Future<void> showTracksDetailsScreen({
   required BuildContext context,
   required ItemBaseModel item,
@@ -72,8 +74,7 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
       ArtistFavoriteQueueSource _ => context.localized.favoritesOf(widget.item.name),
       _ => context.localized.latestTracksBy(widget.item.name),
     };
-    return Dialog(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+    return LookDialog(
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
@@ -96,12 +97,12 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
                           Navigator.of(context).pop();
                         },
                   selected: false,
-                  icon: IconsaxPlusBold.play,
+                  iconWidget: const ChudderPlayIcon(),
                 ),
               ],
             ),
             if (isLoading)
-              const Center(child: CircularProgressIndicator())
+              const Center(child: LookSpinner())
             else if (tracks.isEmpty)
               Center(child: Text(context.localized.queueIsEmpty))
             else

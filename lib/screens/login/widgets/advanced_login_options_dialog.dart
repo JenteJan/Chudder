@@ -5,9 +5,11 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/screens/settings/widgets/settings_message_box.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 Future<String?> showAdvancedLoginOptionsDialog(BuildContext context, {String? initialSeerrUrl}) async {
   return await showDialog<String>(
@@ -38,7 +40,7 @@ class _AdvancedLoginOptionsDialogState extends ConsumerState<_AdvancedLoginOptio
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return LookAlertDialog(
       title: Row(
         children: [
           const Icon(IconsaxPlusLinear.setting_3),
@@ -67,22 +69,23 @@ class _AdvancedLoginOptionsDialogState extends ConsumerState<_AdvancedLoginOptio
         ),
       ),
       actions: [
-        TextButton(
+        LookDialogAction.cancel(
           autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.localized.cancel),
+          label: context.localized.cancel,
+          onTap: () => Navigator.of(context).pop(),
         ),
-        FilledButton(
-          onPressed: _probing ? null : _save,
-          child: _probing
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : Text(context.localized.save),
+        // Shows its own spinner while the address is checked, and stays
+        // pressable (doing nothing) so the remote keeps its place on it.
+        LookDialogAction(
+          label: context.localized.save,
+          onTap: _save,
         ),
       ],
     );
   }
 
   Future<void> _save() async {
+    if (_probing) return;
     final url = seerrUrlController.text.trim();
     if (url.isEmpty) {
       Navigator.of(context).pop(url);

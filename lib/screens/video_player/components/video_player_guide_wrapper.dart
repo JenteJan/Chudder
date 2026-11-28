@@ -11,9 +11,11 @@ import 'package:chudder/screens/live_tv/live_tv_guide.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/video_player/tv_player_controls.dart';
 import 'package:chudder/theme.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 class VideoPlayerGuideWrapper extends StatefulWidget {
   final Widget child;
@@ -50,21 +52,33 @@ class _VideoPlayerGuideWrapperState extends State<VideoPlayerGuideWrapper> {
                   : const SizedBox.shrink(),
             ),
           ),
-          FocusButton(
-            onTap: () {
-              if (!guideVisible) return;
-              setState(() {
-                guideVisible = false;
-              });
-            },
-            child: Container(
-              color: Colors.black,
-              child: AnimatedFractionallySizedBox(
-                duration: animDuration,
-                widthFactor: guideVisible ? 0.5 : 1.0,
-                heightFactor: guideVisible ? 0.5 : 1.0,
-                alignment: Alignment.topLeft,
-                child: widget.child,
+          // A card while the guide is open - the shrunk picture, a press goes
+          // back to it - and out of the remote's reach while it is not: it
+          // was a stop over the whole picture that did nothing. Excluded
+          // rather than given no action, which would take the button out of
+          // the tree and remount the picture inside it.
+          ExcludeFocus(
+            excluding: !guideVisible,
+            child: FocusButton(
+              ringOnHover: true,
+              borderRadius: BorderRadius.circular(ButtonLookData.of(context).cardRadius),
+              onTap: () {
+                if (!guideVisible) return;
+                setState(() {
+                  guideVisible = false;
+                });
+              },
+              child: Container(
+                color: Colors.black,
+                child: AnimatedFractionallySizedBox(
+                  duration: animDuration,
+                  widthFactor: guideVisible ? 0.5 : 1.0,
+                  heightFactor: guideVisible ? 0.5 : 1.0,
+                  alignment: Alignment.topLeft,
+                  // Its own layer: the card's ring and hover over it do not
+                  // repaint the picture.
+                  child: RepaintBoundary(child: widget.child),
+                ),
               ),
             ),
           ),
@@ -185,8 +199,11 @@ class _GuideOverviewState extends ConsumerState<_GuideOverview> {
                       spacing: 8,
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        FilledButton(
-                          onPressed: () {
+                        // Closing is the second choice beside watching: a
+                        // secondary of the look, not a second primary.
+                        LookButton(
+                          role: LookRole.secondary,
+                          onTap: () {
                             setState(() {
                               _selectedProgram = null;
                             });
@@ -219,6 +236,8 @@ class _GuideOverviewState extends ConsumerState<_GuideOverview> {
               onProgramSelected: (program, channel) async {
                 if (_selectedProgram == program && currentChanel != channel) {
                   await showDefaultAlertDialog(
+                    // A question, not a deletion: the main action, not the red one.
+                    danger: false,
                     context,
                     context.localized.switchChannel,
                     context.localized.switchChannelDesc(program.name, channel.name),

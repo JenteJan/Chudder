@@ -6,8 +6,11 @@ import 'package:chudder/providers/settings/book_viewer_settings_provider.dart';
 import 'package:chudder/screens/book_viewer/book_viewer_controls.dart';
 import 'package:chudder/screens/book_viewer/book_viewer_reader.dart'
     if (dart.library.html) 'package:chudder/screens/book_viewer/book_viewer_reader_web.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/util/throttler.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -125,7 +128,7 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                               if (atEnd) ...{
                                 Flexible(
                                   child: Text(
-                                    "End: \n${book?.name}",
+                                    context.localized.bookEndOf(book?.name ?? ""),
                                     textAlign: TextAlign.start,
                                     style: Theme.of(context).textTheme.titleLarge,
                                   ),
@@ -134,25 +137,31 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                                   const SizedBox(height: 32),
                                   Flexible(
                                     child: Text(
-                                      "Next: ",
+                                      context.localized.bookNextChapterLabel,
                                       textAlign: TextAlign.start,
                                       style: Theme.of(context).textTheme.titleLarge,
                                     ),
                                   ),
                                   Flexible(
-                                    child: FilledButton(
-                                      style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                                      onPressed: () async =>
+                                    child: LookButton(
+                                      role: LookRole.primary,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      onTap: () async =>
                                           await loadNextBook(details.nextChapter(bookViewerDetails.book)),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           const Icon(Icons.keyboard_arrow_left_rounded),
-                                          Text(
-                                            details.nextChapter(bookViewerDetails.book)!.name,
-                                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                                color: Theme.of(context).colorScheme.onPrimary),
+                                          // The button's content colour, which its
+                                          // focus changes; a fixed one stayed put
+                                          // on the inverted fill.
+                                          Builder(
+                                            builder: (context) => Text(
+                                              details.nextChapter(bookViewerDetails.book)!.name,
+                                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                                  fontWeight: FontWeight.bold,
+                                                  color: DefaultTextStyle.of(context).style.color),
+                                            ),
                                           ),
                                         ],
                                       ),
@@ -160,15 +169,15 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                                   ),
                                 } else ...{
                                   const SizedBox(height: 32),
-                                  const Card(
+                                  Card(
                                     child: Padding(
-                                      padding: EdgeInsets.all(16),
+                                      padding: const EdgeInsets.all(16),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Icon(Icons.info_rounded),
-                                          SizedBox(width: 16),
-                                          Text("No next chapter"),
+                                          const Icon(Icons.info_rounded),
+                                          const SizedBox(width: 16),
+                                          Text(context.localized.bookNoNextChapter),
                                         ],
                                       ),
                                     ),
@@ -177,7 +186,7 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                               } else ...{
                                 Flexible(
                                   child: Text(
-                                    "Start: \n${book?.name}",
+                                    context.localized.bookStartOf(book?.name ?? ""),
                                     textAlign: TextAlign.start,
                                     style: Theme.of(context).textTheme.titleLarge,
                                   ),
@@ -186,24 +195,30 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                                   const SizedBox(height: 32),
                                   Flexible(
                                     child: Text(
-                                      "Previous:",
+                                      context.localized.bookPreviousChapterLabel,
                                       textAlign: TextAlign.start,
                                       style: Theme.of(context).textTheme.titleLarge,
                                     ),
                                   ),
                                   Flexible(
-                                    child: FilledButton(
-                                      style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
-                                      onPressed: () async =>
+                                    child: LookButton(
+                                      role: LookRole.primary,
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      onTap: () async =>
                                           await loadNextBook(details.previousChapter(bookViewerDetails.book)),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(
-                                            details.previousChapter(bookViewerDetails.book)!.name,
-                                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                                color: Theme.of(context).colorScheme.onPrimary),
+                                          // The button's content colour, which its
+                                          // focus changes; a fixed one stayed put
+                                          // on the inverted fill.
+                                          Builder(
+                                            builder: (context) => Text(
+                                              details.previousChapter(bookViewerDetails.book)!.name,
+                                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                                  fontWeight: FontWeight.bold,
+                                                  color: DefaultTextStyle.of(context).style.color),
+                                            ),
                                           ),
                                           const Icon(Icons.keyboard_arrow_right_rounded),
                                         ],
@@ -212,15 +227,15 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                                   ),
                                 } else ...{
                                   const SizedBox(height: 32),
-                                  const Card(
+                                  Card(
                                     child: Padding(
-                                      padding: EdgeInsets.all(16),
+                                      padding: const EdgeInsets.all(16),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Icon(Icons.info_rounded),
-                                          SizedBox(width: 16),
-                                          Text("First chapter"),
+                                          const Icon(Icons.info_rounded),
+                                          const SizedBox(width: 16),
+                                          Text(context.localized.bookFirstChapter),
                                         ],
                                       ),
                                     ),

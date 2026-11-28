@@ -645,22 +645,31 @@ class SubtitleFinderNotifier extends StateNotifier<SubtitleFinderState> {
       await start();
     } on BazarrException catch (error) {
       throw SubtitleDownloadException(error.message ?? error.error.name);
+    } on TimeoutException {
+      // Bazarr answers a download once its provider has handed the file over,
+      // which can take longer than a request may. It is still saving: look
+      // for the file below rather than failing here.
+      _log.info('Bazarr took longer than a request to answer the download; waiting for the file');
     }
     if (mounted) state = state.copyWith(phase: () => DownloadPhase.saving);
 
     String? savedPath;
-    // Bazarr answers a download once the file is written; a file that is not
-    // there within half a minute is not coming. The phase shows how long it
-    // has been, so a slow Bazarr does not look stuck.
+    // A file that is not there within 45 seconds of asking is not coming. The
+    // deadline is on the clock, requests included: counted in polls, each
+    // poll could wait on two slow requests, and "saving" sat there for
+    // minutes. The phase shows how long it has been.
+    const deadline = Duration(seconds: 45);
+    const poll = Duration(seconds: 8);
     final waitStarted = DateTime.now();
-    for (var attempt = 0; attempt < 15 && savedPath == null; attempt++) {
+    Duration waited() => DateTime.now().difference(waitStarted);
+    for (var attempt = 0; savedPath == null && waited() < deadline; attempt++) {
       await Future<void>.delayed(const Duration(seconds: 2));
-      if (mounted) state = state.copyWith(phaseSeconds: () => DateTime.now().difference(waitStarted).inSeconds);
+      if (mounted) state = state.copyWith(phaseSeconds: () => waited().inSeconds);
       try {
-        final fresh = await bazarr.reload(target);
+        final fresh = await bazarr.reload(target).timeout(poll);
         savedPath = fresh?.subtitles.map((s) => s.path).nonNulls.firstWhereOrNull((p) => !known.contains(p));
-        if (savedPath == null && attempt.isEven) {
-          final entry = (await bazarr.history(target))
+        if (savedPath == null && attempt.isEven && waited() < deadline) {
+          final entry = (await bazarr.history(target).timeout(poll))
               .firstWhereOrNull((e) => !seen.contains(e.identity) && e.path != null && e.action != 0);
           savedPath = entry?.path;
         }

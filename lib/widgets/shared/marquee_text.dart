@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -33,7 +34,10 @@ class MarqueeText extends StatefulWidget {
     this.style,
     this.textAlign = TextAlign.start,
     this.active,
-    this.fadeWidth = 24,
+    // Long enough to read as a fade: at 24 the last letter of a bold
+    // caption went from whole to gone so fast it read as a hard cut
+    // ("The Lantern Keep|").
+    this.fadeWidth = 40,
     this.velocity = 32,
     this.pause = const Duration(milliseconds: 900),
     super.key,
@@ -372,8 +376,13 @@ class _RenderMarqueeLine extends RenderShiftedBox {
       return;
     }
     final shift = _shift;
-    final leading = (shift / _fadeWidth).clamp(0.0, 1.0);
-    final trailing = ((_overflow - shift) / _fadeWidth).clamp(0.0, 1.0);
+    // Measured against the overflow when that is the smaller: a title a few
+    // pixels too wide got a fade a few percent strong, which is a hard cut
+    // mid-letter ("Afterglow Avenu"). At rest the far edge is always fully
+    // faded; it eases off only as the slide reaches it.
+    final ramp = math.min(_fadeWidth, _overflow);
+    final leading = (shift / ramp).clamp(0.0, 1.0);
+    final trailing = ((_overflow - shift) / ramp).clamp(0.0, 1.0);
     final fade = (_fadeWidth / size.width).clamp(0.0, 0.5);
     final bounds = offset & size;
     final mask = Paint()

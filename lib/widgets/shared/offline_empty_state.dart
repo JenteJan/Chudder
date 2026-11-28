@@ -6,7 +6,9 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 /// What a page shows in place of its content when that content lives on the
 /// server and the server cannot be reached.
@@ -63,10 +65,11 @@ class OfflineEmptyState extends ConsumerWidget {
               ),
               if (hasDownloads) ...[
                 const SizedBox(height: 4),
-                FilledButton.tonalIcon(
-                  onPressed: () => showHomeTab(context.router.root, HomeTabs.sync),
+                LookButton(
+                  role: LookRole.secondary,
+                  onTap: () => showHomeTab(context.router.root, HomeTabs.sync),
                   icon: const Icon(IconsaxPlusLinear.document_download),
-                  label: Text(context.localized.offlineOpenDownloads),
+                  child: Text(context.localized.offlineOpenDownloads),
                 ),
               ],
             ],

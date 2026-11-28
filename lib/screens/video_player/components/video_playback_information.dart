@@ -1,18 +1,21 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/session_info_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/clipboard_helper.dart';
 import 'package:chudder/util/humanize_duration.dart';
-import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 
 Future<void> showVideoPlaybackInformation(BuildContext context) {
@@ -22,191 +25,164 @@ Future<void> showVideoPlaybackInformation(BuildContext context) {
   );
 }
 
+/// What is playing and how: the player, what it reports, and how the server
+/// delivers the file. The app's dialog, with the one header every panel has.
 class _VideoPlaybackInformation extends ConsumerWidget {
   const _VideoPlaybackInformation();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final localized = context.localized;
     final playbackModel = ref.watch(playBackModel);
     final sessionInfo = ref.watch(sessionInfoProvider);
     final backend = ref.read(videoPlayerProvider.select((value) => value.backend));
     final playbackState = ref.watch(videoPlayerProvider.select((value) => value.lastState));
-    return Dialog(
-      child: Padding(
-        padding: const EdgeInsets.all(12.0),
-        child: SingleChildScrollView(
-          child: IntrinsicWidth(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text("Player info", style: Theme.of(context).textTheme.titleMedium),
-                    const Spacer(),
-                    const TvDialogClose(),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4).copyWith(top: 4),
-                  child: Opacity(
-                    opacity: 0.80,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+    final transcode = sessionInfo.transCodeInfo;
+    final url = playbackModel?.media?.url;
+
+    return LookDialog(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LookPanelHeader(
+            title: localized.playerPlaybackInformation,
+            close: const LookCloseButton(),
+            padding: LookPanelHeader.defaultPadding.copyWith(top: 8),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _Section(
+                    localized.playerInfoPlayer,
+                    rows: [
+                      (localized.playerInfoBackend, Text(backend?.label(context) ?? localized.unknown)),
+                      (
+                        localized.playerInfoStreamUrl,
                         Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text('backend: '),
-                            Text(backend?.label(context) ?? context.localized.unknown)
-                          ],
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text('url: '),
-                            const SizedBox(width: 8),
-                            Flexible(
+                            // Blurred: it carries the account's token.
+                            Expanded(
                               child: ImageFiltered(
-                                imageFilter: ImageFilter.blur(
-                                  sigmaX: 3.0,
-                                  sigmaY: 3.0,
-                                ),
+                                imageFilter: ImageFilter.blur(sigmaX: 3.0, sigmaY: 3.0),
                                 child: Text(
-                                  playbackModel?.media?.url ?? "No url",
+                                  url ?? localized.playerInfoNoUrl,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ),
-                            IconButton.filled(
-                              onPressed: () => context.copyToClipboard(
-                                playbackModel?.media?.url ?? "No url",
-                                customMessage: context.localized.copiedStreamUrlContainsToken,
+                            if (url != null)
+                              LookIconButton(
+                                tooltip: localized.playerInfoCopyUrl,
+                                size: 36,
+                                iconSize: 18,
+                                onTap: () =>
+                                    context.copyToClipboard(url, customMessage: localized.copiedStreamUrlContainsToken),
+                                icon: const Icon(IconsaxPlusLinear.copy),
                               ),
-                              icon: const Icon(IconsaxPlusLinear.copy),
-                            )
-                          ],
-                        )
-                      ].addPadding(const EdgeInsets.symmetric(vertical: 3)),
-                    ),
-                  ),
-                ),
-                const Divider(),
-                if (playbackState != null) _PlayerInformation(state: playbackState),
-                Text("Playback information", style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4).copyWith(top: 4),
-                  child: Opacity(
-                    opacity: 0.8,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [const Text('type: '), Text(playbackModel.labelWhileCasting(context, ref.read(videoPlayerProvider).castTranscoding) ?? "")],
-                        ),
-                        if (sessionInfo.transCodeInfo != null) ...[
-                          Text("Transcoding", style: Theme.of(context).textTheme.titleMedium),
-                          if (sessionInfo.transCodeInfo?.transcodeReasons?.isNotEmpty == true)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text('reason: '),
-                                Text(sessionInfo.transCodeInfo?.transcodeReasons.toString() ?? "")
-                              ],
-                            ),
-                          if (sessionInfo.transCodeInfo?.completionPercentage != null)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text('transcode progress: '),
-                                Text("${sessionInfo.transCodeInfo?.completionPercentage?.toStringAsFixed(2)} %")
-                              ],
-                            ),
-                          if (sessionInfo.transCodeInfo?.container != null)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text('container: '),
-                                Text(sessionInfo.transCodeInfo!.container.toString())
-                              ],
-                            ),
-                        ],
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text('resolution: '),
-                            Text(playbackModel?.item.streamModel?.resolutionText ?? "")
                           ],
                         ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Text('container: '),
-                            Text(playbackModel?.playbackInfo?.mediaSources?.firstOrNull?.container ?? "")
-                          ],
-                        )
-                      ].addPadding(const EdgeInsets.symmetric(vertical: 3)),
-                    ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  if (playbackState != null) _PlayerInformation(state: playbackState),
+                  _Section(
+                    localized.playerInfoPlayback,
+                    rows: [
+                      (
+                        localized.playerInfoType,
+                        Text(
+                          playbackModel.labelWhileCasting(context, ref.read(videoPlayerProvider).castTranscoding) ?? '',
+                        ),
+                      ),
+                      (localized.playerInfoResolution, Text(playbackModel?.item.streamModel?.resolutionText ?? '')),
+                      (
+                        localized.playerInfoContainer,
+                        Text(playbackModel?.playbackInfo?.mediaSources?.firstOrNull?.container ?? ''),
+                      ),
+                    ],
+                  ),
+                  if (transcode != null)
+                    _Section(
+                      localized.playerInfoTranscoding,
+                      rows: [
+                        if (transcode.transcodeReasons?.isNotEmpty == true)
+                          (localized.playerInfoReason, Text(transcode.transcodeReasons.toString())),
+                        if (transcode.completionPercentage != null)
+                          (
+                            localized.playerInfoProgress,
+                            Text('${transcode.completionPercentage!.toStringAsFixed(2)} %'),
+                          ),
+                        if (transcode.container != null)
+                          (localized.playerInfoContainer, Text(transcode.container.toString())),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
 class _PlayerInformation extends StatelessWidget {
+  const _PlayerInformation({required this.state});
+
   final PlayerState state;
-  const _PlayerInformation({
-    required this.state,
-  });
 
   @override
-  Widget build(
-    BuildContext context,
-  ) {
+  Widget build(BuildContext context) {
+    final localized = context.localized;
+    String yesNo(AppLocalizations l, bool value) => value ? l.playerInfoYes : l.playerInfoNo;
+    return _Section(
+      localized.playerInfoState,
+      rows: [
+        (localized.playerInfoPlaying, Text(yesNo(localized, state.playing))),
+        (localized.playerInfoBuffering, Text(yesNo(localized, state.buffering))),
+        (localized.playerInfoDuration, Text(state.duration.humanize ?? '')),
+        (localized.playerInfoRate, Text('${state.rate}×')),
+        (localized.playerVolume, Text(state.volume.toStringAsFixed(0))),
+      ],
+    );
+  }
+}
+
+/// A heading and its rows: the name quiet in a column of its own, the value
+/// beside it.
+class _Section extends StatelessWidget {
+  const _Section(this.title, {required this.rows});
+
+  final String title;
+  final List<(String, Widget)> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final quiet = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text("Player state", style: Theme.of(context).textTheme.titleMedium),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4).copyWith(top: 4),
-          child: Opacity(
-            opacity: 0.80,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        LookSectionLabel(title, padding: const EdgeInsets.fromLTRB(24, 12, 24, 4)),
+        for (final (label, value) in rows)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [const Text('playing: '), Text(state.playing.toString())],
+                SizedBox(width: 140, child: Text(label, style: quiet)),
+                Expanded(
+                  child: DefaultTextStyle.merge(style: theme.textTheme.bodyMedium, child: value),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [const Text('buffering: '), Text(state.buffering.toString())],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [const Text('duration: '), Text(state.duration.humanize ?? "")],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [const Text('rate: '), Text(state.rate.toString())],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [const Text('volume: '), Text(state.volume.toString())],
-                ),
-              ].addPadding(const EdgeInsets.symmetric(vertical: 3)),
+              ],
             ),
           ),
-        ),
-        const Divider(),
       ],
     );
   }

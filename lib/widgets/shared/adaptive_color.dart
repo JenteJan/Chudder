@@ -98,8 +98,9 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
     // Only a chosen preset carries a second colour; a scheme handed to us by
     // the system is whatever the system decided it is.
     final accent = themeColor?.accentFor(singleColor: singleColor);
+    final look = ref.watch(clientSettingsProvider.select((value) => value.buttonLook));
 
-    final key = (themeColor, schemeVariant, singleColor, _light, _dark, isLinux);
+    final key = (themeColor, schemeVariant, singleColor, _light, _dark, isLinux, look);
     final built = _built;
     final ThemeData lightTheme;
     final ThemeData darkTheme;
@@ -108,12 +109,12 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
       darkTheme = built.$3;
     } else {
       final baseLightTheme = themeColor == null
-          ? FladderTheme.theme(_light ?? FladderTheme.defaultScheme(Brightness.light), schemeVariant)
-          : FladderTheme.theme(themeColor.schemeLight, schemeVariant, accent: accent);
+          ? FladderTheme.theme(_light ?? FladderTheme.defaultScheme(Brightness.light), schemeVariant, look: look)
+          : FladderTheme.theme(themeColor.schemeLight, schemeVariant, accent: accent, look: look);
 
       final baseDarkTheme = themeColor == null
-          ? FladderTheme.theme(_dark ?? FladderTheme.defaultScheme(Brightness.dark), schemeVariant)
-          : FladderTheme.theme(themeColor.schemeDark, schemeVariant, accent: accent);
+          ? FladderTheme.theme(_dark ?? FladderTheme.defaultScheme(Brightness.dark), schemeVariant, look: look)
+          : FladderTheme.theme(themeColor.schemeDark, schemeVariant, accent: accent, look: look);
 
       // Apply fonts
       lightTheme = isLinux

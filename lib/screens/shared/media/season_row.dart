@@ -7,6 +7,8 @@ import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
@@ -133,23 +135,28 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
       );
     }
 
-    return FocusScale(
-      highlight: _highlight,
-      child: AspectRatio(
-        aspectRatio: widget.aspectRatio,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: AspectRatio(
-                  aspectRatio: 2 / 3,
-                  // The button keeps its focus node through the flight, see
-                  // [FocusHero].
+    return AspectRatio(
+      aspectRatio: widget.aspectRatio,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: AspectRatio(
+                aspectRatio: 2 / 3,
+                // The button keeps its focus node through the flight, see
+                // [FocusHero].
+                // Only the picture lifts on a pad, from its foot: the caption
+                // under it stays on the row's line.
+                child: FocusScale(
+                  highlight: _highlight,
+                  alignment: Alignment.bottomCenter,
                   child: FocusHero(
                     tag: myKey,
                     child: FocusButton(
+                      ringOnHover: true,
+                      borderRadius: lookCardRadius(context),
                       onHover: (hovering) {
                         _hovered = hovering;
                         _updateHighlight();
@@ -160,12 +167,12 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                       },
                       child: Container(
                         decoration: BoxDecoration(
-                          borderRadius: FladderTheme.smallShape.borderRadius,
+                          borderRadius: lookCardRadius(context),
                           color: Theme.of(context).colorScheme.surfaceContainer,
                         ),
                         foregroundDecoration: isCurrentSeason
-                            ? FladderTheme.currentItemDecoration(context)
-                            : FladderTheme.defaultPosterDecoration,
+                            ? lookCurrentCardDecoration(context)
+                            : FladderTheme.defaultPosterDecoration.copyWith(borderRadius: lookCardRadius(context)),
                         child: FladderImage(
                           image: season.getPosters?.primary ??
                               season.parentImages?.backDrop?.firstOrNull ??
@@ -247,9 +254,7 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                           ExcludeFocus(
                             child: Align(
                               alignment: Alignment.bottomRight,
-                              child: IconButton(
-                                tooltip: context.localized.options,
-                                icon: const Icon(Icons.more_vert, color: Colors.white),
+                              child: CardHoverOptions(
                                 onPressed: () => showItemActionsSheet(
                                   context,
                                   ref,
@@ -265,15 +270,15 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                 ),
               ),
             ),
-            const SizedBox(height: 4),
-            ClickableText(
-              text: season.localizedName(context.localized),
-              maxLines: 1,
-              highlight: _highlight,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 4),
+          ClickableText(
+            text: season.localizedName(context.localized),
+            maxLines: 1,
+            highlight: _highlight,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+          ),
+        ],
       ),
     );
   }

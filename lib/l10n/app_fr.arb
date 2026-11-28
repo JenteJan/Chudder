@@ -800,7 +800,6 @@
     },
     "syncStatusNotFound": "Introuvable",
     "settingsHomeBannerTitle": "Bannière d'accueil",
-    "aboutCreatedBy": "Créé par DonutWare",
     "unableToSyncItem": "Impossible de synchroniser {item}, une erreur s'est produite",
     "@unableToSyncItem": {
         "placeholders": {

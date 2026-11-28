@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
@@ -17,6 +18,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.d
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 /// The rows currently on screen, so that something drawn on top of them can
 /// push one along.
@@ -77,8 +79,18 @@ double horizontalListHeight(BuildContext context, WidgetRef ref, {double? domina
         math.pow((dominantRatio ?? 1.0), 0.55)) *
     0.72;
 
-/// The gap [HorizontalList] leaves between its items.
-const double horizontalListItemGap = 8.0;
+/// The gap [HorizontalList] leaves between its items. 8 ran one card's title
+/// into the next one's.
+const double horizontalListItemGap = 12.0;
+
+/// The room a page leaves between one section and the next - a row of cards
+/// and the heading under it - on Home, a library, Favourites, Seerr and the
+/// details pages alike. With the slack under a row's captions and the
+/// heading's own 4 px that reads as about 32 px above a heading; the heading
+/// sits 12 px over its own row (its 4 px plus the row's 8). Pages used 8 here
+/// and 32 there, so a heading crowded the row above it on one screen and
+/// floated on the next.
+const double sectionSpacing = 20.0;
 
 /// The bar above a row: its name and whatever sits beside it on the left, and
 /// a slot at the far end.
@@ -1019,8 +1031,9 @@ class _EdgeArrow extends StatelessWidget {
             left: alignment == Alignment.centerLeft ? inset + 16 : 16,
             right: alignment == Alignment.centerRight ? inset + 16 : 16,
           ),
-          child: IconButton.filledTonal(
-            onPressed: onTap,
+          child: LookIconButton(
+            role: LookRole.secondary,
+            onTap: onTap,
             icon: Icon(icon),
           ),
         ),

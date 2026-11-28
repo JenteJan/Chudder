@@ -41,7 +41,15 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
               ? Card(
                   elevation: 0,
                   child: Stack(
-                    children: [_leftPane(context), content],
+                    children: [
+                      _leftPane(context),
+                      // Clear of the bar like the list under it: a tablet
+                      // can have one page at a time and the bar beside it.
+                      Padding(
+                        padding: EdgeInsetsDirectional.only(start: AdaptiveLayout.of(context).sideBarWidth),
+                        child: content,
+                      ),
+                    ],
                   ),
                 )
               : Row(
@@ -51,7 +59,7 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
                     Expanded(flex: 2, child: _leftPane(context)),
                     Expanded(
                       flex: 3,
-                      child: content,
+                      child: SettingsContentPane(child: content),
                     ),
                   ],
                 ),

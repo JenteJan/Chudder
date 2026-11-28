@@ -15,12 +15,15 @@ import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/fladder_logo.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/route_wrapper.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/deep_link_helper.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
-import 'package:chudder/widgets/navigation_scaffold/components/adaptive_fab.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/fladder_app_bar.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 @RoutePage()
 class LoginScreen extends ConsumerStatefulWidget {
   final String? authLink;
@@ -124,38 +127,13 @@ class _LoginPageState extends ConsumerState<LoginScreen> {
           ),
           extendBody: true,
           extendBodyBehindAppBar: true,
-          floatingActionButton: switch (screen) {
-            LoginScreenType.users => Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                spacing: 16,
-                children: [
-                  AdaptiveFab(
-                    context: context,
-                    key: const Key("new_user_button"),
-                    heroTag: "new_user_button",
-                    child: const Icon(IconsaxPlusLinear.add_square),
-                    onPressed: () => ref.read(authProvider.notifier).addNewUser(),
-                  ).normal,
-                  if (accounts.isNotEmpty)
-                    AdaptiveFab(
-                      context: context,
-                      key: const Key("edit_user_button"),
-                      heroTag: "edit_user_button",
-                      backgroundColor: editUsersMode ? Theme.of(context).colorScheme.errorContainer : null,
-                      child: const Icon(IconsaxPlusLinear.edit_2),
-                      onPressed: () => setState(() => editUsersMode = !editUsersMode),
-                    ).normal,
-                ],
-              ),
-            _ => null,
-          },
           body: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 maxWidth: 1000,
               ),
               child: loggingIn
-                  ? const CircularProgressIndicator()
+                  ? const LookSpinner()
                   : ListView(
                       shrinkWrap: true,
                       padding: MediaQuery.paddingOf(context).add(const EdgeInsetsGeometry.all(16)),
@@ -167,12 +145,7 @@ class _LoginPageState extends ConsumerState<LoginScreen> {
                             LoginScreenType.login || LoginScreenType.code => LoginScreenCredentials(
                                 authLinkData: parsedAuthLink,
                               ),
-                            _ => LoginUserGrid(
-                                users: accounts,
-                                editMode: editUsersMode,
-                                onPressed: (user) => tapLoggedInAccount(context, user, ref),
-                                onLongPress: (user) => openUserEditDialogue(context, user),
-                              ),
+                            _ => _accountPicker(context, accounts),
                           },
                         )
                       ],
@@ -181,6 +154,52 @@ class _LoginPageState extends ConsumerState<LoginScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  /// The saved accounts under a question, with adding and editing as
+  /// labelled buttons beneath them: two unlabelled squares in the corner
+  /// said nothing about what they did.
+  Widget _accountPicker(BuildContext context, List<AccountModel> accounts) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 24,
+      children: [
+        Text(
+          context.localized.loginWhosWatching,
+          style: Theme.of(context).textTheme.headlineSmall,
+          textAlign: TextAlign.center,
+        ),
+        LoginUserGrid(
+          users: accounts,
+          editMode: editUsersMode,
+          onPressed: (user) => tapLoggedInAccount(context, user, ref),
+          onLongPress: (user) => openUserEditDialogue(context, user),
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            LookButton(
+              key: const Key("new_user_button"),
+              role: LookRole.secondary,
+              icon: const Icon(IconsaxPlusLinear.add),
+              onTap: () => ref.read(authProvider.notifier).addNewUser(),
+              child: Text(context.localized.loginAddAccount),
+            ),
+            if (accounts.isNotEmpty)
+              LookButton(
+                key: const Key("edit_user_button"),
+                role: LookRole.plain,
+                selected: editUsersMode,
+                icon: Icon(editUsersMode ? IconsaxPlusLinear.tick_circle : IconsaxPlusLinear.edit_2),
+                onTap: () => setState(() => editUsersMode = !editUsersMode),
+                child: Text(editUsersMode ? context.localized.done : context.localized.loginEditAccounts),
+              ),
+          ],
+        ),
+      ],
     );
   }
 

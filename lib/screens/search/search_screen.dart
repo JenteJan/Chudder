@@ -1,3 +1,4 @@
+import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/providers/search_provider.dart';
 import 'package:chudder/screens/shared/media/poster_grid.dart';
 import 'package:chudder/util/debouncer.dart';
@@ -55,12 +56,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ],
           ),
         ),
-        title: TextField(
+        // The app's one field, in the look's box.
+        title: OutlinedTextField(
           controller: _controller,
-          autofocus: true,
+          autoFocus: true,
           decoration: const InputDecoration(
             hintText: "Search library...",
-            border: InputBorder.none,
           ),
           onSubmitted: (value) {
             ref.read(searchProvider.notifier).searchQuery();

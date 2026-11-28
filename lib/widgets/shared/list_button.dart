@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+
 class ListButton extends ConsumerWidget {
   final String label;
   final Icon icon;
@@ -10,20 +13,30 @@ class ListButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ListTile(
+    // A navigation entry in the look: its wash and the remote's mark, where the
+    // list tile it was took only a faint wash.
+    return LookButton(
+      role: LookRole.nav,
       onTap: onTap,
-      horizontalTitleGap: 15,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-      leading: Padding(
-        padding: const EdgeInsets.all(3),
-        child: icon,
-      ),
-      title: Text(
-        label,
-        style: Theme.of(context).textTheme.labelLarge,
-      ),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(28.0)),
+      height: null,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height - 10),
+        child: Row(
+          spacing: 15,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(3),
+              child: icon,
+            ),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(fontSize: Theme.of(context).textTheme.labelLarge?.fontSize),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
