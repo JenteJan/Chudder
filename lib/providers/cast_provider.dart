@@ -25,12 +25,14 @@ import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/video_player/components/cast_still.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
+import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart' show CastSessionGoneException;
 import 'package:chudder/wrappers/players/cast/desktop/desktop_cast_player.dart';
@@ -171,6 +173,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   }
 
   bool _castInitialized = false;
+
+  /// Completed by [cancelConnect] to stop waiting on the connect in flight.
+  Completer<void>? _connectCancel;
 
   /// The kind of the currently-connected device, so the native Cast
   /// session listener only tears down for an actual Chromecast session (not
@@ -433,6 +438,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       return;
     }
     _log.info('Connecting to ${device.kind.name} device "${device.name}"');
+    final cancel = Completer<void>();
+    _connectCancel = cancel;
     state = state.copyWith(status: CastConnectionStatus.connecting, connectedDeviceName: device.name, error: null);
     // Switching targets while already casting: tear down the active session
     // first so e.g. AirPlay is actually stopped before Chromecast starts.
@@ -444,94 +451,98 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       await ref.read(videoPlayerProvider).stopCasting(resumeLocal: false);
     }
     try {
-      final BasePlayer player;
-      if (kIsWeb && device.kind == RemoteDeviceKind.chromecast) {
-        // Web: hand the current item to the Jellyfin receiver via the Cast Web
-        // Sender (requestSession pops Chrome's device picker).
-        final context = _buildJellyfinContext();
-        if (context == null) throw StateError('No item or credentials available to cast');
-        player = await connectWebCast(context, appId: _receiverAppId, onSessionEnded: _handleExternalCastEnd);
-      } else if (device.desktopCast != null) {
-        // Desktop: our own CASTV2 client launches (or joins) the Jellyfin
-        // receiver and talks to it over the same custom namespace the mobile
-        // SDK uses.
-        final context = _buildJellyfinContext();
-        if (context == null) throw StateError('No item or credentials available to cast');
-        final appId = _receiverAppId;
-        final desktop = await DesktopJellyfinCastPlayer.connect(
-          device.desktopCast!,
-          appId,
-          context,
-          onSessionEnded: _handleExternalCastEnd,
-        );
-        _rememberDesktopSession(device.desktopCast!, appId, desktop.sessionId);
-        player = desktop;
-      } else if (device.kind == RemoteDeviceKind.chromecast) {
-        if (_useJellyfinReceiver) {
-          // The Jellyfin receiver plays the item itself. Make sure the SDK
-          // launches the receiver the user picked.
-          await _ensureCastInitialized();
+      Future<BasePlayer> attempt() async {
+        if (kIsWeb && device.kind == RemoteDeviceKind.chromecast) {
+          // Web: hand the current item to the Jellyfin receiver via the Cast Web
+          // Sender (requestSession pops Chrome's device picker).
           final context = _buildJellyfinContext();
           if (context == null) throw StateError('No item or credentials available to cast');
-          player =
-              await JellyfinCastPlayer.connect(device.cast!, context, onSessionEnded: _handleExternalCastEnd);
+          return await connectWebCast(context, appId: _receiverAppId, onSessionEnded: _handleExternalCastEnd);
+        } else if (device.desktopCast != null) {
+          // Desktop: our own CASTV2 client launches (or joins) the Jellyfin
+          // receiver and talks to it over the same custom namespace the mobile
+          // SDK uses.
+          final context = _buildJellyfinContext();
+          if (context == null) throw StateError('No item or credentials available to cast');
+          final appId = _receiverAppId;
+          final desktop = await DesktopJellyfinCastPlayer.connect(
+            device.desktopCast!,
+            appId,
+            context,
+            onSessionEnded: _handleExternalCastEnd,
+          );
+          _rememberDesktopSession(device.desktopCast!, appId, desktop.sessionId);
+          return desktop;
+        } else if (device.kind == RemoteDeviceKind.chromecast) {
+          if (_useJellyfinReceiver) {
+            // The Jellyfin receiver plays the item itself. Make sure the SDK
+            // launches the receiver the user picked.
+            await _ensureCastInitialized();
+            final context = _buildJellyfinContext();
+            if (context == null) throw StateError('No item or credentials available to cast');
+            return JellyfinCastPlayer.connect(device.cast!, context,
+                onSessionEnded: _handleExternalCastEnd, cancel: cancel.future);
+          } else {
+            // Universal path: hand the default receiver a Chromecast-friendly
+            // progressive transcode, re-served over plain HTTP by the phone. The
+            // URL is resolved lazily per item at load time (connect-before-play).
+            // Seed the client's current selection so the cast starts matching
+            // it; audio only overrides when it differs from the source's native
+            // default.
+            final current = ref.read(playBackModel);
+            final selectedAudio = current?.mediaStreams?.defaultAudioStreamIndex;
+            final audioOverride =
+                (selectedAudio != null && selectedAudio != _nativeDefaultAudioIndex(current)) ? selectedAudio : null;
+            return await CastPlayer.connect(
+              device.cast!,
+              streamBuilder: _chromecastStreamUrl,
+              image: _currentItemImage(),
+              initialAudioStreamIndex: audioOverride,
+              initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
+              initialMaxBitrate: _selectedCastBitrate(current),
+              cancel: cancel.future,
+            );
+          }
+        } else if (device.kind == RemoteDeviceKind.airplay) {
+          // Swap to an AVPlayer-backed player fed a Jellyfin HLS transcode (built
+          // lazily per item); the user then routes it to the Apple TV via the
+          // system AirPlay picker. Seed the tracks the client is using so the
+          // cast starts with the same audio/subtitle selection (it always
+          // transcodes, so the chosen audio is safe to bake in directly).
+          final current = ref.read(playBackModel);
+          return await AirPlayVideoPlayer.connect(
+            streamBuilder: _airplayStreamUrl,
+            image: _currentItemImage(),
+            onSessionEnded: _handleExternalCastEnd,
+            initialAudioStreamIndex: current?.mediaStreams?.defaultAudioStreamIndex,
+            initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
+          );
         } else {
-          // Universal path: hand the default receiver a Chromecast-friendly
-          // progressive transcode, re-served over plain HTTP by the phone. The
-          // URL is resolved lazily per item at load time (connect-before-play).
-          // Seed the client's current selection so the cast starts matching
-          // it; audio only overrides when it differs from the source's native
-          // default.
+          // Seed the client's current selection so the cast starts matching it.
+          // Audio only overrides when it differs from the renderer's native
+          // default (else direct play already serves the right track); a chosen
+          // subtitle or non-original quality forces the transcode path.
           final current = ref.read(playBackModel);
           final selectedAudio = current?.mediaStreams?.defaultAudioStreamIndex;
           final audioOverride =
               (selectedAudio != null && selectedAudio != _nativeDefaultAudioIndex(current)) ? selectedAudio : null;
-          player = await CastPlayer.connect(
-            device.cast!,
-            streamBuilder: _chromecastStreamUrl,
+          return await DlnaPlayer.connect(
+            device.dlna!,
+            streamBuilder: _dlnaStreamUrl,
             image: _currentItemImage(),
+            castServerBase: ref.read(clientSettingsProvider).castServerUrl,
+            onSessionEnded: _handleExternalCastEnd,
             initialAudioStreamIndex: audioOverride,
             initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
             initialMaxBitrate: _selectedCastBitrate(current),
+            knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
+            title: () => ref.read(playBackModel)?.item.name,
+            subtitleSidecarBuilder: _dlnaSubtitleSidecarUrl,
           );
         }
-      } else if (device.kind == RemoteDeviceKind.airplay) {
-        // Swap to an AVPlayer-backed player fed a Jellyfin HLS transcode (built
-        // lazily per item); the user then routes it to the Apple TV via the
-        // system AirPlay picker. Seed the tracks the client is using so the
-        // cast starts with the same audio/subtitle selection (it always
-        // transcodes, so the chosen audio is safe to bake in directly).
-        final current = ref.read(playBackModel);
-        player = await AirPlayVideoPlayer.connect(
-          streamBuilder: _airplayStreamUrl,
-          image: _currentItemImage(),
-          onSessionEnded: _handleExternalCastEnd,
-          initialAudioStreamIndex: current?.mediaStreams?.defaultAudioStreamIndex,
-          initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
-        );
-      } else {
-        // Seed the client's current selection so the cast starts matching it.
-        // Audio only overrides when it differs from the renderer's native
-        // default (else direct play already serves the right track); a chosen
-        // subtitle or non-original quality forces the transcode path.
-        final current = ref.read(playBackModel);
-        final selectedAudio = current?.mediaStreams?.defaultAudioStreamIndex;
-        final audioOverride =
-            (selectedAudio != null && selectedAudio != _nativeDefaultAudioIndex(current)) ? selectedAudio : null;
-        player = await DlnaPlayer.connect(
-          device.dlna!,
-          streamBuilder: _dlnaStreamUrl,
-          image: _currentItemImage(),
-          castServerBase: ref.read(clientSettingsProvider).castServerUrl,
-          onSessionEnded: _handleExternalCastEnd,
-          initialAudioStreamIndex: audioOverride,
-          initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
-          initialMaxBitrate: _selectedCastBitrate(current),
-          knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
-          title: () => ref.read(playBackModel)?.item.name,
-          subtitleSidecarBuilder: _dlnaSubtitleSidecarUrl,
-        );
       }
+
+      final player = await _unlessCancelled(attempt(), cancel.future);
       await _takeOver(player, kind: device.kind, id: device.id, name: device.name);
 
       // AirPlay has no per-device target — the AVPlayer is now live with
@@ -550,7 +561,12 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         unawaited(_adoptRemotePlayback(player));
       }
     } catch (error, stack) {
-      _log.severe('Failed to connect to "${device.name}"', error, stack);
+      final cancelled = error is CastConnectException && error.failure == CastConnectFailure.cancelled;
+      if (cancelled) {
+        _log.info('Connecting to "${device.name}" cancelled');
+      } else {
+        _log.severe('Failed to connect to "${device.name}"', error, stack);
+      }
       // Roll back a half-finished handoff: if the remote player got installed
       // before the failure, restore local playback so `isCasting` can't stay
       // true while the picker says "not connected".
@@ -566,8 +582,51 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       // local state so that stale position/media can't leak into later playback
       // or a later cast. A no-op after a failed fresh connect.
       await ref.read(videoPlayerProvider).abortCastSwitch();
-      state = state.copyWith(status: CastConnectionStatus.error, error: error.toString());
+      state = cancelled
+          ? state.copyWith(status: CastConnectionStatus.idle, error: null)
+          : state.copyWith(status: CastConnectionStatus.error, error: _connectErrorText(device, error));
+    } finally {
+      if (identical(_connectCancel, cancel)) _connectCancel = null;
     }
+  }
+
+  /// Stops waiting on the connect in flight. A Chromecast attempt is ended in
+  /// the Cast SDK; any other device that still connects later is let go again.
+  void cancelConnect() {
+    final cancel = _connectCancel;
+    if (cancel == null || cancel.isCompleted || state.status != CastConnectionStatus.connecting) return;
+    cancel.complete();
+  }
+
+  /// Waits for [attempt] unless [cancel] completes first; a player that
+  /// arrives after a cancel is disconnected again, leaving the TV as it was.
+  Future<BasePlayer> _unlessCancelled(Future<BasePlayer> attempt, Future<void> cancel) {
+    return Future.any([
+      attempt,
+      cancel.then<BasePlayer>((_) {
+        unawaited(attempt.then((late) async {
+          _log.info('A cancelled connect finished anyway; letting it go');
+          await (late is JellyfinReceiverPlayer ? late.leave() : late.dispose());
+        }, onError: (_) {}));
+        throw const CastConnectException(CastConnectFailure.cancelled);
+      }),
+    ]);
+  }
+
+  /// A sentence for the picker; the technical detail stays in the cast log.
+  String _connectErrorText(RemoteDevice device, Object error) {
+    final name = device.name;
+    final noAnswer = error is TimeoutException ||
+        error is SocketException ||
+        (error is CastConnectException && error.failure == CastConnectFailure.noAnswer);
+    if (noAnswer) {
+      return "$name didn't respond. Check that it's switched on and on the same Wi-Fi as this device, "
+          'then try again.';
+    }
+    if (error is CastConnectException && error.failure == CastConnectFailure.refused) {
+      return "$name couldn't start casting. Try again, or restart the TV if it keeps happening.";
+    }
+    return "Couldn't connect to $name. Try again in a moment.";
   }
 
   /// Hands playback to [player] and marks the cast connected.
@@ -912,14 +971,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     }
   }
 
-  /// The current item's backdrop/poster for the casting placeholder (shared by
-  /// every remote player so the casting UI looks the same). Falls through
-  /// backdrop → primary → logo so episodes (which usually lack their own
-  /// backdrop) still get a background instead of a blank black screen.
-  ImageProvider? _currentItemImage() {
-    final images = ref.read(playBackModel)?.item.images;
-    return (images?.backDrop?.firstOrNull ?? images?.primary ?? images?.logo)?.imageProvider;
-  }
+  /// The current item's still for the casting placeholder, shared by every
+  /// remote player so the casting UI looks the same - see [castStill].
+  ImageProvider? _currentItemImage() => castStill(ref.read(playBackModel)?.item)?.imageProvider;
 
   /// The audio track the renderer would pick on its own (the container's default
   /// or first), so we only force a transcode when the user actually chose a

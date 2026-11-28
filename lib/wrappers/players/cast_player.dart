@@ -11,6 +11,7 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
@@ -106,32 +107,11 @@ class CastPlayer extends BasePlayer implements RemotePlayer {
     int? initialSubtitleStreamIndex,
     int? initialMaxBitrate,
     Duration timeout = const Duration(seconds: 20),
+    Future<void>? cancel,
   }) async {
     _log.info('Starting Chromecast session with "${device.friendlyName}"');
-    final sessions = GoogleCastSessionManager.instance;
-
-    final connected = Completer<void>();
-    late final StreamSubscription sub;
-    sub = sessions.currentSessionStream.listen((session) {
-      final state = session?.connectionState;
-      _log.fine('Session state: ${state?.name}');
-      if (state == GoogleCastConnectState.connected && !connected.isCompleted) {
-        connected.complete();
-      }
-    });
-
-    try {
-      await sessions.startSessionWithDevice(device);
-      if (sessions.connectionState != GoogleCastConnectState.connected) {
-        await connected.future.timeout(timeout);
-      }
-      _log.info('Chromecast session connected to "${device.friendlyName}"');
-    } on TimeoutException {
-      _log.warning('Chromecast session to "${device.friendlyName}" timed out after ${timeout.inSeconds}s');
-      rethrow;
-    } finally {
-      await sub.cancel();
-    }
+    await startCastSession(device, timeout: timeout, cancel: cancel);
+    _log.info('Chromecast session connected to "${device.friendlyName}"');
 
     return CastPlayer._(device.friendlyName, streamBuilder, useProxy, image)
       .._audioStreamIndex = initialAudioStreamIndex

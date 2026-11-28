@@ -6,6 +6,7 @@ import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 import 'package:logging/logging.dart';
 
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/jellyfin_cast_channel.dart';
@@ -76,6 +77,7 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
     JellyfinCastContext context, {
     required void Function() onSessionEnded,
     Duration timeout = const Duration(seconds: 20),
+    Future<void>? cancel,
   }) async {
     _log.info('Starting Jellyfin cast session with "${device.friendlyName}"');
     final sessions = GoogleCastSessionManager.instance;
@@ -83,20 +85,7 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
         sessions.currentSession?.device?.deviceID == device.deviceID;
 
     if (!alreadyConnected) {
-      final connected = Completer<void>();
-      final sub = sessions.currentSessionStream.listen((session) {
-        if (session?.connectionState == GoogleCastConnectState.connected && !connected.isCompleted) {
-          connected.complete();
-        }
-      });
-      try {
-        await sessions.startSessionWithDevice(device);
-        if (sessions.connectionState != GoogleCastConnectState.connected) {
-          await connected.future.timeout(timeout);
-        }
-      } finally {
-        await sub.cancel();
-      }
+      await startCastSession(device, timeout: timeout, cancel: cancel);
     }
     return _open(device.friendlyName, context, onSessionEnded: onSessionEnded);
   }
