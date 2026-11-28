@@ -393,8 +393,7 @@ Platform notes live in [INSTALL.md](INSTALL.md).
 | Web | Try it in the browser at [jentejan.github.io/Chudder](https://jentejan.github.io/Chudder/) against the public [Jellyfin demo server](https://demo.jellyfin.org/stable) (user `demo`, no password), or self-host the `Chudder-Web-*.zip` or the `ghcr.io/jentejan/chudder` image. Server on your own network? See the note in [INSTALL.md](INSTALL.md#web) |
 
 > **Warning**
-> Chudder is a personal fork. It tracks upstream Fladder but is not tested anywhere near
-> as broadly, and it is primarily exercised on Windows and Android. If you want the
+> Chudder is a personal project. It is not tested anywhere near as broadly as Fladder, and it is primarily exercised on Windows and Android. If you want the
 > stable, widely-tested option, use [Fladder](https://github.com/DonutWare/Fladder) — it
 > is excellent and you will be in good hands.
 
@@ -432,9 +431,9 @@ Keep pull requests focused on one thing. It makes review faster and kinder.
 ### What I commit to
 
 * **Fixing what gets raised.** Issues opened here get my honest best effort.
-* **Staying in line with the official repo.** I track upstream Fladder and merge its
-  changes in rather than drifting away from it. Bug fixes I make that are not
-  taste-specific I will offer back upstream.
+* **Keeping an eye on upstream.** Chudder has grown its own way, so upstream Fladder
+  changes are brought in selectively rather than merged wholesale. Bug fixes I make that
+  are not taste-specific I will offer back upstream.
 * **Fixing what I run into.** Most of what is in here started as something that annoyed
   me during ordinary use. That will continue.
 
@@ -443,12 +442,14 @@ Keep pull requests focused on one thing. It makes review faster and kinder.
 Chudder is a fork of **[Fladder](https://github.com/DonutWare/Fladder)** by
 [**DonutWare**](https://github.com/DonutWare) / [PartyDonut](https://github.com/PartyDonut).
 
-Essentially all of the hard work is theirs. Fladder is a polished, thoughtfully built
-Jellyfin client, and everything here rests on years of it. This fork exists because the
-foundation was good enough to be worth having opinions about. Thank you — sincerely.
+It still stands on their work: the architecture, the Jellyfin API layer and much of the
+app you see came from them. Since the fork it has been substantially rebuilt, and today
+roughly half of the code is Chudder's own: the player and HDR pipeline, casting, SyncPlay,
+TV and remote navigation, the redesigned interface and a great deal more. The foundation
+was good enough to be worth building this much on. Thank you, sincerely.
 
-If you want to support the work this is built on, the sponsor links on this repository go
-to **the Fladder authors, not to me**. That is deliberate.
+If you would like to support Fladder itself, see the
+[Fladder repository](https://github.com/DonutWare/Fladder) for its sponsor links.
 
 This software also uses:
 - [Flutter](https://flutter.dev/)

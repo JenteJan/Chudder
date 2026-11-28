@@ -20,17 +20,10 @@ class FundingSponsor {
 
 const sponsors = <FundingSponsor>[
   FundingSponsor(
-    name: 'PartyDonut',
+    name: 'JenteJan',
     platform: 'Github Sponsors',
-    url: 'https://github.com/sponsors/PartyDonut',
+    url: 'https://github.com/sponsors/JenteJan',
     color: Color.fromARGB(255, 198, 68, 172),
     icon: IconsaxPlusLinear.heart,
-  ),
-  FundingSponsor(
-    name: 'jopknaapen',
-    platform: 'Buy me a Coffee',
-    color: Color.fromARGB(255, 255, 220, 19),
-    url: 'https://buymeacoffee.com/jopknaapen',
-    icon: Icons.coffee,
   ),
 ];
