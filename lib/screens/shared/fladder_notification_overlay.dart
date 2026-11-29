@@ -3,7 +3,10 @@ import 'dart:collection';
 
 import 'package:flutter/material.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'package:chudder/models/api_result.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -513,8 +516,13 @@ class _SnackSurface extends StatelessWidget {
         child: child,
       );
     }
+    // Over the player the snack sits above playing video, in the navigator's
+    // overlay outside the player's own no-frost zone: frosted there, the blur
+    // ran again with every frame for as long as the snack stayed (up to 8 s
+    // for the subtitle ones). It takes the see-through pane instead.
+    final overVideo = ProviderScope.containerOf(context, listen: false).read(isVideoPlayerRouteOpenProvider);
     // A shadow under frosted glass only shows through it as a dark slab.
-    if (look == ButtonLook.glass) return LookPanel(radius: radius, child: child);
+    if (look == ButtonLook.glass) return LookPanel(radius: radius, blur: !overVideo, child: child);
     return DecoratedBox(
       decoration: BoxDecoration(borderRadius: radius, boxShadow: shadow),
       child: LookPanel(radius: radius, child: child),
