@@ -512,7 +512,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           onPullStart: castPullable(context, ref) ? _pullStart : null,
           onPullUpdate: _pullUpdate,
           onPullEnd: _pullEnd,
-          onDevice: () => showCastPicker(context, ref, onConnected: _leaveOnCast),
+          onDevice: () => showCastPicker(context, ref),
           topTrailing: [
             const SyncPlayButton(),
             PlayerIconButton(
@@ -655,7 +655,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                     spacing: playerControlGap(context),
                                     children: [
                                       const SyncPlayButton(),
-                                      CastButton(onConnected: _leaveOnCast),
+                                      const CastButton(),
                                       PlayerIconButton(
                                         tooltip: context.localized.stop,
                                         onPressed: () => closePlayer(),
@@ -1089,7 +1089,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                         const SyncPlayButton(),
                         // Hand over the minimize action: once connected, the
                         // player drops to the bottom bar (remote-control mode).
-                        CastButton(onConnected: _leaveOnCast),
+                        // Connected, the player stays open and turns into the cast
+                        // remote. It used to leave: to the bar, which hid the cast
+                        // screen, or on a television out of the player altogether,
+                        // which stopped the cast it had just begun.
+                        const CastButton(),
                         // Stop is up here for everything but a television, where
                         // leaving the player is stopping. (The bar below used to
                         // carry it for a mouse.)
@@ -2054,13 +2058,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     } else {
       minimizePlayer(context);
     }
-  }
-
-  /// A cast started from the player: off to the bar, or out on a television.
-  /// The button that started it may be gone by then (the top bar goes while
-  /// casting), so this asks only whether the controls still are.
-  void _leaveOnCast() {
-    if (mounted) leavePlayer(context);
   }
 
   /// The pull springing back up after a release that fell short. One for
