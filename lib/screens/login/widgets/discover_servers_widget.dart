@@ -203,7 +203,6 @@ class _ServerInfoCard extends StatelessWidget {
     final glass = look == ButtonLook.glass;
     return FocusButton(
       onTap: () => onPressed(server),
-      darkOverlay: false,
       borderRadius: FladderTheme.defaultShape.borderRadius,
       child: Card(
         margin: EdgeInsets.zero,

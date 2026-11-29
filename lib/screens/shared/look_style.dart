@@ -6,10 +6,10 @@ import 'package:chudder/util/position_provider.dart';
 
 export 'package:chudder/widgets/shared/look_button.dart' show LookFocusMarkPainter;
 
-/// The pieces of the chosen button look that controls with drawing of their
-/// own need: a card's corner, an icon button's tonal fill, the focus mark of
-/// something that cannot be a [LookButton] (the side bar keeps its own focus
-/// node and ink well), and the dimmed look of a control with nothing to do.
+// The pieces of the chosen button look that controls with drawing of their
+// own need: a card's corner, an icon button's tonal fill, the focus mark of
+// something that cannot be a [LookButton] (the side bar keeps its own focus
+// node and ink well), and the dimmed look of a control with nothing to do.
 
 /// The one red of a favourite, everywhere one is shown: a poster's badge, a
 /// list row's heart, the favourite button when on, a track's mark. It was

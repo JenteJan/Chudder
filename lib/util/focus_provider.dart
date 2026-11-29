@@ -55,7 +55,6 @@ class FocusButton extends StatefulWidget {
   final Function()? onTap;
   final Function()? onLongPress;
   final Function(TapDownDetails)? onSecondaryTapDown;
-  final bool darkOverlay;
   final bool visualizeFocus;
   final bool forceFocusOutline;
   final Function(bool focus)? onFocusChanged;
@@ -79,7 +78,6 @@ class FocusButton extends StatefulWidget {
     this.onTap,
     this.onLongPress,
     this.onSecondaryTapDown,
-    this.darkOverlay = true,
     this.visualizeFocus = true,
     this.forceFocusOutline = false,
     this.onFocusChanged,
@@ -264,7 +262,6 @@ class FocusButtonState extends State<FocusButton> {
           ringOnHover: widget.ringOnHover,
           forced: widget.forceFocusOutline,
           ring: widget.visualizeFocus,
-          wash: widget.darkOverlay && widget.visualizeFocus,
           borderRadius: radius,
           // The same rounded cut the container used to make from its
           // decoration, as a rounded rectangle rather than a path. A
@@ -318,7 +315,6 @@ class _FocusHighlight extends StatefulWidget {
     required this.ringOnHover,
     required this.forced,
     required this.ring,
-    required this.wash,
     required this.borderRadius,
     required this.child,
   });
@@ -334,7 +330,6 @@ class _FocusHighlight extends StatefulWidget {
   /// Shown whatever [highlight] says.
   final bool forced;
   final bool ring;
-  final bool wash;
   final BorderRadiusGeometry borderRadius;
   final Widget child;
 
@@ -434,7 +429,7 @@ class _FocusHighlightState extends State<_FocusHighlight> with SingleTickerProvi
   @override
   Widget build(BuildContext context) {
     final shown = _shown;
-    if (shown == null || !(widget.ring || widget.wash)) {
+    if (shown == null || !widget.ring) {
       return CustomPaint(child: widget.child);
     }
     final colors = Theme.of(context).colorScheme;

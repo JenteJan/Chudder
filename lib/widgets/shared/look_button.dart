@@ -342,7 +342,6 @@ class _LookButtonState extends State<LookButton> {
       onHover: _hover,
       onFocusChanged: _focus,
       borderRadius: radius,
-      darkOverlay: false,
       // This button draws its own marks, in the look's way.
       visualizeFocus: false,
       child: body,

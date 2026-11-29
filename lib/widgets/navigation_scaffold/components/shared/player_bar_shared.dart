@@ -92,7 +92,6 @@ class _FloatingPlayerBarPreviewState extends ConsumerState<FloatingPlayerBarPrev
               onTap: widget.openFullScreenPlayer,
               onFocusChanged: widget.onShowExpandButton,
               ringOnHover: true,
-              darkOverlay: false,
               borderRadius: radius,
               child: Stack(
                 fit: StackFit.expand,

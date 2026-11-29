@@ -73,11 +73,6 @@ class PlayerControlsTheme extends StatelessWidget {
   }
 }
 
-/// The app's own theme, kept under the dark one the player paints itself in,
-/// for the parts of the player that are a page of the app rather than
-/// controls on the picture: the panel under the video on a phone held upright.
-/// In the light theme that panel is light, the picture and what is on it stay
-/// dark.
 /// A part of the player that keeps the mouse wheel for itself: the panel
 /// under the picture, whose lists scroll. Without it the wheel at the end of
 /// a list (where the list no longer takes it) fell through to the player's
@@ -96,6 +91,11 @@ class KeepWheel extends StatelessWidget {
       );
 }
 
+/// The app's own theme, kept under the dark one the player paints itself in,
+/// for the parts of the player that are a page of the app rather than
+/// controls on the picture: the panel under the video on a phone held upright.
+/// In the light theme that panel is light, the picture and what is on it stay
+/// dark.
 class PlayerAppTheme extends InheritedWidget {
   const PlayerAppTheme({required this.theme, required super.child, super.key});
 

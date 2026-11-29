@@ -141,7 +141,9 @@ class ButtonLookData extends ThemeExtension<ButtonLookData> {
   final Color dangerFill;
   final Color dangerContent;
 
-  /// Frosted glass behind filled controls that sit over a picture.
+  /// Whether the look frosts what is behind its panels, sheets and bars -
+  /// glass alone. Not its buttons over a picture: those take a see-through
+  /// fill (see [LookButton]).
   final bool blur;
 
   bool get pill => buttonRadius >= 999;

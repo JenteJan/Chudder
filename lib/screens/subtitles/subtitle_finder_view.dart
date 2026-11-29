@@ -692,7 +692,6 @@ class _UnlikelyToggle extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: FocusButton(
         borderRadius: FladderTheme.smallShape.borderRadius,
-        darkOverlay: false,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -799,7 +798,6 @@ class _ResultCard extends StatelessWidget {
         child: FocusButton(
           onTap: enabled && !downloading ? onUse : null,
           borderRadius: BorderRadius.circular(18),
-          darkOverlay: false,
           child: ExcludeFocus(
             child: Column(
               children: [

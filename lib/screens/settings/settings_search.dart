@@ -279,7 +279,6 @@ class _BreadcrumbHeader extends StatelessWidget {
     return SettingsListGroupTitle(
       label: FocusButton(
         borderRadius: FladderTheme.smallShape.borderRadius,
-        darkOverlay: false,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

@@ -25,7 +25,6 @@ class LookPanel extends StatelessWidget {
     this.color,
     this.padding = EdgeInsets.zero,
     this.elevation = 3,
-    this.margin = EdgeInsets.zero,
     this.shape,
     this.blur = true,
     super.key,
@@ -43,9 +42,6 @@ class LookPanel extends StatelessWidget {
 
   /// Classic only.
   final double elevation;
-
-  /// Room round the panel, in every look.
-  final EdgeInsetsGeometry margin;
 
   /// A shape other than a rounded rectangle - a side panel with only its
   /// leading edge drawn - given the look's hairline. Wins over [radius].
@@ -213,8 +209,10 @@ class LookPanel extends StatelessWidget {
       // The blur sits under the see-through fill, clipped to the panel's
       // shape: nothing opaque may be painted between the two or the frost
       // is hidden. A rounded rectangle (every panel but a custom shape) is
-      // clipped as one, far cheaper than a path; the boundary keeps the
-      // panel's own repaints from redoing the blur.
+      // clipped as one, far cheaper than a path. The boundary spares the UI
+      // thread repainting the panel's content; the blur itself is redone
+      // with every frame that changes under or in the panel, so a scrolling
+      // list in a frosted sheet pays for it each frame.
       final filter = BackdropFilter(
         filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: RepaintBoundary(child: panel),
@@ -226,7 +224,7 @@ class LookPanel extends StatelessWidget {
               child: filter,
             );
     }
-    return margin == EdgeInsets.zero ? panel : Padding(padding: margin, child: panel);
+    return panel;
   }
 }
 
