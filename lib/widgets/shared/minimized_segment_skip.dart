@@ -58,9 +58,15 @@ class _MinimizedSegmentSkipState extends ConsumerState<MinimizedSegmentSkip> {
     if (segments == null) return const SizedBox.shrink();
 
     // The position only inside a segment: outside one - most of a film -
-    // nothing here changes with it, and this rebuilt with every tick.
+    // nothing here changes with it, and this rebuilt with every tick. Inside
+    // one, to the second, as the other minimized controls take it: what it
+    // decides (shown, half shown, gone a second before the end) moves in
+    // seconds, and it rebuilt with every tick of each intro.
     final position = ref.watch(
-      mediaPlaybackProvider.select((value) => segments.atPosition(value.position) == null ? null : value.position),
+      mediaPlaybackProvider.select(
+        (value) =>
+            segments.atPosition(value.position) == null ? null : Duration(seconds: value.position.inSeconds),
+      ),
     );
     final segment = position == null ? null : segments.atPosition(position);
     if (position == null || segment == null || segment.type == MediaSegmentType.outro) {

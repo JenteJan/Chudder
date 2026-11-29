@@ -249,6 +249,34 @@ void main() {
       expect(find.byType(PlayerPlayButton), findsOneWidget);
     });
 
+    testWidgets('inside an intro the skip button builds once a second, not every tick', (tester) async {
+      await _pump(
+        tester,
+        size: const Size(360, 800),
+        viewSize: ViewSize.phone,
+        child: _bar(360, 75),
+        position: const Duration(seconds: 5),
+        segments: MediaSegmentsModel(
+          segments: [
+            MediaSegment(type: MediaSegmentType.intro, start: Duration.zero, end: const Duration(seconds: 60)),
+          ],
+        ),
+      );
+      final container = ProviderScope.containerOf(tester.element(find.byType(MinimizedSkipButton)));
+      var builds = 0;
+      final element = tester.element(find.byType(MinimizedSegmentSkip));
+      // Ten ticks of a quarter second: two and a half seconds of the intro.
+      for (var tick = 1; tick <= 10; tick++) {
+        container
+            .read(mediaPlaybackProvider.notifier)
+            .update((state) => state.copyWith(position: Duration(milliseconds: 5000 + tick * 250)));
+        final before = (element as StatefulElement).dirty;
+        await tester.pump();
+        if (before) builds++;
+      }
+      expect(builds, lessThanOrEqualTo(3), reason: 'rebuilt $builds times in two and a half seconds');
+    });
+
     testWidgets('every width lays out without overflowing', (tester) async {
       for (final width in [320.0, 420.0, 560.0, 720.0, 900.0, 1200.0]) {
         await _pump(
