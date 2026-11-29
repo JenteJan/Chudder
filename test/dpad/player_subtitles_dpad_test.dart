@@ -533,4 +533,44 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
   });
+
+  // G and H move the subtitles from anywhere in the player - also with the
+  // remote resting on one of the timing bar's own buttons, where the number
+  // on the bar has to follow.
+  testWidgets('G and H with the remote inside the timing bar: the timing and its number move', (tester) async {
+    late WidgetRef ref;
+    await pumpDpad(
+      tester,
+      child: Consumer(
+        builder: (context, r, _) {
+          ref = r;
+          return _overPlayer;
+        },
+      ),
+      overrides: _overrides(const SubtitleTiming(open: true, pinned: true)),
+    );
+    final inside = find.descendant(of: find.byType(SubtitleTimingBar), matching: find.byType(FocusButton));
+    focusNodeIn(inside.first).requestFocus();
+    await tester.pump();
+    final focused = FocusManager.instance.primaryFocus!.context!.widget;
+    final inBar = find.descendant(of: find.byType(SubtitleTimingBar), matching: find.byWidget(focused));
+    expect(inBar, findsOneWidget, reason: 'the remote is on a button of the bar');
+    final before = ref.read(subtitleTimingProvider).delay;
+    String shown() => find
+        .descendant(of: find.byType(SubtitleTimingBar), matching: find.byType(Text))
+        .evaluate()
+        .map((e) => (e.widget as Text).data ?? '')
+        .join('|');
+    final textBefore = shown();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+    await tester.pump();
+    expect(ref.read(subtitleTimingProvider).delay, greaterThan(before), reason: 'H moves them later');
+    expect(shown(), isNot(textBefore), reason: 'the bar shows the new timing');
+
+    final afterH = ref.read(subtitleTimingProvider).delay;
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.pump();
+    expect(ref.read(subtitleTimingProvider).delay, lessThan(afterH), reason: 'G moves them earlier');
+  });
 }
