@@ -11,6 +11,7 @@ import 'package:logging/logging.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/channel_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_stream_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
@@ -22,6 +23,7 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/perf_bench/perf_bench.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/audio_lyrics_provider.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/live_tv_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -1156,6 +1158,24 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     await _playerNotifier.mediaButtonPressed(() => super.click(button));
   }
 
+  /// The notification's and a headset's skips: by the user's own skip
+  /// lengths, as the player's buttons. Offered before, they did nothing.
+  @override
+  Future<void> fastForward() => _skipBy(forward: true);
+
+  @override
+  Future<void> rewind() => _skipBy(forward: false);
+
+  Future<void> _skipBy({required bool forward}) async {
+    final settings = ref.read(userProvider)?.userSettings;
+    final step = forward
+        ? (settings?.skipForwardDuration ?? const Duration(seconds: 30))
+        : (settings?.skipBackDuration ?? const Duration(seconds: 10));
+    final position = _player?.lastState.position ?? Duration.zero;
+    final target = position + (forward ? step : -step);
+    await seek(target < Duration.zero ? Duration.zero : target);
+  }
+
   @override
   Future<void> skipToNext() async {
     if (_isAudioQueueMode) {
@@ -1358,28 +1378,63 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
     final isMusic = playBackItem is AudioModel;
 
-    final album = playBackItem is AudioModel ? playBackItem.album : null;
-    final artist = playBackItem is AudioModel ? playBackItem.artistModel?.name : null;
+    // The line under the title. Music names its artist; a video said "null"
+    // there. An episode names its show and where it falls, a film its year,
+    // and a cast says where it is playing.
+    final l10n = ref.read(localizationContextProvider)?.localized;
+    final device = isCasting ? ref.read(castProvider).connectedDeviceName : null;
+    final String? album = switch (playBackItem) {
+      AudioModel audio => audio.album,
+      EpisodeModel episode => episode.seriesName,
+      _ => null,
+    };
+    final artist = switch (playBackItem) {
+      AudioModel audio => audio.artistModel?.name,
+      _ => [
+          switch (playBackItem) {
+            EpisodeModel episode => [
+                episode.seriesName,
+                if (l10n != null) episode.seasonEpisodeLabel(l10n),
+              ].nonNulls.where((part) => part.isNotEmpty).join(' · '),
+            _ => playBackItem.overview.yearAired?.toString(),
+          },
+          if (device != null && l10n != null) l10n.castingTo(device),
+        ].nonNulls.where((part) => part.isNotEmpty).join(' · '),
+    };
 
     mediaItem.add(MediaItem(
       id: playBackItem.id,
       album: album,
       artist: artist,
+      displaySubtitle: artist ?? '',
       title: playBackItem.title,
       genre: playBackItem.overview.genres.join(', '),
       rating: Rating.newHeartRating(playBackItem.userData.isFavourite),
       duration: playBackItem.overview.runTime ?? const Duration(seconds: 0),
       artUri: poster != null ? _imageDataToUri(poster.path) : null,
     ));
+    // One pair of arrows beside play: previous and next, for a video too -
+    // the notification's bar already scrubs. A pair of skips as well looked
+    // like the same buttons twice. The skips stay for a headset or a car
+    // ([systemActions]), not as buttons.
+    final controls = [
+      if (canSkipPrevious) MediaControl.skipToPrevious,
+      if (playing) MediaControl.pause else MediaControl.play,
+      if (canSkipNext) MediaControl.skipToNext,
+    ];
+    final playAt = controls.indexWhere((c) => c == MediaControl.pause || c == MediaControl.play);
+    final compact = [
+      for (final i in [playAt - 1, playAt, playAt + 1])
+        if (i >= 0 && i < controls.length) i,
+    ];
     playbackState.add(PlaybackState(
       playing: playing,
       updatePosition: currentPosition,
       bufferedPosition: _player?.lastState.buffer ?? playbackState.value.bufferedPosition,
-      controls: [
-        if (playing) MediaControl.pause else MediaControl.play,
-        if (canSkipNext) MediaControl.skipToNext,
-        if (canSkipPrevious) MediaControl.skipToPrevious,
-      ],
+      // In the order they are on screen. Folded up, the notification shows
+      // play and its neighbours.
+      controls: controls,
+      androidCompactActionIndices: compact,
       systemActions: {
         if (canSkipNext) MediaAction.skipToNext,
         if (canSkipPrevious) MediaAction.skipToPrevious,
