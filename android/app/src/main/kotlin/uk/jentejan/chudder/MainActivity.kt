@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.google.android.gms.cast.Cast
+import com.google.android.gms.cast.CastDevice
+import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
@@ -306,6 +308,32 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                                 "deviceName" to device.friendlyName,
                                 "connected" to session.isConnected,
                             )
+                        )
+                    }
+                }
+                "volumeHandling" -> {
+                    // The Cast SDK publishes each device as a media route whose
+                    // volume handling follows the receiver's volume control
+                    // type: fixed for a TV whose sound the television (or an
+                    // amplifier over CEC) owns. The plugin does not pass that on.
+                    val deviceId = session?.castDevice?.deviceId
+                    if (deviceId == null) {
+                        result.success(null)
+                    } else {
+                        val route = try {
+                            MediaRouter.getInstance(applicationContext).routes.firstOrNull { route ->
+                                CastDevice.getFromBundle(route.extras)?.deviceId == deviceId
+                            }
+                        } catch (e: Exception) {
+                            Log.w("FladderCast", "volumeHandling: ${e.message}")
+                            null
+                        }
+                        result.success(
+                            when (route?.volumeHandling) {
+                                MediaRouter.RouteInfo.PLAYBACK_VOLUME_FIXED -> "fixed"
+                                MediaRouter.RouteInfo.PLAYBACK_VOLUME_VARIABLE -> "variable"
+                                else -> null
+                            }
                         )
                     }
                 }

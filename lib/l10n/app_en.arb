@@ -4433,7 +4433,7 @@
   "@playerExpand": {"description": "Opens the full player from the bar or the floating window"},
   "unmute": "Unmute",
   "@unmute": {"description": "Turns the sound back on"},
-  "playerBarSwipeHint": "Swipe up or down to open or close the player",
+  "playerBarSwipeHint": "Swipe up to open the player",
   "@playerBarSwipeHint": {"description": "Shown on a long press of the mini bar"},
   "volumeLimitTitle": "Maximum volume",
   "@volumeLimitTitle": {"description": "Player setting: how far the volume can go, 100% to 200%"},

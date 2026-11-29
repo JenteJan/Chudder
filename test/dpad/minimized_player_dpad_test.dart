@@ -14,10 +14,12 @@ import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/cast_remote_layout.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/video_player_bar_content.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
@@ -51,8 +53,9 @@ void _focusInside(WidgetTester tester, Finder finder) {
 }
 
 void main() {
-  for (final width in [1920.0, 700.0]) {
-    testWidgets('the mini bar at $width: every control, the ⋯ included, by remote', (tester) async {
+  for (final (width, volumeFixed) in [(1920.0, false), (700.0, false), (1920.0, true)]) {
+    testWidgets('the mini bar at $width${volumeFixed ? ', casting to a fixed-volume TV' : ''}: every control, '
+        'the ⋯ included, by remote', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
       final episodes = [for (var e = 1; e <= 3; e++) _episode(e)];
@@ -68,6 +71,7 @@ void main() {
           ...playerFakes,
           sharedPreferencesProvider.overrideWithValue(preferences),
           playBackModel.overrideWith((ref) => playing),
+          if (volumeFixed) castVolumeFixedProvider.overrideWithValue(true),
           mediaPlaybackProvider.overrideWith(
             (ref) => MediaPlaybackModel(
               state: VideoPlayerState.minimized,
@@ -104,6 +108,9 @@ void main() {
       final walk = await walkDpad(tester);
       walk.expectAllReachable(within: find.byType(VideoPlayerBarControls));
       if (width < 1000) expect(find.byType(MinimizedOverflowButton), findsOneWidget);
+      // No volume button for a television whose volume is fixed, folded away
+      // or not.
+      expect(find.byType(VideoVolumeSlider), volumeFixed ? findsNothing : findsOneWidget);
     });
   }
 

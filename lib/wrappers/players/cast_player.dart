@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
@@ -61,6 +62,9 @@ class CastPlayer extends BasePlayer implements RemotePlayer {
 
   @override
   int? get remoteVolumeLevel => null;
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => unknownVolumeControl;
 
   // The default receiver only ever gets the progressive transcode.
   @override

@@ -681,16 +681,17 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       _playbackLog.info('load: previous item stopped after ${loadTimer.elapsedMilliseconds}ms');
       ref.read(playbackRateProvider.notifier).state = 1.0;
 
-      // Audio / no-video items play in the minimized player. While casting, the
-      // phone is a remote control, so also minimize so the user can keep browsing.
-      // And a load fired FROM the minimized player (next-episode in the bar or
-      // floating window) must stay minimized: flipping to fullScreen without
-      // the player route open makes every minimized surface disappear while
-      // the audio plays on.
+      // Audio / no-video items play in the minimized player. While casting, a
+      // load the app makes by itself (the next episode) leaves the phone as it
+      // is, a remote control; a play button opens the cast screen, as it opens
+      // the player, and the user minimizes it from there. And a load fired
+      // FROM the minimized player (next-episode in the bar or floating window)
+      // must stay minimized: flipping to fullScreen without the player route
+      // open makes every minimized surface disappear while the audio plays on.
       final stayMinimized = ref.read(mediaPlaybackProvider).state == VideoPlayerState.minimized &&
           !ref.read(isVideoPlayerRouteOpenProvider);
       final useMinimizedPlayer = (stayMinimized && !openFullScreen) ||
-          state.isCasting ||
+          (state.isCasting && !openFullScreen) ||
           model.item.type == FladderItemType.audio ||
           model.mediaStreams?.videoStreams.isEmpty == true;
 

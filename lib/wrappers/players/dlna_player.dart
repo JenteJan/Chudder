@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import 'package:logging/logging.dart';
@@ -605,16 +606,42 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   @override
   Future<void> setVolume(double volume) async {
     final control = renderer.renderingControlUrl;
-    if (control == null) return;
+    if (control == null || _volumeControl.value == RemoteVolumeControl.fixed) return;
     final clamped = volume.clamp(0, 100).round();
+    _lastSoapErrors.remove('SetVolume');
     final set = await _soap(
       control,
       _renderingControl,
       'SetVolume',
       '<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>$clamped</DesiredVolume>',
     );
-    if (set != null) _volumeLevel = clamped;
+    if (set != null) {
+      _volumeLevel = clamped;
+      _volumeControl.value = RemoteVolumeControl.adjustable;
+    } else if (_volumeUnsupportedErrors.contains(_lastSoapErrors['SetVolume'])) {
+      _log.info('"${renderer.name}" has no SetVolume (UPnP error ${_lastSoapErrors['SetVolume']}) - its volume is fixed');
+      _volumeControl.value = RemoteVolumeControl.fixed;
+    }
   }
+
+  /// UPnP errors meaning the renderer has no such action at all: 401 Invalid
+  /// Action, 602 Optional Action Not Implemented. Not 606 and the like: an LG
+  /// refuses volume with 606 while nothing plays and takes it once it does.
+  static const _volumeUnsupportedErrors = {'401', '602'};
+
+  /// The UPnP error code each action was last refused with, if it gave one -
+  /// per action, so a position poll failing meanwhile is not read as the
+  /// volume's answer.
+  final _lastSoapErrors = <String, String?>{};
+
+  /// Fixed from the start for a renderer without RenderingControl; one that
+  /// has it is taken as adjustable once a volume call goes through.
+  late final ValueNotifier<RemoteVolumeControl> _volumeControl = ValueNotifier(
+    renderer.renderingControlUrl == null ? RemoteVolumeControl.fixed : RemoteVolumeControl.unknown,
+  );
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => _volumeControl;
 
   /// The renderer's own volume, as last read or set. Without it the first
   /// press of a volume key stepped from a guessed 50, which on a television
@@ -642,6 +669,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     );
     final level = reply == null ? null : int.tryParse(_tag(reply, 'CurrentVolume') ?? '');
     if (level != null && !_disposed) _volumeLevel = level.clamp(0, 100);
+    if (level != null && !_disposed && _volumeControl.value == RemoteVolumeControl.unknown) {
+      _volumeControl.value = RemoteVolumeControl.adjustable;
+    }
   }
 
   @override
@@ -999,6 +1029,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       final text = await response.transform(utf8.decoder).join();
       if (response.statusCode >= 400) {
         final errorCode = _tag(text, 'errorCode');
+        _lastSoapErrors[action] = errorCode;
         final errorDescription = _tag(text, 'errorDescription');
         final message = '$action failed (${response.statusCode}) on "${renderer.name}": '
                 'UPnP error ${errorCode ?? '?'} ${errorDescription ?? ''}'

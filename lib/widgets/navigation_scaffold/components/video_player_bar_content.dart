@@ -303,13 +303,15 @@ class VideoPlayerBarControls extends ConsumerWidget {
       // The full player's volume button: hovering unrolls the slider above
       // it, scrolling over either changes it, a click mutes. On a phone and
       // a TV there is no hover, and it is the mute the bar always had.
-      ShedControl(
-        width: icon + 4,
-        priority: 10,
-        child: const VideoVolumeSlider(collapsed: true),
-        // Folded away it still sets a level, not only a mute.
-        menuEntry: minimizedVolumeEntry(context, volume),
-      ),
+      // Not for a cast device whose volume is fixed.
+      if (!ref.watch(castVolumeFixedProvider))
+        ShedControl(
+          width: icon + 4,
+          priority: 10,
+          child: const VideoVolumeSlider(collapsed: true),
+          // Folded away it still sets a level, not only a mute.
+          menuEntry: minimizedVolumeEntry(context, volume),
+        ),
       // In a group it says what the group is doing, which is worth the room;
       // outside one it is only a way in, and among the first to fold away.
       ShedControl(

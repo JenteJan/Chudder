@@ -9,6 +9,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -77,7 +78,7 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
     final minimized = ref.read(mediaPlaybackProvider).state == VideoPlayerState.minimized;
     final autoEnter = ref.read(videoPlayerSettingsProvider).enablePictureInPicture;
     final isAudioPlayback = ref.read(playBackModel)?.isAudioPlayback ?? true;
-    if (!minimized || !autoEnter || isAudioPlayback) return;
+    if (!minimized || !autoEnter || isAudioPlayback || _casting) return;
     _setLeaving(true);
     // The hint also comes when the app itself opens something over it (a
     // share sheet, a permission prompt), and then no PiP follows.
@@ -120,6 +121,10 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
     }
   }
 
+  /// The video is on another device: there is no picture here to keep in a
+  /// window, so leaving the app or the player never goes into PiP.
+  bool get _casting => ref.read(castProvider).isConnected || ref.read(videoPlayerProvider).isCasting;
+
   void _applyCurrent() {
     if (!mounted) return;
     final state = ref.read(mediaPlaybackProvider).state;
@@ -135,7 +140,11 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
   }) {
     final manager = ref.read(pipManagerProvider);
     final autoEnterAllowed = autoEnter && !isAudioPlayback;
-    if (state == VideoPlayerState.fullScreen || state == VideoPlayerState.minimized) {
+    if (_casting) {
+      // Not even set up: auto-enter off, and no window shape for anything
+      // else to start one with.
+      manager.disable();
+    } else if (state == VideoPlayerState.fullScreen || state == VideoPlayerState.minimized) {
       // The window takes the video's real shape - a scope movie letterboxed
       // inside a hardcoded 16:9 postage stamp wasted half the pixels.
       // Android clamps PiP ratios to [1/2.39, 2.39]; stay inside that.
@@ -208,6 +217,14 @@ class _PipLifecycleControllerState extends ConsumerState<PipLifecycleController>
     );
     ref.listen<String?>(
       playBackModel.select((v) => v?.item.id),
+      (previous, next) {
+        if (previous != next) _applyCurrent();
+      },
+    );
+    // The status rather than connected: a cast is over at idle, once the
+    // video is back on this device, not when the disconnect begins.
+    ref.listen<CastConnectionStatus>(
+      castProvider.select((value) => value.status),
       (previous, next) {
         if (previous != next) _applyCurrent();
       },

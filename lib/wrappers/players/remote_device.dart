@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter_chrome_cast/entities/cast_device.dart';
 
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
@@ -68,6 +70,31 @@ class RemoteDevice {
         dlna = null;
 }
 
+/// Whether a cast device's volume can be set from here.
+enum RemoteVolumeControl {
+  /// Not known (yet): the app behaves as it always has and offers volume.
+  unknown,
+
+  /// The device takes volume commands.
+  adjustable,
+
+  /// The device's volume is fixed - a Google TV whose sound the television
+  /// or an amplifier over CEC owns, a DLNA renderer without RenderingControl.
+  /// No volume control is offered and the volume keys don't pretend.
+  fixed;
+
+  /// From a Cast `RECEIVER_STATUS` volume's `controlType`: `attenuation` and
+  /// `master` can be set, `fixed` cannot.
+  static RemoteVolumeControl fromCastControlType(Object? controlType) => switch (controlType) {
+    'fixed' => RemoteVolumeControl.fixed,
+    'attenuation' || 'master' => RemoteVolumeControl.adjustable,
+    _ => RemoteVolumeControl.unknown,
+  };
+}
+
+/// Never changes: for players that cannot tell.
+final ValueListenable<RemoteVolumeControl> unknownVolumeControl = ValueNotifier(RemoteVolumeControl.unknown);
+
 /// Implemented by the remote [BasePlayer]s (Chromecast / DLNA / AirPlay) so the
 /// playback wrapper can surface the connected device name regardless of
 /// protocol.
@@ -88,6 +115,9 @@ abstract class RemotePlayer {
   /// phone's volume keys and media-session slider can track it. Null when the
   /// device doesn't report volume.
   int? get remoteVolumeLevel => null;
+
+  /// Whether the device's volume can be set from here, as far as it has said.
+  ValueListenable<RemoteVolumeControl> get volumeControl => unknownVolumeControl;
 
   /// Whether [leave] really leaves the device playing. False where the stream
   /// depends on this app staying around (DLNA through the on-device proxy,

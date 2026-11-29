@@ -92,17 +92,15 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> with Fu
         top: 0,
         bottom: isDesktop ? 0 : MediaQuery.paddingOf(context).bottom,
       ),
+      // Up opens the player, and the bar follows the finger up only: pulled
+      // down it stays where it is rather than sliding off its place.
       child: Dismissible(
         key: const Key("CurrentlyPlayingBar"),
         confirmDismiss: (direction) async {
-          if (direction == DismissDirection.up) {
-            await _openFullScreenPlayer();
-          } else {
-            await ref.read(videoPlayerProvider).stop();
-          }
+          await _openFullScreenPlayer();
           return false;
         },
-        direction: DismissDirection.vertical,
+        direction: DismissDirection.up,
         child: _PlayerBarSurface(
           height: floatingPlayerHeight(context),
           onLongPress: () => FladderSnack.show(context.localized.playerBarSwipeHint, context: context),

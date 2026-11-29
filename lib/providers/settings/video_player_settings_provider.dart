@@ -176,8 +176,11 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   }
 
   void _setVolume(double value) {
-    state = state.copyWith(internalVolume: value);
     final player = ref.read(videoPlayerProvider);
+    // A cast device whose volume is fixed: no key, wheel or mute moves a
+    // number that changes nothing.
+    if (player.remoteVolumeFixed) return;
+    state = state.copyWith(internalVolume: value);
     // While casting, volume goes to the remote device only — don't also move
     // the phone's system volume (it's quantized and reports back, making the
     // slider jump between a few levels — #8).

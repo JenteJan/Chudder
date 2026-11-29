@@ -29,6 +29,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/floating_video_wi
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_drawer.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/phone_bottom_bars.dart';
 import 'package:chudder/widgets/navigation_scaffold/persistent_navigation_chrome.dart';
 import 'package:chudder/widgets/shared/animated_visibility.dart';
 import 'package:chudder/widgets/shared/hide_on_scroll.dart';
@@ -226,6 +227,11 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
     final showsPhoneBar =
         !showAudioFullScreen && showsBottomBar && AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
 
+    // The minimized player's bar - casting, music, or a video minimized to
+    // the bar - sits on a phone's bottom bar, where the window starts too,
+    // not under it. See [PhoneBottomBars].
+    final playerBarOverPhoneBar = playerBarRidesPhoneBar(showPlayerBar: showPlayerBar, showsPhoneBar: showsPhoneBar);
+
     // How much of the bottom of the page the bars cover, for the pages to
     // leave room for. The bar's full height even while it is scrolled away:
     // the page's extent jumping with the bar left the end of every list
@@ -365,7 +371,9 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
             child: MediaQuery(
               data: mediaQuery.copyWith(
                 padding: paddingOf.copyWith(
-                  bottom: showPlayerBar ? floatingPlayerHeight(context) + 12 + bottomPadding : bottomPadding,
+                  bottom: showPlayerBar && !playerBarOverPhoneBar
+                      ? floatingPlayerHeight(context) + 12 + bottomPadding
+                      : bottomPadding,
                 ),
                 viewPadding: viewPaddingOf.copyWith(
                   top: mediaQuery.viewPadding.top,
@@ -401,7 +409,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
             child: AnimatedFadeSize(
               child: SizedBox(
                 width: double.infinity,
-                child: showPlayerBar ? const FloatingPlayerBar() : const SizedBox.shrink(),
+                child: showPlayerBar && !playerBarOverPhoneBar ? const FloatingPlayerBar() : const SizedBox.shrink(),
               ),
             ),
           ),

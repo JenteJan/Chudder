@@ -204,9 +204,13 @@ class _CastPickerSheet extends ConsumerWidget {
               title: context.localized.castStop,
               subtitle: state.canLeavePlaying ? context.localized.castStopDesc : null,
               autofocus: true,
+              // The sheet goes at once: kept open while the cast ends, its
+              // stop row gave way to the device list, and a second tap on a
+              // stop that seemed slow landed on the television and cast
+              // again.
               onTap: () async {
+                Navigator.of(context).pop();
                 await notifier.disconnect();
-                if (context.mounted) Navigator.of(context).pop();
               },
             ),
             if (state.canLeavePlaying)
@@ -215,8 +219,8 @@ class _CastPickerSheet extends ConsumerWidget {
                 title: context.localized.castKeepPlaying,
                 subtitle: context.localized.castKeepPlayingDesc,
                 onTap: () async {
+                  Navigator.of(context).pop();
                   await notifier.leave();
-                  if (context.mounted) Navigator.of(context).pop();
                 },
               ),
             Divider(height: 17, color: theme.colorScheme.onSurface.withValues(alpha: 0.08)),

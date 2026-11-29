@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:logging/logging.dart';
 
@@ -7,6 +10,7 @@ import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _log = Logger('Cast.jellyfin.web');
 
@@ -38,6 +42,12 @@ extension type _CastSession._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> setVolume(JSNumber volume);
   external void endSession(JSBoolean stopCasting);
   external _CastDevice getCastDevice();
+  external void addEventListener(JSString type, JSFunction handler);
+  external void removeEventListener(JSString type, JSFunction handler);
+
+  /// The underlying `chrome.cast.Session`, whose receiver carries the device
+  /// volume with its control type.
+  external JSObject? getSessionObj();
 }
 
 extension type _CastDevice._(JSObject _) implements JSObject {
@@ -50,6 +60,9 @@ extension type _SessionStateEvent._(JSObject _) implements JSObject {
 }
 
 const _sessionStateChanged = 'sessionstatechanged';
+
+/// `cast.framework.SessionEventType.VOLUME_CHANGED`.
+const _volumeChanged = 'volumechanged';
 const _sessionEnded = 'SESSION_ENDED';
 
 /// `chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED`: a reloaded tab of this site
@@ -135,6 +148,35 @@ class _WebCastTransport implements CastMessageTransport {
     }).toJS;
     _sessionListener = sessionListener;
     _castContext.addEventListener(_sessionStateChanged.toJS, sessionListener);
+
+    final volumeListener = ((JSAny? _) => _readVolumeControl()).toJS;
+    _volumeListener = volumeListener;
+    try {
+      _session.addEventListener(_volumeChanged.toJS, volumeListener);
+    } catch (_) {}
+    _readVolumeControl();
+  }
+
+  final _volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
+  JSFunction? _volumeListener;
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => _volumeControl;
+
+  @override
+  Future<void> refreshVolumeControl() async => _readVolumeControl();
+
+  /// `session.getSessionObj().receiver.volume.controlType`.
+  void _readVolumeControl() {
+    try {
+      final receiver = _session.getSessionObj()?.getProperty<JSObject?>('receiver'.toJS);
+      final volume = receiver?.getProperty<JSObject?>('volume'.toJS);
+      final type = volume?.getProperty<JSAny?>('controlType'.toJS);
+      final control = RemoteVolumeControl.fromCastControlType(type.isA<JSString>() ? (type as JSString).toDart : null);
+      if (control != RemoteVolumeControl.unknown) _volumeControl.value = control;
+    } catch (error) {
+      _log.fine('No volume control type on the Cast session: $error');
+    }
   }
 
   final _CastContext _castContext;
@@ -157,6 +199,7 @@ class _WebCastTransport implements CastMessageTransport {
 
   @override
   Future<void> setVolume(double level) async {
+    if (_volumeControl.value == RemoteVolumeControl.fixed) return;
     await _session.setVolume(level.toJS).toDart;
   }
 
@@ -168,6 +211,12 @@ class _WebCastTransport implements CastMessageTransport {
     if (sessionListener != null) {
       try {
         _castContext.removeEventListener(_sessionStateChanged.toJS, sessionListener);
+      } catch (_) {}
+    }
+    final volumeListener = _volumeListener;
+    if (volumeListener != null) {
+      try {
+        _session.removeEventListener(_volumeChanged.toJS, volumeListener);
       } catch (_) {}
     }
     final messageListener = _messageListener;

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, kIsWeb;
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 import 'package:logging/logging.dart';
 
@@ -10,6 +10,7 @@ import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/jellyfin_cast_channel.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _log = Logger('Cast.jellyfin.native');
 
@@ -41,7 +42,29 @@ class NativeCastTransport implements CastMessageTransport {
 
   @override
   Future<void> setVolume(double level) async {
+    if (_volumeControl.value == RemoteVolumeControl.fixed) return;
     GoogleCastSessionManager.instance.setDeviceVolume(level);
+  }
+
+  final _volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => _volumeControl;
+
+  /// Android only: the plugin does not pass the receiver's volume control type
+  /// on, so it is read from the device's media route natively. iOS stays
+  /// unknown, which keeps the volume controls as they were.
+  @override
+  Future<void> refreshVolumeControl() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    final handling = await JellyfinCastChannel.instance.volumeHandling();
+    final control = switch (handling) {
+      'fixed' => RemoteVolumeControl.fixed,
+      'variable' => RemoteVolumeControl.adjustable,
+      _ => null,
+    };
+    // An unanswered ask keeps what was known.
+    if (control != null) _volumeControl.value = control;
   }
 
   @override

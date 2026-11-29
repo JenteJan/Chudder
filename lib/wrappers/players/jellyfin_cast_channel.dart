@@ -90,6 +90,21 @@ class JellyfinCastChannel {
     return await _channel.invokeMethod<bool>('setReceiverAppId', {'appId': appId}) ?? false;
   }
 
+  /// Whether the session's device takes volume commands (Android): `fixed`,
+  /// `variable`, or null when that is not known. Read from the media route the
+  /// Cast SDK publishes for the device, which carries the receiver's volume
+  /// control type.
+  Future<String?> volumeHandling() async {
+    _ensureHandler();
+    try {
+      return await _channel.invokeMethod<String>('volumeHandling');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// The session the Cast SDK holds right now, connected or resuming (Android),
   /// as the device's id and name; null when there is none.
   Future<({String deviceId, String deviceName, bool connected})?> currentSession() async {

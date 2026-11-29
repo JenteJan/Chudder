@@ -5,7 +5,13 @@ import 'dart:ui' show Rect;
 import 'package:flutter/foundation.dart';
 import 'package:pip/pip.dart';
 
+/// Stands in for the platform check in tests, which run on a desktop host.
+@visibleForTesting
+bool? debugPipPlatformSupported;
+
 bool get pipPlatformSupported {
+  final override = debugPipPlatformSupported;
+  if (override != null) return override;
   if (kIsWeb) return false;
   return Platform.isAndroid || Platform.isIOS;
 }

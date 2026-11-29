@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 /// A receiver on the other end of a fake link: records what is sent, and
 /// answers Stop the way the Jellyfin receiver does.
@@ -46,6 +49,12 @@ class _FakeTransport implements CastMessageTransport {
 
   @override
   Future<void> setVolume(double level) async {}
+
+  @override
+  final ValueNotifier<RemoteVolumeControl> volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
+
+  @override
+  Future<void> refreshVolumeControl() async {}
 
   @override
   Future<void> close({required bool stopReceiver}) async => closes.add(stopReceiver);

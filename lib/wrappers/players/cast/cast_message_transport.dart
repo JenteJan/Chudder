@@ -1,3 +1,7 @@
+import 'package:flutter/foundation.dart';
+
+import 'package:chudder/wrappers/players/remote_device.dart';
+
 /// A change in the link between this sender and the receiver, reported by the
 /// transport that owns the link (the Cast SDK's session listener, the desktop
 /// socket, the Cast Web Sender's session state).
@@ -34,6 +38,13 @@ abstract class CastMessageTransport {
   /// Sets the Cast device volume (0.0–1.0). The receiver protocol's own volume
   /// commands are stubs, so volume goes through the SDK / session.
   Future<void> setVolume(double level);
+
+  /// Whether the device's volume can be set at all, from its receiver status
+  /// where the transport sees it.
+  ValueListenable<RemoteVolumeControl> get volumeControl;
+
+  /// Asks the device again where the answer is not pushed (the native SDK).
+  Future<void> refreshVolumeControl();
 
   /// Ends this sender's part in the session and releases the transport.
   ///

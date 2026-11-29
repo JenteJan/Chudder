@@ -48,6 +48,7 @@ import 'package:chudder/wrappers/players/native_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
+import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -378,6 +379,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
 
     _player = newPlayer;
+    _watchedVolumeControl?.removeListener(_syncAndroidPlaybackInfo);
+    _watchedVolumeControl = newPlayer is RemotePlayer ? (newPlayer as RemotePlayer).volumeControl : null;
+    _watchedVolumeControl?.addListener(_syncAndroidPlaybackInfo);
     await newPlayer.init(ref.read(videoPlayerSettingsProvider));
     _initPlayer();
     _subscribePlayerState();
@@ -390,13 +394,32 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// device tells us its volume (Jellyfin Cast receiver does).
   int _remoteVolumeLevel = 50;
 
+  /// The cast device's word on whether its volume can be set; the media
+  /// session is told again when it changes.
+  ValueListenable<RemoteVolumeControl>? _watchedVolumeControl;
+
+  /// Casting to a device whose volume cannot be set from here.
+  bool get remoteVolumeFixed {
+    final player = _player;
+    return isCasting && player is RemotePlayer && (player as RemotePlayer).volumeControl.value == RemoteVolumeControl.fixed;
+  }
+
   /// While casting, mark the Android MediaSession as REMOTE playback with a
   /// volume provider — that's what routes the physical volume keys (even with
   /// the screen off/locked) to the cast device instead of the phone's media
   /// stream, exactly like the official client. Back to local when not casting.
   void _syncAndroidPlaybackInfo() {
     if (kIsWeb || !Platform.isAndroid) return;
-    if (isCasting) {
+    if (remoteVolumeFixed) {
+      // Still remote, so the keys don't turn the phone's own volume instead,
+      // but fixed: the system shows the volume can't be changed rather than a
+      // slider that moves and does nothing.
+      androidPlaybackInfo.add(RemoteAndroidPlaybackInfo(
+        volumeControlType: AndroidVolumeControlType.fixed,
+        maxVolume: 100,
+        volume: _remoteVolumeLevel,
+      ));
+    } else if (isCasting) {
       final reported = (_player as RemotePlayer).remoteVolumeLevel;
       if (reported != null && !_remoteVolumeSettling) _noteRemoteVolume(reported);
       androidPlaybackInfo.add(RemoteAndroidPlaybackInfo(
@@ -430,7 +453,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   @override
   Future<void> androidSetRemoteVolume(int volumeIndex) async {
-    if (!isCasting) return;
+    if (!isCasting || remoteVolumeFixed) return;
     _remoteVolumeSetAt = clock.now();
     _noteRemoteVolume(volumeIndex);
     await _player?.setVolume(_remoteVolumeLevel.toDouble());
@@ -673,6 +696,22 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   bool get isCasting => _player is RemotePlayer;
 
+  /// A cast device is being connected to. Making the connection takes a few
+  /// seconds to ten, and the phone played on aloud all that time behind the
+  /// "connecting" screen - also when it had only just taken the video back
+  /// from a cast that was stopped a moment before.
+  bool _castConnecting = false;
+
+  /// Holds this device still while a cast device is connected to; see
+  /// [_castConnecting].
+  Future<void> holdForCastConnect(bool connecting) async {
+    _castConnecting = connecting;
+    if (connecting && !isCasting && _player?.lastState.playing == true) {
+      castLog.info('Connecting to a cast device: pausing this device meanwhile');
+      await _player?.pause();
+    }
+  }
+
   /// Whether the link to a Jellyfin receiver is down at the moment.
   bool get castLinkSuspended {
     final player = _player;
@@ -732,7 +771,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (remoteOwnsSession) _remoteSessionHandoff = true;
 
     _previousPlayer = _player;
-    log('startCasting: handing off to ${remotePlayer.runtimeType} '
+    castLog.info('startCasting: handing off to ${remotePlayer.runtimeType} '
         '(local playing=${_player?.lastState.playing ?? false}, pos=${position.inSeconds}s)');
     try {
       await _player?.pause();
@@ -837,8 +876,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // on the table playing the film through, muted, for half an hour. A
       // group is the exception; its members play when the group plays.
       final invited = startPlaying || ref.read(isSyncPlayActiveProvider);
-      final resume = invited && (!appLeft || keepPlaying);
+      final resume = invited && (!appLeft || keepPlaying) && !_castConnecting;
+      castLog.info('stopCasting: back on this device at ${position.inSeconds}s, ${resume ? 'playing' : 'paused'}');
       await loadVideo(model, position, resume);
+      // Loading takes a few seconds, and another cast can be asked for in
+      // them: the phone must not then start playing under it.
+      if (_castConnecting || isCasting) {
+        castLog.info('stopCasting: a cast is starting again; this device stays paused');
+        if (!isCasting) await _player?.pause();
+        return;
+      }
       if (resume) await play();
     }
   }
@@ -879,7 +926,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     await loadVideo(model, position, false);
   }
 
-  Future<void> openPlayer(BuildContext context) async => _player?.open(context);
+  /// Opens the full player. A cast player has no screen of its own to open:
+  /// the player route shows the cast screen then.
+  Future<void> openPlayer(BuildContext context) async {
+    if (!isCasting) return _player?.open(context);
+    await Navigator.of(context, rootNavigator: true).push(VideoPlayerRoute());
+  }
 
   Future<void> _updatePositionWithRetry(PlaybackModel model, Duration position, bool isPlaying) async {
     try {
@@ -1671,6 +1723,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       _player?.setVolume(100);
       return;
     }
+    // Nothing to send to a cast device whose volume is fixed.
+    if (remoteVolumeFixed) return;
     // Set from the app while casting (the mute button, a slider): the volume
     // keys carry on from here, not from where they last left it.
     if (isCasting) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import 'package:logging/logging.dart';
@@ -250,6 +251,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   int? get remoteVolumeLevel => _volumeLevel;
 
   @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => transport.volumeControl;
+
+  @override
   Stream<PlayerState> get stateStream => _stateController.stream;
 
   @override
@@ -257,6 +261,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     subs.add(transport.messages.listen(_onMessage));
     subs.add(transport.linkEvents.listen(_onLinkEvent));
     await onInit();
+    unawaited(transport.refreshVolumeControl());
     // Handshake — a playing receiver replies with its state, an idle one
     // shows its waiting screen.
     await identify();
@@ -951,6 +956,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   Future<void> onConnectionResumed() async {
     if (_closed || _sessionEnded) return;
     _log.info('Cast link resumed — resyncing with the receiver');
+    unawaited(transport.refreshVolumeControl());
     final resumedAt = DateTime.now();
     _resumeWatchdog?.cancel();
     // A receiver that went idle while the link was down never answers. Without

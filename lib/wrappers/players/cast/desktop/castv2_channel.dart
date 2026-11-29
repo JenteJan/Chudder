@@ -3,11 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
 import 'package:logging/logging.dart';
 
 import 'package:chudder/wrappers/players/cast/desktop/cast_device_auth.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _log = Logger('Cast.castv2');
 
@@ -192,6 +193,18 @@ Map<String, dynamic>? _findApplication(Map<String, dynamic> payload, String appI
   return null;
 }
 
+/// The device volume's control type in a `RECEIVER_STATUS` [payload]:
+/// `fixed` for a device whose sound something else owns (a Google TV left to
+/// the television, CEC), `attenuation` or `master` where it can be set.
+@visibleForTesting
+RemoteVolumeControl receiverStatusVolumeControl(Map<String, dynamic> payload) {
+  final status = payload['status'];
+  if (status is! Map) return RemoteVolumeControl.unknown;
+  final volume = status['volume'];
+  if (volume is! Map) return RemoteVolumeControl.unknown;
+  return RemoteVolumeControl.fromCastControlType(volume['controlType']);
+}
+
 /// Whether a `RECEIVER_STATUS` [payload] shows session [sessionId] gone. The
 /// device always sends its whole status; with no app running (its idle screen)
 /// that status has no `applications` at all, and one listing other apps means
@@ -231,6 +244,14 @@ class CastV2Channel {
   bool _disposed = false;
 
   final _custom = StreamController<String>.broadcast();
+
+  /// Whether the device's volume can be set, from its latest receiver status.
+  final volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
+
+  void _noteVolumeControl(Map<String, dynamic> payload) {
+    final control = receiverStatusVolumeControl(payload);
+    if (control != RemoteVolumeControl.unknown) volumeControl.value = control;
+  }
 
   /// Messages received on a non-system namespace (i.e. the Jellyfin receiver's).
   Stream<String> get customMessages => _custom.stream;
@@ -280,11 +301,21 @@ class CastV2Channel {
     final pending = StreamController<_CastMessage>.broadcast();
     final backlog = <_CastMessage>[];
     CastV2Channel? channel;
+    var volumeControl = RemoteVolumeControl.unknown;
     void handle(_CastMessage message) {
       final active = channel;
       if (active != null) {
         active._route(message);
         return;
+      }
+      if (message.namespace == _receiverNs) {
+        try {
+          final payload = jsonDecode(message.payload);
+          if (payload is Map<String, dynamic> && payload['type'] == 'RECEIVER_STATUS') {
+            final control = receiverStatusVolumeControl(payload);
+            if (control != RemoteVolumeControl.unknown) volumeControl = control;
+          }
+        } catch (_) {}
       }
       backlog.add(message);
       if (!pending.isClosed) pending.add(message);
@@ -358,6 +389,7 @@ class CastV2Channel {
       sendRaw(transportId, _connectionNs, {'type': 'CONNECT'});
 
       final connected = CastV2Channel._(socket, host, port, transportId, sessionId).._socketSub = sub;
+      connected.volumeControl.value = volumeControl;
       // Publishing `channel` is what switches `handle` over to routing.
       channel = connected;
       await pending.close();
@@ -434,6 +466,7 @@ class CastV2Channel {
         }
       case _receiverNs:
         final payload = _tryDecode(message.payload);
+        if (payload != null && payload['type'] == 'RECEIVER_STATUS') _noteVolumeControl(payload);
         if (payload != null &&
             payload['type'] == 'RECEIVER_STATUS' &&
             receiverStatusShowsSessionGone(payload, sessionId)) {

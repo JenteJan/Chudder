@@ -211,6 +211,9 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
 
   @override
   Widget build(BuildContext context) {
+    // A cast device whose volume is fixed (a Google TV that leaves the sound
+    // to the television): there is nothing for this control to turn.
+    if (ref.watch(castVolumeFixedProvider)) return const SizedBox.shrink();
     final volume = ref.watch(videoPlayerSettingsProvider.select((value) => value.internalVolume));
     return _scrollable(
       MouseRegion(

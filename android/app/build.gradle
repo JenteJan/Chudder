@@ -121,6 +121,9 @@ dependencies {
     // Google Cast framework — used directly for custom-namespace messaging to the
     // Jellyfin Cast receiver (also pulled in transitively by flutter_chrome_cast).
     implementation 'com.google.android.gms:play-services-cast-framework:21.5.0'
+    // The device's media route says whether its volume is fixed (MainActivity's
+    // volumeHandling); the same version flutter_chrome_cast uses.
+    implementation 'androidx.mediarouter:mediarouter:1.4.0'
 
     def composeBom = platform('androidx.compose:compose-bom:2025.12.00')
     implementation composeBom

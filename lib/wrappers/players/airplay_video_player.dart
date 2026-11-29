@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import 'package:logging/logging.dart';
@@ -77,6 +78,9 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
 
   @override
   int? get remoteVolumeLevel => null;
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => unknownVolumeControl;
 
   // Always the HLS transcode AVPlayer is fed.
   @override

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:logging/logging.dart';
 
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
@@ -7,6 +9,7 @@ import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _log = Logger('Cast.jellyfin.desktop');
 
@@ -51,7 +54,26 @@ class DesktopCastTransport implements CastMessageTransport {
   @override
   Stream<CastLinkEvent> get linkEvents => _linkEvents.stream;
 
+  final _volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
+  CastV2Channel? _volumeSource;
+
+  void _followVolumeControl() {
+    final control = _channel.volumeControl.value;
+    if (control != RemoteVolumeControl.unknown) _volumeControl.value = control;
+  }
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => _volumeControl;
+
+  /// Every receiver status carries it, so there is nothing to ask for.
+  @override
+  Future<void> refreshVolumeControl() async {}
+
   void _watch(CastV2Channel channel) {
+    _volumeSource?.volumeControl.removeListener(_followVolumeControl);
+    _volumeSource = channel;
+    channel.volumeControl.addListener(_followVolumeControl);
+    _followVolumeControl();
     unawaited(_messagesSub?.cancel());
     _messagesSub = channel.customMessages.listen((message) {
       if (!_messages.isClosed) _messages.add(message);
@@ -113,12 +135,16 @@ class DesktopCastTransport implements CastMessageTransport {
   Future<void> sendMessage(String json) async => _channel.sendCustom(jellyfinCastNamespace, json);
 
   @override
-  Future<void> setVolume(double level) async => _channel.setVolume(level);
+  Future<void> setVolume(double level) async {
+    if (_volumeControl.value == RemoteVolumeControl.fixed) return;
+    _channel.setVolume(level);
+  }
 
   @override
   Future<void> close({required bool stopReceiver}) async {
     if (_closed) return;
     _closed = true;
+    _volumeSource?.volumeControl.removeListener(_followVolumeControl);
     await (stopReceiver ? _channel.stop() : _channel.close());
     await _messagesSub?.cancel();
     await _messages.close();

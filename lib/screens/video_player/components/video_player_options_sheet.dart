@@ -26,6 +26,7 @@ import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_file_actions.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
@@ -404,7 +405,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
                   ),
           ),
         ],
-        if (widget.showVolume)
+        if (widget.showVolume && !ref.watch(castVolumeFixedProvider))
           _SliderRow(
             icon: PlayerOptionIcon.volume,
             label: localized.playerVolume,

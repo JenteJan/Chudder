@@ -528,7 +528,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           transport: parts.transport,
           trackButtons: parts.trackButtons,
           // The TV's own volume: the phone's keys only reach it on some casts.
-          volume: const VideoVolumeSlider(stretch: true),
+          // None for a device whose volume is fixed.
+          volume: ref.watch(castVolumeFixedProvider) ? null : const VideoVolumeSlider(stretch: true),
         ),
       );
     });
@@ -1157,7 +1158,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       final showArrows = (hasPrevious || hasNext) && width >= 720;
       final showEpisodes = hasEpisodes && width >= 640;
       final showQueue = hasQueue && width >= 640;
-      final showVolume = !handheld && (pointer || television) && width >= 540;
+      final volumeFixed = ref.watch(castVolumeFixedProvider);
+      final showVolume = !handheld && (pointer || television) && width >= 540 && !volumeFixed;
       final showFullScreen = pointer && !handheld && !television && width >= 470;
       final showSkips = width >= 400;
       final qualityValue = switch (bitRateOptions?.enabledFirst.keys.firstOrNull) {
@@ -1296,7 +1298,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
             context,
             () => leavePlayer(context),
             anchorKey: _moreKey,
-            showVolume: (pointer || television) && !handheld && !showVolume,
+            showVolume: (pointer || television) && !handheld && !showVolume && !volumeFixed,
             shed: [
               if (!showArrows && hasPrevious)
                 (
