@@ -54,6 +54,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   /// at the new item ([updateItem]).
   Future<void> Function(String itemId)? onReceiverChangedItem;
 
+  /// Told after each PlayNow goes out: the cast provider asks the server, once,
+  /// how the receiver is being served.
+  VoidCallback? onItemSent;
+
   @override
   final String deviceName;
 
@@ -582,6 +586,46 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   Future<void> stopReceiverAndWait(Duration timeout) async {
     if (_closed) return;
     await _stopAndWait(timeout);
+    await _waitForServerStop();
+  }
+
+  /// Whether the server still lists the receiver named [deviceName] as playing
+  /// something. Set by the cast provider; unset, a stop is taken at the
+  /// receiver's word.
+  Future<bool> Function(String deviceName)? serverStillPlaying;
+
+  /// How long a stop may take to reach the server before the next item is
+  /// sent anyway.
+  @visibleForTesting
+  Duration serverStopWait = const Duration(seconds: 4);
+
+  /// The receiver tells the app it stopped before it tells the server, and
+  /// puts up its idle screen only once the server has answered - which takes
+  /// seconds when a transcode has to wind down. A PlayNow sent meanwhile got
+  /// its idle screen on top: the next episode played behind the screensaver.
+  Future<void> _waitForServerStop() async {
+    final check = serverStillPlaying;
+    if (check == null || _closed) return;
+    final started = DateTime.now();
+    var waited = false;
+    try {
+      while (await check(deviceName)) {
+        waited = true;
+        if (_closed) return;
+        if (DateTime.now().difference(started) >= serverStopWait) {
+          _log.info('The server still lists "$deviceName" as playing after ${serverStopWait.inSeconds}s - going on');
+          return;
+        }
+        await Future.delayed(const Duration(milliseconds: 250));
+      }
+    } catch (error) {
+      _log.fine('Could not ask the server whether the stop arrived: $error');
+      return;
+    }
+    if (!waited) return;
+    _log.info('The stop reached the server after ${DateTime.now().difference(started).inMilliseconds}ms');
+    // Its idle screen goes up as the server's answer comes in.
+    await Future.delayed(const Duration(milliseconds: 400));
   }
 
   Future<void> _stopAndWait(Duration timeout) async {
@@ -714,6 +758,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
     _log.info('→ $command${command == 'Seek' ? ' ${options['position']}s' : ''}');
     try {
       await transport.sendMessage(message);
+      if (command == 'PlayNow') onItemSent?.call();
     } catch (error) {
       _log.warning('Failed to send $command: $error');
     }

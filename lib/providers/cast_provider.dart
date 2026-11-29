@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart'
     show AppLifecycleState, ImageProvider, WidgetsBinding, WidgetsBindingObserver;
@@ -20,9 +20,11 @@ import 'package:chudder/profiles/airplay_profile.dart';
 import 'package:chudder/profiles/chromecast_profile.dart';
 import 'package:chudder/profiles/dlna_profile.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/cast_still.dart';
@@ -58,6 +60,27 @@ bool get _chromecastSupported => !kIsWeb && (Platform.isAndroid || Platform.isIO
 /// needs the phone to re-serve a transcode over plain HTTP, which desktop
 /// doesn't set up.
 bool get _desktopCastSupported => !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
+/// A Chromecast the server lists as playing something of the user [userId]'s,
+/// if there is one - its name and what it plays: the Jellyfin receiver signs
+/// in as the client "Chromecast", under the name the sender gave it.
+@visibleForTesting
+({String device, String? item})? runningCastOf(
+  List<SessionInfoDto> sessions, {
+  required String userId,
+  required String? ownDeviceId,
+}) {
+  final session = sessions.firstWhereOrNull(
+    (session) =>
+        session.$Client == 'Chromecast' &&
+        session.userId == userId &&
+        session.deviceId != ownDeviceId &&
+        session.nowPlayingItem != null &&
+        (session.deviceName?.isNotEmpty ?? false),
+  );
+  if (session == null) return null;
+  return (device: session.deviceName!, item: session.nowPlayingItem?.id);
+}
 
 /// Whether DLNA discovery can run at all. Web has no raw UDP/SSDP; every other
 /// platform we ship runs the same pure-Dart discovery code.
@@ -180,7 +203,12 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
     if (lifecycleState != AppLifecycleState.resumed) return;
     final player = _activeReceiverPlayer;
-    if (player == null || !state.isConnected) return;
+    if (player == null || !state.isConnected) {
+      // Back in the app with nothing cast: a cast of ours playing in the house
+      // since is joined (see [autoJoinRunningCast]).
+      unawaited(autoJoinRunningCast());
+      return;
+    }
     _log.info('App resumed while casting — requesting fresh receiver state');
     unawaited(player.onConnectionResumed());
   }
@@ -375,6 +403,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       await _ensureCastInitialized();
       if (_chromecastSupported) {
         await GoogleCastDiscoveryManager.instance.startDiscovery();
+        _pickerStartedSdkDiscovery = true;
       }
 
       // Desktop: our own mDNS scan, published incrementally like DLNA below.
@@ -434,6 +463,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
 
   /// Connects to [device] and hands the current playback off to it.
   Future<void> connect(RemoteDevice device) async {
+    // Asked for again: whatever was left playing may be joined once more.
+    _leftCast = null;
     if (state.status == CastConnectionStatus.connecting || state.status == CastConnectionStatus.disconnecting) {
       return;
     }
@@ -644,11 +675,71 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     return "Couldn't connect to $name. Try again in a moment.";
   }
 
+  Timer? _streamCheck;
+
+  /// Once the receiver has had time to start what it was sent, writes to the
+  /// cast log how the server serves it: from which address the TV fetches it,
+  /// and whether - and why - it is transcoded. The TV says nothing of its own
+  /// buffering to the phone; this is where a stalling cast can be read. One
+  /// request per item sent, nothing while it plays.
+  void _checkReceiverStreamSoon(String deviceName) {
+    _streamCheck?.cancel();
+    _streamCheck = Timer(const Duration(seconds: 20), () => unawaited(_logReceiverStream(deviceName)));
+  }
+
+  Future<void> _logReceiverStream(String deviceName) async {
+    if (!state.isConnected) return;
+    try {
+      final session = await _receiverSession(deviceName);
+      if (session == null) {
+        _log.info('Receiver stream: the server lists nothing playing on "$deviceName"');
+        return;
+      }
+      final transcode = session.transcodingInfo;
+      final how = transcode == null
+          ? 'not transcoded'
+          : 'transcoded to ${transcode.videoCodec}/${transcode.audioCodec} ${transcode.width}x${transcode.height} '
+              'at ${(transcode.bitrate ?? 0) ~/ 1000} kb/s, '
+              'video ${transcode.isVideoDirect == true ? 'copied' : 'encoded'}'
+              '${transcode.framerate != null ? ' at ${transcode.framerate} fps' : ''}'
+              ', because: ${transcode.transcodeReasons?.map((reason) => reason.value).join(', ') ?? 'not said'}';
+      _log.info('Receiver stream on "$deviceName": fetched from ${session.remoteEndPoint}, '
+          '${session.playState?.playMethod?.value ?? 'unknown method'}, $how');
+    } catch (error) {
+      _log.info('Receiver stream: could not ask the server: $error');
+    }
+  }
+
+  /// Whether the server still shows the receiver named [deviceName] playing:
+  /// its stop reaches the server only after it told the app.
+  Future<bool> _serverStillPlaying(String deviceName) async => await _receiverSession(deviceName) != null;
+
+  /// The server's session for the receiver named [deviceName] while it plays
+  /// something - not this device's own.
+  Future<SessionInfoDto?> _receiverSession(String deviceName) async {
+    final sessions = (await ref.read(jellyApiProvider).sessions()).body ?? const <SessionInfoDto>[];
+    final user = ref.read(userProvider);
+    return sessions.firstWhereOrNull(
+      (session) =>
+          session.$Client == 'Chromecast' &&
+          session.deviceName == deviceName &&
+          session.userId == user?.id &&
+          session.deviceId != user?.credentials.deviceId &&
+          session.nowPlayingItem != null,
+    );
+  }
+
   /// Hands playback to [player] and marks the cast connected.
   Future<void> _takeOver(BasePlayer player, {required RemoteDeviceKind kind, required String id, required String name}) async {
     // Before the handoff: a receiver that carries on to its next queued item
     // straight away must find the app listening.
-    if (player is JellyfinReceiverPlayer) player.onReceiverChangedItem = _followReceiver;
+    if (player is JellyfinReceiverPlayer) {
+      player.onReceiverChangedItem = _followReceiver;
+      player.serverStillPlaying = _serverStillPlaying;
+      player.onItemSent = () => _checkReceiverStreamSoon(name);
+      // A cast picked up while it plays sends nothing new: ask about it too.
+      _checkReceiverStreamSoon(name);
+    }
     await ref.read(videoPlayerProvider).startCasting(player);
     _activeKind = kind;
     _activeReceiverPlayer = player is JellyfinReceiverPlayer ? player : null;
@@ -705,6 +796,112 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     final advanced = known != null ? queue.advanceFromCurrentTo(current.item.id, itemId) : null;
     await ref.read(videoPlayerProvider).followCastItem(advanced != null ? model.updatePlaybackQueue(advanced) : model);
     _log.info('Following the receiver: now showing "${item.name}"');
+  }
+
+  /// The TV and item the user last chose to leave playing (see [leave]).
+  ({String device, String? item})? _leftCast;
+
+  /// When [autoJoinRunningCast] last asked the server, so coming and going
+  /// from the app does not ask on every return.
+  DateTime? _lastAutoJoinCheck;
+
+  /// Joins a cast of this user's that is already playing on a Chromecast in
+  /// the house - started from this phone, the PC, the web app, anywhere - so
+  /// opening the app shows its controls, as connecting by hand would.
+  ///
+  /// Cheap by design: one request to the server, on launch and on a return to
+  /// the app, at most every two minutes, and only while nothing plays or is
+  /// cast here and the phone is on a home network. Only when the server names
+  /// a Chromecast playing something of ours does it look for that one device,
+  /// for a few seconds and without the DLNA scan; it never asks for a
+  /// permission it was not already given.
+  Future<void> autoJoinRunningCast() async {
+    if (kIsWeb || !_useJellyfinReceiver) return;
+    final android = _chromecastSupported && Platform.isAndroid;
+    if (!android && !_desktopCastSupported) return;
+    if (state.status != CastConnectionStatus.idle) return;
+    if (ref.read(videoPlayerProvider).isCasting || ref.read(playBackModel) != null) return;
+    if (ref.read(isSyncPlayActiveProvider)) return;
+    if (!ref.read(connectivityStatusProvider).homeInternet) return;
+    final now = DateTime.now();
+    final last = _lastAutoJoinCheck;
+    if (last != null && now.difference(last) < const Duration(minutes: 2)) return;
+    _lastAutoJoinCheck = now;
+    if (android && !await Permission.nearbyWifiDevices.isGranted) return;
+
+    final user = ref.read(userProvider);
+    if (user == null) return;
+    final String name;
+    try {
+      final sessions = (await ref.read(jellyApiProvider).sessions()).body ?? const <SessionInfoDto>[];
+      final running = runningCastOf(sessions, userId: user.id, ownDeviceId: user.credentials.deviceId);
+      if (running == null) return;
+      // Left to play on there by the user: not taken back on the next return
+      // to the app. Something else playing there since is joined again.
+      final left = _leftCast;
+      if (left != null && left.device == running.device && left.item == running.item) return;
+      name = running.device;
+    } catch (error) {
+      _log.fine('Could not ask the server for running casts: $error');
+      return;
+    }
+
+    _log.info('The server says "$name" is playing something of ours - joining it');
+    final device = await _findChromecastNamed(name, const Duration(seconds: 6));
+    if (device == null) {
+      _log.info('"$name" is not on this network - leaving it');
+      return;
+    }
+    // Something was started or cast here while it looked.
+    if (state.status != CastConnectionStatus.idle || ref.read(playBackModel) != null) return;
+    // Or the app was left while it looked: nobody is there to see it join.
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    await connect(device);
+  }
+
+  /// Whether a picker scan has set the Cast SDK discovering; it is left on.
+  bool _pickerStartedSdkDiscovery = false;
+
+  /// Looks for the Chromecast called [name] alone, for up to [timeout].
+  Future<RemoteDevice?> _findChromecastNamed(String name, Duration timeout) async {
+    RemoteDevice? known() => state.devices.firstWhereOrNull(
+          (device) => device.kind == RemoteDeviceKind.chromecast && device.name == name,
+        );
+    final already = known();
+    if (already != null) return already;
+
+    if (_chromecastSupported) {
+      await _ensureCastInitialized();
+      // Stopped again only if this started it: the picker's scan leaves the
+      // SDK looking, so an open picker keeps filling in.
+      final ownScan = !_pickerStartedSdkDiscovery;
+      await GoogleCastDiscoveryManager.instance.startDiscovery();
+      try {
+        final deadline = DateTime.now().add(timeout);
+        while (DateTime.now().isBefore(deadline)) {
+          final found = known();
+          if (found != null) return found;
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+        return null;
+      } finally {
+        if (ownScan && !_pickerStartedSdkDiscovery) {
+          unawaited(GoogleCastDiscoveryManager.instance.stopDiscovery());
+        }
+      }
+    }
+
+    final match = Completer<CastDeviceInfo?>();
+    unawaited(CastMdnsDiscovery.discover(
+      timeout: timeout,
+      onDevice: (device) {
+        if (device.name == name && !match.isCompleted) match.complete(device);
+      },
+    ).then((_) {
+      if (!match.isCompleted) match.complete(null);
+    }));
+    final info = await match.future;
+    return info == null ? null : RemoteDevice.desktopChromecast(info);
   }
 
   /// Picks a running cast back up after this app was closed and opened again:
@@ -784,6 +981,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (!await _adoptRemotePlayback(player)) {
       _log.info('"$name" is not playing anything — letting it go');
       await leave();
+      // A leave keeps the Android Cast session open so a TV plays on (see
+      // NativeCastTransport.close); with nothing playing it goes as well.
+      if (_chromecastSupported && Platform.isAndroid) {
+        try {
+          await GoogleCastSessionManager.instance.endSession().timeout(const Duration(seconds: 5));
+        } catch (error) {
+          _log.info('Ending the idle Cast session did not complete cleanly: $error');
+        }
+      }
     }
   }
 
@@ -1244,6 +1450,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// remembered, so the next start of the app picks it back up.
   Future<void> leave() async {
     if (state.status == CastConnectionStatus.disconnecting || state.status == CastConnectionStatus.idle) return;
+    final device = state.connectedDeviceName;
+    if (device != null) _leftCast = (device: device, item: ref.read(playBackModel)?.item.id);
     state = state.copyWith(status: CastConnectionStatus.disconnecting);
     final wasAirPlay = _activeKind == RemoteDeviceKind.airplay;
     _activeKind = null;
@@ -1264,6 +1472,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// against connectedDeviceId).
   void _resetToIdle() {
     _followVolumeControl(null);
+    _streamCheck?.cancel();
     state = CastState(
       devices: state.devices,
       discovering: state.discovering,
@@ -1287,6 +1496,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     _followVolumeControl(null);
     _castSessionSub?.cancel();
     _castDevicesSub?.cancel();
+    _streamCheck?.cancel();
     super.dispose();
   }
 }

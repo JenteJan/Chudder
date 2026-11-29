@@ -283,7 +283,13 @@ class _CastSessionRestoreState extends ConsumerState<_CastSessionRestore> {
     _launchHandled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(ref.read(castProvider.notifier).restoreSession());
+      // The session this device left running, or else any cast of ours
+      // playing in the house.
+      unawaited(() async {
+        final notifier = ref.read(castProvider.notifier);
+        await notifier.restoreSession();
+        await notifier.autoJoinRunningCast();
+      }());
     });
   }
 

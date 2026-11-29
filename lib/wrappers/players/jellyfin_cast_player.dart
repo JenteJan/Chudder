@@ -69,13 +69,21 @@ class NativeCastTransport implements CastMessageTransport {
 
   @override
   Future<void> close({required bool stopReceiver}) async {
+    // Left playing, the Cast session is not ended: the receiver takes the
+    // last sender signing off for a stop - twice the TV came back empty after
+    // "keep playing on the TV". It goes when the app does, the way a phone
+    // that walks out of range goes, after which the TV played on; until then
+    // the app is simply no longer listening, and picks it up again when asked.
+    if (!stopReceiver) {
+      _log.info('Leaving the Cast session open, so the TV plays on');
+      return;
+    }
+    final sessions = GoogleCastSessionManager.instance;
     // Bounded: if the platform channel never replies (session already dead,
     // SDK wedged), teardown must still complete or the whole player swap —
     // and with it disconnect() — hangs forever.
-    final sessions = GoogleCastSessionManager.instance;
     try {
-      await (stopReceiver ? sessions.endSessionAndStopCasting() : sessions.endSession())
-          .timeout(const Duration(seconds: 5));
+      await sessions.endSessionAndStopCasting().timeout(const Duration(seconds: 5));
     } catch (error) {
       _log.warning('Ending the Cast session did not complete cleanly: $error');
     }

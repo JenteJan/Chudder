@@ -577,6 +577,52 @@ void main() {
       expect(transport.sent.where((message) => message['command'] == 'PlayNow').length, before + 1);
     });
 
+    test('the restart waits for the stop to reach the server, or the TV covers the new item with its idle screen',
+        () async {
+      // The receiver confirms the stop at once, but the server lists it as
+      // playing for a while longer: its idle screen comes up only after that.
+      var serverPlaying = true;
+      final asked = <String>[];
+      player.serverStillPlaying = (name) async {
+        asked.add(name);
+        return serverPlaying;
+      };
+      player.onReceiverChangedItem = (id) async {
+        player.updateItem(itemStub: _stub(id), audioStreamIndex: 2, subtitleStreamIndex: -1);
+        player.checkReceiverTracks();
+      };
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(_report('playbackstart', position: 1, audio: 2, subtitle: -1));
+      await _settle();
+      final before = transport.sent.where((message) => message['command'] == 'PlayNow').length;
+
+      player.serverStopWait = const Duration(seconds: 20);
+      transport.receive(_report('playbackstart', position: 1, item: 'item-2', audio: 3, subtitle: -1));
+      await Future<void>.delayed(const Duration(seconds: 7)); // past the Stop's own wait, 5 s against this fake
+      expect(transport.commands, contains('Stop'));
+      expect(transport.sent.where((message) => message['command'] == 'PlayNow').length, before,
+          reason: 'the server still shows the TV playing');
+      expect(asked, everyElement('Living room'));
+
+      serverPlaying = false;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(transport.sent.where((message) => message['command'] == 'PlayNow').length, before + 1);
+    });
+
+    test('a server that never takes the stop holds the restart up only for a while', () async {
+      player.serverStillPlaying = (_) async => true;
+      player.serverStopWait = const Duration(seconds: 1);
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(_report('playbackstart', position: 30));
+      await _settle();
+      final before = transport.sent.where((message) => message['command'] == 'PlayNow').length;
+
+      await player.setMaxBitrate(null);
+      expect(transport.sent.where((message) => message['command'] == 'PlayNow').length, before + 1);
+    });
+
     test('an item the receiver moved on to with the right tracks is left alone', () async {
       player.onReceiverChangedItem = (id) async {
         player.updateItem(itemStub: _stub(id), audioStreamIndex: 2, subtitleStreamIndex: -1);
