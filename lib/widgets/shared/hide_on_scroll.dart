@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 
+/// A bar that folds away while [controller]'s list scrolls down and comes
+/// back when it scrolls up or reaches either end - the scrolling worked out
+/// by [ScrollAwayController], as the phone's bottom bar is.
 class HideOnScroll extends ConsumerStatefulWidget {
   final Widget? child;
   final ScrollController? controller;
@@ -13,7 +16,7 @@ class HideOnScroll extends ConsumerStatefulWidget {
   final bool canHide;
   final bool forceHide;
 
-  // NEW: The distance in pixels the user must scroll before the state changes
+  /// How far the list has to travel one way before the bar follows.
   final double scrollThreshold;
 
   const HideOnScroll({
@@ -24,7 +27,7 @@ class HideOnScroll extends ConsumerStatefulWidget {
     this.duration = const Duration(milliseconds: 200),
     this.canHide = true,
     this.forceHide = false,
-    this.scrollThreshold = 50.0, // Defaults to 50 pixels of travel
+    this.scrollThreshold = 50.0,
     super.key,
   }) : assert(child != null || visibleBuilder != null);
 
@@ -34,11 +37,10 @@ class HideOnScroll extends ConsumerStatefulWidget {
 
 class _HideOnScrollState extends ConsumerState<HideOnScroll> {
   late ScrollController scrollController = widget.controller ?? ScrollController();
-  bool isVisible = true;
+  late final ScrollAwayController _bar = ScrollAwayController(threshold: widget.scrollThreshold);
 
-  double _lastOffset = 0.0;
-  double _accumulatedDelta = 0.0;
-  bool _isInitialized = false;
+  /// The list's offset at the last scroll, null until the first.
+  double? _lastOffset;
 
   @override
   void initState() {
@@ -52,6 +54,7 @@ class _HideOnScrollState extends ConsumerState<HideOnScroll> {
     if (widget.controller == null) {
       scrollController.dispose();
     }
+    _bar.dispose();
     super.dispose();
   }
 
@@ -60,93 +63,51 @@ class _HideOnScrollState extends ConsumerState<HideOnScroll> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       scrollController.removeListener(_onScroll);
+      if (oldWidget.controller == null) scrollController.dispose();
       scrollController = widget.controller ?? ScrollController();
       scrollController.addListener(_onScroll);
       // Another list (another tab): what the last one did says nothing about
       // this one, and its offsets are not this one's.
-      isVisible = true;
-      _isInitialized = false;
-      _accumulatedDelta = 0;
+      _bar.show();
+      _lastOffset = null;
     }
     // Back where it may hide, it starts shown: the page it hid over may be
     // scrolled anywhere by now.
     if (widget.canHide && !oldWidget.canHide) {
-      isVisible = true;
-      _isInitialized = false;
-      _accumulatedDelta = 0;
+      _bar.show();
+      _lastOffset = null;
     }
   }
 
   void _onScroll() {
     if (!scrollController.hasClients) return;
-
-    if (!_isInitialized) {
-      _lastOffset = scrollController.position.pixels;
-      _isInitialized = true;
-    }
-
+    final position = scrollController.position;
+    final offset = position.pixels;
+    final last = _lastOffset ?? offset;
     if (!widget.canHide) {
-      if (!isVisible) {
-        setState(() => isVisible = true);
-      }
+      _lastOffset ??= offset;
+      _bar.show();
       return;
     }
-
-    final position = scrollController.position;
-    final currentOffset = position.pixels;
-    final delta = currentOffset - _lastOffset;
-    _lastOffset = currentOffset;
-
-    if ((delta > 0 && _accumulatedDelta < 0) || (delta < 0 && _accumulatedDelta > 0)) {
-      _accumulatedDelta = 0;
-    }
-
-    _accumulatedDelta += delta;
-
-    bool newVisible = isVisible;
-
-    if (position.atEdge && position.pixels >= position.maxScrollExtent) {
-      // Always show when scrolled to absolute bottom
-      newVisible = true;
-    } else if (position.atEdge && position.pixels <= position.minScrollExtent) {
-      // Always show when at absolute top
-      newVisible = true;
+    _lastOffset = offset;
+    if (offset <= position.minScrollExtent || offset >= position.maxScrollExtent) {
+      _bar.show();
     } else {
-      if (_accumulatedDelta > widget.scrollThreshold) {
-        newVisible = false;
-      } else if (_accumulatedDelta < -widget.scrollThreshold) {
-        newVisible = true;
-      }
-    }
-
-    if (newVisible != isVisible) {
-      setState(() => isVisible = newVisible);
+      _bar.travel(offset - last);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.visibleBuilder != null) {
-      return widget.visibleBuilder!(isVisible || !widget.canHide) ?? const SizedBox();
-    }
-
-    if (widget.child == null) return const SizedBox();
-
-    if (AdaptiveLayout.viewSizeOf(context) == ViewSize.desktop) {
-      return widget.child!;
-    }
-
-    return AnimatedAlign(
-      alignment: const Alignment(0, -1),
-      heightFactor: widget.forceHide
-          ? 0
-          : !isVisible && widget.canHide
-              ? 0.0
-              : 1.0,
-      duration: widget.duration,
-      child: Wrap(
-        children: [widget.child!],
-      ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: _bar,
+      builder: (context, shown, _) {
+        final visible = shown || !widget.canHide;
+        if (widget.visibleBuilder != null) return widget.visibleBuilder!(visible) ?? const SizedBox();
+        if (widget.child == null) return const SizedBox();
+        if (AdaptiveLayout.viewSizeOf(context) == ViewSize.desktop) return widget.child!;
+        return _FoldAway(shown: visible && !widget.forceHide, duration: widget.duration, child: widget.child!);
+      },
     );
   }
 }
@@ -179,8 +140,12 @@ class ScrollAwayController extends ValueNotifier<bool> {
       show();
       return;
     }
-    if (notification is! ScrollUpdateNotification) return;
-    final delta = notification.scrollDelta ?? 0;
+    if (notification is ScrollUpdateNotification) travel(notification.scrollDelta ?? 0);
+  }
+
+  /// The page moved [delta] pixels between its ends: down is positive. A turn
+  /// starts the count again.
+  void travel(double delta) {
     if (delta == 0) return;
     if ((delta > 0) != (_travel > 0)) _travel = 0;
     _travel += delta;
@@ -203,19 +168,36 @@ class ScrollAwayBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: controller,
-      child: Wrap(children: [child]),
-      // Clipped: the align only shrinks the box, and the bar went on painting
-      // over whatever sits under it (the safe-area strip under a player bar).
-      builder: (context, shown, child) => ClipRect(
-        child: AnimatedAlign(
-          alignment: const Alignment(0, -1),
-          heightFactor: shown ? 1 : 0,
-          duration: const Duration(milliseconds: 200),
-          // Folded away it is out of reach as well: no key or screen reader
-          // lands on buttons nobody can see.
-          child: ExcludeFocus(
+      child: child,
+      builder: (context, shown, child) => _FoldAway(shown: shown, child: child!),
+    );
+  }
+}
+
+/// [child] at its own height while [shown], folded up to nothing otherwise.
+class _FoldAway extends StatelessWidget {
+  const _FoldAway({required this.shown, required this.child, this.duration = const Duration(milliseconds: 200)});
+
+  final bool shown;
+  final Duration duration;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // Clipped: the align only shrinks the box, and the bar went on painting
+    // over whatever sits under it (the safe-area strip under a player bar).
+    return ClipRect(
+      child: AnimatedAlign(
+        alignment: const Alignment(0, -1),
+        heightFactor: shown ? 1 : 0,
+        duration: duration,
+        // Folded away it is out of reach as well: no key or screen reader
+        // lands on buttons nobody can see.
+        child: ExcludeFocus(
+          excluding: !shown,
+          child: ExcludeSemantics(
             excluding: !shown,
-            child: ExcludeSemantics(excluding: !shown, child: child!),
+            child: Wrap(children: [child]),
           ),
         ),
       ),

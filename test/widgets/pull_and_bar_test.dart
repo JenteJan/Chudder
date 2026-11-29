@@ -67,6 +67,20 @@ void main() {
     });
   });
 
+  test('the travel: a short scroll leaves the bar, and a turn starts the count again', () {
+    final bar = ScrollAwayController(threshold: 50);
+    addTearDown(bar.dispose);
+    bar.travel(30);
+    expect(bar.value, isTrue, reason: 'not far enough');
+    bar.travel(-10);
+    bar.travel(30);
+    expect(bar.value, isTrue, reason: 'the turn up started the count again');
+    bar.travel(25);
+    expect(bar.value, isFalse);
+    bar.travel(-60);
+    expect(bar.value, isTrue);
+  });
+
   group('the bar that scrolls away', () {
     Widget bar(ScrollController controller, {bool canHide = true}) => MaterialApp(
       home: Scaffold(
