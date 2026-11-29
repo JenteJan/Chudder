@@ -225,7 +225,7 @@ bool receiverStatusShowsSessionGone(Map<String, dynamic> payload, String session
 /// Cast Web Sender (web) — Windows/Linux have no first-party SDK, but the wire
 /// protocol is the same everywhere, so the receiver can't tell the difference.
 class CastV2Channel {
-  CastV2Channel._(this._socket, this.host, this.port, this._transportId, this.sessionId);
+  CastV2Channel._(this._socket, this.host, this.port, this._transportId, this.sessionId, {required this.launched});
 
   final SecureSocket _socket;
   final String host;
@@ -237,6 +237,10 @@ class CastV2Channel {
 
   /// The receiver app's session, which a later connection can rejoin.
   final String sessionId;
+
+  /// Whether this connection launched the app, rather than joining it where it
+  /// already ran.
+  final bool launched;
 
   StreamSubscription<Uint8List>? _socketSub;
   Timer? _heartbeat;
@@ -367,6 +371,7 @@ class CastV2Channel {
       final currentStatus = nextStatus((_) => true);
       sendRaw(_platformReceiver, _receiverNs, {'type': 'GET_STATUS', 'requestId': 1});
       var application = _findApplication(await currentStatus, appId);
+      final launching = application == null;
 
       if (joinSessionId != null && application?['sessionId'] != joinSessionId) {
         throw CastSessionGoneException(joinSessionId);
@@ -388,7 +393,8 @@ class CastV2Channel {
       // Second virtual connection, this time to the running application.
       sendRaw(transportId, _connectionNs, {'type': 'CONNECT'});
 
-      final connected = CastV2Channel._(socket, host, port, transportId, sessionId).._socketSub = sub;
+      final connected = CastV2Channel._(socket, host, port, transportId, sessionId, launched: launching)
+        .._socketSub = sub;
       connected.volumeControl.value = volumeControl;
       // Publishing `channel` is what switches `handle` over to routing.
       channel = connected;

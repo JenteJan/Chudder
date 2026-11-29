@@ -583,8 +583,13 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         }
       }
 
+      // Cancelled while an earlier cast was still being let go: nothing to start.
+      if (cancel.isCompleted) throw const CastConnectException(CastConnectFailure.cancelled);
       final player = await _unlessCancelled(attempt(), cancel.future);
       await _takeOver(player, kind: device.kind, id: device.id, name: device.name);
+      // Cancel is offered until the item is on its way, which takes seconds
+      // after the device answered: one pressed meanwhile undoes the cast.
+      if (cancel.isCompleted) throw const CastConnectException(CastConnectFailure.cancelled);
 
       // AirPlay has no per-device target — the AVPlayer is now live with
       // external playback on; open the system picker so the user can route it to
@@ -648,7 +653,12 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       cancel.then<BasePlayer>((_) {
         unawaited(attempt.then((late) async {
           _log.info('A cancelled connect finished anyway; letting it go');
-          await (late is JellyfinReceiverPlayer ? late.leave() : late.dispose());
+          // Not to be picked back up on the next start either.
+          if (late is DesktopJellyfinCastPlayer) _forgetDesktopSession();
+          // A receiver this attempt started goes again; one it joined, which
+          // may be playing for someone, is only left.
+          final joined = late is JellyfinReceiverPlayer && !late.launchedReceiver;
+          await (joined ? late.leave() : late.dispose());
         }, onError: (_) {}));
         throw const CastConnectException(CastConnectFailure.cancelled);
       }),

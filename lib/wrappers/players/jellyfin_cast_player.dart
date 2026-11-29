@@ -98,6 +98,14 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
   // Set on any sign of life (custom message or active media status); never
   // reset — a live receiver has its listener registered, so one send suffices.
   bool _receiverAlive = false;
+
+  /// A receiver that said nothing on connect was booted by it.
+  @override
+  bool get launchedReceiver => !_rejoined;
+
+  /// Whether the receiver announced itself on connect: a session that was
+  /// already there.
+  bool _rejoined = false;
   CastMediaPlayerState? _lastMediaState;
 
   /// Connects to [device] (launching the receiver app id the SDK was set up
@@ -157,6 +165,7 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
     try {
       await JellyfinCastChannel.instance.messages.first.timeout(const Duration(milliseconds: 1500));
       player._receiverAlive = true;
+      player._rejoined = true;
       _log.info('Receiver is already live (rejoined session)');
     } on TimeoutException {
       // Fresh receiver boot — the PlayNow retry schedule handles its startup.

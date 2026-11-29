@@ -707,6 +707,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   @override
   Future<void> leave() => close(stopReceiver: false);
 
+  /// Whether connecting started the receiver app on the device, rather than
+  /// joining one that already ran there. Unknown counts as joined: a cast is
+  /// never stopped on a guess.
+  bool get launchedReceiver => false;
+
   /// Tears the session down, stopping the receiver first when [stopReceiver].
   ///
   /// The Stop goes out and is confirmed before the session closes: the

@@ -159,7 +159,10 @@ class DesktopCastTransport implements CastMessageTransport {
 /// listening before we send anything.
 class DesktopJellyfinCastPlayer extends JellyfinReceiverPlayer {
   DesktopJellyfinCastPlayer._(DesktopCastTransport super.transport, super.context, super.deviceName,
-      {required super.onSessionEnded});
+      {required super.onSessionEnded, required this.launchedReceiver});
+
+  @override
+  final bool launchedReceiver;
 
   /// The receiver session on the device, remembered so a restarted app can
   /// rejoin it.
@@ -186,6 +189,6 @@ class DesktopJellyfinCastPlayer extends JellyfinReceiverPlayer {
       timeout: timeout,
     );
     return DesktopJellyfinCastPlayer._(DesktopCastTransport(channel, appId), context, device.name,
-        onSessionEnded: onSessionEnded);
+        onSessionEnded: onSessionEnded, launchedReceiver: channel.launched);
   }
 }
