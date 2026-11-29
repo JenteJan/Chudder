@@ -117,6 +117,12 @@ class LookPanel extends StatelessWidget {
     _ => fillFor(look, scheme),
   };
 
+  /// Glass's nearly solid pane, for what sits over the page without a blur
+  /// behind it - the menus that cannot frost, the mini player bar while a
+  /// video plays in it - so the words on it stay readable.
+  static Color solidPaneFor(ColorScheme scheme) =>
+      Color.alphaBlend(_pane(scheme).withValues(alpha: 0.08), scheme.surfaceContainer.withValues(alpha: 0.94));
+
   /// The style of a [MenuAnchor]'s or a [DropdownMenu]'s menu in the current
   /// look. Those menus are overlays of their own that cannot frost, so glass
   /// gets its pane without the blur: the dark see-through one over playing
@@ -133,9 +139,7 @@ class LookPanel extends StatelessWidget {
       ButtonLook.classic => null,
       ButtonLook.glass => MenuStyle(
         backgroundColor: WidgetStatePropertyAll(
-          overVideo
-              ? unblurredFillFor(look, scheme)
-              : Color.alphaBlend(_pane(scheme).withValues(alpha: 0.08), scheme.surfaceContainer.withValues(alpha: 0.94)),
+          overVideo ? unblurredFillFor(look, scheme) : solidPaneFor(scheme),
         ),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         shadowColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -163,7 +167,7 @@ class LookPanel extends StatelessWidget {
     return switch (look) {
       ButtonLook.classic => (null, null),
       ButtonLook.glass => (
-        Color.alphaBlend(_pane(scheme).withValues(alpha: 0.08), scheme.surfaceContainer.withValues(alpha: 0.94)),
+        solidPaneFor(scheme),
         RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: hairlineFor(look, scheme)),
       ),
       ButtonLook.spotlight => (

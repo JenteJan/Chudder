@@ -308,6 +308,12 @@ void main() {
               reason: 'cast and volume are the player\'s controls, not Material icon buttons',
             );
             _expectOneColour(find.byType(FloatingPlayerBar), reason: 'the bar\'s icons, the ⋯ included');
+            // A video plays in it: nothing in the bar blurs, or the blur ran
+            // again with every frame of the video.
+            expect(
+              find.descendant(of: find.byType(FloatingPlayerBar), matching: find.byType(BackdropFilter)),
+              findsNothing,
+            );
             await _focusFirst(tester);
             final walk = await walkDpad(tester);
             walk.expectAllReachable(within: find.byType(FloatingPlayerBar));
@@ -342,6 +348,11 @@ void main() {
             findsNothing,
           );
           _expectOneColour(find.byType(FloatingPlayerBar), reason: 'the music bar\'s icons, the ⋯ included');
+          // No video in it: glass frosts the page under it.
+          expect(
+            find.descendant(of: find.byType(FloatingPlayerBar), matching: find.byType(BackdropFilter)),
+            look == ButtonLook.glass ? findsWidgets : findsNothing,
+          );
           await _focusFirst(tester);
           final walk = await walkDpad(tester);
           walk.expectAllReachable(within: find.byType(FloatingPlayerBar));

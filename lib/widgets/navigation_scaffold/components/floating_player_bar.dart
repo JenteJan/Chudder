@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/audio_model.dart';
+import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
@@ -54,6 +55,9 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> with Fu
   Widget build(BuildContext context) {
     final item = ref.watch(playBackModel.select((value) => value?.item));
     final isFavourite = item?.userData.isFavourite == true;
+    // A video playing in the bar's own little picture.
+    final showsVideo = item is! AudioModel &&
+        ref.watch(mediaPlaybackProvider.select((value) => value.state == VideoPlayerState.minimized));
     final isDesktop = AdaptiveLayout.of(context).isDesktop;
 
     final itemActions = [
@@ -102,6 +106,7 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> with Fu
         },
         direction: DismissDirection.up,
         child: _PlayerBarSurface(
+          frosted: !showsVideo,
           height: floatingPlayerHeight(context),
           onLongPress: () => FladderSnack.show(context.localized.playerBarSwipeHint, context: context),
           // The bar itself runs the width of the page, under the side bar
@@ -152,8 +157,13 @@ class _PlayerBarSurface extends StatelessWidget {
     required this.height,
     required this.sideBarWidth,
     required this.onLongPress,
+    required this.frosted,
     required this.child,
   });
+
+  /// Glass frosts the page under the bar - unless a video plays in it: the
+  /// blur ran again with every frame of it, the whole time.
+  final bool frosted;
 
   final double height;
   final double sideBarWidth;
@@ -178,7 +188,9 @@ class _PlayerBarSurface extends StatelessWidget {
       decoration: BoxDecoration(
         // Glass is the frosted panel's own see-through fill over a blur of
         // the page (added below); the opaque grey it had read as no glass.
-        color: glass ? LookPanel.fillFor(look.look, colors) : colors.surfaceContainerLow,
+        color: glass
+            ? (frosted ? LookPanel.fillFor(look.look, colors) : LookPanel.solidPaneFor(colors))
+            : colors.surfaceContainerLow,
         borderRadius: radius,
         border: glass && look.secondaryBorder != null ? Border.all(color: look.secondaryBorder!) : null,
       ),
@@ -191,10 +203,10 @@ class _PlayerBarSurface extends StatelessWidget {
         child: glass ? PlayerBarRoundEnds(inset: height / 2 - ends, child: child) : child,
       ),
     );
-    if (glass) {
-      // The page under the bar, frosted. The bar's own ticking content sits
-      // in a boundary of its own, so its repaints don't redo the blur's
-      // layer work; the blur over a strip this size is cheap.
+    if (glass && frosted) {
+      // The page under the bar, frosted. The bar's ticking content sits in a
+      // boundary of its own, which spares the UI thread repainting it; the
+      // blur itself is redone with every frame that changes under or in it.
       surface = ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
