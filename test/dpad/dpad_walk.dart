@@ -17,6 +17,7 @@
 import 'dart:collection' show Queue;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,8 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/poster_defaults.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 const tvSize = Size(1920, 1080);
 
@@ -282,6 +285,63 @@ String describeControl(Element element) {
 }
 
 /// Walks every arrow from every stop reachable from the current focus.
+/// Every walk fails on a stop whose focus mark a clip above it would cut: the
+/// look grows a focused button by up to 4 pixels a side, and a clip that fits
+/// the button exactly - a row clipped to hide what does not fit, a list's
+/// edge - cut the grown mark straight off in a square.
+String? _markClip(FocusNode node) {
+  final context = node.context;
+  if (context == null) return null;
+  Element? button;
+  if (context.widget is FocusButton) {
+    button = context as Element;
+  } else {
+    (context as Element).visitAncestorElements((ancestor) {
+      if (ancestor.widget is FocusButton) button = ancestor;
+      return button == null;
+    });
+  }
+  // Only a look button grows, and not a row or a side bar entry.
+  LookButton? look;
+  button?.visitAncestorElements((ancestor) {
+    if (ancestor.widget is LookButton) look = ancestor.widget as LookButton;
+    return look == null;
+  });
+  final role = look?.role;
+  if (role == null || role == LookRole.row || role == LookRole.nav) return null;
+  final box = button?.findRenderObject();
+  if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+  final rect = box.localToGlobal(Offset.zero) & box.size;
+  final mark = rect.inflate(4);
+  RenderObject? ancestor = box.parent;
+  while (ancestor != null) {
+    final Rect? clip = switch (ancestor) {
+      RenderClipRect(:final clipBehavior) when clipBehavior != Clip.none => _globalBounds(ancestor),
+      RenderViewportBase(:final clipBehavior) when clipBehavior != Clip.none => _globalBounds(ancestor),
+      _ => null,
+    };
+    // The button itself in full view, its grown mark not: the mark is cut.
+    if (clip != null && _contains(clip, rect) && !_contains(clip, mark)) {
+      final owner = ancestor.debugCreator?.toString().split(RegExp(r'\s')).first ?? ancestor.runtimeType.toString();
+      final what = button!.widget is FocusButton ? describeControl(button!) : '?';
+      return '$what @${rect.left.round()},${rect.top.round()} cut by $owner';
+    }
+    ancestor = ancestor.parent;
+  }
+  return null;
+}
+
+Rect _globalBounds(RenderObject object) {
+  final box = object as RenderBox;
+  return box.localToGlobal(Offset.zero) & box.size;
+}
+
+bool _contains(Rect outer, Rect inner) =>
+    inner.left >= outer.left - 0.5 &&
+    inner.top >= outer.top - 0.5 &&
+    inner.right <= outer.right + 0.5 &&
+    inner.bottom <= outer.bottom + 0.5;
+
 Future<DpadWalk> walkDpad(WidgetTester tester, {int maxStops = 250}) async {
   // A picture of what the walk is about to cross, when captures are on.
   await lookCaptureAfter(tester, 'walk');
@@ -289,6 +349,7 @@ Future<DpadWalk> walkDpad(WidgetTester tester, {int maxStops = 250}) async {
   final reached = <FocusNode>{};
   final moves = <String>[];
   final labels = <String>{};
+  final markClips = <String>{};
   void label(FocusNode node) {
     final context = node.context;
     if (context == null) return;
@@ -349,9 +410,12 @@ Future<DpadWalk> walkDpad(WidgetTester tester, {int maxStops = 250}) async {
       }
       moves.add('${_name(node)} --${arrow.value}--> ${_name(next)}');
       label(next);
+      final clipped = _markClip(next);
+      if (clipped != null) markClips.add(clipped);
       if (reached.add(next)) queue.add(next);
     }
   }
+  expect(markClips, isEmpty, reason: 'focus marks cut off by a clip fitted to their control');
   return DpadWalk._(start, reached, moves, labels);
 }
 

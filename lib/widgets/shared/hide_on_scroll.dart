@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/focus_mark_clip.dart';
 
 /// A bar that folds away while [controller]'s list scrolls down and comes
 /// back when it scrolls up or reaches either end - the scrolling worked out
@@ -186,7 +187,15 @@ class _FoldAway extends StatelessWidget {
   Widget build(BuildContext context) {
     // Clipped: the align only shrinks the box, and the bar went on painting
     // over whatever sits under it (the safe-area strip under a player bar).
-    return ClipRect(
+    // Along its bottom only, where it folds: the focus mark of an entry at
+    // its other edges was cut off by a clip fitted to the bar.
+    return FocusMarkClip(
+      room: const EdgeInsets.fromLTRB(
+        FocusMarkClip.focusMarkRoom,
+        FocusMarkClip.focusMarkRoom,
+        FocusMarkClip.focusMarkRoom,
+        0,
+      ),
       child: AnimatedAlign(
         alignment: const Alignment(0, -1),
         heightFactor: shown ? 1 : 0,

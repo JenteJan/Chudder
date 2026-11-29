@@ -56,6 +56,7 @@ import 'package:chudder/util/input_handler.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
+import 'package:chudder/widgets/shared/focus_mark_clip.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/syncplay/syncplay_button.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
@@ -1270,6 +1271,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               onFocusChange: (_) => setState(() {}),
               child: FocusRing(
                 visible: television && _volumeFocus.hasFocus,
+                // The shape of the button it is round - a circle in glass and
+                // spotlight - not the rounded square the ring falls back to.
+                borderRadius: ButtonLookData.of(context).radiusFor(playerControlRole(context)),
                 // One stop, this node: the mute button and the slider inside
                 // could take the selection themselves, and the slider then kept
                 // every arrow for its own steps.
@@ -1402,7 +1406,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                   // speed are in more options' grid when they go.
                   Expanded(
                     child: LayoutBuilder(
-                      builder: (context, constraints) => ClipRect(
+                      // Room round the clip for a grown focus mark: one fitted
+                      // to the row cut the subtitles button's off at its edge.
+                      builder: (context, constraints) => FocusMarkClip(
                         child: Row(spacing: playerControlGap(context), children: left(constraints.maxWidth)),
                       ),
                     ),
@@ -1410,7 +1416,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                   Row(mainAxisSize: MainAxisSize.min, children: middle),
                   Expanded(
                     child: LayoutBuilder(
-                      builder: (context, constraints) => ClipRect(
+                      builder: (context, constraints) => FocusMarkClip(
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           spacing: playerControlGap(context),

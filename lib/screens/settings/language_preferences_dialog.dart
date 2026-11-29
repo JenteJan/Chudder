@@ -21,6 +21,7 @@ import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
+import 'package:chudder/widgets/shared/focus_mark_clip.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -117,6 +118,9 @@ class _LanguagePreferencesView extends ConsumerWidget {
           title: Text(context.localized.languagePreferences, style: LookPanel.titleStyle(context)),
           child: ListView(
             shrinkWrap: true,
+            // Room inside the list's clip for a focused button's grown mark:
+            // the add buttons sit flush with its edge.
+            padding: const EdgeInsets.all(FocusMarkClip.focusMarkRoom),
             children: [
               LookTile.toggle(
                 value: preferences.askToRemember,

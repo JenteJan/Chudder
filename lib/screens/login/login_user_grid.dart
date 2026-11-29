@@ -43,6 +43,9 @@ class LoginUserGrid extends ConsumerWidget {
         onReorder: (oldIndex, newIndex) => ref.read(authProvider.notifier).reOrderUsers(oldIndex, newIndex),
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
+        // It never scrolls, so nothing needs cutting off - and its clip cut
+        // the focused profile's grown mark at the grid's edges.
+        clipBehavior: Clip.none,
         autoScroll: true,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: (users.length == 1 ? 1 : maxCount).toInt(),
