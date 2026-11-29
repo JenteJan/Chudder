@@ -564,6 +564,10 @@ class SubtitleFinderNotifier extends StateNotifier<SubtitleFinderState> {
     try {
       final lookup = await _lookup;
       final before = await _currentSubtitlePaths(lookup.item) ?? lookup.item.externalSubtitlePaths;
+      _log.info(
+        'Downloading subtitle for $itemId from ${candidate.source.name} (${candidate.key}); '
+        'the server lists ${before.length} external subtitle file(s) now',
+      );
       SubtitleDownload result;
       switch (candidate.payload) {
         case dto.RemoteSubtitleInfo info:
@@ -578,7 +582,16 @@ class SubtitleFinderNotifier extends StateNotifier<SubtitleFinderState> {
         ...tried,
         itemId: {...?tried[itemId], candidate.key: result.stream?.path ?? result.savedPath},
       };
+      _log.info(
+        result.stream != null
+            ? 'Subtitle for $itemId is on the server: ${result.stream!.path}'
+            : 'Subtitle for $itemId was asked for${result.savedPath == null ? '' : ' (saved as ${result.savedPath})'}, '
+                  'but the server did not list a new file in time',
+      );
       return result;
+    } catch (error) {
+      _log.warning('Subtitle download for $itemId failed: $error');
+      rethrow;
     } finally {
       if (mounted) state = state.copyWith(downloadingKey: () => null, phase: () => null);
     }
@@ -593,6 +606,7 @@ class SubtitleFinderNotifier extends StateNotifier<SubtitleFinderState> {
           itemId: itemId,
           subtitleId: info.id,
         );
+    _log.info('The server answered the subtitle download with ${response.statusCode}');
     if (!response.isSuccessful) {
       throw SubtitleDownloadException(_describe(response.statusCode, response.error));
     }
