@@ -4,17 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/episode_model.dart';
-import 'package:chudder/screens/shared/media/episode_posters.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
+import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/humanize_duration.dart';
-import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
-import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/util/refresh_state.dart';
-import 'package:chudder/util/theme_extensions.dart';
-import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 enum EpisodeDetailsViewType {
   /// The scrolling row the show page opens with.
@@ -94,9 +94,17 @@ class EpisodeDetailsList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final textStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
-          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65),
-        );
+    // As the episode row blurs them: the ones after the one you are on, when
+    // the setting asks for it and the season is not all watched.
+    final blurUpcoming =
+        ref.watch(clientSettingsProvider.select((value) => value.blurUpcomingEpisodes)) &&
+        !episodes.every((episode) => episode.userData.played);
+    final current = selectedEpisode != null
+        ? episodes.indexWhere((episode) => episode.id == selectedEpisode!.id)
+        : episodes.indexWhere((episode) => !episode.userData.played);
+    // The player's episode list, as rows: a small still, the number and
+    // title, how long, and two lines of what happens. It was a card per
+    // episode with a still the width of a phone, three to a screen.
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -104,92 +112,127 @@ class EpisodeDetailsList extends ConsumerWidget {
       itemCount: episodes.length,
       itemBuilder: (context, index) {
         final episode = episodes[index];
-        // As wide as a tile in the episode row, so the two views agree on how
-        // big a still is and both follow the poster size setting.
-        final stillWidth = horizontalListHeight(context, ref) * 1.76;
-        List<Widget> children = [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: stillWidth),
-            child: EpisodePoster(
-              episode: episode,
-              showLabel: false,
-              actions: episode.generateActions(context, ref),
-              onTap: _tap(context, episode),
-              onPlay: onPlayEpisode != null
-                  ? () => onPlayEpisode!(episode)
-                  : () async {
-                      await episode.play(context, ref);
-                      if (context.mounted) context.refreshData();
-                    },
-              isCurrentEpisode: episode.id == selectedEpisode?.id,
-            ),
-          ),
-          const SizedBox(width: 16, height: 16),
-          Flexible(
-            flex: 3,
-            child: Row(
-              mainAxisSize: MainAxisSize.max,
-              children: [
-                Flexible(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.max,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SelectableText(
-                            episode.seasonEpisodeLabel(context.localized),
-                            style: textStyle,
-                          ),
-                          if (episode.overview.runTime != null)
-                            SelectableText(
-                              " - ${episode.overview.runTime!.humanize!}",
-                              style: textStyle,
-                            ),
-                        ],
-                      ),
-                      SelectableText(
-                        episode.name,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      SelectableText(
-                        episode.overview.summary,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ].addPadding(const EdgeInsets.symmetric(vertical: 4)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-        ];
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            return Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Card(
-                color: episode.id == selectedEpisode?.id ? context.colors.primaryContainer : null,
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: constraints.maxWidth > 800
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: children,
-                        )
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: children,
-                        ),
-                ),
-              ),
-            );
-          },
+        return _EpisodeListRow(
+          episode: episode,
+          isCurrent: episode.id == selectedEpisode?.id,
+          blur: blurUpcoming && current >= 0 && index > current,
+          onTap: _tap(context, episode),
+          onPlay: onPlayEpisode != null
+              ? () => onPlayEpisode!(episode)
+              : () async {
+                  await episode.play(context, ref);
+                  if (context.mounted) context.refreshData();
+                },
+          onMore: () => showItemActionsSheet(context, ref, episode),
         );
       },
+    );
+  }
+}
+
+class _EpisodeListRow extends StatelessWidget {
+  const _EpisodeListRow({
+    required this.episode,
+    required this.isCurrent,
+    required this.blur,
+    required this.onTap,
+    required this.onPlay,
+    required this.onMore,
+  });
+
+  final EpisodeModel episode;
+  final bool isCurrent;
+  final bool blur;
+  final VoidCallback onTap;
+  final VoidCallback onPlay;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final played = episode.userData.played;
+    // No wider than a comfortable line: across a desktop page the play button
+    // stood a screen's width from the title it plays.
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              Expanded(
+                child: LookButton(
+                  role: LookRole.row,
+                  selected: isCurrent,
+                  onTap: onTap,
+                  onLongPress: onMore,
+                  onSecondaryTapDown: (_) => onMore(),
+                  height: null,
+                  padding: const EdgeInsets.all(8),
+                  child: Builder(
+                    builder: (context) {
+                      // The row's own ink, as the player's rows take it.
+                      final ink = DefaultTextStyle.of(context).style.color ?? colors.onSurface;
+                      final muted = ink.withValues(alpha: 0.6 * ink.a);
+                      final runTime = episode.overview.runTime?.humanize;
+                      return Row(
+                        children: [
+                          PlayerPanelStill(
+                            image: episode.images?.primary,
+                            isCurrent: isCurrent,
+                            played: played,
+                            progress: episode.userData.progress,
+                            blur: blur,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  "${episode.episodeRange}. ${episode.name}",
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyLarge?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: played && !isCurrent ? muted : ink,
+                                  ),
+                                ),
+                                if (runTime != null && runTime.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(runTime, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+                                ],
+                                if (episode.overview.summary.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    episode.overview.summary,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              LookIconButton(
+                tooltip: context.localized.play(episode.name),
+                onTap: onPlay,
+                icon: const ChudderPlayIcon(),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
