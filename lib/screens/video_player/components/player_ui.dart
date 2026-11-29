@@ -10,6 +10,7 @@ import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/stroke_glyph.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -324,6 +325,7 @@ class _PlayerPlayButtonState extends State<PlayerPlayButton> {
   void initState() {
     super.initState();
     _node.addListener(_onFocus);
+    KeySteering.listenable.addListener(_onFocus);
   }
 
   @override
@@ -340,12 +342,13 @@ class _PlayerPlayButtonState extends State<PlayerPlayButton> {
   @override
   void dispose() {
     _node.removeListener(_onFocus);
+    KeySteering.listenable.removeListener(_onFocus);
     _own?.dispose();
     super.dispose();
   }
 
   void _onFocus() {
-    final focused = _node.hasFocus && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    final focused = _node.hasFocus && KeySteering.active;
     if (focused != _focused && mounted) setState(() => _focused = focused);
   }
 

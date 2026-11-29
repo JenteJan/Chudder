@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -269,10 +270,54 @@ class CardPreviewController {
 /// Focus alone is not a selection on a touch screen. Leaving the player hands
 /// the focus back to the card that was tapped, and a phone then started a
 /// preview nobody had asked for.
+///
+/// Nor is any key press: Flutter takes every hardware key for a keyboard,
+/// and a phone's volume buttons or a headset's play key turned the card the
+/// focus had been handed back to into the selected one. Focus selects only
+/// once the keys have moved it ([steeredByKeys]).
 class PreviewSelection {
   PreviewSelection() {
     FocusManager.instance.addHighlightModeListener(_onHighlightMode);
+    // Every card listens for itself: one listener for the app, set up once,
+    // would not see a test's fresh keyboard, and costs as little either way.
+    HardwareKeyboard.instance.addHandler(_onKeyHere);
+    _steered.addListener(_update);
   }
+
+  /// Whether the key that last put the app in keyboard mode was one that
+  /// moves the focus - arrows, Tab, select: someone steering with a remote or
+  /// keyboard, not pressing the volume.
+  static ValueListenable<bool> get steeredByKeys => _steered;
+
+  static final ValueNotifier<bool> _steered = ValueNotifier(false);
+
+  static final Set<LogicalKeyboardKey> _steeringKeys = {
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.tab,
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
+  // Heard before the focus manager hears the key, so the mode is still the
+  // one the key is about to end: a volume key that wakes keyboard mode out of
+  // touch mode is not steering; one pressed while steering does not stop it.
+  static bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (_steeringKeys.contains(event.logicalKey)) {
+      _steered.value = true;
+    } else if (FocusManager.instance.highlightMode == FocusHighlightMode.touch) {
+      _steered.value = false;
+    }
+    return false;
+  }
+
+  // Each card's own, so removing it leaves the other cards' in place.
+  bool _onKeyHere(KeyEvent event) => _onKey(event);
 
   final ValueNotifier<bool> _active = ValueNotifier(false);
   bool _hovered = false;
@@ -293,12 +338,15 @@ class PreviewSelection {
   void _onHighlightMode(FocusHighlightMode _) => _update();
 
   void _update() {
-    final keyFocus = _focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    final keyFocus =
+        _focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional && steeredByKeys.value;
     _active.value = _hovered || keyFocus;
   }
 
   void dispose() {
     FocusManager.instance.removeHighlightModeListener(_onHighlightMode);
+    HardwareKeyboard.instance.removeHandler(_onKeyHere);
+    _steered.removeListener(_update);
     _active.dispose();
   }
 }

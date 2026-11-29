@@ -1,9 +1,11 @@
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/util/key_steering.dart';
 
 /// Where a [LookRole.segment] sits in its row, for its outer corners.
 enum SegmentPosition { only, first, middle, last }
@@ -117,6 +119,24 @@ class _LookButtonState extends State<LookButton> {
     if (value != _focused) setState(() => _focused = value);
   }
 
+  @override
+  void initState() {
+    super.initState();
+    _steering = KeySteering.listenable..addListener(_onSteering);
+  }
+
+  late final ValueListenable<bool> _steering;
+
+  @override
+  void dispose() {
+    _steering.removeListener(_onSteering);
+    super.dispose();
+  }
+
+  void _onSteering() {
+    if (_focused && mounted) setState(() {});
+  }
+
   bool _enabled(LookButton button) =>
       button.onTap != null || button.onLongPress != null || button.onSecondaryTapDown != null;
 
@@ -189,7 +209,11 @@ class _LookButtonState extends State<LookButton> {
     return (widget.fill ?? base.$1, widget.content ?? base.$2, border);
   }
 
-  bool get _marked => _focused || widget.forceFocused;
+  // Focus is marked for a remote or a keyboard only, as Material marks it. A
+  // touch leaves the selection on what it opened - a menu hands it back to
+  // its button on closing - and the ⋯ that had been tapped stayed lit white;
+  // and a phone's volume key is no remote (see [KeySteering]).
+  bool get _marked => (_focused && _steering.value) || widget.forceFocused;
 
   bool get _isRow => widget.role == LookRole.row || widget.role == LookRole.nav;
 

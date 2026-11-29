@@ -1,37 +1,60 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/widgets/shared/card_preview.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   tearDown(() => FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic);
 
-  test('focus selects a card for a keyboard or remote', () {
-    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+  // Back to a touch, which ends any steering by keys.
+  Future<void> touch(WidgetTester tester) async {
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
+    await tester.tapAt(Offset.zero);
+  }
+
+  testWidgets('focus moved by the arrows selects a card for a keyboard or remote', (tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await touch(tester);
     final selection = PreviewSelection()..focused = true;
+    expect(selection.active.value, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     expect(selection.active.value, isTrue);
     selection.dispose();
   });
 
-  test('focus handed back on a touch screen selects nothing', () {
+  testWidgets('a volume or media key on a phone selects nothing', (tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await touch(tester);
+    final selection = PreviewSelection()..focused = true;
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+    expect(FocusManager.instance.highlightMode, FocusHighlightMode.traditional, reason: 'Flutter takes them for keys');
+    expect(selection.active.value, isFalse);
+    selection.dispose();
+  });
+
+  testWidgets('focus handed back on a touch screen selects nothing', (tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await touch(tester);
     FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
     final selection = PreviewSelection()..focused = true;
     expect(selection.active.value, isFalse);
     selection.dispose();
   });
 
-  test('a touch drops the selection a remote had made', () {
-    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+  testWidgets('a touch drops the selection a remote had made', (tester) async {
+    await tester.pumpWidget(const SizedBox());
     final selection = PreviewSelection()..focused = true;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     expect(selection.active.value, isTrue);
-    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
+    await touch(tester);
     expect(selection.active.value, isFalse);
     selection.dispose();
   });
 
-  test('hover selects whatever the focus mode', () {
+  testWidgets('hover selects whatever the focus mode', (tester) async {
+    await tester.pumpWidget(const SizedBox());
     FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
     final selection = PreviewSelection()..hovered = true;
     expect(selection.active.value, isTrue);

@@ -97,6 +97,43 @@ void main() {
           expect(_fill(tester, button).color, isNot(before), reason: 'lit up');
         }
       });
+
+      testWidgets('focus handed to it on a touch screen marks nothing until a key is pressed', (tester) async {
+        final node = FocusNode();
+        addTearDown(node.dispose);
+        addTearDown(() => FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic);
+        await _pump(
+          tester,
+          look,
+          LookButton(role: LookRole.plain, focusNode: node, onTap: () {}, child: const Text('More')),
+        );
+        FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
+        await tester.tapAt(Offset.zero);
+        final button = find.byType(LookButton);
+        final before = _fill(tester, button).color;
+        bool marked() =>
+            tester
+                .widgetList<CustomPaint>(find.descendant(of: button, matching: find.byType(CustomPaint)))
+                .any((p) => p.foregroundPainter is LookFocusMarkPainter) ||
+            _fill(tester, button).color != before;
+
+        // What a menu does on closing: the selection back on its button.
+        node.requestFocus();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(node.hasFocus, isTrue);
+        expect(marked(), isFalse, reason: 'a tapped button does not stay lit');
+
+        // A phone's own keys switch Flutter to keys, but steer nothing.
+        await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+        await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(FocusManager.instance.highlightMode, FocusHighlightMode.traditional);
+        expect(marked(), isFalse, reason: 'a volume key is no remote');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump(const Duration(milliseconds: 300));
+        if (node.hasFocus) expect(marked(), isTrue, reason: 'the remote sees where it is');
+      });
     });
   }
 }
