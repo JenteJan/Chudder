@@ -25,6 +25,7 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/cultures_provider.dart';
@@ -34,12 +35,14 @@ import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/collections/add_to_collection.dart';
 import 'package:chudder/screens/metadata/info_screen.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/subtitles/subtitle_finder.dart';
+import 'package:chudder/screens/syncing/downloaded_item_view.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
 import 'package:chudder/screens/video_player/components/player_option_glyphs.dart';
@@ -161,6 +164,18 @@ class VideoOptions extends ConsumerStatefulWidget {
 
 class _VideoOptionsState extends ConsumerState<VideoOptions> {
   bool _debandHelp = false;
+
+  /// The Download row's lookup, asked once per item rather than on every
+  /// rebuild of the sheet.
+  ({String id, Future<SyncedItem?> synced})? _syncLookup;
+
+  Future<SyncedItem?> _syncedItem(String id) {
+    final lookup = _syncLookup;
+    if (lookup != null && lookup.id == id) return lookup.synced;
+    final synced = ref.read(syncProvider.notifier).getSyncedItem(id);
+    _syncLookup = (id: id, synced: synced);
+    return synced;
+  }
 
   /// Closes the menu and opens [open] in its place.
   void _then(void Function(BuildContext host) open) {
@@ -334,21 +349,8 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
       children: [
         Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: grid),
         const SizedBox(height: 8),
-        // The picture's look: the glow of the film round it, and on a phone or
-        // tablet the picture filling the screen.
-        if (!kIsWeb)
-          LookActionRow(
-            leading: const PlayerOptionGlyph(PlayerOptionIcon.ambient),
-            title: localized.playerSettingsAmbientBlurTitle,
-            onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setAmbientBlur(!videoSettings.ambientBlur),
-            trailing: ExcludeFocus(
-              child: _RowSwitch(
-                value: videoSettings.ambientBlur,
-                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setAmbientBlur(value),
-              ),
-            ),
-            beside: showDebanding ? const SizedBox(width: _besideSlot) : null,
-          ),
+        // On a phone or tablet, the picture filling the screen. The film's glow
+        // round the picture is set once, in the player settings.
         if (!layout.isDesktop)
           LookActionRow(
             leading: const PlayerOptionGlyph(PlayerOptionIcon.scaleCover),
@@ -444,36 +446,6 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
             title: localized.chapter(2),
             onTap: () => _then((host) => showChapterPicker(host)),
           ),
-        if (!layout.isDesktop)
-          _SliderRow(
-            icon: PlayerOptionIcon.brightness,
-            label: localized.screenBrightness,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Opacity(
-                    opacity: videoSettings.screenBrightness == null ? 0.5 : 1,
-                    // The app's slider: a remote's up and down pass it by
-                    // rather than nudge it, so the rows under it stay in reach.
-                    child: FladderSlider(
-                      value: videoSettings.screenBrightness ?? 1.0,
-                      min: 0,
-                      max: 1,
-                      divisions: 20,
-                      onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setScreenBrightness(value),
-                    ),
-                  ),
-                ),
-                // Back to the system's brightness: lit while it is.
-                LookIconButton(
-                  tooltip: localized.playerRotationAuto,
-                  selected: videoSettings.screenBrightness == null,
-                  onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setScreenBrightness(null),
-                  icon: const Icon(IconsaxPlusBold.autobrightness),
-                ),
-              ],
-            ),
-          ),
         // Only while the picture is in HDR: the level means nothing to an
         // SDR film, a stock engine or a display without HDR.
         ValueListenableBuilder<bool>(
@@ -517,6 +489,30 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
             title: currentItem.userData.isFavourite == true ? localized.removeAsFavorite : localized.addAsFavorite,
             onTap: () => _toggleFavourite(currentItem),
           ),
+          // As in the item's own menu: download it, or what is downloaded.
+          if (!kIsWeb &&
+              currentItem.syncAble &&
+              (currentItem.canDownload ?? false) &&
+              (ref.watch(userProvider.select((value) => value?.canDownload)) ?? false))
+            FutureBuilder(
+              future: _syncedItem(currentItem.id),
+              builder: (context, snapshot) {
+                final synced = snapshot.data;
+                return LookActionRow(
+                  leading: const Icon(IconsaxPlusLinear.import, size: 20),
+                  title: synced != null ? localized.syncDetails : localized.sync,
+                  // Not before the lookup has said whether it is downloaded:
+                  // a tap then would start a second download of it.
+                  onTap: snapshot.connectionState != ConnectionState.done ? null : () => _then((host) async {
+                    if (synced != null) {
+                      await showSyncItemDetails(host, synced, ref);
+                    } else {
+                      await ref.read(syncProvider.notifier).addSyncItem(host, currentItem);
+                    }
+                  }),
+                );
+              },
+            ),
           if (currentItem.type != FladderItemType.playlist)
             LookActionRow(
               leading: const PlayerOptionGlyph(PlayerOptionIcon.playlist),

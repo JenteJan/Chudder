@@ -1525,7 +1525,7 @@
   "off": "Off",
   "screenBrightness": "Screen brightness",
   "enableEdgeGesturesTitle": "Enable edge gestures",
-  "enableEdgeGesturesDesc": "Control brightness and volume by sliding up and down on the edges of the screen",
+  "enableEdgeGesturesDesc": "Change the volume by sliding up and down on the screen",
   "reverseEdgeGesturesTitle": "Swap edge gestures",
   "reverseEdgeGesturesDesc": "Swap the side for brightness and volume control",
   "scale": "Scale",
@@ -4652,5 +4652,10 @@
   "loginLinkHint": "Paste the link here",
   "@loginLinkHint": {},
   "syncUndoTitle": "Undo a change",
-  "@syncUndoTitle": {}
+  "@syncUndoTitle": {},
+  "castingTo": "Casting to {device}",
+  "@castingTo": {
+    "description": "Where the video plays while casting: the cast screen and the phone's playback notification",
+    "placeholders": {"device": {"type": "String"}}
+  }
 }

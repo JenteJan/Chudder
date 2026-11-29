@@ -51,9 +51,14 @@ class VideoPlayerRoute extends PageRoute<void> {
   /// See-through while the upright player is pulled down: the page under it
   /// is painted only then, not the whole time the player is open.
   void seeThrough(bool on) {
-    final page = overlayEntries.lastOrNull;
+    // The page's own layer, the one that hides what is under it: not simply
+    // the last, which is the see-through barrier - setting that one did
+    // nothing, and a pull showed black where the page should have been.
+    final page = _page ??= overlayEntries.where((entry) => entry.opaque).firstOrNull;
     if (page != null && page.opaque == on) page.opaque = !on;
   }
+
+  OverlayEntry? _page;
 
   @override
   bool canTransitionFrom(TransitionRoute<dynamic> previousRoute) => false;

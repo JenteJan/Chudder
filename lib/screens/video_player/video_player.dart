@@ -233,7 +233,9 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
       final orientations = ref.read(videoPlayerSettingsProvider.select((value) => value.allowedOrientations));
       SystemChrome.setPreferredOrientations(
           orientations?.isNotEmpty == true ? orientations!.toList() : DeviceOrientation.values);
-      return ref.read(videoPlayerSettingsProvider.notifier).setSavedBrightness();
+      // The player no longer sets the screen's brightness, so a level saved
+      // back when it did is not put on either: it would dim the screen with
+      // nothing left in the player to undo it.
     });
   }
 
@@ -300,6 +302,8 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     }));
     final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
     final split = portraitSplitFor(context, ref);
+    // What a pull moves: the upright video, or the cast remote held upright.
+    final pullable = split || castPullable(context, ref);
     final fit = playerFit(
       portrait: portrait,
       fillScreen: fillScreen,
@@ -358,12 +362,12 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                     Positioned.fill(
                       child: FadeTransition(
                         opacity: _backdrop,
-                        child: _PullBackdrop(split: split),
+                        child: _PullBackdrop(split: pullable),
                       ),
                     ),
                     Positioned.fill(
                       child: _PullShift(
-                        split: split,
+                        split: pullable,
                         child: Stack(children: [
                           // What is about to play, while a group's load has nothing
                           // to show yet: joining a group that is playing was a black
@@ -435,7 +439,9 @@ class _PullBackdrop extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pull = split ? ref.watch(portraitPullProvider) : 0.0;
-    final alpha = 1 - (pull / (portraitPullToMinimize * 3)).clamp(0.0, 0.7);
+    // Thins quickly, so the page the player goes back to shows through as it
+    // comes down; dimmed still, so the player stays the thing in front.
+    final alpha = (1 - pull / (portraitPullToMinimize * 1.5)).clamp(0.35, 1.0);
     return ColoredBox(color: Colors.black.withValues(alpha: alpha));
   }
 }

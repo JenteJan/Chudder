@@ -32,7 +32,6 @@ import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/screens/video_player/components/scrub_ramp.dart';
 import 'package:chudder/screens/video_player/components/syncplay_command_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_playback_information.dart';
-import 'package:chudder/screens/video_player/components/video_player_brightness_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_player_controls_extras.dart';
 import 'package:chudder/screens/video_player/components/video_player_episodes.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
@@ -368,7 +367,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                     ),
                     VideoPlayerSeekIndicator(controller: _seekController),
                     const VideoPlayerVolumeIndicator(),
-                    const VideoPlayerBrightnessIndicator(),
                     const VideoPlayerSpeedIndicator(),
                     const VideoPlayerScreenshotIndicator(),
                     SubtitleTimingBar(controlsVisible: showOverlay),
@@ -418,8 +416,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     return (
       title: title,
       subtitle: subtitle,
+      // Previous and next come as a pair, the one there is nothing for
+      // disabled, so play stays in the middle.
       transport: [
-        if (hasPrevious) previousButton,
+        if (hasPrevious || hasNext) previousButton,
         seekBackwardButton(ref),
         PlayerPlayButton(
           playing: playing,
@@ -428,7 +428,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
         ),
         seekForwardButton(ref),
-        if (hasNext) nextVideoButton,
+        if (hasPrevious || hasNext) nextVideoButton,
       ],
       trackButtons: [
         PlayerValueButton(
@@ -508,6 +508,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           still: castStill(item),
           stillOverlay: segmentSkip(mediaSegments, player),
           onMinimize: _onTelevision ? null : () => minimizePlayer(context),
+          // Held upright on a touch screen, down from the still pulls the
+          // remote to the bar, as it pulls the video held upright.
+          onPullStart: castPullable(context, ref) ? _pullStart : null,
+          onPullUpdate: _pullUpdate,
+          onPullEnd: _pullEnd,
           onDevice: () => showCastPicker(context, ref, onConnected: _leaveOnCast),
           topTrailing: [
             const SyncPlayButton(),
@@ -670,13 +675,12 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 spacing: 6,
                                 children: [
-                                  // The space a missing one would take stays
-                                  // outside glass's capsule, round what is there.
-                                  if (!hasPrevious) const SizedBox(width: 44),
+                                  // Previous and next as a pair, the one there
+                                  // is nothing for disabled: play stays centred.
                                   PlayerControlGroup(
                                     spacing: 6,
                                     children: [
-                                      if (hasPrevious) previousButton,
+                                      if (hasPrevious || hasNext) previousButton,
                                       // Not on a phone: a double tap on either
                                       // half of the picture skips there, and the
                                       // buttons crowded play in a band this small.
@@ -687,10 +691,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                         onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
                                       ),
                                       if (!phone) seekForwardButton(ref),
-                                      if (hasNext) nextVideoButton,
+                                      if (hasPrevious || hasNext) nextVideoButton,
                                     ],
                                   ),
-                                  if (!hasNext) const SizedBox(width: 44),
                                 ],
                               ),
                             ),
@@ -820,73 +823,63 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                             // screen at its own width.
                             Padding(
                               padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
-                              child: Row(
+                              // Onto two lines where a share would be too narrow
+                              // for its words: a small phone, a large text size.
+                              child: PlayerValueRow(
                                 spacing: playerControlGap(context, 2),
                                 children: [
-                                  Expanded(
-                                    child: PlayerValueButton(
-                                      key: _subtitlesKey,
-                                      stacked: true,
-                                      icon: const Icon(IconsaxPlusLinear.subtitle),
-                                      label: context.localized.subtitles,
-                                      value: subLanguage,
-                                      onPressed: () => showSubSelection(context, anchorKey: _subtitlesKey),
-                                    ),
+                                  PlayerValueButton(
+                                    key: _subtitlesKey,
+                                    stacked: true,
+                                    icon: const Icon(IconsaxPlusLinear.subtitle),
+                                    label: context.localized.subtitles,
+                                    value: subLanguage,
+                                    onPressed: () => showSubSelection(context, anchorKey: _subtitlesKey),
                                   ),
-                                  Expanded(
-                                    child: PlayerValueButton(
-                                      key: _audioKey,
-                                      stacked: true,
-                                      icon: const Icon(IconsaxPlusLinear.audio_square),
-                                      label: context.localized.audio(1),
-                                      value: audioLanguage ?? '',
-                                      onPressed: () => showAudioSelection(context, anchorKey: _audioKey),
-                                    ),
+                                  PlayerValueButton(
+                                    key: _audioKey,
+                                    stacked: true,
+                                    icon: const Icon(IconsaxPlusLinear.audio_square),
+                                    label: context.localized.audio(1),
+                                    value: audioLanguage ?? '',
+                                    onPressed: () => showAudioSelection(context, anchorKey: _audioKey),
                                   ),
                                   if (bitRateOptions?.isNotEmpty == true)
-                                    Expanded(
-                                      child: PlayerValueButton(
-                                        key: _qualityKey,
-                                        stacked: true,
-                                        icon: const Icon(IconsaxPlusLinear.speedometer),
-                                        label: context.localized.qualityOptionsTitle,
-                                        value: switch (bitRateOptions?.enabledFirst.keys.firstOrNull) {
-                                          final Bitrate bitrate => qualityLabel(context, bitrate),
-                                          null => null,
-                                        },
-                                        onPressed: () => openQualityOptions(context, anchorKey: _qualityKey),
-                                      ),
-                                    ),
-                                  Expanded(
-                                    child: PlayerValueButton(
-                                      key: _speedKey,
+                                    PlayerValueButton(
+                                      key: _qualityKey,
                                       stacked: true,
-                                      icon: const Icon(IconsaxPlusLinear.timer_1),
-                                      label: context.localized.playbackRate,
-                                      value: speedLabel(speed),
-                                      onPressed: () => showSpeedPicker(context, anchorKey: _speedKey),
+                                      icon: const Icon(IconsaxPlusLinear.speedometer),
+                                      label: context.localized.qualityOptionsTitle,
+                                      value: switch (bitRateOptions?.enabledFirst.keys.firstOrNull) {
+                                        final Bitrate bitrate => qualityLabel(context, bitrate),
+                                        null => null,
+                                      },
+                                      onPressed: () => openQualityOptions(context, anchorKey: _qualityKey),
                                     ),
+                                  PlayerValueButton(
+                                    key: _speedKey,
+                                    stacked: true,
+                                    icon: const Icon(IconsaxPlusLinear.timer_1),
+                                    label: context.localized.playbackRate,
+                                    value: speedLabel(speed),
+                                    onPressed: () => showSpeedPicker(context, anchorKey: _speedKey),
                                   ),
                                   if (hasQueue)
-                                    Expanded(
-                                      child: PlayerValueButton(
-                                        stacked: true,
-                                        icon: const PlayerGlyph.queue(),
-                                        label: context.localized.queue,
-                                        value: context.localized.queue,
-                                        onPressed: () => showPlayerQueue(context, ref),
-                                      ),
-                                    ),
-                                  Expanded(
-                                    child: PlayerValueButton(
-                                      key: _moreKey,
+                                    PlayerValueButton(
                                       stacked: true,
-                                      icon: const PlayerGlyph.more(),
-                                      label: context.localized.options,
-                                      value: context.localized.playerMore,
-                                      onPressed: () =>
-                                          showVideoPlayerOptions(context, () => leavePlayer(context), anchorKey: _moreKey),
+                                      icon: const PlayerGlyph.queue(),
+                                      label: context.localized.queue,
+                                      value: context.localized.queue,
+                                      onPressed: () => showPlayerQueue(context, ref),
                                     ),
+                                  PlayerValueButton(
+                                    key: _moreKey,
+                                    stacked: true,
+                                    icon: const PlayerGlyph.more(),
+                                    label: context.localized.options,
+                                    value: context.localized.playerMore,
+                                    onPressed: () =>
+                                        showVideoPlayerOptions(context, () => leavePlayer(context), anchorKey: _moreKey),
                                   ),
                                 ],
                               ),
@@ -1223,12 +1216,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         ];
       }
 
-      // In one capsule in glass; the space a missing arrow keeps (so play
-      // stays centred) is left outside it.
+      // In one capsule in glass. The arrows come as a pair, the one there is
+      // nothing for disabled, so play stays centred.
       final middle = <Widget>[
-        if (showArrows && !hasPrevious) const SizedBox(width: 44),
         PlayerControlGroup(children: [
-          if (showArrows && hasPrevious) previousButton,
+          if (showArrows) previousButton,
           if (showSkips) seekBackwardButton(ref),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: ButtonLookData.of(context).look == ButtonLook.glass ? 0 : 4),
@@ -1239,9 +1231,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
             ),
           ),
           if (showSkips) seekForwardButton(ref),
-          if (showArrows && hasNext) nextVideoButton,
+          if (showArrows) nextVideoButton,
         ]),
-        if (showArrows && !hasNext) const SizedBox(width: 44),
       ];
 
       final right = <Widget>[
@@ -2319,19 +2310,12 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       return;
     }
 
-    final isLeft = details.localPosition.dx < size.width / 2;
-    final isBrightness = settings.reverseEdgeGestures ? !isLeft : isLeft;
-
-    _vDragSide = isBrightness ? 'brightness' : 'volume';
-
-    if (isBrightness) {
-      _vDragStartValue = settings.screenBrightness ?? 1.0;
-    } else {
-      final currentVolume = ({TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform))
-          ? (await VolumeController.instance.getVolume())
-          : settings.volume / 100;
-      _vDragStartValue = currentVolume;
-    }
+    // Volume on either side: the other side was the screen's brightness,
+    // which the player no longer sets - the phone's own does that.
+    _vDragSide = 'volume';
+    _vDragStartValue = ({TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform))
+        ? (await VolumeController.instance.getVolume())
+        : settings.volume / 100;
     _vDragLastValue = _vDragStartValue;
   }
 
@@ -2347,11 +2331,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     if (newValue == _vDragLastValue) return;
     _vDragLastValue = newValue;
 
-    if (_vDragSide == 'brightness') {
-      ref.read(videoPlayerSettingsProvider.notifier).setScreenBrightness(newValue);
-    } else {
-      ref.read(videoPlayerSettingsProvider.notifier).setVolume(newValue * 100);
-    }
+    ref.read(videoPlayerSettingsProvider.notifier).setVolume(newValue * 100);
   }
 
   void _handleVerticalDragEnd(DragEndDetails details) {

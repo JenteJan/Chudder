@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +16,7 @@ import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/subtitles/subtitle_cues.dart';
 import 'package:chudder/models/subtitles/subtitle_line_match.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -25,6 +27,7 @@ import 'package:chudder/screens/video_player/components/video_player_quality_con
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
+import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
@@ -257,19 +260,21 @@ void main() {
       'Add to playlist',
       'Add to collection',
       'Playback information',
-      'Screen brightness',
-      // The picture's own switches: nothing the menu had may go.
-      'Enable ambient blur',
+      // The picture's own switch: nothing the menu had may go.
       'Fill',
     ]) {
       expect(find.text(kept), findsOneWidget, reason: kept);
     }
+    // Set once, in the player settings: not a thing to change mid-film.
+    expect(find.text('Enable ambient blur'), findsNothing);
     // A button of their own.
     expect(find.textContaining('SyncPlay'), findsNothing);
     expect(find.textContaining('Cast'), findsNothing);
     expect(find.text('Playback rate'), findsNothing, reason: 'the speed is a tile now');
     // Only when the bar has shed it.
     expect(find.text('Volume'), findsNothing);
+    // Gone from the phone's menu: the system's own control does this.
+    expect(find.text('Screen brightness'), findsNothing);
   });
 
   testWidgets('the options sheet: the volume row when the bar has none', (tester) async {
@@ -285,6 +290,44 @@ void main() {
       overrides: overrides,
     );
     expect(find.text('Volume'), findsOneWidget);
+  });
+
+  testWidgets('the options sheet on a phone: no screen brightness row', (tester) async {
+    final overrides = await _withPreferences();
+    await openDpad(
+      tester,
+      (context) => showDialog(
+        context: context,
+        builder: (context) => Dialog(
+          child: VideoOptions(controller: ScrollController(), minimizePlayer: () {}),
+        ),
+      ),
+      overrides: overrides,
+      size: const Size(400, 860),
+    );
+    expect(find.byType(VideoOptions), findsOneWidget);
+    expect(find.text('Screen brightness'), findsNothing);
+    expect(find.byIcon(IconsaxPlusBold.autobrightness), findsNothing);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(VideoOptions));
+  });
+
+  testWidgets('the options sheet: no volume row for a cast device whose volume is fixed', (tester) async {
+    final overrides = await _withPreferences();
+    await openDpad(
+      tester,
+      (context) => showDialog(
+        context: context,
+        builder: (context) => Dialog(
+          child: SizedBox(width: 452, child: VideoOptions(minimizePlayer: () {}, showVolume: true)),
+        ),
+      ),
+      overrides: [...overrides, castVolumeFixedProvider.overrideWithValue(true)],
+    );
+    expect(find.text('Volume'), findsNothing);
+    expect(find.byType(VideoVolumeSlider), findsNothing);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(VideoOptions));
   });
 
   testWidgets('the menu opened from the player: starts on the grid, every stop by remote', (tester) async {

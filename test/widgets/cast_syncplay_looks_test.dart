@@ -191,4 +191,61 @@ void main() {
       });
     }
   }
+
+  // A small phone set to large text: the setting buttons go onto two lines
+  // rather than cutting their words to nothing, and nothing runs off.
+  testWidgets('cast remote small phone large text', (tester) async {
+    await loadLookCaptureFonts(tester);
+    const size = Size(360, 760);
+    Widget value(String label, IconData icon, String? value) =>
+        PlayerValueButton(stacked: true, icon: Icon(icon), label: label, value: value, onPressed: () {});
+    await pumpDpad(
+      tester,
+      size: size,
+      overrides: playerFakes,
+      child: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.4)),
+          child: PlayerControlPlace(
+            overMedia: false,
+            child: CastRemoteLayout(
+              deviceName: 'Living room TV',
+              title: 'The Long Way Home',
+              subtitle: 'Show · S1 E2',
+              progress: const SizedBox(height: 40),
+              transport: [PlayerPlayButton(playing: false, size: 64, onPressed: () {})],
+              trackButtons: [
+                value('Subtitles', IconsaxPlusLinear.subtitle, 'Off'),
+                value('Audio', IconsaxPlusLinear.audio_square, 'English'),
+                value('Quality', IconsaxPlusLinear.speedometer, 'Auto'),
+                PlayerValueButton(
+                  stacked: true,
+                  icon: const PlayerGlyph.episodes(),
+                  label: 'Episodes',
+                  onPressed: () {},
+                ),
+                PlayerValueButton(stacked: true, icon: const PlayerGlyph.queue(), label: 'Queue', onPressed: () {}),
+                PlayerValueButton(
+                  stacked: true,
+                  icon: const PlayerGlyph.more(),
+                  label: 'Options',
+                  value: 'More',
+                  onPressed: () {},
+                ),
+              ],
+              volume: null,
+              onMinimize: () {},
+              onDevice: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final buttons = find.descendant(of: find.byType(RemoteControlsPanel), matching: find.byType(PlayerValueButton));
+    final lines = {for (final element in buttons.evaluate()) tester.getTopLeft(find.byWidget(element.widget)).dy};
+    expect(lines, hasLength(2), reason: 'two lines of three');
+    _expectInside(tester, size);
+    await lookCaptureAfter(tester, 'cast');
+  });
 }

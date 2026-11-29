@@ -7,11 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:async/async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
-import 'package:square_progress_indicator/square_progress_indicator.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:chudder/screens/shared/chudder_icon.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/simple_duration_picker.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 bool get _isDesktop {
   if (kIsWeb) return false;
@@ -170,22 +171,59 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
               }
             }
           : null,
-      child: FloatingActionButton(
-        heroTag: null,
-        onPressed: isActive ? timer.cancel : timer.play,
-        child: Stack(
-          fit: StackFit.expand,
-          alignment: Alignment.center,
-          children: [
-            SquareProgressIndicator(
-              color: Theme.of(context).colorScheme.onSecondaryContainer,
-              borderRadius: 6,
-              strokeWidth: 4,
-              value: timeLeft.inMilliseconds / timer._duration.inMilliseconds,
+      child: _CountdownButton(
+        fraction: timer._duration.inMilliseconds == 0 ? 0 : timeLeft.inMilliseconds / timer._duration.inMilliseconds,
+        counting: isActive,
+        onTap: isActive ? timer.cancel : timer.play,
+      ),
+    );
+  }
+}
+
+/// A round button in the chosen look with what is left of the countdown as a
+/// ring round it. It was a square Material button inside a square progress
+/// frame, which no other control in the app looked like.
+class _CountdownButton extends StatelessWidget {
+  const _CountdownButton({required this.fraction, required this.counting, required this.onTap});
+
+  final double fraction;
+  final bool counting;
+  final VoidCallback onTap;
+
+  static const double size = 48;
+  static const double ring = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = ButtonLookData.of(context);
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Only paint: the ring has nothing to press.
+          IgnorePointer(
+            child: CircularProgressIndicator(
+              value: fraction.clamp(0.0, 1.0),
+              strokeWidth: ring,
+              strokeCap: StrokeCap.round,
+              color: look.primaryFill,
+              backgroundColor: look.primaryFill.withValues(alpha: 0.18),
             ),
-            (isActive ? const Icon(IconsaxPlusBold.pause) : const ChudderPlayIcon())
-          ],
-        ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(ring + 3),
+            child: LookButton(
+              role: LookRole.primary,
+              radius: BorderRadius.circular(size),
+              padding: EdgeInsets.zero,
+              onTap: onTap,
+              child: counting
+                  ? const Icon(IconsaxPlusBold.pause, size: 20)
+                  : const ChudderPlayIcon(size: 20),
+            ),
+          ),
+        ],
       ),
     );
   }

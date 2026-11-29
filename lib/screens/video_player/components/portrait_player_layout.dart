@@ -38,6 +38,14 @@ bool portraitSplitFor(BuildContext context, WidgetRef ref) => usePortraitSplit(
           AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
     );
 
+/// Whether the cast remote can be pulled down to the bar: a phone held
+/// upright, touched rather than steered by a remote.
+bool castPullable(BuildContext context, WidgetRef ref) =>
+    ref.watch(videoPlayerProvider).isCasting &&
+    MediaQuery.orientationOf(context) == Orientation.portrait &&
+    playerOnPhone(context, ref) &&
+    AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch;
+
 /// Whether the player is on a phone: a handheld whose short side is a phone's.
 /// A tablet, a desk and a television are not, whichever way they are turned.
 /// The upright player and the floating window leave the skip buttons out

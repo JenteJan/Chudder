@@ -53,14 +53,27 @@ void _focusInside(WidgetTester tester, Finder finder) {
 }
 
 void main() {
-  for (final (width, volumeFixed) in [(1920.0, false), (700.0, false), (1920.0, true)]) {
-    testWidgets('the mini bar at $width${volumeFixed ? ', casting to a fixed-volume TV' : ''}: every control, '
+  // The middle episode of three, and the first and last: there one arrow of
+  // the pair is disabled, and the remote passes over it.
+  for (final (width, volumeFixed, playingIndex) in [
+    (1920.0, false, 1),
+    (700.0, false, 1),
+    (1920.0, true, 1),
+    (1920.0, false, 0),
+    (1920.0, false, 2),
+  ]) {
+    final which = switch (playingIndex) {
+      0 => ', on the first episode',
+      2 => ', on the last episode',
+      _ => '',
+    };
+    testWidgets('the mini bar at $width${volumeFixed ? ', casting to a fixed-volume TV' : ''}$which: every control, '
         'the ⋯ included, by remote', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
       final episodes = [for (var e = 1; e <= 3; e++) _episode(e)];
       final PlaybackModel playing = DirectPlaybackModel(
-        item: episodes[1],
+        item: episodes[playingIndex],
         media: const Media(url: 'episode'),
         queue: episodes,
       );
@@ -89,7 +102,7 @@ void main() {
               builder: (context, constraints) => VideoFloatingPlayerBarContent(
                 key: const Key('bar'),
                 constraints: constraints,
-                item: episodes[1],
+                item: episodes[playingIndex],
                 itemActions: [
                   ItemActionButton(label: const Text('Favourite'), icon: const Icon(Icons.favorite), action: () {}),
                   ItemActionButton(label: const Text('Stop'), icon: const Icon(Icons.close), action: () {}),
@@ -111,6 +124,20 @@ void main() {
       // No volume button for a television whose volume is fixed, folded away
       // or not.
       expect(find.byType(VideoVolumeSlider), volumeFixed ? findsNothing : findsOneWidget);
+      // Both arrows stand (where there is room for them), so play stays in
+      // the middle; the one with nothing behind it takes no focus.
+      if (width >= 1000) expect(find.byType(MinimizedStepButton), findsNWidgets(2));
+      if (playingIndex != 1) {
+        final disabled = find.byWidgetPredicate(
+          (widget) => widget is MinimizedStepButton && widget.next == (playingIndex == 2),
+        );
+        final nodes = find
+            .descendant(of: disabled, matching: find.byType(Focus))
+            .evaluate()
+            .map((element) => (element.widget as Focus).focusNode)
+            .nonNulls;
+        expect(nodes.where((node) => node.canRequestFocus), isEmpty);
+      }
     });
   }
 

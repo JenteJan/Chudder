@@ -328,12 +328,6 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             onTap: () => provider.setEnableEdgeGestures(!videoSettings.enableEdgeGestures),
             trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableEdgeGestures),
           ),
-          SettingsListTile(
-            label: Text(context.localized.reverseEdgeGesturesTitle),
-            subLabel: Text(context.localized.reverseEdgeGesturesDesc),
-            onTap: () => provider.setReverseEdgeGestures(!videoSettings.reverseEdgeGestures),
-            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.reverseEdgeGestures),
-          ),
         ],
         SettingsListTile(
           label: Text(context.localized.enableSpeedBoostTitle),

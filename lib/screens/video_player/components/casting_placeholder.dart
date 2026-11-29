@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/util/localization_helper.dart';
+
 /// Shown in place of the video while casting/playing remotely: the item's
 /// backdrop with a cast badge. Scales down to the mini player-bar preview
 /// (icon only). Shared by every remote player (Chromecast, DLNA, web) so the
@@ -40,7 +42,7 @@ class CastingPlaceholder extends StatelessWidget {
                         const Icon(Icons.cast_connected, size: 36, color: Colors.white70),
                         const SizedBox(height: 12),
                         Text(
-                          'Casting to $deviceName',
+                          context.localized.castingTo(deviceName),
                           style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white70),
                         ),
                       ],

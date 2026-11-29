@@ -707,10 +707,7 @@ class NextUpCard extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                       ),
                     ),
-                    SizedBox.square(
-                      dimension: 45.0,
-                      child: ProgressFloatingButton(controller: timerController),
-                    ),
+                    ProgressFloatingButton(controller: timerController),
                   ],
                 ),
                 const Divider(height: 24),

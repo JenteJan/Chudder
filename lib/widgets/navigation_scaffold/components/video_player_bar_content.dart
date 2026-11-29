@@ -199,17 +199,22 @@ class VideoPlayerBarControls extends ConsumerWidget {
     final notifier = ref.read(videoPlayerProvider.notifier);
     final timeText = "${duration.readAbleDuration} / ${duration.readAbleDuration}";
 
-    final previous = hasPrevious
+    // Previous and next come as a pair, the one there is nothing for
+    // disabled (and left out of the ⋯), as in the player.
+    final steps = hasPrevious || hasNext;
+    final previous = steps
         ? ShedControl(
             width: icon,
             priority: 12,
             group: #steps,
             child: const MinimizedStepButton(next: false),
-            menuEntry: ItemActionButton(
-              label: Text(context.localized.prevVideo),
-              icon: const Icon(IconsaxPlusLinear.previous),
-              action: () => ref.read(videoPlayerProvider).loadPreviousVideo(),
-            ),
+            menuEntry: hasPrevious
+                ? ItemActionButton(
+                    label: Text(context.localized.prevVideo),
+                    icon: const Icon(IconsaxPlusLinear.previous),
+                    action: () => ref.read(videoPlayerProvider).loadPreviousVideo(),
+                  )
+                : null,
           )
         : null;
     final seekBack = ShedControl(
@@ -243,7 +248,7 @@ class VideoPlayerBarControls extends ConsumerWidget {
         action: () => seekMinimized(ref, playerSkipSeconds(ref, forward: true)),
       ),
     );
-    final next = hasNext
+    final next = steps
         ? ShedControl(
             width: icon,
             // Lights up during the credits so the bar gets the same "next
@@ -252,11 +257,13 @@ class VideoPlayerBarControls extends ConsumerWidget {
             priority: inNextUpWindow ? 2 : 12,
             group: inNextUpWindow ? null : #steps,
             child: MinimizedStepButton(next: true, highlight: inNextUpWindow),
-            menuEntry: ItemActionButton(
-              label: Text(context.localized.nextVideo),
-              icon: const Icon(IconsaxPlusLinear.next),
-              action: () => ref.read(videoPlayerProvider).loadNextVideo(),
-            ),
+            menuEntry: hasNext
+                ? ItemActionButton(
+                    label: Text(context.localized.nextVideo),
+                    icon: const Icon(IconsaxPlusLinear.next),
+                    action: () => ref.read(videoPlayerProvider).loadNextVideo(),
+                  )
+                : null,
           )
         : null;
 

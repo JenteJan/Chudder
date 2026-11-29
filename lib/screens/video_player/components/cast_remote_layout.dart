@@ -34,8 +34,20 @@ class CastRemoteLayout extends StatelessWidget {
     this.still,
     this.stillOverlay,
     this.topTrailing = const [],
+    this.onPullStart,
+    this.onPullUpdate,
+    this.onPullEnd,
     super.key,
   });
+
+  /// A drag down from the still, or anywhere above it, held upright: the
+  /// player's pull toward the bar, as on the video held upright. Null where
+  /// there is nothing to pull to (a television) or no touch to pull with.
+  final VoidCallback? onPullStart;
+  final GestureDragUpdateCallback? onPullUpdate;
+
+  /// Null details: the drag was cancelled.
+  final void Function(DragEndDetails? details)? onPullEnd;
 
   final String? deviceName;
   final String title;
@@ -78,70 +90,138 @@ class CastRemoteLayout extends StatelessWidget {
 
     final picture = _Still(still: still, overlay: stillOverlay);
     final wide = sideBySide(size);
-    final controls = RemoteControlsPanel(
-      title: title,
-      subtitle: subtitle,
-      progress: progress,
-      transport: transport,
-      trackButtons: trackButtons,
-      volume: volume,
-      stacked: !wide,
-    );
+    final pull = !wide && onPullStart != null && onPullUpdate != null && onPullEnd != null;
+    Widget layout(Key? controlsKey) {
+      final controls = RemoteControlsPanel(
+        key: controlsKey,
+        title: title,
+        subtitle: subtitle,
+        progress: progress,
+        transport: transport,
+        trackButtons: trackButtons,
+        volume: volume,
+        stacked: !wide,
+      );
 
-    final padding = MediaQuery.paddingOf(context);
-    return ColoredBox(
-      color: theme.colorScheme.surface,
-      child: Padding(
-        padding: EdgeInsets.only(left: padding.left, right: padding.right, top: padding.top, bottom: padding.bottom),
-        child: Column(
-          children: [
-            _TopBar(
-              deviceName: deviceName,
-              onMinimize: onMinimize,
-              onDevice: onDevice,
-              trailing: topTrailing,
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final body = wide
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(flex: 11, child: picture),
-                            const SizedBox(width: 32),
-                            Expanded(flex: 9, child: controls),
-                          ],
-                        )
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            picture,
-                            const SizedBox(height: 20),
-                            controls,
-                          ],
-                        );
-                  // Scrolls rather than overflows on a phone on its side or a
-                  // short window; centred when there is room to spare.
-                  return SingleChildScrollView(
-                    padding: EdgeInsets.symmetric(horizontal: wide ? 32 : 20, vertical: 12),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: constraints.maxHeight - 24),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: wide ? 1280 : 560),
-                          child: body,
+      final padding = MediaQuery.paddingOf(context);
+      return ColoredBox(
+        color: theme.colorScheme.surface,
+        child: Padding(
+          padding: EdgeInsets.only(left: padding.left, right: padding.right, top: padding.top, bottom: padding.bottom),
+          child: Column(
+            children: [
+              _TopBar(
+                deviceName: deviceName,
+                onMinimize: onMinimize,
+                onDevice: onDevice,
+                trailing: topTrailing,
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final body = wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(flex: 11, child: picture),
+                              const SizedBox(width: 32),
+                              Expanded(flex: 9, child: controls),
+                            ],
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              picture,
+                              const SizedBox(height: 20),
+                              controls,
+                            ],
+                          );
+                    // Scrolls rather than overflows on a phone on its side or a
+                    // short window; centred when there is room to spare.
+                    return SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(horizontal: wide ? 32 : 20, vertical: 12),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: constraints.maxHeight - 24),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: wide ? 1280 : 560),
+                            child: body,
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+      );
+    }
+
+    if (!pull) return layout(null);
+    return _PullDownArea(
+      onStart: onPullStart!,
+      onUpdate: onPullUpdate!,
+      onEnd: onPullEnd!,
+      builder: layout,
+    );
+  }
+}
+
+/// Takes a drag down that starts above the controls - on the still, the top
+/// bar or the room between - as the pull; one that starts on the controls is
+/// left to them.
+class _PullDownArea extends StatefulWidget {
+  const _PullDownArea({
+    required this.onStart,
+    required this.onUpdate,
+    required this.onEnd,
+    required this.builder,
+  });
+
+  final VoidCallback onStart;
+  final GestureDragUpdateCallback onUpdate;
+  final void Function(DragEndDetails? details) onEnd;
+
+  /// The layout, with this key on its controls.
+  final Widget Function(Key controlsKey) builder;
+
+  @override
+  State<_PullDownArea> createState() => _PullDownAreaState();
+}
+
+class _PullDownAreaState extends State<_PullDownArea> {
+  final _controlsKey = GlobalKey(debugLabel: 'castRemoteControls');
+  bool _pulling = false;
+
+  bool _aboveControls(Offset global) {
+    final box = _controlsKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return true;
+    return global.dy < box.localToGlobal(Offset.zero).dy;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: (details) {
+        _pulling = _aboveControls(details.globalPosition);
+        if (_pulling) widget.onStart();
+      },
+      onVerticalDragUpdate: (details) {
+        if (_pulling) widget.onUpdate(details);
+      },
+      onVerticalDragEnd: (details) {
+        if (_pulling) widget.onEnd(details);
+        _pulling = false;
+      },
+      onVerticalDragCancel: () {
+        if (_pulling) widget.onEnd(null);
+        _pulling = false;
+      },
+      child: widget.builder(_controlsKey),
     );
   }
 }
@@ -232,16 +312,9 @@ class RemoteControlsPanel extends StatelessWidget {
         if (upright)
           // Each the same share of the width, filled, a little apart: glass's
           // capsules sat as wide as their words, the labelled ones touching
-          // and the bare ones narrow.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final button in trackButtons)
-                Expanded(
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: button),
-                ),
-            ],
-          )
+          // and the bare ones narrow. Onto two lines where a share would be
+          // too narrow for its words.
+          PlayerValueRow(spacing: 6, children: trackButtons)
         else
           LayoutBuilder(
             builder: (context, constraints) => SingleChildScrollView(
@@ -341,5 +414,57 @@ class _Still extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// The upright player's setting buttons - icon over value - each an equal
+/// share of the width, on one line while a share leaves room for its words,
+/// on two (or more) even lines once it would not: a small phone, or a phone
+/// set to large text, squeezed them until the words were cut to nothing.
+class PlayerValueRow extends StatelessWidget {
+  const PlayerValueRow({required this.children, this.spacing = 6, this.runSpacing = 8, super.key});
+
+  final List<Widget> children;
+  final double spacing;
+  final double runSpacing;
+
+  /// The narrowest a button may be: an icon with a short word under it, at the
+  /// text size the phone is set to.
+  static double minShare(BuildContext context) => MediaQuery.textScalerOf(context).scale(56);
+
+  /// How many lines [count] buttons take in [width].
+  static int linesFor(int count, double width, double minShare, double spacing) {
+    if (count == 0) return 0;
+    final perLine = ((width + spacing) / (minShare + spacing)).floor().clamp(1, count);
+    return (count / perLine).ceil();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    final min = minShare(context);
+    return LayoutBuilder(builder: (context, constraints) {
+      final lines = linesFor(children.length, constraints.maxWidth, min, spacing);
+      // As even as they go: six on two lines is three and three, not five and one.
+      final perLine = (children.length / lines).ceil();
+      Widget line(List<Widget> buttons) => Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: spacing,
+            children: [
+              for (final button in buttons) Expanded(child: button),
+              // The last line keeps the others' columns.
+              for (var i = buttons.length; i < perLine; i++) const Expanded(child: SizedBox.shrink()),
+            ],
+          );
+      if (lines == 1) return line(children);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: runSpacing,
+        children: [
+          for (var start = 0; start < children.length; start += perLine)
+            line(children.sublist(start, (start + perLine).clamp(0, children.length))),
+        ],
+      );
+    });
   }
 }
