@@ -38,6 +38,7 @@ class SettingsListTileCheckbox extends StatelessWidget {
       // The app's one switch, a picture of the setting: the row is the
       // control, so the remote has one stop per setting, not two.
       trailing: LookStateMark(kind: LookMarkKind.toggle, value: value),
+      toggled: value,
     );
   }
 }
@@ -131,6 +132,9 @@ class SettingsListTile extends StatelessWidget {
   /// picker, a number field) is at full strength - dimmed, every picker row
   /// of the player settings read as disabled.
   final bool? enabled;
+
+  /// A row that is a switch: its state, for a screen reader.
+  final bool? toggled;
   const SettingsListTile({
     required this.label,
     this.subLabel,
@@ -143,6 +147,7 @@ class SettingsListTile extends StatelessWidget {
     this.contentColor,
     this.onTap,
     this.enabled,
+    this.toggled,
     super.key,
   });
 
@@ -182,6 +187,7 @@ class SettingsListTile extends StatelessWidget {
             : LookButton(
                 role: LookRole.row,
                 selected: selected && !classic,
+                toggled: toggled,
                 onTap: onTap,
                 autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && autoFocus,
                 content: contentColor,

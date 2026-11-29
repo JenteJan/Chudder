@@ -42,8 +42,19 @@ class LookButton extends StatefulWidget {
     this.tooltip,
     this.border,
     this.forceFocused = false,
+    this.toggled,
+    this.checked,
+    this.inMutuallyExclusiveGroup = false,
     super.key,
   });
+
+  /// The state a screen reader announces for a row that is a switch
+  /// ([toggled]), a checkbox or one of a set ([checked], with
+  /// [inMutuallyExclusiveGroup] for the set) - the marks that show it are
+  /// pictures, kept out of the reader's way. Null: not that kind of control.
+  final bool? toggled;
+  final bool? checked;
+  final bool inMutuallyExclusiveGroup;
 
   final LookRole role;
   final Widget child;
@@ -386,7 +397,15 @@ class _LookButtonState extends State<LookButton> {
     }
     // A button to a screen reader, whatever is in it; the tooltip is its name
     // when it has no words of its own.
-    marked = Semantics(button: true, enabled: enabled, child: marked);
+    marked = Semantics(
+      button: true,
+      enabled: enabled,
+      selected: widget.selected,
+      toggled: widget.toggled,
+      checked: widget.checked,
+      inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
+      child: marked,
+    );
     final tooltip = widget.tooltip;
     return tooltip == null ? marked : Tooltip(message: tooltip, child: marked);
   }

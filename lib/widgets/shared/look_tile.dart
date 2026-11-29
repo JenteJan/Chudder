@@ -155,6 +155,10 @@ class LookTile extends StatelessWidget {
       focusNode: focusNode,
       onFocusChanged: onFocusChanged,
       content: danger ? error : null,
+      // What the mark shows, said to a screen reader.
+      toggled: mark == LookTileMark.toggle ? value == true : null,
+      checked: mark == LookTileMark.checkbox || mark == LookTileMark.radio ? value == true : null,
+      inMutuallyExclusiveGroup: mark == LookTileMark.radio,
       height: null,
       padding: padding ?? EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: dense ? 2 : 6),
       child: Builder(builder: (context) {
