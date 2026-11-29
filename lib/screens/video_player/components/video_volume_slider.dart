@@ -128,7 +128,11 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
     super.didUpdateWidget(oldWidget);
     if (widget.forceOpen == oldWidget.forceOpen) return;
     if (widget.forceOpen) {
-      _openPanel();
+      // After this build: the panel's overlay can't be shown in the middle of
+      // one (the remote landing on the volume rebuilds the bar around it).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.forceOpen) _openPanel();
+      });
     } else {
       _closePanelSoon();
     }

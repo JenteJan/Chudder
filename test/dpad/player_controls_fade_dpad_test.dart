@@ -21,6 +21,7 @@ import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/screens/video_player/video_player_controls.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -49,66 +50,71 @@ EpisodeModel _episode(int episode) => EpisodeModel(
   canDelete: null,
 );
 
-void main() {
-  testWidgets('controls timed out and back: the selection is where it was', (tester) async {
-    tester.view.physicalSize = const Size(1920, 1080);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
-    final preferences = await SharedPreferences.getInstance();
-    final episodes = [for (var e = 1; e <= 3; e++) _episode(e)];
-    final PlaybackModel playing = DirectPlaybackModel(
-      item: episodes[1],
-      media: const Media(url: 'episode'),
-      queue: episodes,
-    );
-    final theme = FladderTheme.theme(FladderTheme.defaultScheme(Brightness.dark), DynamicSchemeVariant.tonalSpot);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          ...playerFakes,
-          sharedPreferencesProvider.overrideWithValue(preferences),
-          pipStateProvider.overrideWith((ref) => Stream.value(false)),
-          playBackModel.overrideWith((ref) => playing),
-          mediaPlaybackProvider.overrideWith(
-            (ref) => MediaPlaybackModel(
-              state: VideoPlayerState.fullScreen,
-              playing: true,
-              position: const Duration(minutes: 3),
-              duration: const Duration(minutes: 22),
-            ),
+/// The full player on a television, playing the middle of three episodes.
+Future<void> _pumpPlayer(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(1920, 1080);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({});
+  final preferences = await SharedPreferences.getInstance();
+  final episodes = [for (var e = 1; e <= 3; e++) _episode(e)];
+  final PlaybackModel playing = DirectPlaybackModel(
+    item: episodes[1],
+    media: const Media(url: 'episode'),
+    queue: episodes,
+  );
+  final theme = FladderTheme.theme(FladderTheme.defaultScheme(Brightness.dark), DynamicSchemeVariant.tonalSpot);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        ...playerFakes,
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        pipStateProvider.overrideWith((ref) => Stream.value(false)),
+        playBackModel.overrideWith((ref) => playing),
+        mediaPlaybackProvider.overrideWith(
+          (ref) => MediaPlaybackModel(
+            state: VideoPlayerState.fullScreen,
+            playing: true,
+            position: const Duration(minutes: 3),
+            duration: const Duration(minutes: 22),
           ),
-        ],
-        child: AdaptiveLayout(
-          data: const AdaptiveLayoutModel(
-            viewSize: ViewSize.television,
-            layoutMode: LayoutMode.dual,
-            inputDevice: InputDevice.dPad,
-            platform: TargetPlatform.android,
-            isDesktop: false,
-            posterDefaults: PosterDefaults(size: 350, ratio: 0.55),
-            controller: {},
-            sideBarWidth: 0,
-            topBarHeight: 0,
-            statusBarHeight: 0,
-          ),
-          child: MaterialApp(
-            theme: theme,
-            darkTheme: theme,
-            themeMode: ThemeMode.dark,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: const Scaffold(
-              backgroundColor: Colors.black,
-              body: PlayerControlsTheme(child: DesktopControls()),
-            ),
+        ),
+      ],
+      child: AdaptiveLayout(
+        data: const AdaptiveLayoutModel(
+          viewSize: ViewSize.television,
+          layoutMode: LayoutMode.dual,
+          inputDevice: InputDevice.dPad,
+          platform: TargetPlatform.android,
+          isDesktop: false,
+          posterDefaults: PosterDefaults(size: 350, ratio: 0.55),
+          controller: {},
+          sideBarWidth: 0,
+          topBarHeight: 0,
+          statusBarHeight: 0,
+        ),
+        child: MaterialApp(
+          theme: theme,
+          darkTheme: theme,
+          themeMode: ThemeMode.dark,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            backgroundColor: Colors.black,
+            body: PlayerControlsTheme(child: DesktopControls()),
           ),
         ),
       ),
-    );
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 120));
-    }
+    ),
+  );
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 120));
+  }
+}
+
+void main() {
+  testWidgets('controls timed out and back: the selection is where it was', (tester) async {
+    await _pumpPlayer(tester);
 
     Future<void> press(LogicalKeyboardKey key) async {
       await tester.sendKeyEvent(key);
@@ -141,6 +147,29 @@ void main() {
     final back = FocusManager.instance.primaryFocus!.rect;
     expect(back.center, chosen.center, reason: 'the selection came back somewhere else');
 
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the remote resting on the volume: the controls still time out, the volume panel with them', (tester) async {
+    await _pumpPlayer(tester);
+    // Onto the controls, then the remote set down on the volume.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump(const Duration(milliseconds: 50));
+    final volume = find.byType(VideoVolumeSlider);
+    expect(volume, findsOneWidget);
+    // The volume is one stop on a television: the node round the slider.
+    final stop = find.ancestor(
+      of: volume,
+      matching: find.byWidgetPredicate((widget) => widget is Focus && widget.focusNode?.debugLabel == 'volume'),
+    );
+    tester.widget<Focus>(stop.first).focusNode!.requestFocus();
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(PlayerPlayButton), findsNothing, reason: 'held up for good by the focus on the volume');
+    // As the other test leaves: the player's timers run out with it gone.
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
   });

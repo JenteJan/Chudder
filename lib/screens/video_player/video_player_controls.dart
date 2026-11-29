@@ -2011,7 +2011,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     // player entirely. Hiding on that took the panel down with it, which put
     // the pointer back over the video, which brought everything back — the
     // flicker. Hold instead, the way any other control holds while hovered.
-    if (value == false && _volumePanelOpen) {
+    // Not on a television, where the panel is open only because the remote
+    // rests on the volume: held there, the controls never went. They go, the
+    // focus goes back to the player, and the panel with it.
+    if (value == false && _volumePanelOpen && !(_onTelevision && _volumeFocus.hasFocus)) {
       resetTimer();
       return;
     }
