@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/widgets/shared/card_preview.dart';
 
 void main() {
@@ -31,6 +32,21 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
     expect(FocusManager.instance.highlightMode, FocusHighlightMode.traditional, reason: 'Flutter takes them for keys');
     expect(selection.active.value, isFalse);
+    selection.dispose();
+  });
+
+  testWidgets('a volume key while steering keeps the selection, and a button agrees with the card', (tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await touch(tester);
+    final selection = PreviewSelection()..focused = true;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    expect(selection.active.value, isTrue);
+    expect(KeySteering.active, isTrue, reason: 'one rule for cards and buttons');
+    await touch(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeDown);
+    expect(selection.active.value, isFalse);
+    expect(KeySteering.active, isFalse);
     selection.dispose();
   });
 
