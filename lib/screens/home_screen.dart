@@ -246,6 +246,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                           activeTab: HomeTabs.values[tabsRouter.activeIndex],
                           atTabRoot: (tabStack?.stack.length ?? 1) <= 1,
+                          // The page on top of the tab: another one brings the
+                          // bottom bar back up.
+                          pageKey: (tabStack?.stack.length, tabStack?.stack.lastOrNull?.key),
                           nestedChild: child,
                         ),
                       ),

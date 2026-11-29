@@ -50,6 +50,9 @@ class NavigationScaffold extends ConsumerStatefulWidget {
   /// from it - a film, a library - which the tab keeps on its stack.
   final bool atTabRoot;
 
+  /// Which page is on top of the tab; a new one brings the bottom bar back.
+  final Object? pageKey;
+
   /// The tab on screen, whether or not the bar has an entry for it - Settings
   /// has none among the others, only the profile picture.
   final HomeTabs? activeTab;
@@ -60,6 +63,7 @@ class NavigationScaffold extends ConsumerStatefulWidget {
     required this.destinations,
     this.nestedNavigatorKey,
     this.atTabRoot = true,
+    this.pageKey,
     super.key,
   });
 
@@ -68,6 +72,8 @@ class NavigationScaffold extends ConsumerStatefulWidget {
 }
 
 class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
+  /// Whether the phone's bottom bar is up: see [ScrollAwayBar].
+  final _barShown = ScrollAwayController();
   final GlobalKey<ScaffoldState> _key = GlobalKey();
 
   /// Watches for playback that is running with nothing on screen to show it.
@@ -112,6 +118,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
   @override
   void dispose() {
     _orphanedPlaybackTimer?.cancel();
+    _barShown.dispose();
     super.dispose();
   }
 
@@ -158,6 +165,9 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
   @override
   void didUpdateWidget(covariant NavigationScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Another page, or another tab: the bar comes back for it, whatever the
+    // last page had scrolled it to.
+    if (widget.pageKey != oldWidget.pageKey || widget.currentIndex != oldWidget.currentIndex) _barShown.show();
     if (widget.currentIndex != oldWidget.currentIndex && currentIndex != -1) {
       Future.microtask(() {
         if (mounted) {
@@ -240,6 +250,41 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
         (showPlayerBar ? floatingPlayerHeight(context) + 12 : 0) +
         (showsPhoneBar ? _phoneBarRowHeight + NestedBottomAppBar.verticalChrome : 0);
 
+    // The phone's bottom bar, scrolling away with whichever page is on top -
+    // a tab's own, or a library or film opened on it - and back with every
+    // page that comes. It used to follow the tab's own page alone: hidden
+    // there, it stayed gone over a library opened from it.
+    Widget phoneBar(BuildContext scaffoldContext) => ScrollAwayBar(
+      controller: _barShown,
+      child: NestedBottomAppBar(
+        // A little lower than it was, and every entry a square as wide
+        // as it is tall - the lit one's lighter ground included - for as
+        // long as the bar is wide enough to give each one that; narrower,
+        // they share what there is.
+        child: SizedBox(
+          height: _phoneBarRowHeight,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: widget.destinations
+                .map(
+                  (destination) => Flexible(
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: destination.toNavigationButton(
+                        widget.destinations.indexOf(destination) == currentIndex,
+                        false,
+                        false,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+      ),
+    );
+
     Widget buildMainScaffold(BuildContext scaffoldContext) {
       return Scaffold(
         key: _key,
@@ -279,49 +324,25 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
           visible: showsPhoneBar,
           hiddenHeight: calculatedBottomViewPadding,
           duration: const Duration(milliseconds: 250),
-          child: HideOnScroll(
-            controller: AdaptiveLayout.scrollOf(scaffoldContext, currentTab),
-            // Anything built here is on a tab by construction, the pages
-            // opened on it included: the bar stays up over those too.
-            forceHide: false,
-            child: NestedBottomAppBar(
-              // A little lower than it was, and every entry a square as wide
-              // as it is tall - the lit one's lighter ground included - for as
-              // long as the bar is wide enough to give each one that; narrower,
-              // they share what there is.
-              child: SizedBox(
-                height: _phoneBarRowHeight,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: widget.destinations
-                      .map(
-                        (destination) => Flexible(
-                          child: AspectRatio(
-                            aspectRatio: 1,
-                            child: destination.toNavigationButton(
-                              widget.destinations.indexOf(destination) == currentIndex,
-                              false,
-                              false,
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-            ),
-          ),
+          child: playerBarOverPhoneBar
+              ? PhoneBottomBars(playerBar: const FloatingPlayerBar(), phoneBar: phoneBar(scaffoldContext))
+              : phoneBar(scaffoldContext),
         ),
         body: widget.nestedChild != null
-            ? NavigationBody(
-                child: widget.nestedChild!,
-                parentContext: scaffoldContext,
-                currentIndex: currentIndex,
-                destinations: widget.destinations,
-                currentLocation: currentLocation,
-                drawerKey: _key,
-                bottomPadding: contentBottomPadding,
+            ? NotificationListener<ScrollNotification>(
+                onNotification: (notification) {
+                  _barShown.handle(notification, minViewport: mediaQuery.size.height / 2);
+                  return false;
+                },
+                child: NavigationBody(
+                  child: widget.nestedChild!,
+                  parentContext: scaffoldContext,
+                  currentIndex: currentIndex,
+                  destinations: widget.destinations,
+                  currentLocation: currentLocation,
+                  drawerKey: _key,
+                  bottomPadding: contentBottomPadding,
+                ),
               )
             : null,
       );
