@@ -105,6 +105,34 @@ bool _focusInside(Finder finder) {
 }
 
 void main() {
+  // The first result's focus node goes to whichever row is first: as the
+  // filter moved the list, a row kept the node it had been given, two rows
+  // held it at once, and the row that went disposed it - Down then asked a
+  // dead node for the focus, and closing the picker disposed it again.
+  testWidgets('typing moves the first result: Down still lands on one row, and the picker closes cleanly', (
+    tester,
+  ) async {
+    // Typed at a keyboard, walked with its arrows.
+    final context = await _pump(tester, ButtonLook.classic, input: InputDevice.pointer);
+    showLanguagePicker(context, cultures: _cultures, suggestions: [_cultures.first, _cultures[2]]);
+    await tester.pumpAndSettle();
+    // Several matches and no headings first, then one.
+    for (final typed in ['e', 'jap']) {
+      await tester.enterText(find.byType(EditableText), typed);
+      await tester.pump();
+    }
+    expect(find.widgetWithText(LookChoiceRow, 'Japanese'), findsOneWidget);
+    focusNodeIn(find.byType(OutlinedTextField)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(_focusInside(find.widgetWithText(LookChoiceRow, 'Japanese')), isTrue);
+    Navigator.of(tester.element(find.byType(LanguagePicker))).pop();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'the node is disposed once, by its owner');
+  });
+
   for (final look in ButtonLook.values) {
     group(look.name, () {
       testWidgets('the language picker: search, Down into the list, a pick, the chosen one marked', (tester) async {

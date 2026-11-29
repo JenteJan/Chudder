@@ -94,7 +94,12 @@ class FocusButton extends StatefulWidget {
 }
 
 class FocusButtonState extends State<FocusButton> {
-  late FocusNode focusNode = widget.focusNode ?? FocusNode();
+  /// The node the button is given, or one of its own. Read anew each time: a
+  /// list hands its first row's node to whichever row is first now, and a
+  /// row that kept the one it was built with was two rows' node at once -
+  /// and disposed it, as if its own, when it went.
+  FocusNode get focusNode => widget.focusNode ?? (_ownFocusNode ??= FocusNode());
+  FocusNode? _ownFocusNode;
   ValueNotifier<bool> onHover = ValueNotifier(false);
 
   /// Held by the remote or the keyboard, apart from [onHover], which the
@@ -181,9 +186,7 @@ class FocusButtonState extends State<FocusButton> {
     if (lastMainFocus == focusNode) {
       lastMainFocus = null;
     }
-    if (widget.focusNode == null) {
-      focusNode.dispose();
-    }
+    _ownFocusNode?.dispose();
     _focused.dispose();
     super.dispose();
   }

@@ -288,11 +288,15 @@ class _LanguagePickerState extends ConsumerState<LanguagePicker> {
                   : ListView.builder(
                       itemCount: entries.length,
                       itemBuilder: (context, index) => switch (entries[index]) {
+                        // Keyed, so a row keeps its own state as the filter
+                        // moves the list under it.
                         _Heading(:final text) => LookSectionLabel(
                           text,
+                          key: ValueKey('heading $text'),
                           padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
                         ),
                         _Off(:final label) => LookChoiceRow(
+                          key: const ValueKey('off'),
                           title: label,
                           mark: LookChoiceMark.check,
                           selected: widget.selected == '',
@@ -302,6 +306,7 @@ class _LanguagePickerState extends ConsumerState<LanguagePicker> {
                         ),
                         _Language(:final culture) => () {
                           final row = LookChoiceRow(
+                            key: ValueKey('language ${culture.threeLetterISOLanguageName}'),
                             title: cultureLabel(culture),
                             mark: LookChoiceMark.check,
                             selected: culture == _selected,
