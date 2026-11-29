@@ -20,10 +20,13 @@ Future<List<T>> openMultiSelectOptions<T>(
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => LookAlertDialog(
         title: Text(label),
+        // The list scrolls itself, in the room under the title: wrapped in
+        // the dialog's own scroll view it had no height to scroll in, and on
+        // a phone on its side the rows below the fold could not be reached.
+        contentScrolls: true,
         content: SizedBox(
           width: MediaQuery.of(context).size.width * 0.85,
           child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
             shrinkWrap: true,
             children: items.map((item) {
               bool isSelected = currentSelection.contains(item);

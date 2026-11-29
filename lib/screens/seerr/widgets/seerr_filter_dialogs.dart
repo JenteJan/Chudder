@@ -254,10 +254,12 @@ Future<void> openWatchRegionDialog(
     builder: (dialogContext) {
       return LookAlertDialog(
         title: Text(context.localized.countryRegion),
+        // Some 250 regions: a list that scrolls itself builds the ones in
+        // view, where the dialog's own scroll view built every one.
+        contentScrolls: true,
         content: SizedBox(
           width: MediaQuery.of(context).size.width * 0.65,
           child: ListView(
-            shrinkWrap: true,
             children: sortedRegions.map(
               (region) {
                 final code = (region.iso31661 ?? 'US').toUpperCase();
