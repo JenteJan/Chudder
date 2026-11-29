@@ -7,6 +7,7 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -92,6 +93,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
         autoFocus: true,
         keyMap: ref.watch(videoPlayerSettingsProvider.select((value) => value.currentShortcuts)),
         keyMapResult: _onKey,
+        onKeyEvent: _wakeControls,
         child: PopScope(
           canPop: false,
           // Back, backspace and the mouse's back button leave the player,
@@ -101,7 +103,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
             if (didPop) return;
             // The subtitle timing open over the picture goes first.
             if (ref.read(subtitleTimingProvider.notifier).back()) return;
-            minimizePlayer(context);
+            leavePlayer(context);
           },
           // On the picture, whatever the app's theme: white controls with
           // the look's marks made for video. The icon buttons here used to
@@ -654,6 +656,44 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
     ));
   }
 
+  /// The controls faded out on a remote: the first arrow or OK brings them
+  /// back, as in the film player. Faded, they leave the tree, and nothing
+  /// else a remote sent did that: the guide, stop and the options were out
+  /// of reach for the rest of the channel.
+  KeyEventResult _wakeControls(FocusNode node, KeyEvent event) {
+    if (showOverlay || initInputDevice == InputDevice.pointer || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (!_wakers.contains(event.logicalKey)) return KeyEventResult.ignored;
+    toggleOverlay(value: true);
+    return KeyEventResult.handled;
+  }
+
+  static final _wakers = {
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
+  /// Back and the exit key. A desk keeps the channel going in a small player;
+  /// a television has nowhere to put one - the remote cannot reach the bar
+  /// or the floating window - so leaving stops it there, as the film player
+  /// does.
+  void leavePlayer(BuildContext context) {
+    final onTelevision = ref.read(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
+        AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+    if (onTelevision) {
+      closePlayer();
+    } else {
+      minimizePlayer(context);
+    }
+  }
+
   void minimizePlayer(BuildContext context) {
     clearOverlaySettings();
     ref.read(isVideoPlayerRouteOpenProvider.notifier).state = false;
@@ -749,7 +789,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
         return true;
       case VideoHotKeys.exit:
         if (ModalRoute.of(context)?.isCurrent == true) {
-          minimizePlayer(context);
+          leavePlayer(context);
           return true;
         }
         return false;
