@@ -41,7 +41,7 @@ enum SettingsSection {
           },
         // The volume as well: on a phone it is the system's media volume,
         // which turned a desktop silent the moment a profile carried it over.
-        SettingsSection.player => const {'playerOptions', 'audioDevice', 'screenBrightness', 'internalVolume'},
+        SettingsSection.player => const {'playerOptions', 'audioDevice', 'internalVolume'},
         _ => const {},
       };
 }

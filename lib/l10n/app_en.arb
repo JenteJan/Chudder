@@ -1526,8 +1526,6 @@
   "screenBrightness": "Screen brightness",
   "enableEdgeGesturesTitle": "Enable edge gestures",
   "enableEdgeGesturesDesc": "Change the volume by sliding up and down on the screen",
-  "reverseEdgeGesturesTitle": "Swap edge gestures",
-  "reverseEdgeGesturesDesc": "Swap the side for brightness and volume control",
   "scale": "Scale",
   "playBackSettings": "Playback Settings",
   "settingsAutoNextTitle": "Next-up preview",

@@ -1889,8 +1889,6 @@
     "anyLanguage": "Qualsiasi lingua",
     "enableEdgeGesturesTitle": "Abilita gesti sui bordi",
     "enableEdgeGesturesDesc": "Controlla luminosità e volume scorrendo verso l'alto o il basso sui bordi dello schermo",
-    "reverseEdgeGesturesTitle": "Inverti gesti sui bordi",
-    "reverseEdgeGesturesDesc": "Inverti lato per controllo luminosità e volume",
     "brightnessIndicator": "Luminosità: {brightness}",
     "@brightnessIndicator": {
         "placeholders": {

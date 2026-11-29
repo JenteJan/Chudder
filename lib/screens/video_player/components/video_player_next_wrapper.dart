@@ -44,7 +44,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
-import 'package:screen_brightness/screen_brightness.dart';
 
 class VideoPlayerNextWrapper extends ConsumerStatefulWidget {
   final Widget video;
@@ -335,9 +334,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   }
 
   Future<void> clearOverlaySettings() async {
-    if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer) {
-      ScreenBrightness().resetApplicationScreenBrightness();
-    } else {
+    if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer) {
       fullScreenHelper.closeFullScreen(ref);
     }
 

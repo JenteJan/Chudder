@@ -1652,8 +1652,6 @@
     "anyLanguage": "Cualquier idioma",
     "enableEdgeGesturesTitle": "Habilitar gestos de borde",
     "enableEdgeGesturesDesc": "Controlar brillo y volumen deslizando en los bordes de la pantalla",
-    "reverseEdgeGesturesTitle": "Intercambiar gestos de borde",
-    "reverseEdgeGesturesDesc": "Intercambiar el lado de control del brillo y del volumen",
     "advancedVideoOptionsTitle": "Opciones de video avanzadas",
     "advancedVideoOptionsDesc": "Habilitar HDR, mapeo de tonos, y manejo avanzado de color (inestable en algunos dispositivos)",
     "brightnessIndicator": "Brillo: {brightness}",

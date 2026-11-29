@@ -1847,8 +1847,6 @@
     "gestures": "Gebaren",
     "enableEdgeGesturesTitle": "Schakel randgebaren in",
     "enableEdgeGesturesDesc": "Regel helderheid en volume door op en neer te schuiven aan de randen van het scherm",
-    "reverseEdgeGesturesTitle": "Wissel randgebaren",
-    "reverseEdgeGesturesDesc": "Wissel de kant voor helderheid en volumeregeling",
     "advancedVideoOptionsTitle": "Geavanceerde video-opties",
     "advancedVideoOptionsDesc": "Schakel HDR, toonmapping en geavanceerde kleurverwerking in (onstabiel voor sommige apparaten)",
     "brightnessIndicator": "Helderheid: {brightness}",

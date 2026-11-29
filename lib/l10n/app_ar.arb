@@ -1909,8 +1909,6 @@
     "anyLanguage": "أي لغة",
     "enableEdgeGesturesTitle": "تفعيل إيماءات الحواف",
     "enableEdgeGesturesDesc": "التحكم في السطوع والصوت عبر السحب لأعلى أو لأسفل على حواف الشاشة",
-    "reverseEdgeGesturesTitle": "تبديل إيماءات الحواف",
-    "reverseEdgeGesturesDesc": "تبديل الجهة للتحكم في السطوع والصوت",
     "brightnessIndicator": "السطوع: {brightness}",
     "@brightnessIndicator": {
         "placeholders": {

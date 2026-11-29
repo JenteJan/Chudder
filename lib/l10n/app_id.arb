@@ -2025,8 +2025,6 @@
     "anyLanguage": "Bahasa apa pun",
     "enableEdgeGesturesTitle": "Aktifkan gestur tepi",
     "enableEdgeGesturesDesc": "Atur kecerahan dan volume dengan menggeser ke atas dan ke bawah pada tepi layar",
-    "reverseEdgeGesturesTitle": "Tukar gestur tepi",
-    "reverseEdgeGesturesDesc": "Tukar sisi untuk kontrol kecerahan dan volume",
     "seekForwardInstant": "Maju Cepat (Instan)",
     "seekBackInstant": "Mundur (Instan)",
     "stepForward": "Maju Selangkah",

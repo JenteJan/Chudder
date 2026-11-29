@@ -85,7 +85,6 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   }
 
   factory VideoPlayerSettingsModel({
-    double? screenBrightness,
     @Default(BoxFit.contain) BoxFit videoFit,
     @Default(false) bool fillScreen,
     @Default(true) bool hardwareAccel,
@@ -123,7 +122,6 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// areas and skies. Costs GPU time and softens fine grain a little.
     @Default(false) bool debanding,
     @Default(true) bool enableEdgeGestures,
-    @Default(false) bool reverseEdgeGestures,
     @Default(true) bool enablePictureInPicture,
 
     /// Whether a video carries on with its sound once the app is left or the
@@ -195,7 +193,6 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     if (identical(this, other)) return true;
 
     return other is VideoPlayerSettingsModel &&
-        other.screenBrightness == screenBrightness &&
         other.videoFit == videoFit &&
         other.fillScreen == fillScreen &&
         other.hardwareAccel == hardwareAccel &&
@@ -209,8 +206,7 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
 
   @override
   int get hashCode {
-    return screenBrightness.hashCode ^
-        videoFit.hashCode ^
+    return videoFit.hashCode ^
         fillScreen.hashCode ^
         hardwareAccel.hashCode ^
         useLibass.hashCode ^

@@ -1887,8 +1887,6 @@
     "gestures": "Gesty",
     "enableEdgeGesturesTitle": "Włącz gęsty krawędziowe",
     "enableEdgeGesturesDesc": "Kontroluj jasność i głośność przez pociągnięcie w górę lub w dół na krawędziach ekranu",
-    "reverseEdgeGesturesTitle": "Zamień gęsty krawędziowe",
-    "reverseEdgeGesturesDesc": "Zmień stronę dla jasności, a głośności",
     "brightnessIndicator": "Jasność: {brightness}",
     "@brightnessIndicator": {
         "placeholders": {

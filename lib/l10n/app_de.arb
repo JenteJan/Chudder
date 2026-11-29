@@ -1912,8 +1912,6 @@
     "gestures": "Gesten",
     "enableEdgeGesturesTitle": "Eck-Gesten aktivieren",
     "enableEdgeGesturesDesc": "Verändere Helligkeit und Lautstärke durch das hoch- und runterstreichen an den Bildschirmrändern",
-    "reverseEdgeGesturesTitle": "Eck-Gesten tauschen",
-    "reverseEdgeGesturesDesc": "Tausche die Seiten der Helligkeits- und Lautstärkeregler",
     "brightnessIndicator": "Helligkeit: {brightness}",
     "@brightnessIndicator": {
         "placeholders": {

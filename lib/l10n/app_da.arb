@@ -1593,8 +1593,6 @@
     },
     "enableEdgeGesturesTitle": "Aktiver kantbevægelser",
     "enableEdgeGesturesDesc": "Kontroller lyd- og lysstyrke ved at stryge fingeren op og ned langs kanten af skærmen",
-    "reverseEdgeGesturesTitle": "Byt om på kantbevægelser",
-    "reverseEdgeGesturesDesc": "Byt sider for lyd- og lysstyrke styring",
     "playerSettingsReplayGainTitle": "ReplayGain",
     "playerSettingsReplayGainDesc": "Normaliser musik lydstyrke med ReplayGain tags.",
     "playerSettingsReplayGainLevelTitle": "ReplayGain niveau",

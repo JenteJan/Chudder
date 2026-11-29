@@ -1887,8 +1887,6 @@
     "gestures": "Жесты",
     "enableEdgeGesturesTitle": "Включить жесты по краям экрана",
     "enableEdgeGesturesDesc": "Управляйте яркостью и громкостью, проводя пальцем вверх и вниз по краям экрана",
-    "reverseEdgeGesturesTitle": "Поменять местами стороны жестов",
-    "reverseEdgeGesturesDesc": "Поменять стороны для управления яркостью и громкостью",
     "brightnessIndicator": "Яркость: {brightness}",
     "@brightnessIndicator": {
         "placeholders": {

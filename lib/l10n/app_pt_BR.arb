@@ -1867,8 +1867,6 @@
     "anyLanguage": "Qualquer idioma",
     "enableEdgeGesturesTitle": "Ativar gestos de borda",
     "enableEdgeGesturesDesc": "Controlar o brilho e volume deslizando para cima e para baixo nos cantos da tela",
-    "reverseEdgeGesturesTitle": "Inverter gestos de borda",
-    "reverseEdgeGesturesDesc": "Inverter de lados o controle de volume e brilho",
     "stepForward": "Avançar um quadro",
     "stepBack": "Retroceder um quadro",
     "brightnessIndicator": "Brilho: {brightness}",

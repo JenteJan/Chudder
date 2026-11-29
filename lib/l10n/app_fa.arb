@@ -1925,8 +1925,6 @@
     "syncRemoveUnableToDeleteItem": "برای حذف آیتم همگام، چیزی اشتباه می کرد",
     "enableEdgeGesturesTitle": "فعال کردن حرکات لبه",
     "enableEdgeGesturesDesc": "کنترل روشنایی و حجم با کشویی و پایین در لبه های صفحه نمایش",
-    "reverseEdgeGesturesTitle": "تغییر حرکات لبه",
-    "reverseEdgeGesturesDesc": "تغییر جهت روشنایی و کنترل حجم",
     "autoNextOffStaticDesc": "نمایش صفحه نمایش بعدی زمانی که 30 ثانیه از زمان بازی باقی می ماند",
     "playbackRate": "نرخ بازی",
     "errorOpeningMedia": "چیزی اشتباه بود که سعی کرد این رسانه ها را بازی کند",

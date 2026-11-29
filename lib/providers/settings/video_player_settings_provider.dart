@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
 
 import 'package:chudder/models/settings/key_combinations.dart';
@@ -74,23 +73,6 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     WindowsHdr.paperWhiteNits.value = value.hdrBrightness.paperWhiteNits;
     if (!oldState.playerSame(value)) {
       ref.read(videoPlayerProvider.notifier).init();
-    }
-  }
-
-  void setScreenBrightness(double? value) async {
-    state = state.copyWith(
-      screenBrightness: value,
-    );
-    if (state.screenBrightness != null) {
-      ScreenBrightness().setApplicationScreenBrightness(state.screenBrightness!);
-    } else {
-      ScreenBrightness().resetApplicationScreenBrightness();
-    }
-  }
-
-  void setSavedBrightness() {
-    if (state.screenBrightness != null) {
-      ScreenBrightness().setApplicationScreenBrightness(state.screenBrightness!);
     }
   }
 
@@ -266,7 +248,6 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   void setEnableEdgeGestures(bool value) => state = state.copyWith(enableEdgeGestures: value);
 
-  void setReverseEdgeGestures(bool value) => state = state.copyWith(reverseEdgeGestures: value);
 
   void setEnablePictureInPicture(bool value) => state = state.copyWith(enablePictureInPicture: value);
 

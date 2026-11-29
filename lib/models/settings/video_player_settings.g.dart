@@ -9,7 +9,6 @@ part of 'video_player_settings.dart';
 _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   Map<String, dynamic> json,
 ) => _VideoPlayerSettingsModel(
-  screenBrightness: (json['screenBrightness'] as num?)?.toDouble(),
   videoFit:
       $enumDecodeNullable(_$BoxFitEnumMap, json['videoFit']) ?? BoxFit.contain,
   fillScreen: json['fillScreen'] as bool? ?? false,
@@ -66,7 +65,6 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
       HdrBrightness.asMastered,
   debanding: json['debanding'] as bool? ?? false,
   enableEdgeGestures: json['enableEdgeGestures'] as bool? ?? true,
-  reverseEdgeGestures: json['reverseEdgeGestures'] as bool? ?? false,
   enablePictureInPicture: json['enablePictureInPicture'] as bool? ?? true,
   playVideoInBackground: json['playVideoInBackground'] as bool? ?? false,
   enableReplayGain: json['enableReplayGain'] as bool? ?? true,
@@ -87,7 +85,6 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
 Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   _VideoPlayerSettingsModel instance,
 ) => <String, dynamic>{
-  'screenBrightness': instance.screenBrightness,
   'videoFit': _$BoxFitEnumMap[instance.videoFit]!,
   'fillScreen': instance.fillScreen,
   'hardwareAccel': instance.hardwareAccel,
@@ -119,7 +116,6 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'hdrBrightness': _$HdrBrightnessEnumMap[instance.hdrBrightness]!,
   'debanding': instance.debanding,
   'enableEdgeGestures': instance.enableEdgeGestures,
-  'reverseEdgeGestures': instance.reverseEdgeGestures,
   'enablePictureInPicture': instance.enablePictureInPicture,
   'playVideoInBackground': instance.playVideoInBackground,
   'enableReplayGain': instance.enableReplayGain,

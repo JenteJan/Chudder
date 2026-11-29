@@ -1202,8 +1202,6 @@
     "deleteRequestConfirmation": "Bu isteği silmek istediğinize emin misiniz?",
     "enableEdgeGesturesTitle": "Kenar hareketlerini etkinleştir",
     "enableEdgeGesturesDesc": "Parlaklık ve sesi ekranın kenarlarını yukarı ve aşağı kaydırarak kontrol et",
-    "reverseEdgeGesturesTitle": "Kenar hareketlerini tersine çevir",
-    "reverseEdgeGesturesDesc": "Parlaklık ve ses kontrolü için kenarların yerini değiştir",
     "playerSettingsReplayGainTitle": "ReplayGain",
     "playerSettingsReplayGainDesc": "Müzik ses seviyesini ReplayGain etiketlerini kullanarak normalleştirin.",
     "playerSettingsReplayGainLevelTitle": "ReplayGain seviyesi",

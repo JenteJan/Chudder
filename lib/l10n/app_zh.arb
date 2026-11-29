@@ -1906,8 +1906,6 @@
     "anyLanguage": "任何语言",
     "enableEdgeGesturesTitle": "启用边缘手势",
     "enableEdgeGesturesDesc": "通过在屏幕边缘上下滑动，调节亮度和音量",
-    "reverseEdgeGesturesTitle": "切换边缘手势",
-    "reverseEdgeGesturesDesc": "切换亮度与音量控制的侧边",
     "brightnessIndicator": "亮度: {brightness}",
     "@brightnessIndicator": {
         "placeholders": {

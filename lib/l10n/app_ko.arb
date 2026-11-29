@@ -1269,8 +1269,6 @@
     "off": "사용 안 함",
     "screenBrightness": "화면 밝기",
     "enableEdgeGesturesTitle": "가장자리 제스처 활성화",
-    "reverseEdgeGesturesTitle": "가장자리 제스처 반전",
-    "reverseEdgeGesturesDesc": "밝기 및 볼륨 조절 위치 반전",
     "scale": "화면 비율",
     "playBackSettings": "재생 설정",
     "settingsAutoNextTitle": "다음 영상 미리보기",

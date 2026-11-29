@@ -1038,8 +1038,6 @@
     },
     "enableEdgeGesturesTitle": "விளிம்பு சைகைகளை இயக்கு",
     "enableEdgeGesturesDesc": "திரையின் விளிம்புகளில் மேலும் கீழும் சறுக்கி ஒளி மற்றும் ஒலியளவைக் கட்டுப்படுத்தவும்",
-    "reverseEdgeGesturesTitle": "விளிம்பு சைகைகளை மாற்றவும்",
-    "reverseEdgeGesturesDesc": "ஒளி மற்றும் ஒலி அளவைக் கட்டுப்படுத்த பக்கத்தை மாற்றவும்",
     "deleteRequestConfirmation": "இந்தக் கோரிக்கையை நிச்சயமாக நீக்க விரும்புகிறீர்களா?",
     "playerSettingsReplayGainTitle": "மீண்டும் விளையாடு",
     "playerSettingsReplayGainDesc": "ReplayGain குறிச்சொற்களைப் பயன்படுத்தி இசை ஒலியை இயல்பாக்கவும்.",

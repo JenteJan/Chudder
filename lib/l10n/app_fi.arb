@@ -1061,8 +1061,6 @@
     "screenBrightness": "Näytön kirkkaus",
     "enableEdgeGesturesTitle": "Ota reunaeleet käyttöön",
     "enableEdgeGesturesDesc": "Säädä kirkkautta ja äänenvoimakkuutta liu'uttamalla ylös ja alas näytön reunoilla",
-    "reverseEdgeGesturesTitle": "Vaihda reunaeleet",
-    "reverseEdgeGesturesDesc": "Vaihda kirkkauden ja äänenvoimakkuuden säädön puolet keskenään",
     "scale": "Skaala",
     "playBackSettings": "Toistoasetukset",
     "settingsAutoNextTitle": "Seuraavaksi-esikatselu",
