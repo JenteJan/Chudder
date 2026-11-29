@@ -3,7 +3,9 @@
 // the related row and the rating sites answering one after another. Every
 // frame of the first few seconds records where the header's parts stand and
 // which picture the artwork shows, and the test fails when anything that was
-// already on screen moves, or the artwork changes to another picture.
+// already on screen moves, or the artwork changes to another picture - and
+// when a greyed stand-in picker takes focus, or a real one is out of a
+// remote's reach once it has come.
 //
 // With DETAILS_OPENING_DIR set (and LOOK_CAPTURE_DIR, for the real fonts) it
 // also writes a PNG per frame and a log of every frame to that folder.
@@ -170,6 +172,10 @@ class _Frame {
   bool artPainted = false;
   int? surface;
 
+  /// Stand-in pickers a remote could land on, and real ones it could not.
+  int focusableStandIns = 0;
+  int unreachablePickers = 0;
+
   Map<String, Object?> toJson() => {
     'ms': ms,
     'art': art,
@@ -210,6 +216,20 @@ _Frame _measure(WidgetTester tester, int ms) {
   // arrive: they neither appear late nor slide sideways when filled in.
   for (final kind in TrackPickerKind.values) {
     spot('picker ${kind.name}', find.byWidgetPredicate((w) => w is TrackPickerButton && w.kind == kind));
+  }
+
+  // By remote: a greyed stand-in is no stop, a picker that has come is one.
+  bool reachable(FocusNode node) => node.canRequestFocus && node.ancestors.every((a) => a.descendantsAreFocusable);
+  for (final element in find.descendant(of: scaffold, matching: find.byType(TrackPickerButton)).evaluate()) {
+    final picker = element.widget as TrackPickerButton;
+    final stops = find
+        .descendant(of: find.byElementPredicate((e) => e == element), matching: find.byType(Focus))
+        .evaluate()
+        .map((e) => (e.widget as Focus).focusNode)
+        .nonNulls
+        .where(reachable);
+    if (picker.standIn && stops.isNotEmpty) frame.focusableStandIns++;
+    if (!picker.standIn && stops.isEmpty) frame.unreachablePickers++;
   }
 
   final arts = <String>[];
@@ -273,6 +293,12 @@ List<String> _faults(List<_Frame> frames) {
     for (final name in frames[playFrom].spots.keys.where((n) => n.startsWith('picker'))) {
       if (!frames.last.spots.containsKey(name)) faults.add('$name stood in but never came');
     }
+  }
+  for (final frame in frames) {
+    if (frame.focusableStandIns > 0) faults.add('a stand-in picker takes focus at ${frame.ms} ms');
+  }
+  if (frames.isNotEmpty && frames.last.unreachablePickers > 0) {
+    faults.add('${frames.last.unreachablePickers} picker(s) out of a remote\'s reach once the page has loaded');
   }
   int? surface;
   for (final frame in frames) {

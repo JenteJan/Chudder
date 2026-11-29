@@ -2,6 +2,7 @@
 // floating window (it cannot be dragged), so the bar is what a TV shows.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -141,11 +142,13 @@ void main() {
     });
   }
 
-  for (final upright in [true, false]) {
-    testWidgets('the cast remote ${upright ? 'upright' : 'on its side'}: one row of buttons, all reachable', (
-      tester,
-    ) async {
-      final size = upright ? const Size(400, 860) : const Size(1280, 720);
+  // Upright, on its side, and upright on a small phone at a large text size,
+  // where the setting buttons go onto two lines.
+  for (final (upright, largeText) in [(true, false), (false, false), (true, true)]) {
+    testWidgets(
+        'the cast remote ${upright ? 'upright' : 'on its side'}${largeText ? ', large text' : ''}: '
+        '${largeText ? 'two lines' : 'one row'} of buttons, all reachable', (tester) async {
+      final size = largeText ? const Size(360, 780) : (upright ? const Size(400, 860) : const Size(1280, 720));
       // The remote's own glyphs: one subtitle glyph for every button made
       // the fixture's row read as five of the same thing.
       Widget value(String label, Widget icon, String? shown) => PlayerValueButton(
@@ -159,41 +162,59 @@ void main() {
         tester,
         size: size,
         overrides: playerFakes,
-        child: CastRemoteLayout(
-          deviceName: 'Living room TV',
-          title: 'Episode 2',
-          subtitle: 'Show · S1 E2',
-          progress: const SizedBox(height: 20),
-          transport: [
-            const MinimizedSeekButton(forward: false),
-            PlayerPlayButton(playing: false, onPressed: () {}, autofocus: true),
-            const MinimizedSeekButton(forward: true),
-          ],
-          trackButtons: [
-            value('Subtitles', const Icon(IconsaxPlusLinear.subtitle), 'Off'),
-            value('Audio', const Icon(IconsaxPlusLinear.audio_square), 'English'),
-            value('Quality', const Icon(IconsaxPlusLinear.speedometer), 'Auto'),
-            value('Queue', const PlayerGlyph.queue(), upright ? 'Queue' : null),
-            value('More', const PlayerGlyph.more(), upright ? 'More' : null),
-          ],
-          volume: null,
-          onMinimize: () {},
-          onDevice: () {},
+        child: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(largeText ? 1.6 : 1)),
+            child: CastRemoteLayout(
+              deviceName: 'Living room TV',
+              title: 'Episode 2',
+              subtitle: 'Show · S1 E2',
+              progress: const SizedBox(height: 20),
+              transport: [
+                const MinimizedSeekButton(forward: false),
+                PlayerPlayButton(playing: false, onPressed: () {}, autofocus: true),
+                const MinimizedSeekButton(forward: true),
+              ],
+              trackButtons: [
+                value('Subtitles', const Icon(IconsaxPlusLinear.subtitle), 'Off'),
+                value('Audio', const Icon(IconsaxPlusLinear.audio_square), 'English'),
+                value('Quality', const Icon(IconsaxPlusLinear.speedometer), 'Auto'),
+                value('Queue', const PlayerGlyph.queue(), upright ? 'Queue' : null),
+                value('More', const PlayerGlyph.more(), upright ? 'More' : null),
+              ],
+              volume: null,
+              onMinimize: () {},
+              onDevice: () {},
+            ),
+          ),
         ),
       );
       // The device is a plain icon and name now, not a chip.
       expect(find.byType(ActionChip), findsNothing);
       expect(find.text('Living room TV'), findsOneWidget);
 
-      // One row, the icons on one line whether a button has a value or not.
+      // The icons on one line (two at a large text size), whether a button has
+      // a value or not.
       final tops = {
         for (final label in ['Subtitles', 'Audio', 'Quality', 'Queue', 'More'])
           tester.getTopLeft(find.byTooltip(label)).dy,
       };
-      expect(tops, hasLength(1));
+      expect(tops, hasLength(largeText ? 2 : 1));
 
       final walk = await walkDpad(tester);
       walk.expectAllReachable(within: find.byType(CastRemoteLayout));
+
+      if (largeText) {
+        // Down from the first line lands on the second.
+        final lines = tops.toList()..sort();
+        focusNodeIn(find.descendant(of: find.byTooltip('Subtitles'), matching: find.byType(Focus)).first)
+            .requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        final focused = FocusManager.instance.primaryFocus!.rect;
+        expect(focused.top, greaterThanOrEqualTo(lines.last - 8), reason: 'on the second line');
+      }
     });
   }
 }
