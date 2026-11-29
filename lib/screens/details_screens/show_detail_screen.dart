@@ -423,6 +423,42 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
         ? details?.seasons?.firstWhereOrNull((season) => season.season == selectedSeason)
         : null;
 
+    // The season that opened the page, until the show's own list of seasons
+    // can say which one is picked: its name is what the line under the title
+    // will read, and a line that turns up a moment late moves the page.
+    final handedSeason = widget.item is SeasonModel && !focused && seasonChosen
+        ? (widget.item as SeasonModel).season == selectedSeason
+            ? widget.item as SeasonModel
+            : null
+        : null;
+    final seasonLine = pickedSeason?.name ?? handedSeason?.name;
+
+    // Facts the line under the title will carry once the show is here, held
+    // open by stand-ins of about their width until then - see
+    // [OverviewHeader.pendingFacts]. A page opened from a season or an
+    // episode starts from a bare stand-in for the show, with none of them.
+    final pendingFacts = !loading || details == null
+        ? null
+        : MetadataStandIns(
+            officialRating: 'TV-14',
+            productionYear: focused ? null : '2000',
+            runTime: focused ? null : const Duration(minutes: 45),
+            quality: '1080p SDR',
+            // The whole list as it will be: the count waits on the episodes
+            // even when the show's status is already known.
+            infoLabels: focused
+                ? const []
+                : seasonLine != null
+                    ? [context.localized.detailsEpisodeCount(10)]
+                    : [
+                        context.localized.seasonEpisodeCount(3, 24),
+                        switch (_showFacts(context, details, allEpisodes)) {
+                          [] => context.localized.seriesStatusContinuing,
+                          final known => known.last,
+                        },
+                      ],
+          );
+
     // What the top-right menu and the download button act on: the episode when
     // you are looking at one, the show otherwise.
     final actionItem = selectedEpisode ?? details;
@@ -574,7 +610,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                     padding: padding,
                     // Naming the episode is what tells you the page has moved;
                     // the show's own title stays put above it.
-                    subTitle: selectedEpisode?.detailedName(detailsContext.localized) ?? pickedSeason?.name,
+                    subTitle: selectedEpisode?.detailedName(detailsContext.localized) ?? seasonLine,
                     onTitleClicked: focused ? () => _selectEpisode(null) : null,
                     originalTitle: details.originalTitle.isEmpty ? null : details.originalTitle,
                     productionYear: focused
@@ -604,6 +640,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                             criticRating: details.overview.criticRating,
                             alignment: wrapAlignment,
                             links: externalLinks,
+                            reserve: loading,
                           ),
                     // An episode's own credits come with its own request, a
                     // beat after it is selected, and a line of them appearing
@@ -623,6 +660,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                     // Held open until the show has answered, since that is the
                     // only place its genres exist.
                     reserveGenres: loading,
+                    pendingFacts: pendingFacts,
                     // The show's, once it has told us. Until then whatever the
                     // episode carried, which is usually the same list.
                     genres: details.overview.genreItems.isNotEmpty
@@ -644,6 +682,13 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                     // directly above everything else on it.
                     mediaStreamHelper: MediaStreamHelper(
                       mediaStream: headerEpisode?.mediaStreams ?? MediaStreamsModel(versionStreams: const []),
+                      // No episode yet while the show loads, or one whose own
+                      // request has not been answered.
+                      // One that answered with no media (a missing episode)
+                      // shows no pickers.
+                      pending: headerEpisode == null
+                          ? loading
+                          : episodeFilling && headerEpisode.mediaStreams.versionStreams.isEmpty,
                       onItemChanged: headerEpisode == null ? null : (changed) => _chooseStreams(headerEpisode, changed),
                       onFindSubtitles: headerEpisode != null && canFindSubtitles(ref.watch(userProvider))
                           ? () => findSubtitlesFor(context, headerEpisode,

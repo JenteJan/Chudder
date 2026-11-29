@@ -21,8 +21,13 @@ import 'package:chudder/util/localization_helper.dart';
 /// end opens the site pages when there are any.
 ///
 /// Draws what it has the moment it has it: the server's own rating on the
-/// first frame, and the rest as they arrive.
+/// first frame, and the rest as they arrive - into a line that is already
+/// there and never more than one line tall, so their arrival moves nothing.
 class RatingsRow extends ConsumerWidget {
+  /// The line's height at the normal text size: the links button's, the
+  /// tallest thing on it.
+  static const double lineHeight = 28;
+
   /// What to look the scores up for: a library item, or [request] for
   /// something only Seerr knows about.
   final ItemBaseModel? item;
@@ -35,6 +40,11 @@ class RatingsRow extends ConsumerWidget {
   /// the end of the line rather than as a row of chips.
   final List<ExternalLink> links;
 
+  /// Whether to hold the line open while there is nothing on it yet, for a
+  /// page still fetching the item whose scores and links these are. The line
+  /// is held while the rating sites are being asked, too.
+  final bool reserve;
+
   const RatingsRow({
     this.item,
     this.request,
@@ -42,6 +52,7 @@ class RatingsRow extends ConsumerWidget {
     this.criticRating,
     this.alignment = WrapAlignment.start,
     this.links = const [],
+    this.reserve = false,
     super.key,
   });
 
@@ -58,7 +69,8 @@ class RatingsRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final request = this.request ?? (item == null ? null : requestFor(item!));
-    final external = request == null ? null : ref.watch(externalRatingsProvider(request)).value;
+    final lookup = request == null ? null : ref.watch(externalRatingsProvider(request));
+    final external = lookup?.value;
     final ratings = external ?? ExternalRatings.empty;
     final colors = Theme.of(context).colorScheme;
     final muted = colors.onSurface.withValues(alpha: 0.55);
@@ -112,7 +124,13 @@ class RatingsRow extends ConsumerWidget {
         ),
     ];
 
-    if (scores.isEmpty && links.isEmpty) return const SizedBox.shrink();
+    // Grows with the text size: held at 28, a large text setting was scaled
+    // straight back down to fit it.
+    final height = MediaQuery.textScalerOf(context).scale(lineHeight);
+    if (scores.isEmpty && links.isEmpty) {
+      final coming = reserve || (lookup?.isLoading ?? false);
+      return coming ? SizedBox(height: height) : const SizedBox.shrink();
+    }
 
     final separator = Text('·', style: TextStyle(color: colors.onSurface.withValues(alpha: 0.35)));
     final children = <Widget>[];
@@ -122,12 +140,26 @@ class RatingsRow extends ConsumerWidget {
     }
     if (links.isNotEmpty) children.add(LinksMenuButton(links: links, compact: true));
 
-    return Wrap(
-      spacing: 10,
-      runSpacing: 4,
-      alignment: alignment,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: children,
+    // One line, always: a wrap took a second line on a phone the moment the
+    // last site answered, and pushed everything under it down. A line too
+    // long for the width is drawn a little smaller instead.
+    return SizedBox(
+      height: height,
+      child: Align(
+        alignment: switch (alignment) {
+          WrapAlignment.center => Alignment.center,
+          WrapAlignment.end => AlignmentDirectional.centerEnd,
+          _ => AlignmentDirectional.centerStart,
+        },
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 10,
+            children: children,
+          ),
+        ),
+      ),
     );
   }
 

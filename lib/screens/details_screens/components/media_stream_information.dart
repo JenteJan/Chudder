@@ -13,10 +13,16 @@ class MediaStreamHelper {
 
   /// Opens the list of the item's subtitle files, to remove or replace one.
   final VoidCallback? onManageSubtitles;
+
+  /// The streams are still on their way: the header stands the audio and
+  /// subtitle pickers it will almost always have in their places, greyed,
+  /// and fills them in when they arrive.
+  final bool pending;
   MediaStreamHelper({
     required this.mediaStream,
     this.onItemChanged,
     this.onFindSubtitles,
     this.onManageSubtitles,
+    this.pending = false,
   });
 }

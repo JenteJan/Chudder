@@ -129,7 +129,31 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   // the show's own fetch returning, and why the artwork arrived in step with
   // the genres instead of with everything else we already had.
   late List<ImageData>? lastImages = widget.backDrops?.backDrop;
-  late ImageData? backgroundImage = widget.backDrops?.randomBackDrop;
+  late ImageData? backgroundImage = _openingBackdrop(widget.backDrops);
+
+  /// Whether the page's own first load has been and gone. Until it has, the
+  /// pictures the page is handed are the card's and then the item's own, and
+  /// neither is somebody adding artwork - see [didUpdateWidget].
+  bool _firstLoadDone = false;
+
+  /// Whether the page has been reloaded since it opened - by a pull, the
+  /// menu's reload or an edit. Only then can a backdrop that was not there
+  /// before be one somebody added; see [didUpdateWidget].
+  bool _reloaded = false;
+
+  /// What the page opens on: one of the backdrops it was handed.
+  ///
+  /// Not the poster in their place while the page's own load is still to come.
+  /// A card from a row that asked for posters only carries no backdrops, and
+  /// the poster it fell back to was swapped for the real backdrop a moment
+  /// later - one picture turning into another under the reader. Better nothing
+  /// for that moment, and the backdrop when it comes; a page with no backdrop
+  /// at all still gets its poster once it has loaded.
+  ImageData? _openingBackdrop(ImagesData? images) {
+    final waiting = widget.onRefresh != null && !_firstLoadDone;
+    if (waiting && (images?.backDrop?.isEmpty ?? true)) return null;
+    return images?.randomBackDrop;
+  }
   Color? dominantColor;
 
   ImageProvider? _lastRequestedImage;
@@ -205,7 +229,14 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
       final added = fresh.where((image) => !previousKeys.contains(image.key)).toList();
       final current = backgroundImage;
       final stillThere = current != null && fresh.any((image) => image.key == current.key);
-      if (previousKeys.isNotEmpty && added.isNotEmpty) {
+      // Only on a reload. Before one the new set is the item's own after the
+      // card's - a card from a list that asked for one backdrop of each item,
+      // and an item with four - and taking the "new" one swapped the artwork
+      // a moment after it had appeared, on every page opened from the
+      // library. Waiting for the first load to finish was not enough: the
+      // item and the end of the load land in the same frame.
+      final mayBeAdded = _reloaded || widget.onRefresh == null;
+      if (mayBeAdded && previousKeys.isNotEmpty && added.isNotEmpty) {
         // A backdrop that was not in the set before is one somebody just
         // added - through the metadata editor, most likely - and the reason
         // they are looking at this page is to see it.
@@ -217,7 +248,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
         // swapped the artwork out from under the reader a moment after it
         // appeared, for no reason other than that the list it came from was
         // a different object.
-        backgroundImage = widget.backDrops?.randomBackDrop;
+        backgroundImage = _openingBackdrop(widget.backDrops);
       }
     }
     if (widget.item != null && widget.item?.id != item?.id) {
@@ -228,7 +259,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   void updateImage() {
     if (lastImages == null) {
       lastImages = widget.backDrops?.backDrop;
-      backgroundImage = widget.backDrops?.randomBackDrop;
+      backgroundImage = _openingBackdrop(widget.backDrops);
     }
   }
 
@@ -319,7 +350,16 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
             // appeared, and rebuilt the whole page to do it.
             final firstLoad = !_loadedOnce;
             _loadedOnce = true;
+            if (!firstLoad) _reloaded = true;
             await widget.onRefresh?.call();
+            if (mounted && firstLoad) {
+              _firstLoadDone = true;
+              // Loaded with no backdrop at all: the poster stands in, as it
+              // always has - see [_openingBackdrop].
+              if (backgroundImage == null && widget.backDrops?.randomBackDrop != null) {
+                setState(() => backgroundImage = widget.backDrops?.randomBackDrop);
+              }
+            }
             if (mounted && !firstLoad) {
               setState(() {
                 if (widget.backDrops?.backDrop?.contains(backgroundImage) == true) {
@@ -360,6 +400,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                                     // The server takes a moment; the page reads
                                     // the item again once it has had it.
                                     await Future<void>.delayed(const Duration(seconds: 3));
+                                    _reloaded = true;
                                     if (mounted) await widget.onRefresh?.call();
                                   },
                                   icon: const Icon(IconsaxPlusLinear.global_refresh),

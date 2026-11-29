@@ -210,6 +210,15 @@ class OverviewHeader extends ConsumerWidget {
   /// suddenly is not, taking the whole page down with it.
   final bool reserveCredits;
 
+  /// How many lines of credits [reserveCredits] holds: by default two on a
+  /// phone (a show's "Created by" and "Written by" rarely share one) and one
+  /// anywhere wider.
+  final int? reserveCreditsLines;
+
+  /// Stand-ins for the facts the metadata line does not have yet, while the
+  /// item is still being fetched - see [MetadataStandIns].
+  final MetadataStandIns? pendingFacts;
+
   /// Whether to hold a genre row's worth of space while there are none yet.
   ///
   /// Genres belong to the show, not to the episode you opened it from, so they
@@ -267,6 +276,8 @@ class OverviewHeader extends ConsumerWidget {
     this.infoLabels = const [],
     this.links,
     this.reserveCredits = false,
+    this.reserveCreditsLines,
+    this.pendingFacts,
     this.reserveGenres = false,
     this.belowArtwork = true,
     super.key,
@@ -325,13 +336,24 @@ class OverviewHeader extends ConsumerWidget {
         ? versionLabel
         : null;
 
-    final pickerKinds = [
-      for (final kind in TrackPickerKind.values)
-        if (TrackPickerButton.offers(kind, streams, canFind: mediaStreamHelper?.onFindSubtitles != null)) kind,
-    ];
+    // Before the streams arrive: the audio and subtitle pickers nearly every
+    // item has, greyed in their places, so the row has its final shape from
+    // the first frame and the streams only fill in the labels.
+    final streamsPending = mediaStreamHelper?.pending ?? false;
+    final pickerKinds = streamsPending
+        ? const [TrackPickerKind.audio, TrackPickerKind.subtitle]
+        : [
+            for (final kind in TrackPickerKind.values)
+              if (TrackPickerButton.offers(kind, streams, canFind: mediaStreamHelper?.onFindSubtitles != null)) kind,
+          ];
     final streamPickers = <Widget>[
-      for (final kind in TrackPickerKind.values)
-        if (TrackPickerButton.offers(kind, streams, canFind: mediaStreamHelper?.onFindSubtitles != null))
+      for (final kind in pickerKinds)
+        if (streamsPending)
+          ConstrainedBox(
+            constraints: BoxConstraints(minWidth: streamMinWidth, minHeight: streamHeight, maxHeight: streamHeight),
+            child: TrackPickerButton.standIn(kind: kind),
+          )
+        else
           ConstrainedBox(
             constraints: BoxConstraints(minWidth: streamMinWidth, minHeight: streamHeight, maxHeight: streamHeight),
             child: TrackPickerButton(
@@ -358,6 +380,8 @@ class OverviewHeader extends ConsumerWidget {
     // down under the reader. A phone gives them a line of their own, so that
     // line is held open; every other layout stands them in the action row,
     // which is already held at [_actionRowHeight].
+    final creditsLines = reserveCreditsLines ?? (isPhone ? 2 : 1);
+
     final reserveStreamLine = isPhone && mediaStreamHelper != null && (streams?.versionStreams.isEmpty ?? true);
 
     // A phone bottom-aligned this inside a box nearly as tall as the screen, so
@@ -507,16 +531,41 @@ class OverviewHeader extends ConsumerWidget {
         children: [
           // Once a minute, for the "ends at" it carries.
           _EveryMinute(
-            builder: (context) => MetadataLabels(
-              officialRating: officialRating,
-              productionYear: productionYear,
-              runTime: runTime,
-              // The rating sites' row shows the server's score itself when it
-              // has nothing better, so the plain line does not repeat it.
-              communityRating: ratings == null ? communityRating : null,
-              extraLabels: [?qualityFact, ...infoLabels, ?_endsAt(context)],
-              alignment: isPhone ? WrapAlignment.center : WrapAlignment.start,
-            ),
+            builder: (context) {
+              final endsAt = _endsAt(context);
+              MetadataLabels line({MetadataStandIns? standIns}) => MetadataLabels(
+                officialRating: officialRating ?? standIns?.officialRating,
+                productionYear: productionYear ?? standIns?.productionYear,
+                runTime: runTime ?? standIns?.runTime,
+                // The rating sites' row shows the server's score itself when
+                // it has nothing better, so the plain line does not repeat it.
+                communityRating: ratings == null ? communityRating : null,
+                extraLabels: [
+                  ?(qualityFact ?? standIns?.quality),
+                  ...((standIns?.infoLabels.length ?? 0) > infoLabels.length ? standIns!.infoLabels : infoLabels),
+                  ?endsAt,
+                ],
+                alignment: isPhone ? WrapAlignment.center : WrapAlignment.start,
+              );
+              final standIns = pendingFacts;
+              if (standIns == null) return line();
+              // The line with its stand-ins holds the height; the line as it
+              // is is what shows. See [MetadataStandIns].
+              return Stack(
+                alignment: isPhone ? Alignment.topCenter : AlignmentDirectional.topStart,
+                fit: StackFit.passthrough,
+                children: [
+                  Visibility(
+                    visible: false,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: line(standIns: standIns),
+                  ),
+                  line(),
+                ],
+              );
+            },
           ),
           ?ratings,
           if (genres.isNotEmpty || studios.isNotEmpty || reserveGenres)
@@ -560,7 +609,7 @@ class OverviewHeader extends ConsumerWidget {
                 ),
               ),
             ),
-          if (people.isNotEmpty || reserveCredits)
+          if (CreditsLine.credits(people) || reserveCredits)
             ConstrainedBox(
               // Two rows of them on a phone, one anywhere wider. "Directed by
               // A, Written by B" is around forty characters with the names,
@@ -568,7 +617,7 @@ class OverviewHeader extends ConsumerWidget {
               // so a phone holds the pair and only ever has to fill them.
               constraints: BoxConstraints(
                 minHeight: reserveCredits
-                    ? (isPhone ? _creditsRowHeight * 2 + _creditsRowSpacing : _creditsRowHeight)
+                    ? _creditsRowHeight * creditsLines + _creditsRowSpacing * (creditsLines - 1)
                     : 0,
               ),
               child: CreditsLine(
@@ -601,43 +650,35 @@ class OverviewHeader extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: 10,
           children: [
-            if (mainButton != null || menuButton != null)
+            // Play (and restart), then shuffle, then the menu: centred, the
+            // play button at its own size.
+            if (mainButton != null || menuButton != null || centerButtons != null)
               Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 spacing: 8,
                 children: [
-                  if (mainButton != null) Expanded(child: mainButton!),
+                  if (mainButton != null) Flexible(child: mainButton!),
+                  ?centerButtons,
                   ?menuButton,
                 ],
               ),
-            if (streamOptionsButtons.isNotEmpty || centerButtons != null || reserveStreamLine)
+            if (streamOptionsButtons.isNotEmpty || reserveStreamLine)
               ConstrainedBox(
                 constraints: BoxConstraints(minHeight: reserveStreamLine ? streamHeight : 0),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    // Across the same width as the play row above it when the
-                    // pickers fit on one line: centred under a full-width row
-                    // they looked like a second row that had come loose.
-                    final count = streamOptionsButtons.length + (centerButtons != null ? 1 : 0);
-                    final needed =
-                        streamOptionsButtons.length * streamMinWidth +
-                        (centerButtons != null ? streamHeight : 0) +
-                        8 * (count - 1);
+                    // Centred under the play row, each at its own label's
+                    // width: stretched across the screen, a language took
+                    // half again the room of the "Off" beside it for nothing.
+                    // On one line while they fit, a long name shortened
+                    // before the line breaks.
+                    final count = streamOptionsButtons.length;
+                    final needed = streamOptionsButtons.length * streamMinWidth + 8 * (count - 1);
                     if (streamOptionsButtons.isNotEmpty && needed <= constraints.maxWidth) {
                       return Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         spacing: 8,
-                        children: [
-                          // Subtitles usually read "Off": a language beside
-                          // it got the larger share, where an even split cut
-                          // "English" to "Engli...".
-                          for (final (index, picker) in streamOptionsButtons.indexed)
-                            Expanded(
-                              flex: pickerKinds.length > 1 && pickerKinds[index] == TrackPickerKind.subtitle ? 2 : 3,
-                              child: picker,
-                            ),
-                          // At its own size: a flexible share left the
-                          // pickers beside it a third of the line each.
-                          ?centerButtons,
-                        ],
+                        children: [for (final picker in streamOptionsButtons) Flexible(child: picker)],
                       );
                     }
                     return Wrap(
@@ -646,7 +687,7 @@ class OverviewHeader extends ConsumerWidget {
                       alignment: WrapAlignment.center,
                       runAlignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [...streamOptionsButtons, ?centerButtons],
+                      children: streamOptionsButtons,
                     );
                   },
                 ),
@@ -669,7 +710,8 @@ class OverviewHeader extends ConsumerWidget {
                   spacing: 8,
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [mainButton, ...streamOptionsButtons, centerButtons, menuButton].nonNulls.toList(),
+                  // Play (and restart), shuffle, the pickers, the menu.
+                  children: [mainButton, centerButtons, ...streamOptionsButtons, menuButton].nonNulls.toList(),
                 ),
               ),
             ),
@@ -850,9 +892,49 @@ class MetadataLabels extends StatelessWidget {
   }
 }
 
+/// Stand-ins for the facts a metadata line is still waiting on, each of about
+/// the width the real one will have.
+///
+/// A page writes its metadata line invisibly with these filled in, under the
+/// line as it is, so the line already has the height the late facts will give
+/// it. It is centred and wraps on a phone, and a fact arriving into it - the
+/// "1080p SDR" of a film's streams, a show's "3 seasons · 24 episodes" - was
+/// what tipped "ends at" onto a second line and pushed the whole page down.
+/// The reader only ever sees the facts that are actually known.
+///
+/// Each is used only where the real fact is still missing, and in the real
+/// fact's own place on the line, so the line wraps where it is going to.
+class MetadataStandIns {
+  const MetadataStandIns({
+    this.officialRating,
+    this.productionYear,
+    this.runTime,
+    this.quality,
+    this.infoLabels = const [],
+  });
+
+  final String? officialRating;
+  final String? productionYear;
+  final Duration? runTime;
+
+  /// The version's "1080p SDR", while the streams are not known.
+  final String? quality;
+
+  /// The whole of [OverviewHeader.infoLabels] as it will be, for while it
+  /// has fewer than that.
+  final List<String> infoLabels;
+}
+
 /// "Directed by A, B - Written by C": the people behind something, each name
 /// opening their page.
 class CreditsLine extends StatelessWidget {
+  /// Whether [people] has anyone this line names. A cast of actors alone has
+  /// nobody, and a line for them was an empty row's worth of spacing that
+  /// turned up with the item's people and moved the page.
+  static bool credits(List<Person> people) => people.any(
+    (person) => const [PersonKind.director, PersonKind.creator, PersonKind.writer].contains(person.type),
+  );
+
   final List<Person> people;
   final WrapAlignment alignment;
 

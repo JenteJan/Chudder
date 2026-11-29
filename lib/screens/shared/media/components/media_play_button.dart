@@ -51,12 +51,10 @@ class MediaPlayButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final progress = (item?.progress ?? 0) / 100.0;
     final showRestart = progress != 0 && showRestartOption;
-    // The width of the page on a phone. It is the one thing the page wants
-    // you to press and there is no room beside it for anything but the menu,
-    // so it takes the line rather than sitting in the middle of it. With room
-    // to spare - and on the artwork, where it is already large - it hugs its
-    // own label as before.
-    final fill = !large && AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
+    // Its own size everywhere, the row it is in centred on a phone: across
+    // the whole line it looked like a bar rather than a button. On a phone it
+    // keeps a fair minimum, so "Play" is still an easy thing to hit.
+    final phone = !large && AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
     final theme = Theme.of(context);
 
     Widget buttonTitle(Color contentColor) {
@@ -101,50 +99,36 @@ class MediaPlayButton extends ConsumerWidget {
           ? const SizedBox.shrink(key: ValueKey('empty'))
           : Row(
               mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+              mainAxisSize: MainAxisSize.min,
               // Apart, not welded on: the restart button is a second, smaller
               // thing beside the play button, not a lump on its end.
               spacing: 8,
               children: [
-                _Fills(
-                  fill: fill,
+                Flexible(
                   child: PositionProvider(
                     position: PositionContext.first,
-                    child: _PlayButton(
-                      onPressed: onPressed,
-                      onLongPressed: onLongPressed,
-                      autoFocus: autoFocus ?? (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad),
-                      forceFocusOutline: forceFocusOutline,
-                      progress: progress,
-                      buttonTitle: buttonTitle,
-                      fill: fill,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minWidth: phone ? 160 : 0),
+                      child: _PlayButton(
+                        onPressed: onPressed,
+                        onLongPressed: onLongPressed,
+                        autoFocus: autoFocus ?? (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad),
+                        forceFocusOutline: forceFocusOutline,
+                        progress: progress,
+                        buttonTitle: buttonTitle,
+                      ),
                     ),
                   ),
                 ),
                 if (showRestart)
                   PositionProvider(
                     position: PositionContext.last,
-                    child: _RestartButton(
-                      onPressed: onPressed,
-                      onLongPressed: onLongPressed,
-                    ),
+                    child: _RestartButton(onPressed: onPressed, onLongPressed: onLongPressed),
                   ),
               ],
             ),
     );
   }
-}
-
-/// The play button's share of its row: all that is left of it where the
-/// button fills the line, and only what it needs where it does not.
-class _Fills extends StatelessWidget {
-  final bool fill;
-  final Widget child;
-
-  const _Fills({required this.fill, required this.child});
-
-  @override
-  Widget build(BuildContext context) => fill ? Expanded(child: child) : Flexible(child: child);
 }
 
 class _PlayButton extends StatefulWidget {
@@ -154,7 +138,6 @@ class _PlayButton extends StatefulWidget {
   final bool forceFocusOutline;
   final double progress;
   final Widget Function(Color) buttonTitle;
-  final bool fill;
 
   const _PlayButton({
     required this.onPressed,
@@ -163,7 +146,6 @@ class _PlayButton extends StatefulWidget {
     required this.forceFocusOutline,
     required this.progress,
     required this.buttonTitle,
-    required this.fill,
   });
 
   @override
@@ -212,9 +194,6 @@ class _PlayButtonState extends State<_PlayButton> {
         ],
       ),
     );
-    // Given the line on a phone: the progress has to run the button's whole
-    // width, not just its label's.
-    if (widget.fill) content = SizedBox(width: double.infinity, child: content);
 
     Widget button = LookButton(
       role: LookRole.primary,

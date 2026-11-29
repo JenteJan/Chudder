@@ -13,7 +13,7 @@ import 'package:chudder/providers/image_provider.dart';
 
 final Directory _artDir = Directory('${Directory.systemTemp.path}/chudder_screens_art_v1')..createSync(recursive: true);
 
-enum ArtShape { poster, backdrop, square, thumb }
+enum ArtShape { poster, backdrop, square, thumb, logo }
 
 /// A file for [id]'s picture of [shape], painted on first use.
 String artFile(String id, ArtShape shape) {
@@ -24,6 +24,7 @@ String artFile(String id, ArtShape shape) {
       ArtShape.backdrop => (640, 360),
       ArtShape.square => (240, 240),
       ArtShape.thumb => (400, 225),
+      ArtShape.logo => (400, 140),
     };
     file.writeAsBytesSync(_paint(id, w, h, shape));
   }
@@ -85,6 +86,7 @@ class FileArtImages extends ImageNotifier {
 ArtShape _shapeFor(String id, ImageType type) {
   if (type == ImageType.thumb) return ArtShape.thumb;
   if (type == ImageType.backdrop) return ArtShape.backdrop;
+  if (type == ImageType.logo) return ArtShape.logo;
   if (id.startsWith('album') || id.startsWith('artist') || id.startsWith('track') || id.startsWith('ch-')) {
     return ArtShape.square;
   }

@@ -33,7 +33,20 @@ class TrackPickerButton extends ConsumerWidget {
     this.onManageSubtitles,
     this.focusAlignment = 1.0,
     super.key,
-  });
+  }) : standIn = false;
+
+  /// The [kind] picker before the item's streams have arrived: in its place
+  /// and at its size, greyed and without a label, so the streams turning up
+  /// fill it in rather than make room for it.
+  TrackPickerButton.standIn({required this.kind, super.key})
+    : streams = MediaStreamsModel(versionStreams: const []),
+      onChanged = null,
+      onFindSubtitles = null,
+      onManageSubtitles = null,
+      focusAlignment = null,
+      standIn = true;
+
+  final bool standIn;
 
   final TrackPickerKind kind;
   final MediaStreamsModel streams;
@@ -57,22 +70,17 @@ class TrackPickerButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cultures = kind == TrackPickerKind.version ? null : ref.watch(culturesProvider);
+    final cultures = kind == TrackPickerKind.version || standIn ? null : ref.watch(culturesProvider);
     final (IconData icon, String value) = switch (kind) {
-      TrackPickerKind.version => (
-        IconsaxPlusLinear.video_square,
-        streams.currentVersionStream?.detailedResolutionLabel ?? '',
-      ),
+      // Unseen, but the width of what usually comes: most films are in
+      // English with the subtitles off, and then nothing moves at all when
+      // the real names arrive.
+      _ when standIn => (_iconOf(kind), kind == TrackPickerKind.subtitle ? context.localized.off : 'English'),
+      TrackPickerKind.version => (_iconOf(kind), streams.currentVersionStream?.detailedResolutionLabel ?? ''),
       // The language only, as everywhere in the player: "English", not
       // "ENGLISH - 5.1". The menu keeps the detail.
-      TrackPickerKind.audio => (
-        IconsaxPlusLinear.audio_square,
-        trackLanguage(context, streams.currentAudioStream, cultures!),
-      ),
-      TrackPickerKind.subtitle => (
-        IconsaxPlusLinear.subtitle,
-        trackLanguage(context, streams.currentSubStream, cultures!),
-      ),
+      TrackPickerKind.audio => (_iconOf(kind), trackLanguage(context, streams.currentAudioStream, cultures!)),
+      TrackPickerKind.subtitle => (_iconOf(kind), trackLanguage(context, streams.currentSubStream, cultures!)),
     };
     void choose(MediaStreamsModel changed) => onChanged?.call(changed);
     // Nothing to choose between: the one track, shown, not a button.
@@ -89,10 +97,18 @@ class TrackPickerButton extends ConsumerWidget {
           // The picker's own content colour, so it follows the look's focus
           // (dark on spotlight's lit fill).
           Icon(icon, size: lookActionIconSize),
-          Flexible(child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          Flexible(
+            child: Visibility.maintain(
+              visible: !standIn,
+              child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
         ],
       ),
       itemBuilder: (context) => switch (kind) {
+        // Two of nothing: a box with a choice in it, so it has the arrow
+        // the real one will have, and never opened (see below).
+        _ when standIn => [ItemActionButton(label: const SizedBox()), ItemActionButton(label: const SizedBox())],
         TrackPickerKind.version => [
           for (final version in streams.versionStreams)
             ItemActionButton(
@@ -137,8 +153,19 @@ class TrackPickerButton extends ConsumerWidget {
       },
     );
     // Not a stop for the remote either: landing on it would do nothing.
+    if (standIn) {
+      return IgnorePointer(
+        child: ExcludeFocus(child: Opacity(opacity: 0.45, child: box)),
+      );
+    }
     return only ? ExcludeFocus(child: Opacity(opacity: 0.45, child: box)) : box;
   }
+
+  static IconData _iconOf(TrackPickerKind kind) => switch (kind) {
+    TrackPickerKind.version => IconsaxPlusLinear.video_square,
+    TrackPickerKind.audio => IconsaxPlusLinear.audio_square,
+    TrackPickerKind.subtitle => IconsaxPlusLinear.subtitle,
+  };
 }
 
 /// The pickers [streams] offers a choice in, side by side and breaking onto

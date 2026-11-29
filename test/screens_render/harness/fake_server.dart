@@ -33,6 +33,13 @@ class Catalogue {
   }
 
   final Map<String, BaseItemDto> byId = {};
+
+  /// How long an endpoint takes to answer, for renders that reproduce the
+  /// order a real server's answers arrive in (the item's full details after
+  /// the list it was picked from, the related row after that). Null or zero
+  /// answers at once, as every other render wants.
+  Duration? Function(String endpoint, Map<Symbol, dynamic> args)? responseDelay;
+
   final List<BaseItemDto> views = [];
   final List<BaseItemDto> people = [];
 
@@ -749,7 +756,15 @@ class Catalogue {
 // ---------------------------------------------------------------- the API
 
 chopper.Response<T> _ok<T>(T body) => chopper.Response<T>(http.Response('', 200), body);
-Future<chopper.Response<T>> _f<T>(T body) => Future.value(_ok<T>(body));
+
+/// The delay [Catalogue.responseDelay] gave the request being answered.
+Duration? _answerDelay;
+
+Future<chopper.Response<T>> _f<T>(T body) {
+  final delay = _answerDelay;
+  if (delay == null || delay <= Duration.zero) return Future.value(_ok<T>(body));
+  return Future.delayed(delay, () => _ok<T>(body));
+}
 
 /// Endpoints asked for that nothing answers, printed once each.
 final Set<String> unanswered = {};
@@ -854,6 +869,15 @@ class ScreenFakeApi implements JellyfinOpenApi {
   dynamic noSuchMethod(Invocation invocation) {
     final name = invocation.memberName.toString().replaceAll('Symbol("', '').replaceAll('")', '');
     final a = invocation.namedArguments;
+    _answerDelay = cat.responseDelay?.call(name, a);
+    try {
+      return _answer(name, a, invocation);
+    } finally {
+      _answerDelay = null;
+    }
+  }
+
+  dynamic _answer(String name, Map<Symbol, dynamic> a, Invocation invocation) {
     switch (name) {
       case 'client':
         return null;

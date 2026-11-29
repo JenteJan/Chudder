@@ -346,6 +346,12 @@ class LibraryScreen extends _$LibraryScreen {
     );
   }
 
+  /// What a card in these rows asks for: its poster, and one backdrop and the
+  /// logo for the page it opens. Only the poster, and the page opened with no
+  /// artwork and the name written out, and then turned the name into the logo
+  /// and the blank into a backdrop when its own request came back.
+  static const _cardImageTypes = [ImageType.primary, ImageType.backdrop, ImageType.logo];
+
   Future<Response?> loadFavourites(ViewModel viewModel) async {
     final response = await api.itemsGet(
       parentId: viewModel.id,
@@ -353,7 +359,8 @@ class LibraryScreen extends _$LibraryScreen {
       recursive: true,
       limit: kRowItemLimit,
       includeItemTypes: viewModel.collectionType.itemKinds.expand((e) => e.dtoKind).toList(),
-      enableImageTypes: [ImageType.primary],
+      enableImageTypes: _cardImageTypes,
+      imageTypeLimit: 1,
       fields: [
         ItemFields.mediasourcecount,
         ItemFields.primaryimageaspectratio,
@@ -404,7 +411,7 @@ class LibraryScreen extends _$LibraryScreen {
         limit: kCategoryRowItemLimit,
         recursive: true,
         includeItemTypes: viewModel.collectionType.itemKinds.expand((e) => e.dtoKind).toList(),
-        enableImageTypes: [ImageType.primary],
+        enableImageTypes: _cardImageTypes,
         fields: [
           ItemFields.mediasourcecount,
           ItemFields.primaryimageaspectratio,

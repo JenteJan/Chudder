@@ -200,6 +200,16 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                     runTime: details.overview.runTime,
                     progress: details.userData.progress,
                     reserveGenres: loading,
+                    // A card from the library carries no streams; the film's
+                    // own request brings its "1080p SDR", and the line holds
+                    // room for it until then.
+                    pendingFacts: loading && details.mediaStreams.versionStreams.isEmpty
+                        ? const MetadataStandIns(quality: '1080p SDR')
+                        : null,
+                    // Nor its credits - one line held for them meanwhile, as
+                    // "Directed by A  Written by B" usually is on a phone.
+                    reserveCredits: loading,
+                    reserveCreditsLines: 1,
                     genres: details.overview.genreItems,
                     onGenreClicked: (genre) {
                       // Whole library, typed to movies/shows (see series screen).
@@ -218,9 +228,15 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                       criticRating: details.overview.criticRating,
                       alignment: wrapAlignment,
                       links: externalLinks,
+                      reserve: loading,
                     ),
                     people: details.overview.people,
-                    mediaStreamHelper: details.mediaStreams.isNotEmpty
+                    // An empty one while the film is still on its way, so a
+                    // phone holds the pickers' line rather than having them
+                    // turn up under the play button and push the page down.
+                    mediaStreamHelper: !details.mediaStreams.isNotEmpty && loading
+                        ? MediaStreamHelper(mediaStream: details.mediaStreams, pending: true)
+                        : details.mediaStreams.isNotEmpty
                         ? MediaStreamHelper(
                             mediaStream: details.mediaStreams,
                             onItemChanged: (changed) {
