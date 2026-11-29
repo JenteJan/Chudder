@@ -22,6 +22,7 @@ import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
 import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
 import 'package:chudder/screens/video_player/video_player_controls.dart';
 import 'package:chudder/theme.dart';
@@ -198,7 +199,9 @@ Rect _clipOf(Element element) {
 
 void main() {
   for (final look in ButtonLook.values) {
-    for (final width in [960.0, 1000.0, 1200.0, 1400.0]) {
+    // From a window snapped to half a small screen up: glass's capsules ran
+    // the right side out of its half there, clipping full screen and more.
+    for (final width in [720.0, 800.0, 960.0, 1000.0, 1200.0, 1400.0]) {
       testWidgets('${look.name} at $width: every button on the bar whole, nothing hidden still a stop',
           (tester) async {
         final errors = <FlutterErrorDetails>[];
@@ -209,8 +212,11 @@ void main() {
         await lookCaptureAfter(tester, 'player_bar');
         expect(errors.where((e) => e.toString().contains('overflowed')), isEmpty);
 
-        final buttons = find.byWidgetPredicate((widget) => widget is PlayerValueButton || widget is PlayerIconButton);
+        final buttons = find.byWidgetPredicate(
+          (widget) => widget is PlayerValueButton || widget is PlayerIconButton || widget is FullScreenButton,
+        );
         expect(buttons, findsWidgets);
+        expect(find.byTooltip('Options'), findsOneWidget, reason: 'more options never goes');
         for (final element in buttons.evaluate()) {
           final box = element.renderObject! as RenderBox;
           final rect = box.localToGlobal(Offset.zero) & box.size;
@@ -218,6 +224,7 @@ void main() {
           final label = switch (element.widget) {
             PlayerValueButton(:final label) => label,
             PlayerIconButton(:final tooltip) => tooltip ?? '?',
+            FullScreenButton() => 'full screen',
             _ => '?',
           };
           expect(clip.intersect(rect).width, closeTo(rect.width, 0.5),

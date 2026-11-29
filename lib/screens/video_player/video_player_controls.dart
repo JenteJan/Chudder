@@ -1238,105 +1238,127 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         ]),
       ];
 
-      final right = <Widget>[
-        if (showVolume)
-          Focus(
-            focusNode: _volumeFocus,
-            // Somewhere a remote stops. Landing on it turns up and down into
-            // volume - see [_steer] - and leaves left and right to carry you
-            // off it again.
-            canRequestFocus: television,
-            onFocusChange: (_) => setState(() {}),
-            child: FocusRing(
-              visible: television && _volumeFocus.hasFocus,
-              // One stop, this node: the mute button and the slider inside
-              // could take the selection themselves, and the slider then kept
-              // every arrow for its own steps.
-              child: ExcludeFocus(
-                excluding: television,
-                // One button; hovering pops the slider out above it and
-                // scrolling over either turns it, as everywhere in the player.
-                child: VideoVolumeSlider(
-                  forceOpen: television && _volumeFocus.hasFocus,
-                  collapsed: true,
-                  onChanged: () => resetTimer(),
-                  onPanelVisible: (open) => _volumePanelOpen = open,
+      // The rest, on the right: by the room it really has as well as by the
+      // width - the capsules glass draws round each button made the row run
+      // out of its half in a narrow window, and a row that runs out clips
+      // from its end, full screen first and then more options. More stays;
+      // the queue, the episodes, the volume and full screen go into it, in
+      // that order.
+      List<Widget> right(double room) {
+        final gap = playerControlGap(context);
+        final side = PlayerValueButton.widthFor(context);
+        final turnUpright = handheld && MediaQuery.orientationOf(context) == Orientation.landscape;
+        var count = 1 + (turnUpright ? 1 : 0);
+        bool take(bool wanted) {
+          if (!wanted || (count + 1) * side + count * gap > room) return false;
+          count++;
+          return true;
+        }
+
+        final fullScreenOn = take(showFullScreen);
+        final volumeOn = take(showVolume);
+        final episodesOn = take(showEpisodes);
+        final queueOn = take(showQueue);
+        return [
+          if (volumeOn)
+            Focus(
+              focusNode: _volumeFocus,
+              // Somewhere a remote stops. Landing on it turns up and down into
+              // volume - see [_steer] - and leaves left and right to carry you
+              // off it again.
+              canRequestFocus: television,
+              onFocusChange: (_) => setState(() {}),
+              child: FocusRing(
+                visible: television && _volumeFocus.hasFocus,
+                // One stop, this node: the mute button and the slider inside
+                // could take the selection themselves, and the slider then kept
+                // every arrow for its own steps.
+                child: ExcludeFocus(
+                  excluding: television,
+                  // One button; hovering pops the slider out above it and
+                  // scrolling over either turns it, as everywhere in the player.
+                  child: VideoVolumeSlider(
+                    forceOpen: television && _volumeFocus.hasFocus,
+                    collapsed: true,
+                    onChanged: () => resetTimer(),
+                    onPanelVisible: (open) => _volumePanelOpen = open,
+                  ),
                 ),
               ),
             ),
-          ),
-        if (showEpisodes)
+          if (episodesOn)
+            PlayerIconButton(
+              tooltip: context.localized.episode(2),
+              onPressed: () {
+                resetTimer();
+                showPlayerEpisodes(context, ref);
+              },
+              icon: const PlayerGlyph.episodes(),
+            ),
+          if (queueOn)
+            PlayerIconButton(
+              tooltip: context.localized.queue,
+              onPressed: () {
+                resetTimer();
+                showPlayerQueue(context, ref);
+              },
+              icon: const PlayerGlyph.queue(),
+            ),
+          // More options is the way back to everything the bar drops, so it is
+          // never dropped itself.
           PlayerIconButton(
-            tooltip: context.localized.episode(2),
-            onPressed: () {
-              resetTimer();
-              showPlayerEpisodes(context, ref);
-            },
-            icon: const PlayerGlyph.episodes(),
-          ),
-        if (showQueue)
-          PlayerIconButton(
-            tooltip: context.localized.queue,
-            onPressed: () {
-              resetTimer();
-              showPlayerQueue(context, ref);
-            },
-            icon: const PlayerGlyph.queue(),
-          ),
-        // More options is the way back to everything the bar drops, so it is
-        // never dropped itself.
-        PlayerIconButton(
-          key: _moreKey,
-          tooltip: context.localized.options,
-          onPressed: () => showVideoPlayerOptions(
-            context,
-            () => leavePlayer(context),
-            anchorKey: _moreKey,
-            showVolume: (pointer || television) && !handheld && !showVolume && !volumeFixed,
-            shed: [
-              if (!showArrows && hasPrevious)
-                (
-                  icon: const Icon(IconsaxPlusLinear.previous, size: 20),
-                  label: VideoHotKeys.prevVideo.label(context),
-                  onTap: () => loadPreviousVideo(ref)?.call(),
-                ),
-              if (!showArrows && hasNext)
-                (
-                  icon: const Icon(IconsaxPlusLinear.next, size: 20),
-                  label: VideoHotKeys.nextVideo.label(context),
-                  onTap: () => loadNextVideo(ref)?.call(),
-                ),
-              if (!showSkips) ...[
-                (
-                  icon: const Icon(IconsaxPlusBroken.refresh, size: 20),
-                  label: VideoHotKeys.seekBack.label(context),
-                  onTap: () => seekBack(ref, seconds: _skipBack(ref)),
-                ),
-                (
-                  icon: Transform.flip(flipX: true, child: const Icon(IconsaxPlusBroken.refresh, size: 20)),
-                  label: VideoHotKeys.seekForward.label(context),
-                  onTap: () => seekForward(ref, seconds: _skipForward(ref)),
-                ),
+            key: _moreKey,
+            tooltip: context.localized.options,
+            onPressed: () => showVideoPlayerOptions(
+              context,
+              () => leavePlayer(context),
+              anchorKey: _moreKey,
+              showVolume: (pointer || television) && !handheld && !volumeOn && !volumeFixed,
+              shed: [
+                if (!showArrows && hasPrevious)
+                  (
+                    icon: const Icon(IconsaxPlusLinear.previous, size: 20),
+                    label: VideoHotKeys.prevVideo.label(context),
+                    onTap: () => loadPreviousVideo(ref)?.call(),
+                  ),
+                if (!showArrows && hasNext)
+                  (
+                    icon: const Icon(IconsaxPlusLinear.next, size: 20),
+                    label: VideoHotKeys.nextVideo.label(context),
+                    onTap: () => loadNextVideo(ref)?.call(),
+                  ),
+                if (!showSkips) ...[
+                  (
+                    icon: const Icon(IconsaxPlusBroken.refresh, size: 20),
+                    label: VideoHotKeys.seekBack.label(context),
+                    onTap: () => seekBack(ref, seconds: _skipBack(ref)),
+                  ),
+                  (
+                    icon: Transform.flip(flipX: true, child: const Icon(IconsaxPlusBroken.refresh, size: 20)),
+                    label: VideoHotKeys.seekForward.label(context),
+                    onTap: () => seekForward(ref, seconds: _skipForward(ref)),
+                  ),
+                ],
+                if (!fullScreenOn && pointer && !handheld && !television)
+                  (
+                    icon: const Icon(IconsaxPlusLinear.maximize_4, size: 20),
+                    label: VideoHotKeys.fullScreen.label(context),
+                    onTap: () => fullScreenHelper.toggleFullScreen(ref),
+                  ),
               ],
-              if (!showFullScreen && pointer && !handheld && !television)
-                (
-                  icon: const Icon(IconsaxPlusLinear.maximize_4, size: 20),
-                  label: VideoHotKeys.fullScreen.label(context),
-                  onTap: () => fullScreenHelper.toggleFullScreen(ref),
-                ),
-            ],
+            ),
+            icon: const PlayerGlyph.more(),
           ),
-          icon: const PlayerGlyph.more(),
-        ),
-        if (showFullScreen) const FullScreenButton(),
-        // A phone turned on its side by the full screen button turns back.
-        if (handheld && MediaQuery.orientationOf(context) == Orientation.landscape)
-          PlayerIconButton(
-            tooltip: context.localized.playerLeaveFullScreen,
-            onPressed: () => _turnUpright(),
-            icon: const Icon(IconsaxPlusLinear.screenmirroring),
-          ),
-      ];
+          if (fullScreenOn) const FullScreenButton(),
+          // A phone turned on its side by the full screen button turns back.
+          if (handheld && MediaQuery.orientationOf(context) == Orientation.landscape)
+            PlayerIconButton(
+              tooltip: context.localized.playerLeaveFullScreen,
+              onPressed: () => _turnUpright(),
+              icon: const Icon(IconsaxPlusLinear.screenmirroring),
+            ),
+        ];
+      }
 
       return Container(
         decoration: BoxDecoration(
@@ -1387,11 +1409,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                   ),
                   Row(mainAxisSize: MainAxisSize.min, children: middle),
                   Expanded(
-                    child: ClipRect(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        spacing: playerControlGap(context),
-                        children: right,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => ClipRect(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          spacing: playerControlGap(context),
+                          children: right(constraints.maxWidth),
+                        ),
                       ),
                     ),
                   ),
