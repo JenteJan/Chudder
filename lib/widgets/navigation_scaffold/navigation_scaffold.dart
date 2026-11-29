@@ -324,9 +324,10 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
           visible: showsPhoneBar,
           hiddenHeight: calculatedBottomViewPadding,
           duration: const Duration(milliseconds: 250),
-          child: playerBarOverPhoneBar
-              ? PhoneBottomBars(playerBar: const FloatingPlayerBar(), phoneBar: phoneBar(scaffoldContext))
-              : phoneBar(scaffoldContext),
+          child: PhoneBottomBars(
+            playerBar: playerBarOverPhoneBar ? const FloatingPlayerBar() : null,
+            phoneBar: phoneBar(scaffoldContext),
+          ),
         ),
         body: widget.nestedChild != null
             ? NotificationListener<ScrollNotification>(

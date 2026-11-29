@@ -453,6 +453,29 @@ void main() {
       );
     }
 
+    testWidgets('playback starting or stopping does not build the bottom bar anew', (tester) async {
+      tester.view.physicalSize = const Size(400, 860);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      addTearDown(tester.view.reset);
+      var builtAnew = 0;
+      Widget bars({required bool playing}) => MaterialApp(
+        home: Scaffold(
+          extendBody: true,
+          body: const SizedBox.expand(),
+          bottomNavigationBar: PhoneBottomBars(
+            playerBar: playing ? const SizedBox(key: Key('player'), height: 75, width: double.infinity) : null,
+            phoneBar: _CountsStarts(onStart: () => builtAnew++),
+          ),
+        ),
+      );
+      await tester.pumpWidget(bars(playing: false));
+      expect(tester.getRect(find.byType(_CountsStarts)).bottom, 860, reason: 'alone it takes the safe area itself');
+      await tester.pumpWidget(bars(playing: true));
+      await tester.pumpWidget(bars(playing: false));
+      expect(builtAnew, 1);
+    });
+
     testWidgets('the player bar sits on top of the bottom bar, which keeps the floor', (tester) async {
       await pumpBars(tester, phoneBarHeight: 84);
       final player = tester.getRect(find.byKey(const Key('player')));
@@ -511,4 +534,26 @@ void main() {
       expect(tester.getTopLeft(find.byType(VideoFloatingPlayerBarContent)), rest);
     });
   });
+}
+
+/// Counts how often it is built from scratch rather than updated.
+class _CountsStarts extends StatefulWidget {
+  const _CountsStarts({required this.onStart});
+
+  final VoidCallback onStart;
+
+  @override
+  State<_CountsStarts> createState() => _CountsStartsState();
+}
+
+class _CountsStartsState extends State<_CountsStarts> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onStart();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(height: 84 + MediaQuery.paddingOf(context).bottom, width: double.infinity);
 }

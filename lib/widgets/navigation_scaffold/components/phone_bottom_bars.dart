@@ -8,7 +8,9 @@ bool playerBarRidesPhoneBar({required bool showPlayerBar, required bool showsPho
     showPlayerBar && showsPhoneBar;
 
 /// The player bar on top of the phone's bottom bar, both in the scaffold's
-/// bottom bar slot.
+/// bottom bar slot - or the bottom bar alone, without [playerBar]. One widget
+/// for both, the bottom bar at the same place in it, so playback starting or
+/// stopping does not build the bottom bar anew.
 ///
 /// The safe area under the two is kept apart from the bottom bar, so when the
 /// bottom bar scrolls away (it collapses to nothing) the player bar comes down
@@ -17,7 +19,8 @@ bool playerBarRidesPhoneBar({required bool showPlayerBar, required bool showsPho
 class PhoneBottomBars extends StatelessWidget {
   const PhoneBottomBars({required this.playerBar, required this.phoneBar, super.key});
 
-  final Widget playerBar;
+  /// On top of the bottom bar; none when nothing plays in the bar.
+  final Widget? playerBar;
 
   /// The bottom bar; it reads its own safe-area inset, which is taken from it
   /// here and laid under both bars instead.
@@ -25,13 +28,18 @@ class PhoneBottomBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final playerBar = this.playerBar;
+    final withPlayer = playerBar != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        MediaQuery.removePadding(context: context, removeBottom: true, child: playerBar),
-        MediaQuery.removePadding(context: context, removeBottom: true, child: phoneBar),
-        SizedBox(height: safeBottom),
+        if (playerBar != null) MediaQuery.removePadding(context: context, removeBottom: true, child: playerBar),
+        // Keyed, so it keeps its state when the player bar comes or goes.
+        KeyedSubtree(
+          key: const ValueKey('phoneBar'),
+          child: MediaQuery.removePadding(context: context, removeBottom: withPlayer, child: phoneBar),
+        ),
+        if (withPlayer) SizedBox(height: MediaQuery.paddingOf(context).bottom),
       ],
     );
   }
