@@ -22,6 +22,12 @@ class _PassCodeInputState extends ConsumerState<PassCodeInput> {
   final passCodeLength = 4;
   var currentPasscode = "";
 
+  /// The code is complete and the dialog on its way out. The keyboard handler
+  /// lives until the dialog is gone, after its exit animation: a fifth digit
+  /// typed quickly made a second code and popped a second time, closing the
+  /// page under the dialog.
+  bool _done = false;
+
   @override
   void initState() {
     super.initState();
@@ -35,6 +41,7 @@ class _PassCodeInputState extends ConsumerState<PassCodeInput> {
   }
 
   bool _onKey(KeyEvent value) {
+    if (_done) return false;
     if (value is KeyDownEvent) {
       final keyInt = int.tryParse(value.logicalKey.keyLabel);
       if (keyInt != null) {
@@ -171,8 +178,10 @@ class _PassCodeInputState extends ConsumerState<PassCodeInput> {
   }
 
   void addToPassCode(String value) async {
+    if (_done) return;
     String newPasscode = currentPasscode + value.toString();
     if (newPasscode.length == passCodeLength) {
+      _done = true;
       Navigator.of(context).pop();
       await Future.delayed(const Duration(milliseconds: 250));
       widget.passCode(newPasscode);
@@ -184,6 +193,7 @@ class _PassCodeInputState extends ConsumerState<PassCodeInput> {
   }
 
   void backSpace() {
+    if (_done) return;
     setState(() {
       if (currentPasscode.isNotEmpty) {
         currentPasscode = currentPasscode.substring(0, currentPasscode.length - 1);
