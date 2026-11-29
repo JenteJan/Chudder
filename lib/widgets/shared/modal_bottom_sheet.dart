@@ -41,28 +41,57 @@ Future<void> showBottomSheetPill({
   await showLookModalBottomSheet(
     routeSettings: routeSettings,
     context: context,
-    builder: (context) {
-      final controller = ScrollController();
-      return LookSheet(
-        title: title,
-        child: ListView(
-          shrinkWrap: true,
-          controller: controller,
-          children: [
-            if (item != null) ...{
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: LookSheet.gutter).copyWith(top: 8),
-                child: ItemBottomSheetPreview(item: item),
-              ),
-              const Divider(indent: LookSheet.gutter, endIndent: LookSheet.gutter),
-            },
-            content(context, ScrollController()),
-          ],
-        ),
-      );
-    },
+    builder: (context) => _PillSheet(title: title, item: item, content: content),
   );
   onDismiss?.call();
+}
+
+/// [showBottomSheetPill]'s sheet. A widget of its own for its scroll
+/// controllers: made in the route's builder, every rebuild of the route made
+/// two more that nothing disposed.
+class _PillSheet extends StatefulWidget {
+  const _PillSheet({required this.title, required this.item, required this.content});
+
+  final String? title;
+  final ItemBaseModel? item;
+  final Widget Function(BuildContext context, ScrollController scrollController) content;
+
+  @override
+  State<_PillSheet> createState() => _PillSheetState();
+}
+
+class _PillSheetState extends State<_PillSheet> {
+  final _controller = ScrollController();
+  final _contentController = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _contentController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    return LookSheet(
+      title: widget.title,
+      child: ListView(
+        shrinkWrap: true,
+        controller: _controller,
+        children: [
+          if (item != null) ...{
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: LookSheet.gutter).copyWith(top: 8),
+              child: ItemBottomSheetPreview(item: item),
+            ),
+            const Divider(indent: LookSheet.gutter, endIndent: LookSheet.gutter),
+          },
+          widget.content(context, _contentController),
+        ],
+      ),
+    );
+  }
 }
 
 /// [showModalBottomSheet] for a [LookSheet]: the route's own sheet is made

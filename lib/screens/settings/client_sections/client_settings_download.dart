@@ -182,7 +182,7 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
             label: Text(context.localized.maxConcurrentDownloadsTitle),
             subLabel: Text(context.localized.maxConcurrentDownloadsDesc),
             trailing: IntInputField(
-              controller: TextEditingController(text: clientSettings.maxConcurrentDownloads.toString()),
+              value: clientSettings.maxConcurrentDownloads,
               onSubmitted: (value) {
                 if (value != null) {
                   ref.read(clientSettingsProvider.notifier).update(

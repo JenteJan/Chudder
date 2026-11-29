@@ -12,7 +12,12 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 /// as four digits and the unit, in the same weight and height as the value
 /// pills of the rows beside it. A fixed box clipped "30" to "3" behind a long
 /// unit.
-class IntInputField extends ConsumerWidget {
+///
+/// Shows [value], or what is typed into [controller] when one is given. Its
+/// own controller lives as long as the field: one made in build was a new
+/// one each rebuild, which threw away what was being typed and was never
+/// disposed.
+class IntInputField extends ConsumerStatefulWidget {
   final int? value;
   final TextEditingController? controller;
   final String? placeHolder;
@@ -31,7 +36,35 @@ class IntInputField extends ConsumerWidget {
   static const int digits = 4;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<IntInputField> createState() => _IntInputFieldState();
+}
+
+class _IntInputFieldState extends ConsumerState<IntInputField> {
+  late final TextEditingController _own = TextEditingController(text: (widget.value ?? 0).toString());
+  final _focus = FocusNode();
+
+  TextEditingController get _controller => widget.controller ?? _own;
+
+  @override
+  void didUpdateWidget(covariant IntInputField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A new value from outside, while nobody is typing in it.
+    final text = (widget.value ?? 0).toString();
+    if (widget.value != oldWidget.value && !_focus.hasFocus && _own.text != text) _own.text = text;
+  }
+
+  @override
+  void dispose() {
+    _own.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final suffix = widget.suffix;
+    final placeHolder = widget.placeHolder;
+    final onSubmitted = widget.onSubmitted;
     final theme = Theme.of(context);
     final style = theme.textTheme.titleMedium?.copyWith(
       fontWeight: FontWeight.w700,
@@ -53,11 +86,12 @@ class IntInputField extends ConsumerWidget {
     final unit = suffix;
     // The field's own inset (14 a side), the digits, and the unit with its
     // gap; a hair over so the caret never pushes a digit out.
-    final width = 28 + widthOf('0' * digits, style) + (unit == null ? 0 : 6 + widthOf(unit, unitStyle)) + 4;
+    final width = 28 + widthOf('0' * IntInputField.digits, style) + (unit == null ? 0 : 6 + widthOf(unit, unitStyle)) + 4;
     return SizedBox(
       width: width,
       child: OutlinedTextField(
-        controller: controller ?? TextEditingController(text: (value ?? 0).toString()),
+        controller: _controller,
+        focusNode: _focus,
         keyboardType: const TextInputType.numberWithOptions(decimal: false, signed: false),
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         textInputAction: TextInputAction.done,
@@ -103,7 +137,7 @@ Future<void> openSimpleTextInput(
   );
 }
 
-class _TextInputFieldDialog extends ConsumerWidget {
+class _TextInputFieldDialog extends ConsumerStatefulWidget {
   final String? value;
   final String title;
   final String description;
@@ -120,7 +154,24 @@ class _TextInputFieldDialog extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_TextInputFieldDialog> createState() => _TextInputFieldDialogState();
+}
+
+class _TextInputFieldDialogState extends ConsumerState<_TextInputFieldDialog> {
+  // The dialog's for as long as it is open: made in build, a rebuild threw
+  // away what had been typed.
+  late final _text = TextEditingController(text: widget.value);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.title;
+    final description = widget.description;
     return LookDialog(
       child: Padding(
         padding: const EdgeInsets.all(16.0),
@@ -142,15 +193,15 @@ class _TextInputFieldDialog extends ConsumerWidget {
               padding: const EdgeInsets.all(6),
               children: [
                 OutlinedTextField(
-                  controller: TextEditingController(text: value),
-                  keyboardType: keyboardType,
+                  controller: _text,
+                  keyboardType: widget.keyboardType,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (value) {
-                    onChanged.call(value);
+                    widget.onChanged.call(value);
                     context.pop();
                   },
                   textAlign: TextAlign.start,
-                  placeHolder: placeHolder,
+                  placeHolder: widget.placeHolder,
                 )
               ],
             ),

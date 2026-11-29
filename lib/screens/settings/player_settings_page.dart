@@ -250,7 +250,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             label: Text(context.localized.skipBackLength),
             trailing: IntInputField(
               suffix: context.localized.seconds(10),
-              controller: TextEditingController(text: userSettings.skipBackDuration.inSeconds.toString()),
+              value: userSettings.skipBackDuration.inSeconds,
               onSubmitted: (value) {
                 if (value != null) {
                   ref.read(userProvider.notifier).setBackwardSpeed(value);
@@ -265,7 +265,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             label: Text(context.localized.skipForwardLength),
             trailing: IntInputField(
               suffix: context.localized.seconds(10),
-              controller: TextEditingController(text: userSettings.skipForwardDuration.inSeconds.toString()),
+              value: userSettings.skipForwardDuration.inSeconds,
               onSubmitted: (value) {
                 if (value != null) {
                   ref.read(userProvider.notifier).setForwardSpeed(value);
@@ -551,7 +551,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               subLabel: Text(context.localized.settingsPlayerBufferSizeDesc),
               trailing: IntInputField(
                 suffix: 'MB',
-                controller: TextEditingController(text: videoSettings.bufferSize.toString()),
+                value: videoSettings.bufferSize,
                 onSubmitted: (value) {
                   if (value != null) {
                     provider.setBufferSize(value);
