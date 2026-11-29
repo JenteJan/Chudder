@@ -136,7 +136,6 @@ class DesktopCastTransport implements CastMessageTransport {
 
   @override
   Future<void> setVolume(double level) async {
-    if (_volumeControl.value == RemoteVolumeControl.fixed) return;
     _channel.setVolume(level);
   }
 

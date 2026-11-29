@@ -42,7 +42,6 @@ class NativeCastTransport implements CastMessageTransport {
 
   @override
   Future<void> setVolume(double level) async {
-    if (_volumeControl.value == RemoteVolumeControl.fixed) return;
     GoogleCastSessionManager.instance.setDeviceVolume(level);
   }
 

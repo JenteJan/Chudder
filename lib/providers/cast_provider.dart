@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart'
     show AppLifecycleState, ImageProvider, WidgetsBinding, WidgetsBindingObserver;
@@ -121,9 +121,6 @@ class CastState {
   /// Whether the connected device can be left playing on its own (the picker
   /// then offers to disconnect without stopping it).
   final bool canLeavePlaying;
-
-  /// Whether the connected device's volume can be set from here.
-  final RemoteVolumeControl volumeControl;
   final String? error;
 
   const CastState({
@@ -133,15 +130,10 @@ class CastState {
     this.connectedDeviceName,
     this.connectedDeviceId,
     this.canLeavePlaying = false,
-    this.volumeControl = RemoteVolumeControl.unknown,
     this.error,
   });
 
   bool get isConnected => status == CastConnectionStatus.connected;
-
-  /// Connected to a device that said its volume cannot be set: no volume
-  /// control is offered for it. Unknown keeps the controls.
-  bool get volumeFixed => isConnected && volumeControl == RemoteVolumeControl.fixed;
 
   CastState copyWith({
     List<RemoteDevice>? devices,
@@ -150,7 +142,6 @@ class CastState {
     String? connectedDeviceName,
     String? connectedDeviceId,
     bool? canLeavePlaying,
-    RemoteVolumeControl? volumeControl,
     String? error,
   }) {
     return CastState(
@@ -160,7 +151,6 @@ class CastState {
       connectedDeviceName: connectedDeviceName ?? this.connectedDeviceName,
       connectedDeviceId: connectedDeviceId ?? this.connectedDeviceId,
       canLeavePlaying: canLeavePlaying ?? this.canLeavePlaying,
-      volumeControl: volumeControl ?? this.volumeControl,
       error: error,
     );
   }
@@ -187,7 +177,13 @@ final _log = Logger('Cast');
 final castProvider = StateNotifierProvider<CastNotifier, CastState>((ref) => CastNotifier(ref));
 
 /// Casting to a device whose volume is fixed: every volume control hides.
-final castVolumeFixedProvider = Provider<bool>((ref) => ref.watch(castProvider.select((state) => state.volumeFixed)));
+/// The playback wrapper's answer, the one its volume keys and commands go by.
+final castVolumeFixedProvider = Provider<bool>((ref) {
+  final fixed = ref.watch(videoPlayerProvider).remoteVolumeFixedListenable;
+  fixed.addListener(ref.invalidateSelf);
+  ref.onDispose(() => fixed.removeListener(ref.invalidateSelf));
+  return fixed.value;
+});
 
 class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver {
   CastNotifier(this.ref) : super(const CastState()) {
@@ -744,30 +740,12 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     _activeKind = kind;
     _activeReceiverPlayer = player is JellyfinReceiverPlayer ? player : null;
     _log.info('Now casting to "$name"');
-    _followVolumeControl(player is RemotePlayer ? (player as RemotePlayer).volumeControl : null);
     state = state.copyWith(
       status: CastConnectionStatus.connected,
       connectedDeviceName: name,
       connectedDeviceId: id,
       canLeavePlaying: player is RemotePlayer && (player as RemotePlayer).canLeavePlaying,
-      volumeControl: _volumeSource?.value ?? RemoteVolumeControl.unknown,
     );
-  }
-
-  /// The connected player's word on whether its volume can be set.
-  ValueListenable<RemoteVolumeControl>? _volumeSource;
-
-  void _followVolumeControl(ValueListenable<RemoteVolumeControl>? source) {
-    _volumeSource?.removeListener(_onVolumeControl);
-    _volumeSource = source;
-    source?.addListener(_onVolumeControl);
-  }
-
-  void _onVolumeControl() {
-    final control = _volumeSource?.value;
-    if (control == null || !mounted || control == state.volumeControl) return;
-    _log.info('Cast device volume: ${control.name}');
-    state = state.copyWith(volumeControl: control, error: state.error);
   }
 
   /// The receiver started another item by itself — the next one of its queue
@@ -1471,7 +1449,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// treat a later failed reconnect as a success (its pop check compares
   /// against connectedDeviceId).
   void _resetToIdle() {
-    _followVolumeControl(null);
     _streamCheck?.cancel();
     state = CastState(
       devices: state.devices,
@@ -1493,7 +1470,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _followVolumeControl(null);
     _castSessionSub?.cancel();
     _castDevicesSub?.cancel();
     _streamCheck?.cancel();

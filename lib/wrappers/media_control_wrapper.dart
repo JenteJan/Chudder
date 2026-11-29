@@ -381,14 +381,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
 
     _player = newPlayer;
-    _watchedVolumeControl?.removeListener(_syncAndroidPlaybackInfo);
+    _watchedVolumeControl?.removeListener(_onVolumeControl);
     _watchedVolumeControl = newPlayer is RemotePlayer ? (newPlayer as RemotePlayer).volumeControl : null;
-    _watchedVolumeControl?.addListener(_syncAndroidPlaybackInfo);
+    _watchedVolumeControl?.addListener(_onVolumeControl);
     await newPlayer.init(ref.read(videoPlayerSettingsProvider));
     _initPlayer();
     _subscribePlayerState();
     _syncRemoteProgressKeepAlive();
-    _syncAndroidPlaybackInfo();
+    _onVolumeControl();
   }
 
   /// Receiver device volume 0–100 while casting; backs the remote
@@ -400,10 +400,18 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// session is told again when it changes.
   ValueListenable<RemoteVolumeControl>? _watchedVolumeControl;
 
-  /// Casting to a device whose volume cannot be set from here.
-  bool get remoteVolumeFixed {
-    final player = _player;
-    return isCasting && player is RemotePlayer && (player as RemotePlayer).volumeControl.value == RemoteVolumeControl.fixed;
+  final ValueNotifier<bool> _remoteVolumeFixed = ValueNotifier(false);
+
+  /// Casting to a device whose volume cannot be set from here. The one answer
+  /// to that: the volume controls hide by it (castVolumeFixedProvider), and
+  /// the volume keys and commands are dropped by it.
+  bool get remoteVolumeFixed => _remoteVolumeFixed.value;
+
+  ValueListenable<bool> get remoteVolumeFixedListenable => _remoteVolumeFixed;
+
+  void _onVolumeControl() {
+    _remoteVolumeFixed.value = isCasting && _watchedVolumeControl?.value == RemoteVolumeControl.fixed;
+    _syncAndroidPlaybackInfo();
   }
 
   /// While casting, mark the Android MediaSession as REMOTE playback with a

@@ -606,7 +606,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   @override
   Future<void> setVolume(double volume) async {
     final control = renderer.renderingControlUrl;
-    if (control == null || _volumeControl.value == RemoteVolumeControl.fixed) return;
+    if (control == null) return;
     final clamped = volume.clamp(0, 100).round();
     _lastSoapErrors.remove('SetVolume');
     final set = await _soap(

@@ -294,13 +294,6 @@ void main() {
       expect(receiverStatusVolumeControl({'type': 'RECEIVER_STATUS'}), RemoteVolumeControl.unknown);
     });
 
-    test('only a connected device that said so counts as fixed', () {
-      expect(_connected.copyWith(volumeControl: RemoteVolumeControl.fixed).volumeFixed, isTrue);
-      expect(_connected.volumeFixed, isFalse, reason: 'unknown keeps the controls');
-      expect(_connected.copyWith(volumeControl: RemoteVolumeControl.adjustable).volumeFixed, isFalse);
-      expect(const CastState(volumeControl: RemoteVolumeControl.fixed).volumeFixed, isFalse);
-    });
-
     test('DLNA: no RenderingControl is fixed, one is unknown until it answers', () {
       expect(_dlna().volumeControl.value, RemoteVolumeControl.fixed);
       expect(
@@ -340,20 +333,19 @@ void main() {
       });
     });
 
-    for (final (control, shown) in [
-      (RemoteVolumeControl.unknown, true),
-      (RemoteVolumeControl.adjustable, true),
-      (RemoteVolumeControl.fixed, false),
-    ]) {
-      testWidgets('the mini bar while casting to a ${control.name} device: volume ${shown ? 'shown' : 'hidden'}', (
-        tester,
-      ) async {
+    for (final fixed in [false, true]) {
+      testWidgets('the mini bar while casting to a ${fixed ? 'fixed-volume' : 'settable'} device: volume '
+          '${fixed ? 'hidden' : 'shown'}', (tester) async {
+        final shown = !fixed;
         await _pump(
           tester,
           size: const Size(1800, 900),
           viewSize: ViewSize.desktop,
           child: _miniBar(),
-          overrides: [castProvider.overrideWith((ref) => _Cast(ref, _connected.copyWith(volumeControl: control)))],
+          overrides: [
+            castProvider.overrideWith((ref) => _Cast(ref, _connected)),
+            castVolumeFixedProvider.overrideWithValue(fixed),
+          ],
         );
         expect(find.byType(VideoVolumeSlider), shown ? findsOneWidget : findsNothing);
         expect(find.byTooltip('Volume'), shown ? findsOneWidget : findsNothing);

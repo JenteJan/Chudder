@@ -199,7 +199,6 @@ class _WebCastTransport implements CastMessageTransport {
 
   @override
   Future<void> setVolume(double level) async {
-    if (_volumeControl.value == RemoteVolumeControl.fixed) return;
     await _session.setVolume(level.toJS).toDart;
   }
 
