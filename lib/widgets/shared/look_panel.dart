@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/frozen_frost.dart';
 
 /// A surface that floats over the app - a dialog, a sheet, the player's
 /// panels, a snack - drawn the way the chosen [ButtonLook] draws it, so what
@@ -213,10 +214,16 @@ class LookPanel extends StatelessWidget {
       // thread repainting the panel's content; the blur itself is redone
       // with every frame that changes under or in the panel, so a scrolling
       // list in a frosted sheet pays for it each frame.
-      final filter = BackdropFilter.grouped(
+      Widget filter = BackdropFilter.grouped(
         filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: RepaintBoundary(child: panel),
       );
+      // In a dialog, a sheet or a menu the page behind holds still: blurred
+      // once and kept, rather than again with every frame the panel changes
+      // (see [FrozenFrost]).
+      if (FrozenFrost.appliesTo(context)) {
+        filter = FrozenBackdrop(sigma: blurSigma, live: filter, child: RepaintBoundary(child: panel));
+      }
       panel = rounded != null
           ? ClipRRect(borderRadius: rounded, child: filter)
           : ClipPath(

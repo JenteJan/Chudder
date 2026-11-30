@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:auto_route/auto_route.dart' show DeepLink;
 
+import 'package:chudder/widgets/shared/frozen_frost.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/providers/navigation_history_provider.dart';
 import 'package:chudder/widgets/shared/back_intent_dpad.dart';
@@ -131,7 +132,10 @@ class _FladderApp extends ConsumerWidget {
 
             return matchByLanguage;
           },
-          builder: (context, child) => AndroidBackOwner(
+          // The whole app in one boundary a dialog's frost can be captured
+          // from (see FrozenFrost).
+          builder: (context, child) => FrozenFrost.scope(
+              child: AndroidBackOwner(
               child: MediaQueryScaler(
             child: LocalizationContextWrapper(
               child: PipLifecycleController(
@@ -184,7 +188,7 @@ class _FladderApp extends ConsumerWidget {
               currentLocale: language,
             ),
             enable: ref.read(argumentsStateProvider).leanBackMode,
-          )),
+          ))),
           debugShowCheckedModeBanner: false,
           darkTheme: amoledOverwrite == null
               ? darkTheme
