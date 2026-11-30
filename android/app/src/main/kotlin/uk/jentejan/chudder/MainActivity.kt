@@ -59,6 +59,19 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     private var castChannel: MethodChannel? = null
     private var localNetworkPermissionResult: MethodChannel.Result? = null
 
+    // The pip plugin sets the window's PiP parameters again when it is
+    // detached, and the audio service detaches it only when it tears its
+    // engine down - after the app was left with back, when this activity is
+    // gone. The system then throws, and the app crashed in the background on
+    // its way out. Nothing is left to apply the parameters to.
+    override fun setPictureInPictureParams(params: PictureInPictureParams) {
+        try {
+            super.setPictureInPictureParams(params)
+        } catch (e: IllegalStateException) {
+            Log.w("ChudderPip", "PiP parameters for an activity that is gone: ${e.message}")
+        }
+    }
+
     // PiP window controls. The pip plugin only manages aspect ratio and
     // auto-enter; the RemoteActions (play/pause, next episode) are layered on
     // here. Dart pushes {hasNext, playing} through the channel, taps come back
