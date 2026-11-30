@@ -209,7 +209,7 @@ class _PlayerBarSurface extends StatelessWidget {
       // blur itself is redone with every frame that changes under or in it.
       surface = ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
+        child: BackdropFilter.grouped(
           filter: ImageFilter.blur(sigmaX: LookPanel.blurSigma, sigmaY: LookPanel.blurSigma),
           child: RepaintBoundary(child: surface),
         ),

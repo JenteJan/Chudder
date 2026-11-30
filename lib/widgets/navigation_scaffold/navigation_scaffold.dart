@@ -74,6 +74,11 @@ class NavigationScaffold extends ConsumerStatefulWidget {
 class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
   /// Whether the phone's bottom bar is up: see [ScrollAwayBar].
   final _barShown = ScrollAwayController();
+
+  /// One backdrop for the shell's frosted glass - the chrome's round buttons,
+  /// the bottom bar, the mini player bar - which all blur the same page: read
+  /// once rather than once for each of them, every frame the page scrolls.
+  final _backdrop = BackdropKey();
   final GlobalKey<ScaffoldState> _key = GlobalKey();
 
   /// Watches for playback that is running with nothing on screen to show it.
@@ -286,7 +291,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
     );
 
     Widget buildMainScaffold(BuildContext scaffoldContext) {
-      return Scaffold(
+      return BackdropGroup(backdropKey: _backdrop, child: Scaffold(
         key: _key,
         appBar: fullScreenChildRoute ||
                 (showAudioFullScreen && AdaptiveLayout.layoutModeOf(scaffoldContext) == LayoutMode.single)
@@ -346,7 +351,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
                 ),
               )
             : null,
-      );
+      ));
     }
 
     final Widget audioOverlay = showAudioFullScreen

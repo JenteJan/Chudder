@@ -213,7 +213,7 @@ class LookPanel extends StatelessWidget {
       // thread repainting the panel's content; the blur itself is redone
       // with every frame that changes under or in the panel, so a scrolling
       // list in a frosted sheet pays for it each frame.
-      final filter = BackdropFilter(
+      final filter = BackdropFilter.grouped(
         filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: RepaintBoundary(child: panel),
       );

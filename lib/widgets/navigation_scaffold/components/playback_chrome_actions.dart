@@ -125,7 +125,7 @@ Widget frostChrome(BuildContext context, Widget child) {
   final look = ButtonLookData.of(context);
   if (look.look != ButtonLook.glass || !look.blur || !LookPanelBlur.of(context)) return child;
   return ClipOval(
-    child: BackdropFilter(
+    child: BackdropFilter.grouped(
       filter: ImageFilter.blur(sigmaX: LookPanel.blurSigma, sigmaY: LookPanel.blurSigma),
       child: child,
     ),
