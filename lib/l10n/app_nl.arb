@@ -2273,5 +2273,10 @@
     "downloadsDeleteFiles": "{count} van dit apparaat verwijderen",
     "downloadsDeleteGroupTitle": "Deze bestanden verwijderen?",
     "downloadsDeleteGroupDesc": "{count, plural, one{1 bestand wordt van dit apparaat verwijderd.} other{{count} bestanden worden van dit apparaat verwijderd.}} Ze blijven in de lijst staan, dus je kunt ze opnieuw downloaden.",
-    "downloadsGroupActions": "Meer voor {name}"
+    "downloadsGroupActions": "Meer voor {name}",
+    "screensaver": "Screensaver",
+    "screensaverDesc": "Artwork uit je bibliotheek drijft voorbij als er een tijd niets is ingedrukt",
+    "screensaverAuto": "Automatisch (na 5 min op een tv)",
+    "screensaverOff": "Uit",
+    "screensaverAfter": "Na {minutes} min"
 }

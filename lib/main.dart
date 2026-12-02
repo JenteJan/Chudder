@@ -37,6 +37,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/minimized_player_
 import 'package:chudder/widgets/navigation_scaffold/persistent_navigation_chrome.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/window_chrome_overlay.dart';
 import 'package:chudder/widgets/pip_lifecycle_controller.dart';
+import 'package:chudder/widgets/screensaver/screensaver.dart';
 import 'package:chudder/widgets/shared/adaptive_color.dart';
 
 void main(List<String> args) async {
@@ -134,7 +135,8 @@ class _FladderApp extends ConsumerWidget {
           },
           // The whole app in one boundary a dialog's frost can be captured
           // from (see FrozenFrost).
-          builder: (context, child) => FrozenFrost.scope(
+          // The screensaver outermost: over every page, sheet and overlay.
+          builder: (context, child) => ScreensaverHost(child: FrozenFrost.scope(
               child: AndroidBackOwner(
               child: MediaQueryScaler(
             child: LocalizationContextWrapper(
@@ -188,7 +190,7 @@ class _FladderApp extends ConsumerWidget {
               currentLocale: language,
             ),
             enable: ref.read(argumentsStateProvider).leanBackMode,
-          ))),
+          )))),
           debugShowCheckedModeBanner: false,
           darkTheme: amoledOverwrite == null
               ? darkTheme

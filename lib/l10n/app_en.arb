@@ -4655,5 +4655,15 @@
   "@castingTo": {
     "description": "Where the video plays while casting: the cast screen and the phone's playback notification",
     "placeholders": {"device": {"type": "String"}}
-  }
+  },
+  "screensaver": "Screensaver",
+  "@screensaver": {"description": "Settings: the screensaver that shows library artwork when nothing has been pressed for a while"},
+  "screensaverDesc": "Artwork from your library drifts by when nothing has been pressed for a while",
+  "@screensaverDesc": {},
+  "screensaverAuto": "Automatic (after 5 min on a TV)",
+  "@screensaverAuto": {},
+  "screensaverOff": "Off",
+  "@screensaverOff": {},
+  "screensaverAfter": "After {minutes} min",
+  "@screensaverAfter": {"placeholders": {"minutes": {"type": "int"}}}
 }

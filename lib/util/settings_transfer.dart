@@ -38,6 +38,8 @@ enum SettingsSection {
             'forceLeanBackMode',
             'omdbApiKey',
             'lowMemoryMode',
+            // A television's wait is not a desk's.
+            'screensaver',
           },
         // The volume as well: on a phone it is the system's media volume,
         // which turned a desktop silent the moment a profile carried it over.

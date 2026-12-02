@@ -40,6 +40,35 @@ enum GlobalHotKeys {
   }
 }
 
+/// How long the app waits, with nothing pressed, before its screensaver.
+enum ScreensaverDelay {
+  /// After five minutes on a television, never elsewhere.
+  auto(null),
+  off(null),
+  two(2),
+  five(5),
+  ten(10),
+  fifteen(15),
+  thirty(30);
+
+  const ScreensaverDelay(this.minutes);
+
+  final int? minutes;
+
+  /// The wait on this device, or null for none.
+  Duration? resolve({required bool television}) => switch (this) {
+        ScreensaverDelay.auto => television ? const Duration(minutes: 5) : null,
+        ScreensaverDelay.off => null,
+        _ => Duration(minutes: minutes!),
+      };
+
+  String label(BuildContext context) => switch (this) {
+        ScreensaverDelay.auto => context.localized.screensaverAuto,
+        ScreensaverDelay.off => context.localized.screensaverOff,
+        _ => context.localized.screensaverAfter(minutes!),
+      };
+}
+
 /// When the app gives up some of what it keeps in memory for looks and speed.
 enum LowMemoryMode {
   /// While the machine is running out of memory.
@@ -116,6 +145,9 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
 
     /// When to give up memory-hungry extras; see lowMemoryProvider.
     @Default(LowMemoryMode.auto) LowMemoryMode lowMemoryMode,
+
+    /// When artwork takes over the screen while nothing is pressed.
+    @Default(ScreensaverDelay.auto) ScreensaverDelay screensaver,
 
     /// Seerr and other outside artwork: browsing Discover would otherwise
     /// push library posters out of the cache for pictures of things you do

@@ -101,6 +101,20 @@ List<Widget> buildClientSettingsVisual(
           trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.useTVExpandedLayout),
         ),
       SettingsListTileEnum(
+        label: Text(context.localized.screensaver),
+        subLabel: Text(context.localized.screensaverDesc),
+        current: clientSettings.screensaver.label(context),
+        itemBuilder: (context) => ScreensaverDelay.values
+            .map(
+              (e) => ItemActionButton(
+                selected: e == clientSettings.screensaver,
+                label: Text(e.label(context)),
+                action: () => ref.read(clientSettingsProvider.notifier).update((cb) => cb.copyWith(screensaver: e)),
+              ),
+            )
+            .toList(),
+      ),
+      SettingsListTileEnum(
         label: Text(context.localized.enableBackgroundPostersTitle),
         subLabel: Text(context.localized.enableBackgroundPostersDesc),
         current: clientSettings.backgroundImage.label(context),

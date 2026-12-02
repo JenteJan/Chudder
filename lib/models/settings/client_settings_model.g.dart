@@ -56,6 +56,9 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   lowMemoryMode:
       $enumDecodeNullable(_$LowMemoryModeEnumMap, json['lowMemoryMode']) ??
       LowMemoryMode.auto,
+  screensaver:
+      $enumDecodeNullable(_$ScreensaverDelayEnumMap, json['screensaver']) ??
+      ScreensaverDelay.auto,
   discoverImageCache:
       $enumDecodeNullable(
         _$ImageCachePolicyEnumMap,
@@ -147,6 +150,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'imageCacheSize': _$ImageCacheSizeEnumMap[instance.imageCacheSize]!,
   'imageKeepTime': _$ImageKeepTimeEnumMap[instance.imageKeepTime]!,
   'lowMemoryMode': _$LowMemoryModeEnumMap[instance.lowMemoryMode]!,
+  'screensaver': _$ScreensaverDelayEnumMap[instance.screensaver]!,
   'discoverImageCache': _$ImageCachePolicyEnumMap[instance.discoverImageCache]!,
   'photoImageCache': _$ImageCachePolicyEnumMap[instance.photoImageCache]!,
   'chapterImageCache': _$ImageCachePolicyEnumMap[instance.chapterImageCache]!,
@@ -232,6 +236,16 @@ const _$LowMemoryModeEnumMap = {
   LowMemoryMode.auto: 'auto',
   LowMemoryMode.on: 'on',
   LowMemoryMode.off: 'off',
+};
+
+const _$ScreensaverDelayEnumMap = {
+  ScreensaverDelay.auto: 'auto',
+  ScreensaverDelay.off: 'off',
+  ScreensaverDelay.two: 'two',
+  ScreensaverDelay.five: 'five',
+  ScreensaverDelay.ten: 'ten',
+  ScreensaverDelay.fifteen: 'fifteen',
+  ScreensaverDelay.thirty: 'thirty',
 };
 
 const _$ImageCachePolicyEnumMap = {

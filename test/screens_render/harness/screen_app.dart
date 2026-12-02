@@ -59,6 +59,7 @@ import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/minimized_player_overlay.dart';
 import 'package:chudder/widgets/navigation_scaffold/persistent_navigation_chrome.dart';
+import 'package:chudder/widgets/screensaver/screensaver.dart';
 
 import '../../helpers/look_capture.dart';
 import 'art.dart';
@@ -501,13 +502,16 @@ class _AppState extends ConsumerState<_App> {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('en'),
-        builder: (context, child) => Stack(
-          children: [
-            PersistentNavigationChrome(router: autoRouter, child: child ?? const SizedBox()),
-            Overlay(
-              initialEntries: [OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter))],
-            ),
-          ],
+        // As the app's own builder: the screensaver over everything.
+        builder: (context, child) => ScreensaverHost(
+          child: Stack(
+            children: [
+              PersistentNavigationChrome(router: autoRouter, child: child ?? const SizedBox()),
+              Overlay(
+                initialEntries: [OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter))],
+              ),
+            ],
+          ),
         ),
         routerConfig: autoRouter.config(deepLinkBuilder: (_) => DeepLink.path(widget.path)),
       ),
