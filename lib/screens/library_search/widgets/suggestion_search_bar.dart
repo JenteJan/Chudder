@@ -15,6 +15,7 @@ import 'package:chudder/providers/items/remote_item_image_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -22,6 +23,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
 /// The widest the suggestions get: the field's own width up to this, so the
@@ -46,6 +48,10 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
   /// Told which item was chosen, and the tag its artwork was flying under, so
   /// whatever opens the item can be the far end of that flight.
   final Function(ItemBaseModel value, Object heroTag)? onItem;
+
+  /// Takes the selection when a remote presses right off the app's
+  /// keyboard: the results beside it. False when there are none.
+  final bool Function()? onKeyboardLeftToPage;
   const SuggestionSearchBar({
     this.title,
     this.autoFocus = false,
@@ -55,6 +61,7 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
     this.onSubmited,
     this.onChanged,
     this.onItem,
+    this.onKeyboardLeftToPage,
     super.key,
   });
 
@@ -68,6 +75,11 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   final TextEditingController textEditingController = TextEditingController();
   bool isEmpty = true;
   final FocusNode focusNode = FocusNode();
+
+  /// Typing on a remote searches as the keys stop, so the results beside the
+  /// keyboard are the search so far: there is no dropdown over them to show
+  /// what would be found, and done was the only way to see anything.
+  final Debouncer _liveSearch = Debouncer(const Duration(milliseconds: 450));
 
   /// Whether the suggestions controller is ours to dispose, or the caller's.
   late final bool _ownsSuggestions = widget.suggestionsBoxController == null;
@@ -147,6 +159,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   void dispose() {
     _routeAnimation?.removeStatusListener(_onRouteMoved);
     _coveredAnimation?.removeStatusListener(_onRouteMoved);
+    _liveSearch.cancel();
     textEditingController.dispose();
     focusNode.dispose();
     // Only the one we made; a caller that handed us theirs still holds it.
@@ -159,6 +172,63 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   /// it is being typed into. Unique within the list, and the posters behind
   /// it fly under keys of their own, so nothing collides.
   Object _heroTag(ItemBaseModel suggestion) => ValueKey('search-suggestion-${suggestion.id}');
+
+  /// The suggestion's picture, in one slot for every shape, so the titles
+  /// start in one column whether the art is a poster, a square or a still.
+  Widget _thumb(ItemBaseModel suggestion, {Object? heroTag}) {
+    final art = ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: AspectRatio(
+        // The artwork's own shape, fitted into the slot.
+        aspectRatio: suggestion.type.imageAspectRatio,
+        child: suggestion.images?.primary != null
+            ? FladderImage(image: suggestion.images?.primary, fit: BoxFit.cover)
+            : _RemoteThumbnail(item: suggestion),
+      ),
+    );
+    return SizedBox(
+      width: _thumbSlot.width,
+      height: _thumbSlot.height,
+      child: Center(child: heroTag == null ? art : Hero(tag: heroTag, child: art)),
+    );
+  }
+
+  /// What a suggestion is, under its title. An episode by its show and
+  /// number: ten of them read "Episode · 2022" with nothing to tell them apart.
+  String _subtitle(BuildContext context, ItemBaseModel suggestion) {
+    final year = suggestion.overview.yearAired;
+    return switch (suggestion) {
+      EpisodeModel episode => [
+          if (episode.seriesName?.isNotEmpty == true) episode.seriesName!,
+          episode.seasonEpisodeLabel(context.localized),
+        ].join(' · '),
+      _ => [
+          suggestion.type.label(context.localized),
+          if (year != null) '$year',
+        ].join(' · '),
+    };
+  }
+
+  /// The lines over the app's keyboard: what the search would open, each
+  /// with its picture, picked to open it - typing its title in only to then
+  /// pick it out of the results was two steps for one.
+  Future<List<KeyboardSuggestion>> _keyboardSuggestions(String query) async {
+    if (query.isEmpty || widget.key == null) return const [];
+    // Only once the keys stop: a word spelled out on a remote was a full
+    // search per letter. An answer overtaken like this is dropped by the
+    // keyboard, which only shows one for the text it still has.
+    await Future<void>.delayed(widget.debounceDuration);
+    if (!mounted || textEditingController.text != query) return const [];
+    // Three where the screen is short - a television at its usual 960 x 540 -
+    // so the keys keep their room.
+    final limit = MediaQuery.sizeOf(context).height >= 800 ? 5 : 3;
+    final items = await ref.read(librarySearchProvider(widget.key!).notifier).fetchSuggestions(query, limit: limit);
+    if (!mounted) return const [];
+    return [
+      for (final item in items)
+        KeyboardSuggestion(item.name, subtitle: _subtitle(context, item), leading: _thumb(item), value: item),
+    ];
+  }
 
   void _submit(String value) {
     widget.onSubmited?.call(value);
@@ -264,22 +334,17 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
             setState(() {
               isEmpty = value.isEmpty;
             });
-          },
-          searchQuery: (query) async {
-            if (query.isEmpty) return [];
-            if (widget.key != null) {
-              // The on-screen keyboard asks on every key. Only once the keys
-              // stop: a word spelled out on a remote was a full search per
-              // letter. An answer overtaken like this is dropped by the
-              // keyboard, which only shows one for the text it still has.
-              await Future<void>.delayed(widget.debounceDuration);
-              if (!mounted || textEditingController.text != query) return const [];
-              final items =
-                  await ref.read(librarySearchProvider(widget.key!).notifier).fetchSuggestions(query, limit: 5);
-              return items.map((e) => e.name).toList();
+            if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) {
+              _liveSearch.run(() {
+                if (mounted && textEditingController.text == value) widget.onSubmited?.call(value);
+              });
             }
-            return [];
           },
+          keyboardSuggestions: _keyboardSuggestions,
+          onKeyboardPick: (picked) {
+            if (picked.value case final ItemBaseModel item) item.navigateTo(context);
+          },
+          onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
           placeHolder: widget.title ?? "${context.localized.search}...",
           decoration: InputDecoration(
             hintText: widget.title ?? "${context.localized.search}...",
@@ -328,10 +393,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
         },
         itemBuilder: (context, suggestion) {
           final heroTag = _heroTag(suggestion);
-          // The look's row, at the measure every picker row has; the picture in
-          // one slot for every shape, so the titles start in one column
-          // whether the art is a poster, a square or a still.
-          final year = suggestion.overview.yearAired;
+          // The look's row, at the measure every picker row has.
           return Padding(
             padding: LookRowMetrics.inset,
             child: LookButton(
@@ -344,40 +406,11 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
               child: Row(
                 spacing: LookRowMetrics.gap,
                 children: [
-                  SizedBox(
-                    width: _thumbSlot.width,
-                    height: _thumbSlot.height,
-                    child: Center(
-                      child: Hero(
-                        tag: heroTag,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: AspectRatio(
-                            // The artwork's own shape, fitted into the slot.
-                            aspectRatio: suggestion.type.imageAspectRatio,
-                            child: suggestion.images?.primary != null
-                                ? FladderImage(image: suggestion.images?.primary, fit: BoxFit.cover)
-                                : _RemoteThumbnail(item: suggestion),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  _thumb(suggestion, heroTag: heroTag),
                   Expanded(
                     child: LookRowText(
                       title: suggestion.name,
-                      // An episode by its show and number: ten of them read
-                      // "Episode · 2022" with nothing to tell them apart.
-                      subtitle: switch (suggestion) {
-                        EpisodeModel episode => [
-                            if (episode.seriesName?.isNotEmpty == true) episode.seriesName!,
-                            episode.seasonEpisodeLabel(context.localized),
-                          ].join(' · '),
-                        _ => [
-                            suggestion.type.label(context.localized),
-                            if (year != null) '$year',
-                          ].join(' · '),
-                      },
+                      subtitle: _subtitle(context, suggestion),
                       subtitleLines: 1,
                     ),
                   ),

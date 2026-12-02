@@ -4665,5 +4665,7 @@
   "screensaverOff": "Off",
   "@screensaverOff": {},
   "screensaverAfter": "After {minutes} min",
-  "@screensaverAfter": {"placeholders": {"minutes": {"type": "int"}}}
+  "@screensaverAfter": {"placeholders": {"minutes": {"type": "int"}}},
+  "searchPeople": "People",
+  "@searchPeople": {"description": "Search results: the row of actors, directors and other people whose name matches"}
 }

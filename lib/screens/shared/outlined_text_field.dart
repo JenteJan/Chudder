@@ -45,6 +45,17 @@ class OutlinedTextField extends ConsumerStatefulWidget {
   final Function(String value)? onChanged;
   final Function(String value)? onSubmitted;
   final FutureOr<List<String>> Function(String query)? searchQuery;
+
+  /// Richer lines than [searchQuery]'s for the app's keyboard: a picture, a
+  /// line under the title, and a thing to open. One with a value picked is
+  /// handed to [onKeyboardPick] once the keyboard is down.
+  final FutureOr<List<KeyboardSuggestion>> Function(String query)? keyboardSuggestions;
+  final void Function(KeyboardSuggestion suggestion)? onKeyboardPick;
+
+  /// Takes the selection when right is pressed off the app's keyboard's
+  /// right edge: the page beside it. False when there was nothing to take it,
+  /// and the field has it back.
+  final bool Function()? onKeyboardLeftToPage;
   final List<String>? autoFillHints;
   final List<TextInputFormatter>? inputFormatters;
   final bool autocorrect;
@@ -83,6 +94,9 @@ class OutlinedTextField extends ConsumerStatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.searchQuery,
+    this.keyboardSuggestions,
+    this.onKeyboardPick,
+    this.onKeyboardLeftToPage,
     this.fillColor,
     this.style,
     this.borderWidth = 1,
@@ -329,21 +343,32 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                         _wrapperFocus.requestFocus();
                       } else if (_wrapperFocus.hasFocus) {
                         if (useCustomKeyboard) {
-                          await openKeyboard(
+                          final outcome = await openKeyboard(
                             context,
                             controller,
                             inputType: widget.keyboardType,
                             inputAction: widget.textInputAction,
                             searchQuery: widget.searchQuery,
+                            suggestions: widget.keyboardSuggestions,
+                            canLeaveRight: widget.onKeyboardLeftToPage != null,
                             onChanged: () {
                               widget.onChanged?.call(controller.text);
                             },
                           );
+                          if (!mounted) return;
                           widget.onSubmitted?.call(controller.text);
                           setState(() {
                             keyboardFocus = false;
                           });
+                          // Back on the field first, then on to wherever the
+                          // keyboard was left for: a page opened from it
+                          // takes the selection from here, and coming back
+                          // finds it on the field.
+                          if (outcome is KeyboardLeftToPage && (widget.onKeyboardLeftToPage?.call() ?? false)) {
+                            return;
+                          }
                           _wrapperFocus.requestFocus();
+                          if (outcome case KeyboardPicked(:final suggestion)) widget.onKeyboardPick?.call(suggestion);
                         } else {
                           _textFocus.requestFocus();
                         }

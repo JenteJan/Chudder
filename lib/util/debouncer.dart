@@ -11,4 +11,7 @@ class Debouncer {
     }
     _timer = Timer(duration, action);
   }
+
+  /// Drops the action still waiting, if any.
+  void cancel() => _timer?.cancel();
 }

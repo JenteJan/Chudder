@@ -2278,5 +2278,6 @@
     "screensaverDesc": "Artwork uit je bibliotheek drijft voorbij als er een tijd niets is ingedrukt",
     "screensaverAuto": "Automatisch (na 5 min op een tv)",
     "screensaverOff": "Uit",
-    "screensaverAfter": "Na {minutes} min"
+    "screensaverAfter": "Na {minutes} min",
+    "searchPeople": "Personen"
 }

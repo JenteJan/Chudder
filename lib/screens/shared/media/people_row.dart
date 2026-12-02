@@ -30,11 +30,15 @@ class PeopleRow extends ConsumerWidget {
   /// What a face opens instead of the person's page - see
   /// [OverviewHeader.onPersonTap].
   final ValueChanged<Person>? onPersonTap;
+
+  /// The row's name, where it is not someone's cast: a search's people.
+  final String? label;
   const PeopleRow({
     required this.people,
     required this.contentPadding,
     this.onTap,
     this.onPersonTap,
+    this.label,
     super.key,
   });
 
@@ -43,9 +47,10 @@ class PeopleRow extends ConsumerWidget {
     final metrics = posterCardMetrics(context, ref, artRatio: 1, maxLines: 2);
 
     return HorizontalList(
-      label: people.any((e) => e.type != PersonKind.gueststar)
-          ? context.localized.castAndCrew
-          : context.localized.guestActor(people.length),
+      label: label ??
+          (people.any((e) => e.type != PersonKind.gueststar)
+              ? context.localized.castAndCrew
+              : context.localized.guestActor(people.length)),
       height: metrics.height,
       dominantRatio: metrics.ratio,
       contentPadding: contentPadding,

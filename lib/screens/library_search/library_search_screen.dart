@@ -9,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/horizontal_list.dart';
+import 'package:chudder/screens/shared/media/people_row.dart';
+import 'package:chudder/providers/search_extras_provider.dart';
 import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -134,6 +137,28 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   /// Asks the search field to take the selection - see [_onSearchTabShown].
   final TextFieldFocusTrigger _fieldFocus = TextFieldFocusTrigger();
 
+  /// Around the results - the grid and Discover's row after it - for a remote
+  /// leaving the keyboard to the right. Never focused itself.
+  final FocusNode _resultsFocus = FocusNode(debugLabel: 'Search results', canRequestFocus: false, skipTraversal: true);
+
+  /// The first result, top left, takes the selection. False when there is
+  /// nothing on screen to take it.
+  bool _focusFirstResult() {
+    final candidates = _resultsFocus.traversalDescendants
+        .where((node) => node.canRequestFocus && !isFocusGroup(node) && isLiveFocusNode(node))
+        .toList();
+    if (candidates.isEmpty) return false;
+    Rect rectOf(FocusNode node) => node.rect;
+    candidates.sort((a, b) {
+      final ra = rectOf(a), rb = rectOf(b);
+      // One row while the tops are within a few pixels of each other.
+      if ((ra.top - rb.top).abs() > 8) return ra.top.compareTo(rb.top);
+      return ra.left.compareTo(rb.left);
+    });
+    candidates.first.requestFocus();
+    return true;
+  }
+
   /// A parent-less push that still carries its own filter - a genre or
   /// studio chip on a detail page, say. Without a parentId to key on it
   /// would otherwise share the persistent Search tab's own parent-less
@@ -190,6 +215,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   void dispose() {
     searchTabShown.removeListener(_onSearchTabShown);
     _fieldFocus.dispose();
+    _resultsFocus.dispose();
     scrollController.removeListener(scrollPosition);
     scrollController.dispose();
     super.dispose();
@@ -820,6 +846,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                           quickActions: generateQuickActions(true),
                                           isEmptySearchScreen: isEmptySearchScreen,
                                           fieldFocus: _fieldFocus,
+                                          onKeyboardLeftToPage: _focusFirstResult,
                                           refreshKey: refreshKey,
                                           uniqueKey: uniqueKey,
                                           libraryProvider: libraryProvider,
@@ -839,32 +866,59 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                     ],
                                   ),
                                 ),
-                              if (postersList.isNotEmpty)
-                                SliverPadding(
-                                  padding: EdgeInsets.only(
-                                    left: mediaQuery.padding.left,
-                                    right: mediaQuery.padding.right,
-                                  ).add(
-                                    EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth, end: lettersGutter),
-                                  ),
-                                  sliver: LibraryViews(
-                                    key: uniqueKey,
-                                    items: postersList,
-                                    groupByType: librarySearchResults.filters.groupBy,
-                                  ),
-                                ),
-                              // Last, under everything the library holds: the things
-                              // you would have to ask for.
-                              SliverToBoxAdapter(
-                                child: _DiscoverResults(
-                                  query: librarySearchResults.filters.searchQuery,
-                                  contentPadding: EdgeInsets.only(
-                                    left: mediaQuery.padding.left,
-                                    right: mediaQuery.padding.right,
-                                  )
-                                      .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth))
-                                      .add(const EdgeInsets.symmetric(horizontal: 16))
-                                      .resolve(Directionality.of(context)),
+                              // Without its semantics a Focus has no render
+                              // object of its own, so it can stand round slivers.
+                              Focus(
+                                focusNode: _resultsFocus,
+                                includeSemantics: false,
+                                child: SliverMainAxisGroup(
+                                  slivers: [
+                                    if (postersList.isNotEmpty)
+                                      SliverPadding(
+                                        padding: EdgeInsets.only(
+                                          left: mediaQuery.padding.left,
+                                          right: mediaQuery.padding.right,
+                                        ).add(
+                                          EdgeInsetsDirectional.only(
+                                              start: adaptiveLayout.sideBarWidth, end: lettersGutter),
+                                        ),
+                                        sliver: LibraryViews(
+                                          key: uniqueKey,
+                                          items: postersList,
+                                          groupByType: librarySearchResults.filters.groupBy,
+                                        ),
+                                      ),
+                                    // Straight under the grid: the things you would
+                                    // have to ask for.
+                                    SliverToBoxAdapter(
+                                      child: _DiscoverResults(
+                                        query: librarySearchResults.filters.searchQuery,
+                                        contentPadding: EdgeInsets.only(
+                                          left: mediaQuery.padding.left,
+                                          right: mediaQuery.padding.right,
+                                        )
+                                            .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth))
+                                            .add(const EdgeInsets.symmetric(horizontal: 16))
+                                            .resolve(Directionality.of(context)),
+                                      ),
+                                    ),
+                                    // Then, on the Search tab: the people
+                                    // and studios, which the server keeps out of
+                                    // the libraries and so out of the grid.
+                                    if (isEmptySearchScreen)
+                                      SliverToBoxAdapter(
+                                        child: _SearchExtrasRows(
+                                          query: librarySearchResults.filters.searchQuery,
+                                          contentPadding: EdgeInsets.only(
+                                            left: mediaQuery.padding.left,
+                                            right: mediaQuery.padding.right,
+                                          )
+                                              .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth))
+                                              .add(const EdgeInsets.symmetric(horizontal: 16))
+                                              .resolve(Directionality.of(context)),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                               if (postersList.isEmpty)
@@ -930,6 +984,9 @@ class LibraryAppBar extends ConsumerStatefulWidget {
 
   /// Fires to give the search field the selection. See [OutlinedTextField.focusTrigger].
   final Listenable? fieldFocus;
+
+  /// See [SuggestionSearchBar.onKeyboardLeftToPage].
+  final bool Function()? onKeyboardLeftToPage;
   final GlobalKey<RefreshIndicatorState> refreshKey;
   final Key uniqueKey;
   final LibrarySearchNotifier libraryProvider;
@@ -942,6 +999,7 @@ class LibraryAppBar extends ConsumerStatefulWidget {
     this.quickActions = const [],
     required this.isEmptySearchScreen,
     this.fieldFocus,
+    this.onKeyboardLeftToPage,
     required this.refreshKey,
     required this.uniqueKey,
     required this.libraryProvider,
@@ -1018,6 +1076,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                       child: SuggestionSearchBar(
                           autoFocus: widget.isEmptySearchScreen,
                           focusTrigger: widget.fieldFocus,
+                          onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
                           key: widget.uniqueKey,
                           title: widget.librarySearchResults.searchBarTitle(context),
                           // Only the page for it. The grid under it was
@@ -1185,6 +1244,57 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
             )
         ],
       ),
+    );
+  }
+}
+
+/// The people and the studios a search matches, a row each - nothing at all
+/// for a half with nothing in it.
+class _SearchExtrasRows extends ConsumerWidget {
+  const _SearchExtrasRows({required this.query, required this.contentPadding});
+
+  final String query;
+  final EdgeInsets contentPadding;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final extras = ref.watch(searchExtrasProvider(query)).value;
+    if (extras == null || (extras.people.isEmpty && extras.studios.isEmpty)) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (extras.people.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 24),
+            child: PeopleRow(
+              people: extras.people,
+              label: context.localized.searchPeople,
+              contentPadding: contentPadding,
+            ),
+          ),
+        if (extras.studios.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 24),
+            // A studio seldom has a picture: a row of names, each opening the
+            // studio's page.
+            child: HorizontalList<ItemBaseModel>(
+              label: context.localized.studio(extras.studios.length),
+              height: 56,
+              contentPadding: contentPadding,
+              items: extras.studios,
+              itemBuilder: (context, index) {
+                final studio = extras.studios[index];
+                return Center(
+                  child: LookButton(
+                    role: LookRole.chip,
+                    onTap: () => studio.navigateTo(context),
+                    child: Text(studio.name),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 }

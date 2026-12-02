@@ -1,18 +1,52 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import 'package:auto_route/auto_route.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/theme/button_look.dart';
-import 'package:chudder/util/focus_provider.dart';
+
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/keyboard/alpha_numeric_keyboard.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
 
 ValueNotifier<bool> isKeyboardOpen = ValueNotifier<bool>(false);
+
+/// One line in the list over the keys while something is typed.
+class KeyboardSuggestion {
+  const KeyboardSuggestion(this.text, {this.subtitle, this.leading, this.value});
+
+  final String text;
+  final String? subtitle;
+
+  /// A picture at the start of the line: a poster, say.
+  final Widget? leading;
+
+  /// What the line stands for. Without one, picking the line types its text
+  /// and closes the keyboard; with one, the keyboard closes handing it back
+  /// as a [KeyboardPicked], for the field to open whatever it is.
+  final Object? value;
+}
+
+/// How the keyboard was left, when it was more than done or dismissed.
+sealed class KeyboardOutcome {
+  const KeyboardOutcome();
+}
+
+/// A suggestion with a [KeyboardSuggestion.value] was picked.
+final class KeyboardPicked extends KeyboardOutcome {
+  const KeyboardPicked(this.suggestion);
+  final KeyboardSuggestion suggestion;
+}
+
+/// Right was pressed with nothing further right on the keyboard: the
+/// selection is going on to the page beside it.
+final class KeyboardLeftToPage extends KeyboardOutcome {
+  const KeyboardLeftToPage();
+}
 
 /// The share of the screen the keyboard takes: enough for its keys at
 /// nearly their own size (about 640 wide), never under a quarter of the
@@ -49,16 +83,25 @@ class CustomKeyboardWrapper extends StatelessWidget {
   }
 }
 
-Future<T?> openKeyboard<T>(
+/// Slides the keyboard in. [searchQuery] offers lines of text to type,
+/// [suggestions] richer ones; with [canLeaveRight] a press right off the
+/// keys closes it as [KeyboardLeftToPage].
+Future<KeyboardOutcome?> openKeyboard(
   BuildContext context,
   TextEditingController controller, {
   TextInputType? inputType,
   TextInputAction? inputAction,
   FutureOr<List<String>> Function(String query)? searchQuery,
+  FutureOr<List<KeyboardSuggestion>> Function(String query)? suggestions,
+  bool canLeaveRight = false,
   VoidCallback? onChanged,
 }) async {
   isKeyboardOpen.value = true;
-  await showGeneralDialog(
+  final lines = suggestions ??
+      (searchQuery == null
+          ? null
+          : (String query) async => (await searchQuery(query)).map(KeyboardSuggestion.new).toList());
+  final outcome = await showGeneralDialog<KeyboardOutcome>(
     context: context,
     transitionDuration: const Duration(milliseconds: 175),
     barrierDismissible: true,
@@ -78,36 +121,40 @@ Future<T?> openKeyboard<T>(
         child: _SlideInKeyboard(
           controller: controller,
           onChanged: onChanged ?? () {},
-          onClose: () {
-            context.router.pop();
+          onClose: ([KeyboardOutcome? outcome]) {
+            Navigator.of(context).pop(outcome);
             isKeyboardOpen.value = false;
-            return null;
           },
           inputType: inputType,
           inputAction: inputAction,
-          searchQuery: searchQuery,
+          suggestions: lines,
+          canLeaveRight: canLeaveRight,
         ),
       );
     },
   );
   isKeyboardOpen.value = false;
-  return null;
+  return outcome;
 }
+
+typedef _KeyboardClose = void Function([KeyboardOutcome? outcome]);
 
 class _SlideInKeyboard extends StatefulWidget {
   final TextEditingController controller;
   final Function() onChanged;
-  final Function() onClose;
+  final _KeyboardClose onClose;
   final TextInputType? inputType;
   final TextInputAction? inputAction;
-  final FutureOr<List<String>> Function(String query)? searchQuery;
+  final FutureOr<List<KeyboardSuggestion>> Function(String query)? suggestions;
+  final bool canLeaveRight;
   const _SlideInKeyboard({
     required this.controller,
     required this.onChanged,
     required this.onClose,
     this.inputType,
     this.inputAction,
-    this.searchQuery,
+    this.suggestions,
+    this.canLeaveRight = false,
   });
 
   @override
@@ -134,7 +181,8 @@ class __SlideInKeyboardState extends State<_SlideInKeyboard> {
             onClose: widget.onClose,
             keyboardType: widget.inputType,
             keyboardActionType: widget.inputAction,
-            searchQuery: widget.searchQuery,
+            suggestions: widget.suggestions,
+            canLeaveRight: widget.canLeaveRight,
           ),
         ),
       ),
@@ -148,8 +196,9 @@ class _CustomKeyboardView extends StatefulWidget {
   final TextInputType? keyboardType;
 
   final VoidCallback onChanged;
-  final VoidCallback onClose;
-  final FutureOr<List<String>> Function(String query)? searchQuery;
+  final _KeyboardClose onClose;
+  final FutureOr<List<KeyboardSuggestion>> Function(String query)? suggestions;
+  final bool canLeaveRight;
 
   const _CustomKeyboardView({
     required this.controller,
@@ -157,7 +206,8 @@ class _CustomKeyboardView extends StatefulWidget {
     required this.onClose,
     this.keyboardActionType,
     this.keyboardType,
-    this.searchQuery,
+    this.suggestions,
+    this.canLeaveRight = false,
   });
 
   @override
@@ -167,7 +217,7 @@ class _CustomKeyboardView extends StatefulWidget {
 class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
   final FocusScopeNode scope = FocusScopeNode();
 
-  ValueNotifier<List<String>> searchQueryResults = ValueNotifier([]);
+  ValueNotifier<List<KeyboardSuggestion>> searchQueryResults = ValueNotifier([]);
 
   final FocusNode internalTextField = FocusNode();
   final FocusNode keyboardOpenFocusNode = FocusNode();
@@ -213,7 +263,7 @@ class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
 
   Future<void> startUpdate(String text) async {
     final query = widget.controller.text;
-    final newValues = await widget.searchQuery?.call(query) ?? [];
+    final newValues = await widget.suggestions?.call(query) ?? [];
     // Answers can come back in any order. One for text that has changed since
     // is for a search nobody is looking at any more.
     if (!mounted || widget.controller.text != query) return;
@@ -230,6 +280,21 @@ class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
   }
 
   void _focusChanged() => setState(() {});
+
+  /// Right with nothing further right on the keyboard goes on to the page
+  /// beside it, as it would were the keyboard part of the page. Only where
+  /// the field has somewhere to send it; everywhere else the edge is the end.
+  KeyEventResult _leaveRight(FocusNode node, KeyEvent event) {
+    if (!widget.canLeaveRight || event.logicalKey != LogicalKeyboardKey.arrowRight) return KeyEventResult.ignored;
+    if (internalTextField.hasFocus) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final focused = scope.focusedChild;
+    final context = focused?.context;
+    if (focused == null || context == null) return KeyEventResult.ignored;
+    final moved = FocusTraversalGroup.of(context).inDirection(focused, TraversalDirection.right);
+    if (!moved && event is KeyDownEvent) widget.onClose(const KeyboardLeftToPage());
+    return KeyEventResult.handled;
+  }
 
   @override
   void dispose() {
@@ -251,6 +316,7 @@ class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
     return FocusScope(
       node: scope,
       autofocus: true,
+      onKeyEvent: _leaveRight,
       child: Padding(
         padding: const EdgeInsets.all(12.0),
         child: Column(
@@ -313,14 +379,15 @@ class _CustomKeyboardViewState extends State<_CustomKeyboardView> {
                 ),
               ),
             ),
-            if (widget.searchQuery != null)
+            if (widget.suggestions != null)
               ValueListenableBuilder(
                 valueListenable: searchQueryResults,
                 builder: (context, values, child) => _SearchResults(
                   results: values,
                   query: widget.controller.text,
                   onTap: (value) {
-                    widget.controller.text = value;
+                    if (value.value != null) return widget.onClose(KeyboardPicked(value));
+                    widget.controller.text = value.text;
                     widget.onChanged();
                     widget.onClose();
                   },
@@ -406,9 +473,9 @@ class _CaretText extends StatelessWidget {
 }
 
 class _SearchResults extends StatelessWidget {
-  final List<String> results;
+  final List<KeyboardSuggestion> results;
   final String query;
-  final Function(String value) onTap;
+  final Function(KeyboardSuggestion value) onTap;
   const _SearchResults({required this.results, required this.query, required this.onTap});
 
   @override
@@ -421,30 +488,27 @@ class _SearchResults extends StatelessWidget {
               constraints: BoxConstraints(minHeight: minHeight),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                spacing: 6,
+                spacing: 4,
                 children: [
                   ...results.map(
-                    (result) => FocusButton(
+                    // The look's row, as the suggestions under a field with a
+                    // mouse are: the picture first, the title and what it is
+                    // under it.
+                    (result) => LookButton(
+                      role: LookRole.row,
+                      height: null,
+                      padding: result.leading != null
+                          ? const EdgeInsets.symmetric(horizontal: 8, vertical: 5)
+                          : LookRowMetrics.padding,
                       onTap: () => onTap(result),
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(8.0),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.max,
-                            spacing: 8,
-                            children: [
-                              const Icon(IconsaxPlusLinear.arrow_right),
-                              Flexible(
-                                child: Text(
-                                  result,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                              ),
-                            ],
+                      child: Row(
+                        spacing: 12,
+                        children: [
+                          result.leading ?? const Icon(IconsaxPlusLinear.arrow_right, size: LookRowMetrics.iconSize),
+                          Expanded(
+                            child: LookRowText(title: result.text, subtitle: result.subtitle, subtitleLines: 1),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),

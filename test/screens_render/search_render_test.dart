@@ -38,6 +38,20 @@ void main() {
     await r.capture('search_results');
   });
 
+  // Under the grid: the people and studios the search matches, which the
+  // server keeps out of the libraries and so out of the grid.
+  renderScreen('search_extras', sizes: const [ScreenSize.phone, ScreenSize.desktop, ScreenSize.tv], (r) async {
+    await r.open('/search');
+    final textField = r.tester.widget<TextField>(find.byType(TextField).first);
+    textField.controller!.text = 'the';
+    textField.onSubmitted!('the');
+    await r.settle(rounds: 16);
+    expect(await r.scrollTo(find.text('Northlight Pictures')), isTrue, reason: 'the studios have a row');
+    await r.settle(rounds: 4);
+    expect(find.text('People'), findsOneWidget, reason: 'the people have a row');
+    await r.capture('search_extras');
+  });
+
   // The arrow keys and Enter open a suggestion, as a tap on it does. Enter on
   // the highlighted one used to only close the list.
   renderScreen('search_pick', sizes: const [ScreenSize.desktop], (r) async {
