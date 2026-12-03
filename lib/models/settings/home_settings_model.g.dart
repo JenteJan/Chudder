@@ -30,6 +30,12 @@ _HomeSettingsModel _$HomeSettingsModelFromJson(Map<String, dynamic> json) =>
       nextUp:
           $enumDecodeNullable(_$HomeNextUpEnumMap, json['nextUp']) ??
           HomeNextUp.combined,
+      continueEpisodes:
+          $enumDecodeNullable(
+            _$ContinueEpisodesEnumMap,
+            json['continueEpisodes'],
+          ) ??
+          ContinueEpisodes.last,
       continueArt:
           $enumDecodeNullable(_$HomeContinueArtEnumMap, json['continueArt']) ??
           HomeContinueArt.screenshots,
@@ -48,6 +54,7 @@ Map<String, dynamic> _$HomeSettingsModelToJson(
   'homeBanner': _$HomeBannerEnumMap[instance.homeBanner]!,
   'carouselSettings': _$HomeCarouselSettingsEnumMap[instance.carouselSettings]!,
   'nextUp': _$HomeNextUpEnumMap[instance.nextUp]!,
+  'continueEpisodes': _$ContinueEpisodesEnumMap[instance.continueEpisodes]!,
   'continueArt': _$HomeContinueArtEnumMap[instance.continueArt]!,
   'cardPreviews': instance.cardPreviews,
 };
@@ -87,6 +94,12 @@ const _$HomeNextUpEnumMap = {
   HomeNextUp.cont: 'cont',
   HomeNextUp.combined: 'combined',
   HomeNextUp.separate: 'separate',
+};
+
+const _$ContinueEpisodesEnumMap = {
+  ContinueEpisodes.first: 'first',
+  ContinueEpisodes.last: 'last',
+  ContinueEpisodes.all: 'all',
 };
 
 const _$HomeContinueArtEnumMap = {

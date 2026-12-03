@@ -86,7 +86,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
     final combineContinue = ref.watch(homeSettingsProvider.select((value) => value.nextUp == HomeNextUp.combined));
     final continueWide =
         ref.watch(homeSettingsProvider.select((value) => value.continueArt == HomeContinueArt.screenshots));
-    final recommendations = libraryContinueRows(libraryScreenState.recommendations, combine: combineContinue);
+    final continueEpisodes = ref.watch(homeSettingsProvider.select((value) => value.continueEpisodes));
+    final recommendations = libraryContinueRows(
+      libraryScreenState.recommendations,
+      combine: combineContinue,
+      episodes: continueEpisodes,
+    );
     final favourites = libraryScreenState.favourites;
     final selectedView = libraryScreenState.selectedViewModel;
     final viewTypes = libraryScreenState.viewType;

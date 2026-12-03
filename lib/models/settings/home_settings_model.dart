@@ -19,6 +19,7 @@ abstract class HomeSettingsModel with _$HomeSettingsModel {
     @Default(HomeBanner.detailedBanner) HomeBanner homeBanner,
     @Default(HomeCarouselSettings.combined) HomeCarouselSettings carouselSettings,
     @Default(HomeNextUp.combined) HomeNextUp nextUp,
+    @Default(ContinueEpisodes.last) ContinueEpisodes continueEpisodes,
     @Default(HomeContinueArt.screenshots) HomeContinueArt continueArt,
     @Default(true) bool cardPreviews,
   }) = _HomeSettingsModel;
@@ -118,6 +119,29 @@ enum HomeNextUp {
         HomeNextUp.cont => context.localized.settingsContinue,
         HomeNextUp.combined => context.localized.combined,
         HomeNextUp.separate => context.localized.separate,
+      };
+}
+
+/// Which of a show's half-watched episodes the combined Continue watching row
+/// holds. Whatever the choice, the episode after the one you finished joins
+/// them when finishing was the last thing you did in that show.
+enum ContinueEpisodes {
+  /// The earliest in the show's order.
+  first,
+
+  /// The one you watched most recently.
+  last,
+
+  /// Every one of them.
+  all,
+  ;
+
+  const ContinueEpisodes();
+
+  String label(BuildContext context) => switch (this) {
+        ContinueEpisodes.first => context.localized.settingsContinueEpisodesFirst,
+        ContinueEpisodes.last => context.localized.settingsContinueEpisodesLast,
+        ContinueEpisodes.all => context.localized.settingsContinueEpisodesAll,
       };
 }
 

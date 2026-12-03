@@ -10,6 +10,7 @@ import 'package:chudder/models/items/channel_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
+import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
@@ -71,7 +72,21 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     });
 
     ref.listen(userDataUpdatesProvider, (previous, next) => _applyUserData(next));
+
+    // Which half-watched episodes the row keeps is decided from what is here
+    // already; a change of the setting needs no trip to the server.
+    ref.listen(homeSettingsProvider.select((settings) => settings.continueEpisodes), (previous, next) {
+      state = state.copyWith(
+        continueWatching: combineContinueRow(
+          state.nextUp,
+          [...state.resumeVideo, ...state.resumeAudio, ...state.resumeBooks],
+          episodes: next,
+        ),
+      );
+    });
   }
+
+  ContinueEpisodes get _continueEpisodes => ref.read(homeSettingsProvider).continueEpisodes;
 
   /// Which kinds of rows the last fetch from the server asked for, once it knew
   /// the libraries; null while offline or while a fetch has not got that far.
@@ -362,7 +377,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       resumeAudio: resumeAudio,
       resumeBooks: resumeBooks,
       nextUp: next,
-      continueWatching: combineContinueRow(next, resumed),
+      continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes),
     );
   }
 
@@ -389,7 +404,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       resumeAudio: audio.where(started).toList(),
       resumeBooks: books.where(started).toList(),
       nextUp: next,
-      continueWatching: combineContinueRow(next, resumed),
+      continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes),
     );
   }
 

@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$HomeSettingsModel {
 
- Set<LayoutMode> get screenLayouts; Set<ViewSize> get layoutStates; HomeBanner get homeBanner; HomeCarouselSettings get carouselSettings; HomeNextUp get nextUp; HomeContinueArt get continueArt; bool get cardPreviews;
+ Set<LayoutMode> get screenLayouts; Set<ViewSize> get layoutStates; HomeBanner get homeBanner; HomeCarouselSettings get carouselSettings; HomeNextUp get nextUp; ContinueEpisodes get continueEpisodes; HomeContinueArt get continueArt; bool get cardPreviews;
 /// Create a copy of HomeSettingsModel
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,7 +30,7 @@ $HomeSettingsModelCopyWith<HomeSettingsModel> get copyWith => _$HomeSettingsMode
 
 @override
 String toString() {
-  return 'HomeSettingsModel(screenLayouts: $screenLayouts, layoutStates: $layoutStates, homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueArt: $continueArt, cardPreviews: $cardPreviews)';
+  return 'HomeSettingsModel(screenLayouts: $screenLayouts, layoutStates: $layoutStates, homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueEpisodes: $continueEpisodes, continueArt: $continueArt, cardPreviews: $cardPreviews)';
 }
 
 
@@ -41,7 +41,7 @@ abstract mixin class $HomeSettingsModelCopyWith<$Res>  {
   factory $HomeSettingsModelCopyWith(HomeSettingsModel value, $Res Function(HomeSettingsModel) _then) = _$HomeSettingsModelCopyWithImpl;
 @useResult
 $Res call({
- Set<LayoutMode> screenLayouts, Set<ViewSize> layoutStates, HomeBanner homeBanner, HomeCarouselSettings carouselSettings, HomeNextUp nextUp, HomeContinueArt continueArt, bool cardPreviews
+ Set<LayoutMode> screenLayouts, Set<ViewSize> layoutStates, HomeBanner homeBanner, HomeCarouselSettings carouselSettings, HomeNextUp nextUp, ContinueEpisodes continueEpisodes, HomeContinueArt continueArt, bool cardPreviews
 });
 
 
@@ -58,14 +58,15 @@ class _$HomeSettingsModelCopyWithImpl<$Res>
 
 /// Create a copy of HomeSettingsModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? screenLayouts = null,Object? layoutStates = null,Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueArt = null,Object? cardPreviews = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? screenLayouts = null,Object? layoutStates = null,Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueEpisodes = null,Object? continueArt = null,Object? cardPreviews = null,}) {
   return _then(_self.copyWith(
 screenLayouts: null == screenLayouts ? _self.screenLayouts : screenLayouts // ignore: cast_nullable_to_non_nullable
 as Set<LayoutMode>,layoutStates: null == layoutStates ? _self.layoutStates : layoutStates // ignore: cast_nullable_to_non_nullable
 as Set<ViewSize>,homeBanner: null == homeBanner ? _self.homeBanner : homeBanner // ignore: cast_nullable_to_non_nullable
 as HomeBanner,carouselSettings: null == carouselSettings ? _self.carouselSettings : carouselSettings // ignore: cast_nullable_to_non_nullable
 as HomeCarouselSettings,nextUp: null == nextUp ? _self.nextUp : nextUp // ignore: cast_nullable_to_non_nullable
-as HomeNextUp,continueArt: null == continueArt ? _self.continueArt : continueArt // ignore: cast_nullable_to_non_nullable
+as HomeNextUp,continueEpisodes: null == continueEpisodes ? _self.continueEpisodes : continueEpisodes // ignore: cast_nullable_to_non_nullable
+as ContinueEpisodes,continueArt: null == continueArt ? _self.continueArt : continueArt // ignore: cast_nullable_to_non_nullable
 as HomeContinueArt,cardPreviews: null == cardPreviews ? _self.cardPreviews : cardPreviews // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
@@ -152,10 +153,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Set<LayoutMode> screenLayouts,  Set<ViewSize> layoutStates,  HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  HomeContinueArt continueArt,  bool cardPreviews)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Set<LayoutMode> screenLayouts,  Set<ViewSize> layoutStates,  HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _HomeSettingsModel() when $default != null:
-return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueArt,_that.cardPreviews);case _:
+return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews);case _:
   return orElse();
 
 }
@@ -173,10 +174,10 @@ return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.ca
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Set<LayoutMode> screenLayouts,  Set<ViewSize> layoutStates,  HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  HomeContinueArt continueArt,  bool cardPreviews)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Set<LayoutMode> screenLayouts,  Set<ViewSize> layoutStates,  HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews)  $default,) {final _that = this;
 switch (_that) {
 case _HomeSettingsModel():
-return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueArt,_that.cardPreviews);case _:
+return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -193,10 +194,10 @@ return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.ca
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Set<LayoutMode> screenLayouts,  Set<ViewSize> layoutStates,  HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  HomeContinueArt continueArt,  bool cardPreviews)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Set<LayoutMode> screenLayouts,  Set<ViewSize> layoutStates,  HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews)?  $default,) {final _that = this;
 switch (_that) {
 case _HomeSettingsModel() when $default != null:
-return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueArt,_that.cardPreviews);case _:
+return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews);case _:
   return null;
 
 }
@@ -208,7 +209,7 @@ return $default(_that.screenLayouts,_that.layoutStates,_that.homeBanner,_that.ca
 @JsonSerializable()
 
 class _HomeSettingsModel extends HomeSettingsModel {
-   _HomeSettingsModel({final  Set<LayoutMode> screenLayouts = const {...LayoutMode.values}, final  Set<ViewSize> layoutStates = const {...ViewSize.values}, this.homeBanner = HomeBanner.detailedBanner, this.carouselSettings = HomeCarouselSettings.combined, this.nextUp = HomeNextUp.combined, this.continueArt = HomeContinueArt.screenshots, this.cardPreviews = true}): _screenLayouts = screenLayouts,_layoutStates = layoutStates,super._();
+   _HomeSettingsModel({final  Set<LayoutMode> screenLayouts = const {...LayoutMode.values}, final  Set<ViewSize> layoutStates = const {...ViewSize.values}, this.homeBanner = HomeBanner.detailedBanner, this.carouselSettings = HomeCarouselSettings.combined, this.nextUp = HomeNextUp.combined, this.continueEpisodes = ContinueEpisodes.last, this.continueArt = HomeContinueArt.screenshots, this.cardPreviews = true}): _screenLayouts = screenLayouts,_layoutStates = layoutStates,super._();
   factory _HomeSettingsModel.fromJson(Map<String, dynamic> json) => _$HomeSettingsModelFromJson(json);
 
  final  Set<LayoutMode> _screenLayouts;
@@ -228,6 +229,7 @@ class _HomeSettingsModel extends HomeSettingsModel {
 @override@JsonKey() final  HomeBanner homeBanner;
 @override@JsonKey() final  HomeCarouselSettings carouselSettings;
 @override@JsonKey() final  HomeNextUp nextUp;
+@override@JsonKey() final  ContinueEpisodes continueEpisodes;
 @override@JsonKey() final  HomeContinueArt continueArt;
 @override@JsonKey() final  bool cardPreviews;
 
@@ -246,7 +248,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'HomeSettingsModel(screenLayouts: $screenLayouts, layoutStates: $layoutStates, homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueArt: $continueArt, cardPreviews: $cardPreviews)';
+  return 'HomeSettingsModel(screenLayouts: $screenLayouts, layoutStates: $layoutStates, homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueEpisodes: $continueEpisodes, continueArt: $continueArt, cardPreviews: $cardPreviews)';
 }
 
 
@@ -257,7 +259,7 @@ abstract mixin class _$HomeSettingsModelCopyWith<$Res> implements $HomeSettingsM
   factory _$HomeSettingsModelCopyWith(_HomeSettingsModel value, $Res Function(_HomeSettingsModel) _then) = __$HomeSettingsModelCopyWithImpl;
 @override @useResult
 $Res call({
- Set<LayoutMode> screenLayouts, Set<ViewSize> layoutStates, HomeBanner homeBanner, HomeCarouselSettings carouselSettings, HomeNextUp nextUp, HomeContinueArt continueArt, bool cardPreviews
+ Set<LayoutMode> screenLayouts, Set<ViewSize> layoutStates, HomeBanner homeBanner, HomeCarouselSettings carouselSettings, HomeNextUp nextUp, ContinueEpisodes continueEpisodes, HomeContinueArt continueArt, bool cardPreviews
 });
 
 
@@ -274,14 +276,15 @@ class __$HomeSettingsModelCopyWithImpl<$Res>
 
 /// Create a copy of HomeSettingsModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? screenLayouts = null,Object? layoutStates = null,Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueArt = null,Object? cardPreviews = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? screenLayouts = null,Object? layoutStates = null,Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueEpisodes = null,Object? continueArt = null,Object? cardPreviews = null,}) {
   return _then(_HomeSettingsModel(
 screenLayouts: null == screenLayouts ? _self._screenLayouts : screenLayouts // ignore: cast_nullable_to_non_nullable
 as Set<LayoutMode>,layoutStates: null == layoutStates ? _self._layoutStates : layoutStates // ignore: cast_nullable_to_non_nullable
 as Set<ViewSize>,homeBanner: null == homeBanner ? _self.homeBanner : homeBanner // ignore: cast_nullable_to_non_nullable
 as HomeBanner,carouselSettings: null == carouselSettings ? _self.carouselSettings : carouselSettings // ignore: cast_nullable_to_non_nullable
 as HomeCarouselSettings,nextUp: null == nextUp ? _self.nextUp : nextUp // ignore: cast_nullable_to_non_nullable
-as HomeNextUp,continueArt: null == continueArt ? _self.continueArt : continueArt // ignore: cast_nullable_to_non_nullable
+as HomeNextUp,continueEpisodes: null == continueEpisodes ? _self.continueEpisodes : continueEpisodes // ignore: cast_nullable_to_non_nullable
+as ContinueEpisodes,continueArt: null == continueArt ? _self.continueArt : continueArt // ignore: cast_nullable_to_non_nullable
 as HomeContinueArt,cardPreviews: null == cardPreviews ? _self.cardPreviews : cardPreviews // ignore: cast_nullable_to_non_nullable
 as bool,
   ));

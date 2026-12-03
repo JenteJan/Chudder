@@ -7,12 +7,14 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/recommended_model.dart';
+import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/util/continue_row.dart';
 
-EpisodeModel _episode(String id, String show, {DateTime? lastPlayed}) => EpisodeModel(
+EpisodeModel _episode(String id, String show, {DateTime? lastPlayed, int season = 1, int episode = 1}) =>
+    EpisodeModel(
       seriesName: show,
-      season: 1,
-      episode: 1,
+      season: season,
+      episode: episode,
       episodeEnd: null,
       name: id,
       id: id,
@@ -90,6 +92,49 @@ void main() {
         [_episode('show-e2', 'show', lastPlayed: DateTime(2026, 10, 7))],
       );
       expect(_ids(row), ['show-e2']);
+    });
+  });
+
+  group('combineContinueRow, which half-watched episodes', () {
+    // Episodes 2 and 4 of one show left half-way, 4 the more recent; a film
+    // in between.
+    final e2 = _episode('e2', 'show', episode: 2, lastPlayed: DateTime(2026, 9, 10));
+    final e4 = _episode('e4', 'show', episode: 4, lastPlayed: DateTime(2026, 9, 14));
+    final film = _movie('film', lastPlayed: DateTime(2026, 9, 12));
+    // Resume newest first; Next Up names the episode in progress.
+    final resume = <ItemBaseModel>[e4, film, e2];
+
+    test('last watched by default', () {
+      expect(_ids(combineContinueRow([e4], resume)), ['e4', 'film']);
+    });
+
+    test("first unfinished in the show's order", () {
+      expect(_ids(combineContinueRow([e4], resume, episodes: ContinueEpisodes.first)), ['film', 'e2']);
+    });
+
+    test('all unfinished', () {
+      expect(_ids(combineContinueRow([e4], resume, episodes: ContinueEpisodes.all)), ['e4', 'film', 'e2']);
+    });
+
+    test('the next episode joins them when the last thing done was finishing one', () {
+      // Episode 5 finished last night: Next Up offers 6, never started.
+      final e6 = _episode('e6', 'show', episode: 6);
+      for (final mode in ContinueEpisodes.values) {
+        final row = combineContinueRow([e6], resume, episodes: mode);
+        expect(row.first.id, 'e6', reason: mode.name);
+      }
+      expect(_ids(combineContinueRow([e6], resume)), ['e6', 'e4', 'film']);
+      expect(_ids(combineContinueRow([e6], resume, episodes: ContinueEpisodes.all)), ['e6', 'e4', 'film', 'e2']);
+    });
+
+    test('a later season counts as after', () {
+      final s2e1 = _episode('s2e1', 'show', season: 2, episode: 1);
+      expect(_ids(combineContinueRow([s2e1], resume)), ['s2e1', 'e4', 'film']);
+    });
+
+    test('a skipped earlier episode does not join them', () {
+      final e1 = _episode('e1', 'show', episode: 1);
+      expect(_ids(combineContinueRow([e1], resume, episodes: ContinueEpisodes.all)), ['e4', 'film', 'e2']);
     });
   });
 

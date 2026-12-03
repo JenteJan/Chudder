@@ -8,6 +8,7 @@ import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
 /// How Continue watching and Next up are shown, wherever they are: the home
@@ -16,6 +17,7 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
   final combined = ref.watch(homeSettingsProvider.select((value) => value.nextUp == HomeNextUp.combined));
   final wide = ref.watch(homeSettingsProvider.select((value) => value.continueArt == HomeContinueArt.screenshots));
   final previews = ref.watch(homeSettingsProvider.select((value) => value.cardPreviews));
+  final episodes = ref.watch(homeSettingsProvider.select((value) => value.continueEpisodes));
   final notifier = ref.read(homeSettingsProvider.notifier);
 
   void setCombined(bool value) =>
@@ -33,6 +35,21 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
         onTap: () => setCombined(!combined),
         trailing: LookStateMark(kind: LookMarkKind.toggle, value: combined),
       ),
+      if (combined)
+        SettingsListTileEnum(
+          label: Text(context.localized.settingsContinueEpisodesTitle),
+          subLabel: Text(context.localized.settingsContinueEpisodesDesc),
+          current: episodes.label(context),
+          itemBuilder: (context) => ContinueEpisodes.values
+              .map(
+                (entry) => ItemActionButton(
+                  label: Text(entry.label(context)),
+                  selected: entry == episodes,
+                  action: () => notifier.update((current) => current.copyWith(continueEpisodes: entry)),
+                ),
+              )
+              .toList(),
+        ),
       SettingsListTile(
         label: Text(context.localized.settingsWideContinueTitle),
         subLabel: Text(context.localized.settingsWideContinueDesc),
