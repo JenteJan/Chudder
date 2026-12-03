@@ -22,6 +22,14 @@ enum LowMemoryPart {
   /// The banner's words over the picture with their shadow only, without the
   /// blurred copy of the picture behind them.
   bannerBlur,
+
+  /// No silent previews on wide cards. Each one is a second video player
+  /// streaming the original file - often a 4K remux, every decoded frame
+  /// copied into memory on Android. On a television box with 1.4 GB that took
+  /// the app from 100 to 325 MB within two minutes of browsing Home, the box
+  /// went into swap until it stopped answering the remote, and Android killed
+  /// the app.
+  cardPreviews,
 }
 
 class LowMemoryState {

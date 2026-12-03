@@ -9,6 +9,7 @@ import 'package:logging/logging.dart';
 import 'package:media_kit/media_kit.dart' as mpv;
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
@@ -102,6 +103,7 @@ class CardPreviewController {
     if (kIsWeb || _disposed || !foreground.value) return false;
     if (item is! MovieModel && item is! EpisodeModel) return false;
     if (!ref.read(homeSettingsProvider).cardPreviews) return false;
+    if (ref.read(lowMemoryProvider).uses(LowMemoryPart.cardPreviews)) return false;
     if (ref.read(offlineStateProvider)) return false;
     if (ref.read(mediaPlaybackProvider).state != VideoPlayerState.disposed) return false;
     if (ref.read(isVideoPlayerRouteOpenProvider)) return false;

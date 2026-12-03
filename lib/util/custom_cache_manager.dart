@@ -11,6 +11,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:chudder/util/system_memory.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/util/artwork_cache_repository.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -168,12 +169,21 @@ enum ArtworkDevice {
   }
 
   /// A phone gets at most a quarter gigabyte, a television box - often 2 GB
-  /// of RAM, which the video decoder wants - an eighth.
+  /// of RAM, which the video decoder wants - an eighth, and a smaller box a
+  /// thirty-second of what it has: about 45 MB on a 1.4 GB Chromecast, where
+  /// 128 MB of pictures not even on screen, on top of the ones that are, was
+  /// a tenth of the whole machine.
   int memoryBytes(ImageCacheSize size) => switch (this) {
         ArtworkDevice.desktop => size.memoryBytes,
         ArtworkDevice.phone => size.memoryBytes.clamp(0, 256 << 20),
-        ArtworkDevice.television => size.memoryBytes.clamp(0, 128 << 20),
+        ArtworkDevice.television => size.memoryBytes.clamp(0, _televisionCap),
       };
+
+  static int get _televisionCap {
+    final total = SystemMemory.supported ? SystemMemory.read()?.totalBytes : null;
+    if (total == null || total <= 0) return 128 << 20;
+    return (total ~/ 32).clamp(32 << 20, 128 << 20);
+  }
 
   int memoryEntries(ImageCacheSize size) => switch (this) {
         ArtworkDevice.desktop => size.memoryEntries,
