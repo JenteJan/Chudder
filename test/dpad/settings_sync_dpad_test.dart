@@ -171,6 +171,29 @@ void main() {
     walk.expectAllReachable(within: find.byType(SyncSetupDialog));
   });
 
+  testWidgets('a new device: "Choose what to take" pressed on a remote leaves the selection on its first switch',
+      (tester) async {
+    await openDpad(
+      tester,
+      (context) => showTvDialog(context: context, builder: (_) => SyncSetupDialog(record: _record)),
+      overrides: await _overrides(),
+    );
+    Focus.of(tester.element(find.text('Choose what to take'))).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Choose what to take'), findsNothing);
+    final focused = FocusManager.instance.primaryFocus?.context;
+    expect(focused, isNotNull);
+    expect(focused!.findAncestorWidgetOfExactType<SyncSetupDialog>(), isNotNull);
+    expect(FocusManager.instance.primaryFocus is FocusScopeNode, isFalse);
+    // And the arrows go on from there.
+    final before = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, isNot(before));
+  });
+
   testWidgets("profiles: the menu beside a row is the look's sheet by remote, its entries reachable", (tester) async {
     await openDpad(
       tester,

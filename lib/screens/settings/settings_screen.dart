@@ -22,6 +22,8 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/theme_extensions.dart';
 import 'package:chudder/util/window_actions.dart';
+import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 
 @RoutePage()
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -92,20 +94,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ],
                   ),
                 )
-              : Row(
-                  mainAxisSize: MainAxisSize.max,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(flex: 2, child: _leftPane(context)),
-                    Expanded(
-                      flex: 3,
-                      child: SettingsContentPane(
-                        // Nothing chosen yet: the first page sits beside the
-                        // list rather than an empty pane.
-                        child: context.tabsRouter.activeIndex == 0 ? const ClientSettingsPage() : content,
-                      ),
-                    ),
-                  ],
+              : ValueListenableBuilder(
+                  valueListenable: isKeyboardOpen,
+                  // The app's keyboard takes the left of a narrow screen (a
+                  // television) and the list's search results show beside
+                  // it; the page squeezed in next to them was a strip with a
+                  // word to a line, so it steps aside until the keys go.
+                  builder: (context, keyboardOpen, _) {
+                    final pageAside = keyboardOpen && MediaQuery.sizeOf(context).width < 900;
+                    return Row(
+                      mainAxisSize: MainAxisSize.max,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Each a column of its own to a remote: up and down stay in it.
+                        Expanded(flex: 2, child: DpadPane(child: _leftPane(context))),
+                        if (!pageAside)
+                          Expanded(
+                            flex: 3,
+                            child: DpadPane(
+                              child: SettingsContentPane(
+                                // Nothing chosen yet: the first page sits beside the
+                                // list rather than an empty pane.
+                                child: context.tabsRouter.activeIndex == 0 ? const ClientSettingsPage() : content,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
         );
       },

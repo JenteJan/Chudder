@@ -102,6 +102,7 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addListener(_keepFocus);
     // A scope given autofocus takes the focus itself and stops there, leaving
     // the selection on nothing: there is no control to see it on and no control
     // to move away from, so the pad appears dead. Put it on something real.
@@ -137,8 +138,46 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
     });
   }
 
+  /// Takes the selection back when something underneath took it while this
+  /// is the top of the screen.
+  ///
+  /// Flutter gives a control with autofocus the focus whenever its page has
+  /// none yet, even with a dialog over that page. On a slow television the
+  /// first-run settings dialog opened before the home page had built its
+  /// rows; the first card then took the focus out from under the dialog and
+  /// the remote steered the page behind it.
+  void _keepFocus() {
+    if (!mounted || !tvControlsOf(context, ref)) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused == null || focused == _scope || _scope.hasFocus) return;
+    // Something on the screen outside any route - an overlay this dialog put
+    // up - is left alone; only a page underneath gives it back.
+    final focusedRoute = focused.context == null ? null : ModalRoute.of(focused.context!);
+    if (focusedRoute == null || focusedRoute == ModalRoute.of(context)) return;
+    // Never a tug of war: something under that asks again every frame would
+    // have the two pass the selection back and forth for as long as this is
+    // open. A few times a second at most, then the page keeps it.
+    final now = DateTime.now();
+    if (now.difference(_reclaimWindow) > const Duration(seconds: 1)) {
+      _reclaimWindow = now;
+      _reclaims = 0;
+    }
+    if (++_reclaims > 5) return;
+    final back = _scope.focusedChild;
+    if (back != null) {
+      back.requestFocus();
+    } else {
+      _scope.nextFocus();
+    }
+  }
+
+  DateTime _reclaimWindow = DateTime.fromMillisecondsSinceEpoch(0);
+  int _reclaims = 0;
+
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_keepFocus);
     _scope.dispose();
     super.dispose();
   }
@@ -182,12 +221,14 @@ Future<T?> showTvDialog<T>({
   required WidgetBuilder builder,
   bool barrierDismissible = true,
   bool useRootNavigator = true,
+  bool useSafeArea = true,
   Color? barrierColor,
 }) =>
     showDialog<T>(
       context: context,
       barrierDismissible: barrierDismissible,
       useRootNavigator: useRootNavigator,
+      useSafeArea: useSafeArea,
       barrierColor: barrierColor,
       builder: (context) => TvDialogFrame(child: Builder(builder: builder)),
     );

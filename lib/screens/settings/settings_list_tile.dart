@@ -4,6 +4,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
@@ -162,7 +163,10 @@ class SettingsListTile extends StatelessWidget {
     final iconWidget = icon != null ? Icon(icon) : null;
     final classic = ButtonLookData.of(context).look == ButtonLook.classic;
 
-    return LayoutBuilder(builder: (context, constraints) {
+    // A selected entry is the one a press from the page beside it lands on.
+    return DpadPaneEntry(
+      current: selected,
+      child: LayoutBuilder(builder: (context, constraints) {
       return Container(
         // Classic keeps its open-ended highlight, which meets the pane beside
         // it; the other looks mark the selected row their own way.
@@ -206,7 +210,8 @@ class SettingsListTile extends StatelessWidget {
                 child: Builder(builder: (context) => _content(context, constraints, iconWidget, classic)),
               ),
       );
-    });
+      }),
+    );
   }
 
   Widget _content(BuildContext context, BoxConstraints constraints, Widget? iconWidget, bool classic) {

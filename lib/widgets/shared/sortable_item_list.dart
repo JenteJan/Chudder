@@ -46,7 +46,23 @@ class SortableItemList<T> extends StatelessWidget {
           key: ValueKey(item),
           index: index,
           enabled: onReorder != null && bigDragHandles,
-          child: MouseRegion(
+          // Into view when a remote selects anything on the row, as every
+          // settings row does: the checkboxes scrolled off the page's top
+          // with the selection on them.
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (focused) {
+              if (focused) {
+                Scrollable.ensureVisible(context,
+                    duration: const Duration(milliseconds: 200),
+                    alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+                Scrollable.ensureVisible(context,
+                    duration: const Duration(milliseconds: 200),
+                    alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+              }
+            },
+            child: MouseRegion(
             cursor: bigDragHandles ? SystemMouseCursors.grab : SystemMouseCursors.basic,
             // The measure of every list row ([LookRowMetrics]): inset from
             // the panel's edge, 48 tall, the words where a choice row's start
@@ -126,6 +142,7 @@ class SortableItemList<T> extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           ),
         );
       },

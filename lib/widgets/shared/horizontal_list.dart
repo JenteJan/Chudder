@@ -346,8 +346,15 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
         _scrollToPosition(widget.startIndex ?? 0, instant: true);
       }
 
+      // Not from under a dialog or a page on top: the row built while the
+      // dialog was up took the selection out of it, the dialog took it back,
+      // and the two passed it to and fro.
       if ((FocusProvider.autoFocusOf(context) || widget.autoFocus) &&
-          AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) {
+          AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
+          !_coveredByRoute() &&
+          // A row built as the page scrolls it into view does not take the
+          // selection from the card the press landed on.
+          !pageHasSelection(context)) {
         final nodesOnSameRow = _nodesInRow(parentNode);
         final initialNode = _nodeForItemIndex(context, nodesOnSameRow, widget.startIndex ?? 0);
         initialNode?.requestFocus();
@@ -709,6 +716,8 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
   /// safe to arrive at twice - the group node and the row's own focus change
   /// both call it.
   void _settleOnSelection() {
+    // Nothing to settle under a dialog or a page on top; see [_focusUnderCover].
+    if (_coveredByRoute()) return;
     final nodesOnSameRow = _nodesInRow(parentNode);
     if (_selectionHeldElsewhere(nodesOnSameRow)) return;
     final held = FocusManager.instance.primaryFocus;

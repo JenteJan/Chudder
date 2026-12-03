@@ -634,6 +634,17 @@ class _SyncSetupDialogState extends ConsumerState<SyncSetupDialog> {
   late final Set<SettingsSection> _keepOwn = _defaultKeepOwn(_profiles.first);
   bool _customise = false;
 
+  /// The first of the parts' switches. "Choose what to take" is replaced by
+  /// them, and the selection, left on a row that was gone, went nowhere: on a
+  /// remote nothing moved until the dialog was closed.
+  final FocusNode _firstPart = FocusNode(debugLabel: 'first part');
+
+  @override
+  void dispose() {
+    _firstPart.dispose();
+    super.dispose();
+  }
+
   /// A profile from another kind of device: this one keeps its own look.
   Set<SettingsSection> _defaultKeepOwn(SyncProfile profile) =>
       profile.kind == _kind ? {} : {SettingsSection.app, SettingsSection.home};
@@ -707,7 +718,15 @@ class _SyncSetupDialogState extends ConsumerState<SyncSetupDialog> {
                   chevron: true,
                   title: context.localized.syncSetupCustomise,
                   subtitle: _keepOwn.isEmpty ? null : context.localized.syncSetupKeepsOwn(_parts(context, _keepOwn)),
-                  onTap: () => setState(() => _customise = true),
+                  onTap: () {
+                    final hadSelection = FocusManager.instance.primaryFocus?.context?.mounted == true;
+                    setState(() => _customise = true);
+                    if (hadSelection) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _firstPart.requestFocus();
+                      });
+                    }
+                  },
                 )
               else if (existing) ...[
                 Padding(
@@ -721,8 +740,9 @@ class _SyncSetupDialogState extends ConsumerState<SyncSetupDialog> {
                 // each (not a checkbox here and a switch there), their names
                 // in the profiles' column above: the empty slot is where a
                 // profile has its tick.
-                for (final section in syncedSettingSections)
+                for (final (index, section) in syncedSettingSections.indexed)
                   LookActionRow(
+                    focusNode: index == 0 ? _firstPart : null,
                     leading: const SizedBox.shrink(),
                     title: settingsSectionLabel(context, section),
                     trailing: LookStateMark(kind: LookMarkKind.toggle, value: !_keepOwn.contains(section)),

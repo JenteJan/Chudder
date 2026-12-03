@@ -478,7 +478,16 @@ class _RailTraversalPolicy extends ReadingOrderTraversalPolicy {
 
       if (candidates.isEmpty) return false;
 
-      final sorted = sortDescendants(candidates, currentNode).toList();
+      // Top to bottom by the middle of each entry. The rail is one column,
+      // and reading order groups whatever overlaps on a line: a library entry
+      // scrolled half under the one above it shared that one's line, sorted
+      // after the profile picture below them both, and down went past it to
+      // the picture and then back up.
+      final sorted = candidates.toList()
+        ..sort((a, b) {
+          final byY = a.rect.center.dy.compareTo(b.rect.center.dy);
+          return byY != 0 ? byY : a.rect.left.compareTo(b.rect.left);
+        });
 
       var index = sorted.indexOf(currentNode);
       if (index == -1) {

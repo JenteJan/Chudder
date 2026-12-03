@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -191,11 +192,26 @@ bool pageVerticalMove(FocusNode currentNode, TraversalDirection direction, {Focu
 bool _scrollTowards(FocusNode currentNode, TraversalDirection direction, {FocusNode? origin}) {
   final context = currentNode.context;
   if (context == null || !context.mounted) return false;
-  final position = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
-  if (position == null || !position.hasContentDimensions) return false;
   final forwards = direction == TraversalDirection.down;
-  final remaining = forwards ? position.maxScrollExtent - position.pixels : position.pixels - position.minScrollExtent;
-  if (remaining < 1) return false;
+  // The nearest scroller that can still go that way, not just the nearest
+  // one: a list laid out whole inside the page (the library order's) is a
+  // scroller of its own with nowhere to go, and up from its first checkbox
+  // stopped dead there with the rest of the page above it.
+  ScrollPosition? position;
+  var remaining = 0.0;
+  var scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
+  while (scrollable != null) {
+    final candidate = scrollable.position;
+    if (candidate.hasContentDimensions) {
+      remaining = forwards ? candidate.maxScrollExtent - candidate.pixels : candidate.pixels - candidate.minScrollExtent;
+      if (remaining >= 1) {
+        position = candidate;
+        break;
+      }
+    }
+    scrollable = Scrollable.maybeOf(scrollable.context, axis: Axis.vertical);
+  }
+  if (position == null) return false;
   final step = remaining.clamp(0.0, position.viewportDimension * 0.6);
   position
       .animateTo(
@@ -236,10 +252,18 @@ FocusNode? verticalNeighbour(FocusNode from, TraversalDirection direction, {Iter
   // the only ones considered, descendants of [from] included.
   final own = candidates == null ? from.descendants.toSet() : const <FocusNode>{};
 
+  // Up and down stay inside the pane they start in (see [DpadPane]).
+  final pane = DpadPane.of(from);
+  final fromInFront = _onCurrentRoute(from);
+
   // Everything beyond the edge, with how far beyond it starts.
   final beyond = <(FocusNode, Rect, double)>[];
   for (final node in candidates ?? scope.traversalDescendants) {
     if (identical(node, from) || own.contains(node) || !node.canRequestFocus) continue;
+    if (pane != null && !identical(DpadPane.of(node), pane)) continue;
+    // Only the page in front, unless the press starts somewhere that is not
+    // (see [_onCurrentRoute]).
+    if (fromInFront && !_onCurrentRoute(node)) continue;
     // Buttons, not the groups around them: a row's own node is focusable and
     // would then hand the selection to its first child, whichever button was
     // actually nearest.
@@ -255,8 +279,17 @@ FocusNode? verticalNeighbour(FocusNode from, TraversalDirection direction, {Iter
       default:
         return null;
     }
-    // Strictly beyond the edge, with a little slack for rows that touch.
-    if (gap < -4) continue;
+    // Beyond the edge - or overlapping it, by less than half its own height
+    // and with its middle past this one's. A row's focus box can be taller
+    // than the rows are apart (the settings list on a television: 62 tall,
+    // 48 apart) and the selection is drawn larger besides, so the next row
+    // overlapped the selected one, never counted as below it, and up and down
+    // went two rows a press. A button inside a big box - the banner's - still
+    // overlaps it by all of its height, and does not count.
+    final past = direction == TraversalDirection.down
+        ? rect.center.dy > origin.center.dy
+        : rect.center.dy < origin.center.dy;
+    if (gap < -math.max(4.0, rect.height * 0.5) || (gap < -4 && !past)) continue;
     beyond.add((node, rect, gap));
   }
   if (beyond.isEmpty) return null;
@@ -291,6 +324,71 @@ FocusNode? verticalNeighbour(FocusNode from, TraversalDirection direction, {Iter
         'own=${own.length} -> ${best == null ? 'none' : '${best.context?.widget.runtimeType} ${_rectOf(best)}'}');
   }
   return best;
+}
+
+/// A column of its own on the screen - the list or the page of the settings -
+/// that up and down never leave.
+///
+/// The nearest thing below is judged across the whole screen, so a gap in
+/// one column (a group's heading in the settings page) made the next row of
+/// the column beside it the nearer one, and down from "Max concurrent
+/// downloads" jumped into the settings list: nothing under it on the page
+/// could be reached. Left and right still cross between panes; at the end of
+/// a pane, up and down scroll it or stop.
+class DpadPane extends StatelessWidget {
+  const DpadPane({required this.child, super.key});
+
+  final Widget child;
+
+  /// The pane element [node] sits in, if any.
+  static Element? of(FocusNode node) {
+    final context = node.context;
+    if (context is! Element || !context.mounted) return null;
+    Element? pane;
+    context.visitAncestorElements((ancestor) {
+      if (ancestor.widget is DpadPane) pane = ancestor;
+      return pane == null;
+    });
+    return pane;
+  }
+
+  /// Where a sideways press from [from] into another pane lands instead of
+  /// [target]: that pane's current entry (see [DpadPaneEntry]), if it has
+  /// one on screen. Null to keep [target].
+  static FocusNode? entryAcross(FocusNode from, FocusNode target) {
+    final pane = of(target);
+    if (pane == null || identical(pane, of(from))) return null;
+    final scope = target.enclosingScope;
+    if (scope == null) return null;
+    for (final node in scope.traversalDescendants) {
+      if (!node.canRequestFocus || isFocusGroup(node) || !isLiveFocusNode(node)) continue;
+      if (!isEntry(node) || !identical(of(node), pane)) continue;
+      return node;
+    }
+    return null;
+  }
+
+  /// Whether [node] is a pane's current entry.
+  static bool isEntry(FocusNode node) {
+    final context = node.context;
+    if (context == null || !context.mounted) return false;
+    return context.findAncestorWidgetOfExactType<DpadPaneEntry>()?.current ?? false;
+  }
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// Marks the entry in a [DpadPane] that a sideways press from the pane beside
+/// it should land on - the settings list's entry for the page that is open.
+class DpadPaneEntry extends StatelessWidget {
+  const DpadPaneEntry({required this.current, required this.child, super.key});
+
+  final bool current;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 /// The render box behind [node], if its widget is in the tree right now.
@@ -356,8 +454,12 @@ FocusNode? horizontalNeighbour(FocusNode from, TraversalDirection direction, {re
     final rect = _rectOf(node);
     if (rect == null) continue;
     final gap = direction == TraversalDirection.left ? origin.left - rect.right : rect.left - origin.right;
-    // Strictly beyond the edge, with a little slack for buttons that touch.
-    if (gap < -4) continue;
+    // Beyond the edge, or overlapping it by less than half its own width with
+    // its middle past this one's - see [verticalNeighbour].
+    final past = direction == TraversalDirection.left
+        ? rect.center.dx < origin.center.dx
+        : rect.center.dx > origin.center.dx;
+    if (gap < -math.max(4.0, rect.width * 0.5) || (gap < -4 && !past)) continue;
     final sameLine = rect.bottom > origin.top && rect.top < origin.bottom;
     if (!sameLine && towardsSidebar) continue;
     final score = sameLine ? gap : 10000 + gap + (rect.center.dy - origin.center.dy).abs();
@@ -436,7 +538,21 @@ bool _scrollSideways(FocusNode node, TraversalDirection direction) {
 /// showed it, and Select would have started the film.
 bool _onCurrentRoute(FocusNode node) {
   if (_liveBox(node) == null) return false;
-  return ModalRoute.isCurrentOf(node.context!) ?? true;
+  // Current all the way up, not only in its own navigator. A tab's page is
+  // the current route of the tab's navigator even with a whole page pushed
+  // over Home on the root one: on a television, settings opened from the
+  // profile picture lay over the Settings tab's own copy of the list, and
+  // up and down took every other step into that hidden copy.
+  BuildContext? at = node.context;
+  while (at != null) {
+    final route = ModalRoute.of(at);
+    if (route == null) return true;
+    if (!route.isCurrent) return false;
+    final navigator = route.navigator;
+    if (navigator == null || !navigator.mounted) return true;
+    at = navigator.context;
+  }
+  return true;
 }
 
 /// The first control on the page: the topmost line, and the leftmost on it.
@@ -538,8 +654,12 @@ class GlobalFallbackTraversalPolicy extends ReadingOrderTraversalPolicy {
       // By geometry, over live nodes only - see [horizontalNeighbour]. With
       // nothing on this line towards the bar, the press falls through to the
       // bar below.
-      final target = horizontalNeighbour(currentNode, direction, towardsSidebar: direction == towardsSidebar);
-      if (target != null && _onSameLine(currentNode, target)) {
+      var target = horizontalNeighbour(currentNode, direction, towardsSidebar: direction == towardsSidebar);
+      // Across into another pane, onto the entry it marks as current: left
+      // from the Profile page is the Profile entry in the settings list, not
+      // whichever entry happens to be level with the row you were on.
+      if (target != null) target = DpadPane.entryAcross(currentNode, target) ?? target;
+      if (target != null && (DpadPane.isEntry(target) || _onSameLine(currentNode, target))) {
         target.requestFocus();
         _revealSideways(target, direction);
         handled = true;

@@ -195,7 +195,7 @@ class FocusButtonState extends State<FocusButton> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (widget.autoFocus && !focusNode.hasFocus) {
+      if (widget.autoFocus && !focusNode.hasFocus && isOnTopRoute(context) && !pageHasSelection(context)) {
         focusNode.requestFocus();
       }
     });
@@ -236,7 +236,7 @@ class FocusButtonState extends State<FocusButton> {
       onHover: widget.onHover != null ? (event) => widget.onHover?.call(true) : null,
       child: Focus(
         focusNode: focusNode,
-        autofocus: widget.autoFocus,
+        autofocus: widget.autoFocus && isOnTopRoute(context),
         canRequestFocus: widget.onTap != null || widget.onLongPress != null || widget.onSecondaryTapDown != null,
         skipTraversal: widget.onTap == null && widget.onLongPress == null && widget.onSecondaryTapDown != null,
         // The selection is this button's and nothing inside it takes it: not
@@ -568,4 +568,42 @@ class _FocusedOverlaysState extends State<_FocusedOverlays> with SingleTickerPro
       builder: (context, child) => IgnorePointer(ignoring: !_opacity.isCompleted, child: child),
     );
   }
+}
+
+/// Whether [context] is on the page in front: its route the current one in
+/// its navigator, and so on up through every navigator it is nested in.
+///
+/// A card on the home page is on the current route of the home tab's own
+/// navigator even with a dialog open over everything on the root one; asked
+/// only of its own navigator it took the selection out from under the
+/// dialog, and with the dialog taking it back, the two passed it to and fro
+/// every frame.
+bool isOnTopRoute(BuildContext context) {
+  BuildContext? at = context;
+  while (at != null) {
+    final route = ModalRoute.of(at);
+    if (route == null) return true;
+    if (!route.isCurrent) return false;
+    final navigator = route.navigator;
+    if (navigator == null || !navigator.mounted) return true;
+    at = navigator.context;
+  }
+  return true;
+}
+
+/// Whether something on [context]'s page already has a real selection: a
+/// control the remote can stop on, not the page's scope or a node that only
+/// catches keys (PullToRefresh's).
+///
+/// An autofocus is for the first selection on a page, never to take one. A
+/// lazily built list builds its autofocused entry again when it scrolls back
+/// into view: up the settings list, "Chudder" came back and took the
+/// selection from the entry the press had just landed on.
+bool pageHasSelection(BuildContext context) {
+  final held = FocusManager.instance.primaryFocus;
+  final heldContext = held?.context;
+  if (held == null || heldContext == null || !heldContext.mounted) return false;
+  if (held is FocusScopeNode || held.skipTraversal) return false;
+  final route = ModalRoute.of(context);
+  return route != null && identical(ModalRoute.of(heldContext), route);
 }
