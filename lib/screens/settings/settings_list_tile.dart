@@ -105,11 +105,16 @@ class SettingsListTileEnum extends StatelessWidget {
       trailingInlineWithLabel: trailingInlineWithLabel,
       contentColor: contentColor,
       onTap: useBottomSheet ? openSelectionSheet : null,
-      trailing: EnumBox(
-        current: current,
-        currentWidget: currentWidget,
-        autoFocus: autoFocus,
-        itemBuilder: itemBuilder,
+      // On a remote the row opens the choices; the value box beside its label
+      // would be a second stop on the same row that the arrows never land on.
+      trailing: ExcludeFocus(
+        excluding: useBottomSheet,
+        child: EnumBox(
+          current: current,
+          currentWidget: currentWidget,
+          autoFocus: autoFocus,
+          itemBuilder: itemBuilder,
+        ),
       ),
     );
   }
