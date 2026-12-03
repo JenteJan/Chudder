@@ -63,10 +63,26 @@ const _lowResolutionSubtitleCodecs = {'dvdsub', 'vobsub', 'dvd_subtitle', 'dvbsu
 /// scale - roughly what the same subtitle looked like on a television.
 const _pictureSubtitleBlur = 1.0;
 
+/// Whether an ASS track's header shows a plain one: a single style and no
+/// fonts of its own, which is what a converted SRT looks like. Those carry
+/// nothing libass would add but the author's size, drawn into the video's own
+/// resolution - on a standard-definition episode a large, soft line - so the
+/// app draws them in the subtitle settings' look instead. Styled tracks, with
+/// signs, karaoke or several speakers' styles, stay with libass.
+bool isPlainAssHeader(String header) {
+  final lines = header.split('\n').map((line) => line.trim());
+  if (lines.any((line) => line.toLowerCase() == '[fonts]')) return false;
+  return lines.where((line) => line.startsWith('Style:')).length <= 1;
+}
+
 class LibMPV extends BasePlayer {
   mpv.Player? _player;
   VideoController? _controller;
   String _currentSubtitleCodec = '';
+
+  /// With libass on, whether the app draws the current ASS track anyway (see
+  /// [isPlainAssHeader]).
+  final ValueNotifier<bool> _plainAss = ValueNotifier(false);
 
   /// What a picture subtitle should look like. Kept because the settings can
   /// change while one is on screen, and because a track selected later has to
@@ -145,6 +161,7 @@ class LibMPV extends BasePlayer {
       await _applyReplayGainSettings();
       await _applyPictureSettings();
       await _applyBitmapSubtitleRendering('');
+      await _applyPlainAssRendering('', _subtitlePick);
       return;
     }
 
@@ -998,6 +1015,7 @@ class LibMPV extends BasePlayer {
     if (wantedSubtitle == null || wantedSubtitle.index == SubStreamModel.no().index) {
       await _player?.setSubtitleTrack(mpv.SubtitleTrack.no());
       await _applyBitmapSubtitleRendering('');
+      await _applyPlainAssRendering('', pick);
       return -1;
     }
     _currentSubtitleCodec = wantedSubtitle.codec;
@@ -1052,6 +1070,7 @@ class LibMPV extends BasePlayer {
     // text track with picture rendering switched on is drawn twice, once by
     // each.
     await _applyBitmapSubtitleRendering(track?.codec ?? wantedSubtitle.codec);
+    await _applyPlainAssRendering(track?.codec ?? wantedSubtitle.codec, pick);
     unawaited(_logSettledSubtitle(wantedSubtitle));
     return wantedSubtitle.index;
   }
@@ -1148,6 +1167,40 @@ class LibMPV extends BasePlayer {
       log('sub-visibility could not be set: $e');
     }
     if (bitmap) await _applyPictureSubtitleLook();
+  }
+
+  /// With libass on, hands a plain ASS track to the app's own drawing: mpv
+  /// stops drawing it and [_VideoSubtitles] draws its text. Any other track
+  /// gives the drawing back to libass.
+  ///
+  /// The header is read from mpv once the track is in; a file loaded from the
+  /// server can take a moment to arrive.
+  Future<void> _applyPlainAssRendering(String codec, int pick) async {
+    if (!_settings.useLibass) return;
+    final platform = _player?.platform;
+    if (platform is! mpv.NativePlayer) return;
+    final lower = codec.toLowerCase();
+    var plain = false;
+    if (lower.contains('ass') || lower.contains('ssa')) {
+      for (var attempt = 0; attempt < 10 && pick == _subtitlePick; attempt++) {
+        try {
+          final header = await getMpvProperty(platform, 'sub-ass-extradata');
+          if (header.isNotEmpty) {
+            plain = isPlainAssHeader(header);
+            break;
+          }
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+    }
+    if (pick != _subtitlePick) return;
+    _plainAss.value = plain;
+    try {
+      await setMpvProperty(platform, 'sub-visibility', plain ? 'no' : 'yes');
+    } catch (e) {
+      log('sub-visibility could not be set: $e');
+    }
+    if (plain) _log.info("Plain ASS track: drawn by the app in the subtitle settings' look");
   }
 
   /// What can be asked of a subtitle that is a picture: where it sits, and
@@ -1251,6 +1304,7 @@ class LibMPV extends BasePlayer {
               showOverlay: showOverlay,
               controlsKey: controlsKey,
               currentSubtitleCodec: _currentSubtitleCodec,
+              plainAss: _plainAss,
             )
           : null;
 
@@ -1288,11 +1342,15 @@ class _VideoSubtitles extends ConsumerStatefulWidget {
   final GlobalKey? controlsKey;
   final String currentSubtitleCodec;
 
+  /// With libass on, whether the current ASS track is drawn here anyway.
+  final ValueListenable<bool>? plainAss;
+
   const _VideoSubtitles({
     required this.controller,
     this.showOverlay = false,
     this.controlsKey,
     this.currentSubtitleCodec = '',
+    this.plainAss,
   });
 
   @override
@@ -1310,6 +1368,7 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
   @override
   void initState() {
     super.initState();
+    widget.plainAss?.addListener(_onPlainAss);
     subtitle = widget.controller.player.state.subtitle;
     subscription = widget.controller.player.stream.subtitle.listen((value) {
       // Only a change of text rebuilds the line: the stream can say the same
@@ -1323,8 +1382,22 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
     });
   }
 
+  void _onPlainAss() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(covariant _VideoSubtitles oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.plainAss != widget.plainAss) {
+      oldWidget.plainAss?.removeListener(_onPlainAss);
+      widget.plainAss?.addListener(_onPlainAss);
+    }
+  }
+
   @override
   void dispose() {
+    widget.plainAss?.removeListener(_onPlainAss);
     subscription?.cancel();
     super.dispose();
   }
@@ -1343,7 +1416,9 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
 
     final text = _cachedSubtitleText;
 
-    final bool isLibassEnabled = widget.controller.player.platform?.configuration.libass ?? false;
+    // A plain ASS track is drawn here even with libass on, as with it off.
+    final bool isLibassEnabled = (widget.controller.player.platform?.configuration.libass ?? false) &&
+        !(widget.plainAss?.value ?? false);
 
     // A picture subtitle is drawn by mpv rather than here, at the position
     // setting (see [LibMPV.applySubtitleSettings]), and it stays there while
