@@ -96,7 +96,7 @@ class BenchHttpOverrides extends HttpOverrides {
   String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
       proxy == null ? super.findProxyFromEnvironment(url, environment) : 'DIRECT';
 
-  /// A connection to [url] through the latency proxy (tool/perf/latency_proxy.py).
+  /// A connection to [url] through the bench latency proxy.
   ///
   /// Not an HTTP proxy as far as HttpClient knows: dart:io files a tunnel it
   /// made through a proxy under the server's address but looks for idle ones

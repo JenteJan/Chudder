@@ -87,8 +87,9 @@ assets/marketing/*.mp4
 /tool/marketing/out/
 /tool/marketing/local.json
 
-# Load-time benchmark: the local server config
-/tool/perf/local.json
+# Test and bench tools that talk to real servers and devices live outside the
+# repo; tool/lab is a local link to them
+/tool/lab
 
 # Local tooling and scratch integration runs against a personal server
 /.claude/

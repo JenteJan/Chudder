@@ -1,7 +1,7 @@
 // Jellyfin 12.2's SyncPlay, ported from Group.cs and the *GroupState.cs files
 // at tag v12.2: same states, same order of operations, same numbers. Kept
 // beside the client tests so the real client code can run against it on a
-// virtual clock. tool/syncplay_probe/live checks it against a real server.
+// virtual clock. A live probe outside the repo checked it against a real server.
 import 'dart:async';
 
 import 'package:clock/clock.dart';

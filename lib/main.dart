@@ -41,7 +41,7 @@ import 'package:chudder/widgets/screensaver/screensaver.dart';
 import 'package:chudder/widgets/shared/adaptive_color.dart';
 
 void main(List<String> args) async {
-  // Does nothing without --perf-bench (tool/perf); must precede the binding.
+  // Does nothing without --perf-bench; must precede the binding.
   PerfBench.startIfRequested(args);
   WidgetsFlutterBinding.ensureInitialized();
   installWebNavigationGuard();

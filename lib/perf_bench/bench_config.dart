@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// The file the driver (tool/perf/perfbench.py) hands the app with
+/// The file the bench driver (kept outside the repo) hands the app with
 /// `--perf-bench=<path>`. Everything a run needs is in here: where its profile
 /// lives, what to do, and where to write what happened.
 class BenchConfig {

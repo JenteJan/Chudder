@@ -49,14 +49,14 @@ List<String>? debugRoutes;
 const episodeLength = Duration(minutes: 30);
 const episodeCount = 6;
 
-/// mpv as SyncPlay sees it: see tool/syncplay_probe/live for the real timings
-/// these stand for. `playing` stays true at the end of the file, as it does
+/// mpv as SyncPlay sees it, with timings measured against a real server.
+/// `playing` stays true at the end of the file, as it does
 /// in the real wrapper.
 class SimPlayer extends BasePlayer {
   SimPlayer(this._random);
   final Random _random;
 
-  // Measured on libmpv over a LAN; see tool/syncplay_probe/live.
+  // Measured on libmpv over a LAN against a real server.
   Duration loadTime = const Duration(milliseconds: 400);
   Duration startLatency = const Duration(milliseconds: 18);
   Duration fileOverrun = Duration.zero;

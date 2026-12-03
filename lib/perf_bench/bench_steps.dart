@@ -61,7 +61,7 @@ class PreparedStep {
 /// input injected into Windows.
 ///
 /// To add an action: a case in [prepare] that does any untimed setup and
-/// returns the timed part as a closure. See tool/perf/README.md.
+/// returns the timed part as a closure.
 class BenchStepRunner {
   BenchStepRunner({required this.bench, required this.ref, required this.context});
 
