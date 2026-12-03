@@ -171,6 +171,10 @@ dependencies:
   uuid: any
   material_color_utilities: any
 dependency_overrides:
+  # windows_taskbar 1.1.2 with the toolbar and overlay icons freed after use:
+  # upstream leaked two icons each time the play/pause button changed.
+  windows_taskbar:
+    path: packages/windows_taskbar
   # flutter_chrome_cast 2.0.0 with iOS 16 in its Swift package and podspec, which
   # the google-cast-sdk it resolves to requires (branch ios16 of the fork).
   flutter_chrome_cast:
