@@ -14,6 +14,7 @@ class FadeAndDrop extends StatefulWidget {
   const FadeAndDrop({
     required this.visible,
     required this.duration,
+    this.fadeInDuration,
     this.child,
     this.builder,
     this.curve = Curves.linear,
@@ -24,6 +25,13 @@ class FadeAndDrop extends StatefulWidget {
 
   final bool visible;
   final Duration duration;
+
+  /// How long coming back takes, when it is not [duration]. Zero shows it at
+  /// once: on a television during a film the screen runs at the film's 24
+  /// frames a second, and a fade in took nine steps of 42 ms - the first ones
+  /// all but transparent - so a press seemed to bring nothing for a quarter of
+  /// a second.
+  final Duration? fadeInDuration;
   final Curve curve;
 
   /// How opaque it is when shown.
@@ -62,7 +70,7 @@ class _FadeAndDropState extends State<FadeAndDrop> {
   Widget build(BuildContext context) {
     return AnimatedOpacity(
       opacity: widget.visible ? widget.opacity : 0,
-      duration: widget.duration,
+      duration: widget.visible ? widget.fadeInDuration ?? widget.duration : widget.duration,
       curve: widget.curve,
       onEnd: _onEnd,
       child: _built ? widget.child ?? widget.builder!(context) : const SizedBox.shrink(),

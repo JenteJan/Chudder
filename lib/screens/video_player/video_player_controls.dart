@@ -161,6 +161,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   final ScrubRamp _scrubRamp = ScrubRamp();
 
   final fadeDuration = const Duration(milliseconds: 350);
+
+  /// On a remote the controls come at once and only fade out: see
+  /// [FadeAndDrop.fadeInDuration].
+  Duration? get fadeInDuration => AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? Duration.zero : null;
   bool showOverlay = true;
   bool wasPlaying = false;
   SystemUiMode? _currentSystemUiMode;
@@ -352,6 +356,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                           // the bar and its preview with every position tick.
                           child: FadeAndDrop(
                             duration: fadeDuration,
+                            fadeInDuration: fadeInDuration,
                             visible: showOverlay,
                             onDropping: _rememberControlFocus,
                             child: Column(
@@ -617,6 +622,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                       excluding: !showOverlay,
                       child: FadeAndDrop(
                         duration: fadeDuration,
+                        fadeInDuration: fadeInDuration,
                         visible: showOverlay,
                         child: Stack(
                           children: [
