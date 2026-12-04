@@ -45,6 +45,11 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
     // `window_manager` and `macos_window_utils` are initialised in
     // `bootstrapApplication`, before the first frame; see `_initializeWindow`.
     windowManager.addListener(this);
+    // Closing waits for the stop report: see [onWindowClose]. On macOS a
+    // closed window is not a quit, and the app's own quit goes elsewhere.
+    if (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.linux) {
+      await windowManager.setPreventClose(true);
+    }
     // The same two actions the mouse's back and forward buttons perform.
     TrackpadNavigation.listen(
       onBack: () => autoRouter.maybePopTop(),
@@ -75,17 +80,26 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
   }
 
   @override
-  void onWindowClose() {
+  Future<void> onWindowClose() async {
+    final player = ref.read(videoPlayerProvider);
     // Closing the app while casting leaves the TV playing (Google's sender
     // checklist); stopping the player here used to send the receiver a Stop.
     // The next start picks the cast back up.
-    if (ref.read(videoPlayerProvider).isCasting) {
+    if (player.isCasting) {
       unawaited(ref.read(castProvider.notifier).leave());
     } else {
-      ref.read(videoPlayerProvider).stop();
+      // The window goes at once; the app stays until the server has heard
+      // that the film stopped. It used to quit with the report still on its
+      // way, and Jellyfin closes a session that has gone quiet itself, five
+      // to ten minutes on, at its last position - over whatever was watched
+      // on another device meanwhile.
+      await windowManager.hide();
+      await player.stop();
+      await player.flushReports().timeout(const Duration(seconds: 3), onTimeout: () {});
     }
     ref.read(clientSettingsProvider.notifier).closeDirectory();
     super.onWindowClose();
+    if (await windowManager.isPreventClose()) await windowManager.destroy();
   }
 
   @override

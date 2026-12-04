@@ -26,6 +26,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/jellyfin_extension.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 import 'package:http/http.dart' as http;
 
 const _userSettings = "usersettings";
@@ -36,6 +37,8 @@ const _client = "chudder";
 /// Nothing keeps the DTOs this was made from. It used to carry them beside
 /// the models, so every page of every library held its data twice for as
 /// long as the page was open, and nothing ever read the second copy.
+
+final _playbackLog = Logger('Playback');
 class ServerQueryResult {
   final List<ItemBaseModel> items;
   final int? totalRecordCount;
@@ -771,9 +774,24 @@ class JellyService {
     );
   }
 
+  /// A playback report the server refused, in the log: every caller lets the
+  /// answer go, so a resume point that never moved left no trace of why.
+  Future<Response> _reported(String kind, String? itemId, Future<Response> call) async {
+    try {
+      final response = await call;
+      if (!response.isSuccessful) {
+        _playbackLog.warning('Playback $kind report for $itemId refused: ${response.statusCode} ${response.error}');
+      }
+      return response;
+    } catch (error) {
+      _playbackLog.warning('Playback $kind report for $itemId failed: $error');
+      rethrow;
+    }
+  }
+
   Future<Response> sessionsPlayingPost({required PlaybackStartInfo? body}) async {
     if (ref.read(incognitoProvider)) return Response(http.Response("", 200), null);
-    return api.sessionsPlayingPost(body: body);
+    return _reported('start', body?.itemId, api.sessionsPlayingPost(body: body));
   }
 
   Future<Response> sessionsPlayingStoppedPost({
@@ -786,12 +804,12 @@ class JellyService {
           .read(syncProvider.notifier)
           .updatePlaybackPosition(itemId: body?.itemId, position: Duration(milliseconds: positionTicks ~/ 10000));
     }
-    return api.sessionsPlayingStoppedPost(body: body);
+    return _reported('stop', body?.itemId, api.sessionsPlayingStoppedPost(body: body));
   }
 
   Future<Response> sessionsPlayingProgressPost({required PlaybackProgressInfo? body}) async {
     if (ref.read(incognitoProvider)) return Response(http.Response("", 200), null);
-    return api.sessionsPlayingProgressPost(body: body);
+    return _reported('progress', body?.itemId, api.sessionsPlayingProgressPost(body: body));
   }
 
   Future<Response<PlaybackInfoResponse>> itemsItemIdPlaybackInfoPost({
