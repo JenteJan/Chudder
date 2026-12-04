@@ -21,6 +21,7 @@ import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/screens/video_player/video_player_controls.dart';
 import 'package:chudder/theme.dart';
@@ -113,6 +114,34 @@ Future<void> _pumpPlayer(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('back during a walk on the scrubber: the walk is undone, the player stays', (tester) async {
+    await _pumpPlayer(tester);
+
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    bool walking() => tester.widget<VideoProgressBar>(find.byType(VideoProgressBar)).scrubbing;
+
+    // Onto the controls, up to the scrubber, and a few steps along it.
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowUp);
+    await press(LogicalKeyboardKey.arrowRight);
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(walking(), isTrue, reason: 'right on the scrubber did not start a walk');
+
+    // Android sends its back button as a system back, not as a key.
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(DesktopControls), findsOneWidget, reason: 'back during a walk left the player');
+    expect(walking(), isFalse, reason: 'the walk was not undone');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('controls timed out and back: the selection is where it was', (tester) async {
     await _pumpPlayer(tester);
 

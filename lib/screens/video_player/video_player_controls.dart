@@ -306,6 +306,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           // leaving is stopping - see leavePlayer.
           onPopInvokedWithResult: (didPop, result) {
             if (didPop) return;
+            // A walked scrubber goes back to where the walk began, and the
+            // player stays. The key handler catches back as a key; Android
+            // sends its back button as a system back instead, straight here,
+            // and the walk closed the film.
+            if (_scrubTarget != null) {
+              _cancelScrub();
+              return;
+            }
             // The subtitle timing open over the picture goes first.
             if (ref.read(subtitleTimingProvider.notifier).back()) return;
             leavePlayer(context);
