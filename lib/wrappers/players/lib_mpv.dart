@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -17,8 +18,11 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/util/system_memory.dart';
+import 'package:chudder/wrappers/players/android_video_surface.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
@@ -75,9 +79,44 @@ bool isPlainAssHeader(String header) {
   return lines.where((line) => line.startsWith('Style:')).length <= 1;
 }
 
+/// Whether this build's mpv can pass surround sound through as it is.
+///
+/// Not with media-kit's stock Android libmpv: its FFmpeg has no spdif muxer,
+/// so mpv's passthrough decoder failed without a word and the film never
+/// started (and the reused mpv stayed stuck until the app restarted); its
+/// audio output also squeezed every format into 48 kHz stereo. Only a build
+/// with Chudder's own libmpv (spdif muxer, patched ao_audiotrack,
+/// --dart-define=CHUDDER_LIBMPV=true) offers it.
+bool get passthroughSupported =>
+    !kIsWeb &&
+    (defaultTargetPlatform != TargetPlatform.android || const bool.fromEnvironment('CHUDDER_LIBMPV')) &&
+    defaultTargetPlatform != TargetPlatform.iOS;
+
+/// Whether Android hands decoded frames straight to the screen, skipping
+/// mpv's renderer: on televisions, where boxes are weak and the copy cost
+/// stutter. mpv then draws nothing on the picture itself, so bitmap subtitles
+/// and libass are not drawn there.
+bool get zeroCopyVideo => !kIsWeb && defaultTargetPlatform == TargetPlatform.android && leanBackMode;
+
 class LibMPV extends BasePlayer {
   mpv.Player? _player;
   VideoController? _controller;
+
+  /// The picture goes to a surface under the app (see AndroidVideoSurface)
+  /// instead of a texture through [_controller], which is then not made.
+  bool _underApp = false;
+
+  /// The surface mpv draws into while [_underApp], 0 while there is none.
+  int _surfaceWid = 0;
+
+  /// What [setVideoOutputEnabled] last asked for.
+  bool _videoOutputWanted = true;
+
+  /// The picture's size, for placing the surface; null until it is known.
+  final ValueNotifier<Size?> _videoSize = ValueNotifier(null);
+
+  @override
+  bool get pictureUnderApp => _underApp;
   String _currentSubtitleCodec = '';
 
   /// With libass on, whether the app draws the current ASS track anyway (see
@@ -139,6 +178,14 @@ class LibMPV extends BasePlayer {
   static bool _sameContext(VideoPlayerSettingsModel a, VideoPlayerSettingsModel b) =>
       a.bufferSize == b.bufferSize && a.useLibass == b.useLibass && a.hardwareAccel == b.hardwareAccel;
 
+  /// The settings as they are now, for the next file. The player is set up
+  /// once and reused, so a setting changed since - passthrough, its formats -
+  /// would otherwise only count after a restart. What the mpv context itself
+  /// was built with is left alone: a change there sets the player up anew.
+  void refreshSettings(VideoPlayerSettingsModel settings) {
+    if (_sameContext(settings, _settings)) _settings = settings;
+  }
+
   @override
   Future<void> init(VideoPlayerSettingsModel settings) async {
     final existing = _player;
@@ -181,13 +228,22 @@ class LibMPV extends BasePlayer {
       ),
     );
 
-    if (_player != null) {
+    _underApp = zeroCopyVideo && settings.hardwareAccel && await AndroidVideoSurface.active();
+    if (_player != null && !_underApp) {
       _controller = VideoController(
         _player!,
         configuration: VideoControllerConfiguration(
           enableHardwareAcceleration: settings.hardwareAccel,
+          // On a television the decoder draws straight into the picture
+          // Flutter shows. The default copies every frame back out of the
+          // decoder and through mpv's renderer, which stuttered on a
+          // Chromecast HD at 1080p.
+          vo: zeroCopyVideo && settings.hardwareAccel ? 'mediacodec_embed' : null,
+          hwdec: zeroCopyVideo && settings.hardwareAccel ? 'mediacodec' : null,
         ),
       );
+    }
+    if (_player != null) {
       _hdrOutput = false;
       _hdrContent = false;
       WindowsHdr.paperWhiteNits.removeListener(_onPaperWhite);
@@ -206,20 +262,83 @@ class LibMPV extends BasePlayer {
       await nativePlayer.setProperty('force-seekable', 'yes');
       await nativePlayer.setProperty('gapless-audio', 'yes');
       await nativePlayer.setProperty('cache', 'yes');
-      await nativePlayer.setProperty('demuxer-max-bytes', '150M');
+      // 150 MB ahead, where the machine can spare it: on a 1.4 GB television
+      // box that much of a remux, on top of the app, is what sends it into
+      // swap. A fortieth of the memory, no less than the buffer setting.
+      await nativePlayer.setProperty('demuxer-max-bytes', '${_demuxerMegabytes(settings)}M');
       await nativePlayer.setProperty('network-timeout', '60');
       await nativePlayer.setProperty('stream-buffer-size', '4M');
       await nativePlayer.setProperty('prefetch-playlist', 'yes');
 
       if (defaultTargetPlatform == TargetPlatform.android) {
         await nativePlayer.setProperty('ao', 'audiotrack');
+        await _trustSystemCertificates(nativePlayer);
       }
 
       setupAudioSession();
     }
 
+    if (_underApp && _player?.platform is mpv.NativePlayer) {
+      final nativePlayer = _player!.platform as dynamic;
+      // Nothing to draw into until the surface is there.
+      await nativePlayer.setProperty('hwdec', 'mediacodec');
+      await nativePlayer.setProperty('vo', 'null');
+      await nativePlayer.setProperty('vid', 'no');
+      await _attachSurface();
+    }
+
     await _applyReplayGainSettings();
     await _applyPictureSettings();
+  }
+
+  static int _demuxerMegabytes(VideoPlayerSettingsModel settings) {
+    final total = SystemMemory.supported ? SystemMemory.read()?.totalBytes : null;
+    if (total == null || total <= 0) return 150;
+    // Never below the buffer setting, which may itself be set above 150.
+    return math.max(settings.bufferSize, math.min((total >> 20) ~/ 40, 150));
+  }
+
+  /// The surface under the app, for as long as something plays: let go of
+  /// at [stop], it is one layer fewer over every page after.
+  Future<void> _attachSurface() async {
+    if (!_underApp || AndroidVideoSurface.attachedTo(this)) return;
+    await AndroidVideoSurface.attach(
+      owner: this,
+      onCreated: _onSurfaceCreated,
+      onChanged: (width, height) async {
+        if (_surfaceWid == 0) return;
+        await (_player?.platform as dynamic)?.setProperty('android-surface-size', '${width}x$height');
+      },
+      onDestroyed: _onSurfaceDestroyed,
+    );
+  }
+
+  /// The order is media_kit's: the size, then the surface, then the output,
+  /// and the video track again - without it the decoder never opens.
+  Future<void> _onSurfaceCreated(int wid, int width, int height) async {
+    final platform = _player?.platform;
+    if (platform is! mpv.NativePlayer || wid == 0) return;
+    final native = platform as dynamic;
+    _surfaceWid = wid;
+    await native.setProperty('vo', 'null');
+    await native.setProperty('android-surface-size', '${width}x$height');
+    await native.setProperty('wid', '$wid');
+    await native.setProperty('vo', 'mediacodec_embed');
+    await native.setProperty('vid', _videoOutputWanted ? 'auto' : 'no');
+    // The output came back: the picture resumes from where the sound is.
+    final position = _player?.state.position;
+    if (position != null && _player?.state.duration != Duration.zero) await _player?.seek(position);
+  }
+
+  /// Off the surface before it goes: a decoder left drawing into it errors.
+  Future<void> _onSurfaceDestroyed() async {
+    final platform = _player?.platform;
+    _surfaceWid = 0;
+    if (platform is! mpv.NativePlayer) return;
+    final native = platform as dynamic;
+    await native.setProperty('vo', 'null');
+    await native.setProperty('vid', 'no');
+    await native.setProperty('wid', '0');
   }
 
   /// Dithering, and debanding when the user has it on.
@@ -276,10 +395,90 @@ class LibMPV extends BasePlayer {
   /// function) changes nothing, so going from one HDR episode to the next
   /// does not flicker through SDR.
   void _onVideoParams(mpv.VideoParams params) {
+    unawaited(_matchRefreshRate());
+    final width = params.dw ?? 0, height = params.dh ?? 0;
+    if (width > 0 && height > 0) _videoSize.value = Size(width.toDouble(), height.toDouble());
     final gamma = params.gamma;
     if (gamma == null || gamma.isEmpty) return;
     _hdrContent = gamma == 'pq' || gamma == 'hlg';
     _updateHdr();
+  }
+
+  static const _displayMode = MethodChannel('uk.jentejan.chudder/display_mode');
+  static const _audioOutput = MethodChannel('uk.jentejan.chudder/audio_output');
+
+  /// FFmpeg 8 and later check https certificates, and its TLS on Android
+  /// knows no trusted authorities of its own: every stream from an https
+  /// server failed to open. mpv gets Android's system store - what the app's
+  /// own requests trust - and checks against it.
+  Future<void> _trustSystemCertificates(dynamic nativePlayer) async {
+    try {
+      final path = await _audioOutput.invokeMethod<String>('caBundle');
+      if (path == null) return;
+      await nativePlayer.setProperty('tls-ca-file', path);
+      await nativePlayer.setProperty('tls-verify', 'yes');
+    } catch (error) {
+      _log.warning('mpv: no certificate store for https: $error');
+    }
+  }
+
+  /// Surround sound to the receiver as it is, for it to decode (mpv's
+  /// audio-spdif): Atmos and DTS:X only survive that way. Asked again for
+  /// each file, as the sound may have moved - from the receiver to a
+  /// Bluetooth headset - since the last.
+  ///
+  /// On Android only what the output says it takes; elsewhere the formats
+  /// chosen, and mpv decodes a format the device refuses itself. TrueHD and
+  /// DTS-HD MA need the device to themselves on Windows (WASAPI exclusive),
+  /// every format does on macOS.
+  Future<void> _applyPassthrough() async {
+    final platform = _player?.platform;
+    if (kIsWeb || platform is! mpv.NativePlayer) return;
+    final native = platform as dynamic;
+    var formats = _settings.audioPassthrough && passthroughSupported ? [..._settings.passthroughFormats] : <String>[];
+    if (formats.isNotEmpty && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final supported = await _audioOutput.invokeListMethod<String>('passthroughFormats');
+        if (supported != null) formats = formats.where(supported.contains).toList();
+      } catch (error) {
+        _log.warning('passthrough: the output could not be asked: $error');
+      }
+    }
+    try {
+      await native.setProperty('audio-spdif', formats.join(','));
+      final exclusive = switch (defaultTargetPlatform) {
+        TargetPlatform.windows => formats.any((format) => format == 'truehd' || format == 'dts-hd'),
+        TargetPlatform.macOS => formats.isNotEmpty,
+        _ => false,
+      };
+      if (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS) {
+        await native.setProperty('audio-exclusive', exclusive ? 'yes' : 'no');
+      }
+    } catch (error) {
+      log('LibMPV: passthrough not set: $error');
+    }
+  }
+
+  /// On a television, the screen at the film's own refresh rate: a 24 fps
+  /// film on a 60 Hz screen broke its 2-3 pulldown on a Chromecast HD - one
+  /// frame in ten held a refresh too long, one in ten too short.
+  Future<void> _matchRefreshRate() async {
+    if (kIsWeb || !leanBackMode || defaultTargetPlatform != TargetPlatform.android) return;
+    if (!_settings.matchRefreshRate) return;
+    final platform = _player?.platform;
+    if (platform is! mpv.NativePlayer) return;
+    try {
+      final fps = double.tryParse(await (platform as dynamic).getProperty('container-fps') as String);
+      if (fps == null || fps <= 0) return;
+      await _displayMode.invokeMethod<bool>('match', fps);
+    } catch (error) {
+      log('LibMPV: no refresh rate match: $error');
+    }
+  }
+
+  void _clearRefreshRate() {
+    if (kIsWeb || !leanBackMode || defaultTargetPlatform != TargetPlatform.android) return;
+    unawaited(_displayMode.invokeMethod<bool>('clear').catchError((_) => false));
   }
 
   /// HDR goes on or off to match the file and the display: also when the
@@ -340,6 +539,12 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> dispose() async {
     unawaited(_audioSession?.setActive(false));
+    _clearRefreshRate();
+    if (_underApp) {
+      unawaited(AndroidVideoSurface.detach(this));
+      _surfaceWid = 0;
+      _underApp = false;
+    }
     WindowsHdr.paperWhiteNits.removeListener(_onPaperWhite);
     WindowsHdr.display.removeListener(_updateHdr);
     _stopHdr();
@@ -508,6 +713,9 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> setVideoOutputEnabled(bool enabled) async {
     if (_player?.platform is! mpv.NativePlayer) return;
+    _videoOutputWanted = enabled;
+    // No surface, no picture, whatever is asked: it comes back with one.
+    if (_underApp && _surfaceWid == 0) return;
     await (_player!.platform as dynamic).setProperty('vid', enabled ? 'auto' : 'no');
   }
 
@@ -562,6 +770,8 @@ class LibMPV extends BasePlayer {
     await setStartPosition(startPosition);
     final mediaStart = kIsWeb ? null : startPosition;
 
+    await _attachSurface();
+    await _applyPassthrough();
     await _prepareVideoSurface();
     await _player?.open(mpv.Media(url, start: mediaStart), play: play);
 
@@ -1261,6 +1471,8 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> stop() async {
     unawaited(_audioSession?.setActive(false));
+    _clearRefreshRate();
+    if (_underApp) await AndroidVideoSurface.detach(this);
     _stopHdr();
     return _player?.stop();
   }
@@ -1276,7 +1488,9 @@ class LibMPV extends BasePlayer {
     BoxFit fit, {
     FilterQuality filterQuality = FilterQuality.low,
   }) =>
-      _controller == null
+      _underApp
+          ? VideoHole(key: key, videoSize: _videoSize, fit: fit)
+          : _controller == null
           ? null
           : Video(
               key: key,
@@ -1298,9 +1512,9 @@ class LibMPV extends BasePlayer {
     bool showOverlay, {
     GlobalKey? controlsKey,
   }) =>
-      _controller != null
+      _player != null && (_controller != null || _underApp)
           ? _VideoSubtitles(
-              controller: _controller!,
+              player: _player!,
               showOverlay: showOverlay,
               controlsKey: controlsKey,
               currentSubtitleCodec: _currentSubtitleCodec,
@@ -1337,7 +1551,7 @@ class LibMPV extends BasePlayer {
 }
 
 class _VideoSubtitles extends ConsumerStatefulWidget {
-  final VideoController controller;
+  final mpv.Player player;
   final bool showOverlay;
   final GlobalKey? controlsKey;
   final String currentSubtitleCodec;
@@ -1346,7 +1560,7 @@ class _VideoSubtitles extends ConsumerStatefulWidget {
   final ValueListenable<bool>? plainAss;
 
   const _VideoSubtitles({
-    required this.controller,
+    required this.player,
     this.showOverlay = false,
     this.controlsKey,
     this.currentSubtitleCodec = '',
@@ -1369,8 +1583,8 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
   void initState() {
     super.initState();
     widget.plainAss?.addListener(_onPlainAss);
-    subtitle = widget.controller.player.state.subtitle;
-    subscription = widget.controller.player.stream.subtitle.listen((value) {
+    subtitle = widget.player.state.subtitle;
+    subscription = widget.player.stream.subtitle.listen((value) {
       // Only a change of text rebuilds the line: the stream can say the same
       // lines again.
       if (mounted && !const ListEquality<String>().equals(value, subtitle)) {
@@ -1417,7 +1631,7 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
     final text = _cachedSubtitleText;
 
     // A plain ASS track is drawn here even with libass on, as with it off.
-    final bool isLibassEnabled = (widget.controller.player.platform?.configuration.libass ?? false) &&
+    final bool isLibassEnabled = (widget.player.platform?.configuration.libass ?? false) &&
         !(widget.plainAss?.value ?? false);
 
     // A picture subtitle is drawn by mpv rather than here, at the position

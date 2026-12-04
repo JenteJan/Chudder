@@ -80,6 +80,13 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   ambientBlur: json['ambientBlur'] as bool? ?? false,
   minimizedVideoAsWindow: json['minimizedVideoAsWindow'] as bool? ?? true,
   subtitleDelayStepMs: (json['subtitleDelayStepMs'] as num?)?.toInt() ?? 50,
+  matchRefreshRate: json['matchRefreshRate'] as bool? ?? true,
+  audioPassthrough: json['audioPassthrough'] as bool? ?? false,
+  passthroughFormats:
+      (json['passthroughFormats'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      const ['ac3', 'eac3', 'dts'],
 );
 
 Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
@@ -127,6 +134,9 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'ambientBlur': instance.ambientBlur,
   'minimizedVideoAsWindow': instance.minimizedVideoAsWindow,
   'subtitleDelayStepMs': instance.subtitleDelayStepMs,
+  'matchRefreshRate': instance.matchRefreshRate,
+  'audioPassthrough': instance.audioPassthrough,
+  'passthroughFormats': instance.passthroughFormats,
 };
 
 const _$BoxFitEnumMap = {

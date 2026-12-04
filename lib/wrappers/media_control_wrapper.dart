@@ -115,6 +115,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Widget? videoWidget(Key key, BoxFit fit, {FilterQuality filterQuality = FilterQuality.low}) =>
       _player?.videoWidget(key, fit, filterQuality: filterQuality);
 
+  bool get pictureUnderApp => _player?.pictureUnderApp ?? false;
+
   final Ref ref;
 
   /// The notifier this wrapper is the state of. Set by it, because [ref] is
@@ -581,6 +583,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       _isNewPlayback = play;
       final video = model.mediaStreams?.videoStreams.firstOrNull;
       if (activePlayer is LibMPV && video != null) activePlayer.videoSizeHint = (video.width, video.height);
+      if (activePlayer is LibMPV) activePlayer.refreshSettings(ref.read(videoPlayerSettingsProvider));
       try {
         await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
       } finally {

@@ -6,6 +6,9 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/android_video_surface.dart';
+import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/screens/settings/language_preferences_dialog.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' show CastReceiverApplication;
@@ -37,6 +40,15 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/wrappers/pip_manager.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+
+/// mpv's names for the formats, with the names on a receiver's display.
+const _passthroughFormats = [
+  ('ac3', 'Dolby Digital'),
+  ('eac3', 'Dolby Digital Plus (Atmos)'),
+  ('truehd', 'Dolby TrueHD (Atmos)'),
+  ('dts', 'DTS'),
+  ('dts-hd', 'DTS-HD Master Audio (DTS:X)'),
+];
 
 @RoutePage()
 class PlayerSettingsPage extends ConsumerStatefulWidget {
@@ -121,7 +133,43 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
       context,
       SettingsLabelDivider(label: context.localized.video(1)),
       [
-        if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb)
+        // First: everything under it changes with the player chosen.
+        if (PlayerOptions.available.length != 1)
+          SettingsListTileEnum(
+            label: Text(context.localized.playerSettingsBackendTitle),
+            subLabel: Text(context.localized.playerSettingsBackendDesc),
+            current: videoSettings.playerOptions == null
+                ? "${context.localized.defaultLabel} (${PlayerOptions.platformDefaults.label(context)})"
+                : videoSettings.wantedPlayer.label(context),
+            itemBuilder: (context) => [
+              ItemActionButton(
+                selected: videoSettings.playerOptions == null,
+                label: Text("${context.localized.defaultLabel} (${PlayerOptions.platformDefaults.label(context)})"),
+                action: () =>
+                    ref.read(videoPlayerSettingsProvider.notifier).state = videoSettings.copyWith(playerOptions: null),
+              ),
+              ...PlayerOptions.available.map(
+                (entry) => ItemActionButton(
+                  selected: videoSettings.playerOptions == entry,
+                  label: Text(entry.label(context)),
+                  action: () => ref.read(videoPlayerSettingsProvider.notifier).state =
+                      videoSettings.copyWith(playerOptions: entry),
+                ),
+              )
+            ],
+          ),
+        // Only the app's own player so far; the native one follows once
+        // it is measured there too.
+        // Both players: the native one switches the screen the same way.
+        if (!kIsWeb && leanBackMode && defaultTargetPlatform == TargetPlatform.android)
+          SettingsListTile(
+            label: Text(context.localized.matchRefreshRateTitle),
+            subLabel: Text(context.localized.matchRefreshRateDesc),
+            onTap: () => provider.setMatchRefreshRate(!videoSettings.matchRefreshRate),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.matchRefreshRate),
+          ),
+        if (zeroCopyVideo && currentPlayer == PlayerOptions.libMPV) const _VideoUnderAppSetting(),
+        if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb && !leanBackMode)
           Column(
             children: [
               SettingsListTile(
@@ -439,28 +487,6 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
       context,
       SettingsLabelDivider(label: context.localized.advanced),
       [
-        if (PlayerOptions.available.length != 1)
-          SettingsListTileEnum(
-            label: Text(context.localized.playerSettingsBackendTitle),
-            subLabel: Text(context.localized.playerSettingsBackendDesc),
-            current: videoSettings.playerOptions == null
-                ? "${context.localized.defaultLabel} (${PlayerOptions.platformDefaults.label(context)})"
-                : videoSettings.wantedPlayer.label(context),
-            itemBuilder: (context) => [
-              ItemActionButton(
-                label: Text("${context.localized.defaultLabel} (${PlayerOptions.platformDefaults.label(context)})"),
-                action: () =>
-                    ref.read(videoPlayerSettingsProvider.notifier).state = videoSettings.copyWith(playerOptions: null),
-              ),
-              ...PlayerOptions.available.map(
-                (entry) => ItemActionButton(
-                  label: Text(entry.label(context)),
-                  action: () => ref.read(videoPlayerSettingsProvider.notifier).state =
-                      videoSettings.copyWith(playerOptions: entry),
-                ),
-              )
-            ],
-          ),
         // The blur's only home now the player's ⋯ menu has let it go; shown
         // wherever the player can draw it - not on the web, and not on the
         // native player, which hands the app no picture to blur.
@@ -512,7 +538,9 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               onTap: () => provider.setMediaTunneling(!videoSettings.enableTunneling),
               trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableTunneling),
             ),
-          if (ref.read(argumentsStateProvider).leanBackMode)
+          // What the native player does while paused; the app's own
+          // screensaver is under the look settings.
+          if (currentPlayer == PlayerOptions.nativePlayer)
             SettingsListTileEnum(
               label: Text(context.localized.playerSettingsScreensaverTitle),
               subLabel: Text(context.localized.playerSettingsScreensaverDesc),
@@ -595,6 +623,27 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.recommendNextItem),
           ),
           if (currentPlayer == PlayerOptions.libMPV) SettingsLabelDivider(label: context.localized.audio(1)),
+          if (currentPlayer == PlayerOptions.libMPV && passthroughSupported) ...[
+            SettingsListTile(
+              label: Text(context.localized.audioPassthroughTitle),
+              subLabel: Text(context.localized.audioPassthroughDesc),
+              onTap: () => provider.setAudioPassthrough(!videoSettings.audioPassthrough),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.audioPassthrough),
+            ),
+            if (videoSettings.audioPassthrough)
+              for (final (format, name) in _passthroughFormats)
+                SettingsListTile(
+                  label: Text(name),
+                  subLabel: defaultTargetPlatform == TargetPlatform.windows && (format == 'truehd' || format == 'dts-hd')
+                      ? Text(context.localized.audioPassthroughExclusive)
+                      : null,
+                  onTap: () => provider.togglePassthroughFormat(format),
+                  trailing: LookStateMark(
+                    kind: LookMarkKind.toggle,
+                    value: videoSettings.passthroughFormats.contains(format),
+                  ),
+                ),
+          ],
           if (currentPlayer == PlayerOptions.libMPV && VideoPlayerSettingsModel.volumeBoostSupported)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -734,6 +783,48 @@ class _StatusIndicator extends StatelessWidget {
         ],
         Flexible(child: label),
       ],
+    );
+  }
+}
+
+/// The picture in its own layer under the app (see AndroidVideoSurface):
+/// asked for here, in effect from the next start.
+class _VideoUnderAppSetting extends StatefulWidget {
+  const _VideoUnderAppSetting();
+
+  @override
+  State<_VideoUnderAppSetting> createState() => _VideoUnderAppSettingState();
+}
+
+class _VideoUnderAppSettingState extends State<_VideoUnderAppSetting> {
+  bool? _enabled;
+  bool _active = false;
+
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      final enabled = await AndroidVideoSurface.enabled();
+      final active = await AndroidVideoSurface.active();
+      if (!mounted) return;
+      setState(() {
+        _enabled = enabled;
+        _active = active;
+      });
+    }();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = _enabled ?? false;
+    return SettingsListTile(
+      label: Text(context.localized.videoUnderAppTitle),
+      subLabel: Text(enabled != _active ? context.localized.videoUnderAppRestart : context.localized.videoUnderAppDesc),
+      onTap: () async {
+        await AndroidVideoSurface.setEnabled(!enabled);
+        if (mounted) setState(() => _enabled = !enabled);
+      },
+      trailing: LookStateMark(kind: LookMarkKind.toggle, value: enabled),
     );
   }
 }

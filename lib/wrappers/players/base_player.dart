@@ -24,6 +24,11 @@ abstract class BasePlayer {
   /// other backends leave the timing controls hidden.
   bool get supportsSubtitleDelay => false;
 
+  /// Whether the picture is in a surface under the app rather than drawn by
+  /// it (see AndroidVideoSurface): the player's backdrop must then let it
+  /// show, and there is no second copy of the picture to blur.
+  bool get pictureUnderApp => false;
+
   /// Shows subtitles [delay] later than the file says (earlier when
   /// negative), for the video that is playing.
   Future<void> setSubtitleDelay(Duration delay) async {}

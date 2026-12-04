@@ -85,6 +85,7 @@ class PlayerSettings {
     required this.fillScreen,
     required this.videoFit,
     required this.screensaver,
+    required this.matchRefreshRate,
   });
 
   bool enableTunneling;
@@ -107,6 +108,8 @@ class PlayerSettings {
 
   Screensaver screensaver;
 
+  bool matchRefreshRate;
+
   List<Object?> _toList() {
     return <Object?>[
       enableTunneling,
@@ -119,6 +122,7 @@ class PlayerSettings {
       fillScreen,
       videoFit,
       screensaver,
+      matchRefreshRate,
     ];
   }
 
@@ -139,6 +143,7 @@ class PlayerSettings {
       fillScreen: result[7]! as bool,
       videoFit: result[8]! as VideoPlayerFit,
       screensaver: result[9]! as Screensaver,
+      matchRefreshRate: result[10]! as bool,
     );
   }
 

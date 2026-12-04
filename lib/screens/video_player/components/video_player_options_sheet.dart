@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
@@ -351,7 +352,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         const SizedBox(height: 8),
         // On a phone or tablet, the picture filling the screen. The film's glow
         // round the picture is set once, in the player settings.
-        if (!layout.isDesktop)
+        if (!layout.isDesktop && !leanBackMode)
           LookActionRow(
             leading: const PlayerOptionGlyph(PlayerOptionIcon.scaleCover),
             title: localized.videoScalingFill,

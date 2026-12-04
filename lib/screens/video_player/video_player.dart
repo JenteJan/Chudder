@@ -247,7 +247,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     ref.listen(playBackModel, (_, _) => _guardEmptyPlayer());
     ref.listen(mediaPlaybackProvider.select((s) => s.state), (_, _) => _guardEmptyPlayer());
 
-    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillScreen));
+    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillsScreen));
     final videoFit = ref.watch(videoPlayerSettingsProvider.select((value) => value.videoFit));
     // The padding alone: the whole MediaQuery rebuilt the player - the video
     // widget with it - for every change to any of it.
@@ -378,6 +378,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                           // under a flight that covers it anyway.
                           if (!kIsWeb &&
                               _settled &&
+                              !playerController.pictureUnderApp &&
                               ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
                             AmbientBlur(
                               child: playerController.videoWidget(
@@ -442,6 +443,9 @@ class _PullBackdrop extends ConsumerWidget {
     // Thins quickly, so the page the player goes back to shows through as it
     // comes down; dimmed still, so the player stays the thing in front.
     final alpha = (1 - pull / (portraitPullToMinimize * 1.5)).clamp(0.35, 1.0);
+    // The picture under the app shows only where the app draws nothing; the
+    // black around it is the screen's own.
+    if (ref.watch(videoPlayerProvider).pictureUnderApp) return const SizedBox.expand();
     return ColoredBox(color: Colors.black.withValues(alpha: alpha));
   }
 }

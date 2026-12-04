@@ -33,6 +33,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -52,6 +53,7 @@ import uk.jentejan.chudder.messengers.properlySetSubAndAudioTracks
 import uk.jentejan.chudder.objects.PlayerSettingsObject
 import uk.jentejan.chudder.objects.VideoPlayerObject
 import uk.jentejan.chudder.utility.AllowedOrientations
+import uk.jentejan.chudder.utility.DisplayModeMatch
 import uk.jentejan.chudder.utility.conditional
 import uk.jentejan.chudder.utility.getAudioTracks
 import uk.jentejan.chudder.utility.getSubtitleTracks
@@ -109,6 +111,7 @@ internal fun ExoPlayer(
     val exoPlayer = remember {
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
+            .setLoadControl(lowMemoryLoadControl(context))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -147,7 +150,24 @@ internal fun ExoPlayer(
     val activity = LocalActivity.current
 
     DisposableEffect(exoPlayer) {
+        var matchedFps = 0f
         val listener = object : Player.Listener {
+            /**
+             * The screen at the film's own refresh rate, as the mpv player
+             * does: ExoPlayer's own frame-rate hint only switches when the
+             * switch is seamless, which a television's never is.
+             */
+            fun matchFrameRate(tracks: Tracks) {
+                val window = activity ?: return
+                if (PlayerSettingsObject.settings.value?.matchRefreshRate != true) return
+                val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected } ?: return
+                val index = (0 until group.length).firstOrNull { group.isTrackSelected(it) } ?: return
+                val fps = group.getTrackFormat(index).frameRate
+                if (fps <= 0f || fps == matchedFps) return
+                matchedFps = fps
+                DisplayModeMatch.apply(window, fps.toDouble())
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 activity?.window?.let {
                     if (isPlaying) {
@@ -181,6 +201,7 @@ internal fun ExoPlayer(
 
             override fun onTracksChanged(tracks: Tracks) {
                 super.onTracksChanged(tracks)
+                matchFrameRate(tracks)
                 val subTracks = exoPlayer.getSubtitleTracks()
                 val audioTracks = exoPlayer.getAudioTracks()
 
@@ -205,6 +226,7 @@ internal fun ExoPlayer(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            if (matchedFps > 0f) activity?.let { DisplayModeMatch.clear(it) }
         }
     }
 
@@ -312,4 +334,23 @@ internal fun ExoPlayer(
             )
         }
     }
+}
+
+/**
+ * How much of the film is held in memory ahead of the picture: a fortieth of
+ * the device's memory, between 24 and 128 MB.
+ *
+ * Media3's own cap is about 131 MB of video, and up to 50 seconds - all of it
+ * on a remux. On a 1.4 GB television box, with the app's own pages still
+ * alive behind the player, that pushed the box into swap until it stopped
+ * answering the remote. The app's own player keeps 32 MB by default.
+ */
+private fun lowMemoryLoadControl(context: android.content.Context): DefaultLoadControl {
+    val total = (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as ActivityManager)
+        .let { manager -> ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem }
+    val bytes = (total / 40).coerceIn(24L shl 20, 128L shl 20).toInt()
+    return DefaultLoadControl.Builder()
+        .setTargetBufferBytes(bytes)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()
 }

@@ -76,6 +76,11 @@ enum VideoHotKeys {
 abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   const VideoPlayerSettingsModel._();
 
+  /// [fillScreen] as it applies here: a television has no bars to draw under,
+  /// and filling its screen only cropped the film - from a value a phone's
+  /// settings profile could bring along.
+  bool get fillsScreen => fillScreen && !leanBackMode;
+
   static bool get crossfadeSupportedOnCurrentPlatform {
     if (kIsWeb) return true;
     return switch (defaultTargetPlatform) {
@@ -141,6 +146,14 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// How far one press of the subtitle timing keys or buttons moves the
     /// lines, in milliseconds. VLC's 50 by default.
     @Default(50) int subtitleDelayStepMs,
+    /// On a television, the screen switches to the film's own refresh rate
+    /// while it plays (see DisplayModeMatch on the Android side).
+    @Default(true) bool matchRefreshRate,
+    /// Surround formats sent to the receiver as they are (mpv's audio-spdif),
+    /// for the receiver to decode: Atmos and DTS:X only survive that way.
+    @Default(false) bool audioPassthrough,
+    /// Which of them, as mpv names them: ac3, eac3, dts, dts-hd, truehd.
+    @Default(['ac3', 'eac3', 'dts']) List<String> passthroughFormats,
   }) = _VideoPlayerSettingsModel;
 
   /// The furthest [volumeLimit] goes.
@@ -170,8 +183,13 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
 
   factory VideoPlayerSettingsModel.fromJson(Map<String, dynamic> json) => _$VideoPlayerSettingsModelFromJson(json);
 
-  PlayerOptions get wantedPlayer =>
-      leanBackMode ? PlayerOptions.nativePlayer : playerOptions ?? PlayerOptions.platformDefaults;
+  /// The player to use: the one chosen, when this device offers it, else the
+  /// platform's default.
+  PlayerOptions get wantedPlayer {
+    final saved = playerOptions;
+    if (saved == null || !PlayerOptions.available.contains(saved)) return PlayerOptions.platformDefaults;
+    return saved;
+  }
 
   Map<VideoHotKeys, KeyCombination> get currentShortcuts =>
       _defaultVideoHotKeys.map((key, value) => MapEntry(key, hotKeys[key] ?? value));
@@ -224,8 +242,10 @@ enum PlayerOptions {
 
   const PlayerOptions();
 
+  // A television can use the app's own player too, with the controls a remote
+  // steers on every other screen.
   static Iterable<PlayerOptions> get available => leanBackMode
-      ? {PlayerOptions.nativePlayer}
+      ? {PlayerOptions.nativePlayer, PlayerOptions.libMPV}
       : kIsWeb
           ? {PlayerOptions.libMPV}
           : switch (defaultTargetPlatform) {
@@ -234,6 +254,9 @@ enum PlayerOptions {
             };
 
   static PlayerOptions get platformDefaults {
+    // The native player on a television: it hands frames straight to the
+    // screen, where the app's player copies each one through Flutter, which
+    // stuttered on a Chromecast HD. It also passes HDR and surround through.
     if (leanBackMode) return PlayerOptions.nativePlayer;
     if (kIsWeb) return PlayerOptions.libMPV;
     return switch (defaultTargetPlatform) {

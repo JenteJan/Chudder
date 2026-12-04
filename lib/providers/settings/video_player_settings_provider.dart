@@ -89,6 +89,16 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   void setScreensaver(Screensaver? value) => state = state.copyWith(screensaver: value ?? Screensaver.black);
   void setMinimizedVideoAsWindow(bool? value) => state = state.copyWith(minimizedVideoAsWindow: value ?? true);
 
+  void setMatchRefreshRate(bool value) => state = state.copyWith(matchRefreshRate: value);
+
+  void setAudioPassthrough(bool value) => state = state.copyWith(audioPassthrough: value);
+
+  void togglePassthroughFormat(String format) {
+    final formats = [...state.passthroughFormats];
+    formats.contains(format) ? formats.remove(format) : formats.add(format);
+    state = state.copyWith(passthroughFormats: formats);
+  }
+
   /// Where the volume tops out right now: the limit set, but only while mpv
   /// is the player - MDK and a cast device stop at 100. Every slider, wheel,
   /// key and unmute goes through this.

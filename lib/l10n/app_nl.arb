@@ -832,9 +832,14 @@
     "playNextVideo": "Volgend video afspelen",
     "resumeVideo": "Video hervatten",
     "stop": "Stop",
-    "playerSettingsBackendTitle": "Videospeler Backend",
+    "videoUnderAppTitle": "Video in een eigen laag (experimenteel)",
+    "videoUnderAppDesc": "Het beeld gaat direct naar het scherm in plaats van via de app: gelijkmatige beweging, en HDR komt bij de tv aan.",
+    "videoUnderAppRestart": "Werkt zodra Chudder opnieuw start.",
+    "matchRefreshRateTitle": "Scherm afstemmen op de video",
+    "matchRefreshRateDesc": "Zet de tv tijdens het afspelen op de beeldfrequentie van de film, zodat beweging gelijkmatig loopt. Het scherm is even zwart tijdens het omschakelen.",
+    "playerSettingsBackendTitle": "Videospeler",
     "noVideoPlayerOptions": "De geselecteerde backend heeft geen instellingen",
-    "playerSettingsBackendDesc": "Kies je mediaspeler backend voor een optimale afspeelervaring",
+    "playerSettingsBackendDesc": "Welke speler films en afleveringen afspeelt. De instellingen hieronder horen bij de gekozen speler.",
     "defaultLabel": "Standaard",
     "@defaultLabel": {
         "description": "To indicate a default value, default video player backend"
@@ -2279,5 +2284,11 @@
     "screensaverAuto": "Automatisch (na 5 min op een tv)",
     "screensaverOff": "Uit",
     "screensaverAfter": "Na {minutes} min",
-    "searchPeople": "Personen"
+    "searchPeople": "Personen",
+    "audioPassthroughTitle": "Audio doorgeven",
+    "@audioPassthroughTitle": {},
+    "audioPassthroughDesc": "Surround-geluid gaat ongewijzigd naar de tv, soundbar of receiver, die het zelf decodeert: alleen zo komen Dolby Atmos en DTS:X aan. Het volume regel je dan op de receiver. Formaten die de geluidsuitgang niet aankan, spelen gewoon af.",
+    "@audioPassthroughDesc": {},
+    "audioPassthroughExclusive": "Neemt het geluidsapparaat over zolang het speelt.",
+    "@audioPassthroughExclusive": {}
 }

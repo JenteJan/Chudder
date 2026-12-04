@@ -38,11 +38,16 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
+import io.flutter.embedding.android.FlutterActivityLaunchConfigs
 import io.flutter.embedding.engine.FlutterEngine
+import uk.jentejan.chudder.player.VideoSurfaceHost
 import io.flutter.plugin.common.MethodChannel
 import uk.jentejan.chudder.objects.PlayerSettingsObject
 import uk.jentejan.chudder.objects.TranslationsMessenger
 import uk.jentejan.chudder.objects.VideoPlayerObject
+import uk.jentejan.chudder.utility.DisplayModeMatch
+import uk.jentejan.chudder.utility.PassthroughFormats
+import uk.jentejan.chudder.utility.CaBundle
 import uk.jentejan.chudder.utility.leanBackEnabled
 import androidx.core.net.toUri
 import uk.jentejan.chudder.wallpaper.WallpaperApi
@@ -58,6 +63,24 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var castChannel: MethodChannel? = null
     private var localNetworkPermissionResult: MethodChannel.Result? = null
+    private var videoSurfaceHost: VideoSurfaceHost? = null
+
+    /**
+     * See-through, so a video surface under it can show (VideoSurfaceHost):
+     * only when the setting asks for it, read as the screen is made - the
+     * window's kind cannot change while it is up.
+     */
+    override fun getBackgroundMode(): FlutterActivityLaunchConfigs.BackgroundMode =
+        if (VideoSurfaceHost.enabled(this)) FlutterActivityLaunchConfigs.BackgroundMode.transparent
+        else super.getBackgroundMode()
+
+    /**
+     * Flutter's own SurfaceView even when see-through: Flutter otherwise
+     * switches to a TextureView then, an extra copy of every frame of the
+     * whole app on a television's small GPU. See-through, its surface goes
+     * on top of the window, the video's under it.
+     */
+    override fun getRenderMode(): io.flutter.embedding.android.RenderMode = io.flutter.embedding.android.RenderMode.surface
 
     // The pip plugin sets the window's PiP parameters again when it is
     // detached, and the audio service detaches it only when it tears its
@@ -245,6 +268,12 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        videoSurfaceHost = VideoSurfaceHost(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger,
+            active = getBackgroundMode() == FlutterActivityLaunchConfigs.BackgroundMode.transparent,
+        )
+
         // Custom-namespace messaging over the active Cast session, so we can talk
         // to the Jellyfin Cast receiver (which uses its own protocol rather than
         // the default media receiver). Uses the same CastContext singleton that
@@ -368,6 +397,31 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                 else -> result.notImplemented()
             }
         }
+
+        // The screen at the film's refresh rate while it plays (see DisplayModeMatch).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/display_mode")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "match" -> result.success(DisplayModeMatch.apply(this, call.arguments as Double))
+                    "clear" -> {
+                        DisplayModeMatch.clear(this)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Which surround formats can go to the receiver as they are (see PassthroughFormats).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/audio_output")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "passthroughFormats" -> result.success(PassthroughFormats.read(this))
+                    "describe" -> result.success(PassthroughFormats.describe(this))
+                    // Not audio, but mpv's too: its TLS needs the trusted authorities.
+                    "caBundle" -> Thread { val path = CaBundle.path(this); runOnUiThread { result.success(path) } }.start()
+                    else -> result.notImplemented()
+                }
+            }
 
         // Multicast lock so Chromecast (mDNS) discovery can receive responses over Wi-Fi.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/multicast")

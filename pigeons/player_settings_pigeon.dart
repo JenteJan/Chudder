@@ -23,6 +23,8 @@ class PlayerSettings {
   final bool fillScreen;
   final VideoPlayerFit videoFit;
   final Screensaver screensaver;
+  // The screen at the film's own refresh rate while it plays (televisions).
+  final bool matchRefreshRate;
 
   const PlayerSettings({
     required this.enableTunneling,
@@ -35,6 +37,7 @@ class PlayerSettings {
     required this.fillScreen,
     required this.videoFit,
     required this.screensaver,
+    required this.matchRefreshRate,
   });
 }
 
