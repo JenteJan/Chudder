@@ -285,58 +285,44 @@ internal fun StandardProgressBar(
                 currentPosition = tempPosition.milliseconds,
                 trickPlayModel = playbackData?.trickPlayModel
             )
+        val timeTextStyle = MaterialTheme.typography.titleMedium.copy(
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+        )
+        // One line over the bar, as in the app's player: the position and
+        // when it ends on the left; how it plays and the time left on the right.
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier.fillMaxWidth(),
         ) {
+            Text(formatTime(currentPosition), style = timeTextStyle, maxLines = 1)
             Translate({ Localized.endsAt(endTimeString ?: "", it) }, endTimeString) { translation ->
-                val progressBarTopLabel = listOf(
-                    playableData?.currentItem?.subTitle,
-                    translation,
+                Text(
+                    text = if (endTimeString.isNullOrBlank()) "" else translation,
+                    style = MaterialTheme.typography.titleMedium.copy(color = Color.White.copy(alpha = 0.8f)),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-
-                val label = progressBarTopLabel.filterNot { it.isNullOrBlank() }
-                    .joinToString(separator = " - ")
-                if (label.isNotBlank()) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
-
             VideoLabel(playableData?.mediaInfo?.playbackType?.name?.capitalize)
             VideoLabel(playableData?.mediaInfo?.videoInformation)
+            Text(
+                "-" + formatTime(
+                    (duration - currentPosition).fastCoerceIn(
+                        minimumValue = 0L,
+                        maximumValue = duration
+                    )
+                ),
+                style = timeTextStyle,
+                maxLines = 1,
+            )
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(
-                12.dp,
-                alignment = Alignment.CenterHorizontally
-            ),
             verticalAlignment = Alignment.CenterVertically,
             modifier = modifier.fillMaxWidth()
         ) {
-            val timeTextStyle = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Bold
-            )
-
-            //Calculate min width to stop resizing of progressbar
-            val textWidth = measureTextWidth("-" + formatTime(duration), timeTextStyle)
-
-            Text(
-                formatTime(currentPosition),
-                color = Color.White,
-                modifier = Modifier.widthIn(min = textWidth),
-                textAlign = TextAlign.Start,
-                maxLines = 1,
-                style = timeTextStyle
-            )
             SimpleProgressBar(
                 player,
                 bottomControlFocusRequester,
@@ -352,19 +338,6 @@ internal fun StandardProgressBar(
                     scrubbingTimeLine = it
                 }
             )
-            Text(
-                "-" + formatTime(
-                    (duration - currentPosition).fastCoerceIn(
-                        minimumValue = 0L,
-                        maximumValue = duration
-                    )
-                ),
-                color = Color.White,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(min = textWidth),
-                maxLines = 1,
-                style = timeTextStyle
-            )
         }
     }
 }
@@ -376,7 +349,7 @@ private fun VideoLabel(value: String?) {
     Box(
         modifier = Modifier
             .background(
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = Color.White.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(8.dp)
             )
             .wrapContentSize()
@@ -388,7 +361,7 @@ private fun VideoLabel(value: String?) {
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.SemiBold,
             ),
-            color = MaterialTheme.colorScheme.onSurface
+            color = Color.White
         )
     }
 }

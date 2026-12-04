@@ -54,24 +54,27 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import io.github.rabehx.iconsax.Iconsax
-import io.github.rabehx.iconsax.filled.AudioSquare
-import io.github.rabehx.iconsax.filled.Backward
-import io.github.rabehx.iconsax.filled.Check
-import io.github.rabehx.iconsax.filled.Flash
-import io.github.rabehx.iconsax.filled.Forward
-import io.github.rabehx.iconsax.filled.Pause
-import io.github.rabehx.iconsax.filled.Play
 import io.github.rabehx.iconsax.filled.SliderVertical
-import io.github.rabehx.iconsax.filled.Subtitle
+import io.github.rabehx.iconsax.outline.AudioSquare
 import io.github.rabehx.iconsax.outline.CloseSquare
+import io.github.rabehx.iconsax.outline.Next
+import io.github.rabehx.iconsax.outline.Previous
 import io.github.rabehx.iconsax.outline.Refresh
+import io.github.rabehx.iconsax.outline.Speedometer
+import io.github.rabehx.iconsax.outline.Subtitle
+import io.github.rabehx.iconsax.outline.Timer1
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import uk.jentejan.chudder.objects.Localized
+import uk.jentejan.chudder.objects.Translate
 import kotlinx.coroutines.delay
 import uk.jentejan.chudder.composables.dialogs.AudioPicker
 import uk.jentejan.chudder.composables.dialogs.ChapterSelectionSheet
 import uk.jentejan.chudder.composables.dialogs.PlaybackSpeedPicker
 import uk.jentejan.chudder.composables.dialogs.SubtitlePicker
 import uk.jentejan.chudder.composables.overlays.SyncPlayCommandOverlay
-import uk.jentejan.chudder.composables.shared.CurrentTime
 import PlaybackChangeSource
 import uk.jentejan.chudder.objects.PlayerSettingsObject
 import uk.jentejan.chudder.objects.VideoPlayerObject
@@ -305,8 +308,6 @@ fun CustomVideoControls(
                                         tint = Color.White,
                                     )
                                 }
-                            } else {
-                                CurrentTime()
                             }
                         }
                     }
@@ -340,9 +341,9 @@ fun CustomVideoControls(
                             .fillMaxWidth()
                     ) {
                         LeftButtons(
-                            openChapterSelection = {
-                                showChapterDialog = true
-                            },
+                            exoPlayer,
+                            showAudioDialog,
+                            showSubDialog,
                             openPlaybackSpeedPicker = {
                                 showSpeedDialog = true
                             }
@@ -350,7 +351,11 @@ fun CustomVideoControls(
                         PlaybackButtons(exoPlayer, bottomControlFocusRequester) {
                             updateLastInteraction()
                         }
-                        RightButtons(showAudioDialog, showSubDialog)
+                        RightButtons(
+                            openChapterSelection = {
+                                showChapterDialog = true
+                            },
+                        )
                     }
                 }
             }
@@ -410,7 +415,7 @@ fun CustomVideoControls(
     }
 }
 
-// Control Buttons
+// Control Buttons: previous, -10, play, +30, next, as in the app's player.
 @Composable
 fun PlaybackButtons(
     player: ExoPlayer,
@@ -435,49 +440,36 @@ fun PlaybackButtons(
             .padding(horizontal = 4.dp, vertical = 6.dp)
             .wrapContentWidth(),
         horizontalArrangement = Arrangement.spacedBy(
-            12.dp,
+            16.dp,
             alignment = Alignment.CenterHorizontally
         ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (!isTVMode) {
-            CustomButton(
+            PlayerIconButton(
                 onClick = { VideoPlayerObject.videoPlayerControls?.loadPreviousVideo {} },
                 enabled = previousVideo != null,
             ) {
                 Icon(
-                    Iconsax.Filled.Backward,
+                    Iconsax.Outline.Previous,
+                    modifier = Modifier.size(30.dp),
                     contentDescription = previousVideo?.title,
                 )
             }
-            CustomButton(
+            PlayerIconButton(
                 onClick = {
                     VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.USER)
                     player.seekTo((player.currentPosition - backwardSpeed.inWholeMilliseconds).coerceAtLeast(0L))
                 },
             ) {
-                Box(
-                    modifier = Modifier
-                        .wrapContentSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Iconsax.Outline.Refresh,
-                        modifier = Modifier.size(42.dp),
-                        contentDescription = "Backwards",
-                    )
-                    Text(
-                        "-${backwardSpeed.inWholeSeconds}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                SkipGlyph("-${backwardSpeed.inWholeSeconds}", mirrored = false)
             }
         }
-        CustomButton(
+        PlayCircleButton(
             modifier = Modifier
                 .focusRequester(bottomControlFocusRequester)
                 .defaultSelected(true),
-            enableScaledFocus = true,
+            playing = isPlaying,
             onClick = {
                 VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.USER)
                 if (player.isPlaying) {
@@ -487,45 +479,23 @@ fun PlaybackButtons(
                     player.play()
                 }
             },
-        ) {
-            Icon(
-                if (isPlaying) Iconsax.Filled.Pause else Iconsax.Filled.Play,
-                modifier = Modifier.size(45.dp),
-                contentDescription = if (isPlaying) "Pause" else "Play",
-            )
-        }
+        )
         if (!isTVMode) {
-            CustomButton(
+            PlayerIconButton(
                 onClick = {
                     VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.USER)
                     player.seekTo(player.currentPosition + forwardSpeed.inWholeMilliseconds)
                 },
             ) {
-                Box(
-                    modifier = Modifier
-                        .wrapContentSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Iconsax.Outline.Refresh,
-                        contentDescription = "Forward",
-                        modifier = Modifier
-                            .size(42.dp)
-                            .scale(scaleX = -1f, scaleY = 1f),
-                    )
-                    Text(
-                        forwardSpeed.inWholeSeconds.toString(),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                SkipGlyph(forwardSpeed.inWholeSeconds.toString(), mirrored = true)
             }
-
-            CustomButton(
+            PlayerIconButton(
                 onClick = { VideoPlayerObject.videoPlayerControls?.loadNextVideo {} },
                 enabled = nextVideo != null,
             ) {
                 Icon(
-                    Iconsax.Filled.Forward,
+                    Iconsax.Outline.Next,
+                    modifier = Modifier.size(30.dp),
                     contentDescription = nextVideo?.title,
                 )
             }
@@ -533,89 +503,117 @@ fun PlaybackButtons(
     }
 }
 
+/** A circling arrow with the seconds in it, mirrored for forward. */
+@Composable
+private fun SkipGlyph(label: String, mirrored: Boolean) {
+    Box(
+        modifier = Modifier.wrapContentSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Iconsax.Outline.Refresh,
+            contentDescription = label,
+            modifier = Modifier
+                .size(40.dp)
+                .scale(scaleX = if (mirrored) -1f else 1f, scaleY = 1f),
+        )
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** Subtitles, audio and speed, each with its current value. */
+@OptIn(UnstableApi::class)
 @Composable
 internal fun RowScope.LeftButtons(
-    openChapterSelection: () -> Unit,
+    player: ExoPlayer,
+    showAudioDialog: MutableState<Boolean>,
+    showSubDialog: MutableState<Boolean>,
     openPlaybackSpeedPicker: () -> Unit,
+) {
+    val hasSubtitles by VideoPlayerObject.hasSubtracks.collectAsState(false)
+    val hasAudioTracks by VideoPlayerObject.hasAudioTracks.collectAsState(false)
+    val isTVMode by VideoPlayerObject.implementation.isTVMode.collectAsState(false)
+
+    val subtitleTracks by VideoPlayerObject.subtitleTracks.collectAsState(emptyList())
+    val audioTracks by VideoPlayerObject.audioTracks.collectAsState(emptyList())
+    val subIndex by VideoPlayerObject.currentSubtitleTrackIndex.collectAsState()
+    val audioIndex by VideoPlayerObject.currentAudioTrackIndex.collectAsState()
+
+    var speed by remember { mutableFloatStateOf(player.playbackParameters.speed) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                speed = playbackParameters.speed
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
+    Row(
+        modifier = Modifier.weight(1f),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, alignment = Alignment.Start),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isTVMode) return@Row
+        Translate({ Localized.off(it) }) { off ->
+            val sub = subtitleTracks.firstOrNull { it.index.toInt() == subIndex }
+            PlayerValueButton(
+                icon = Iconsax.Outline.Subtitle,
+                value = if (sub == null || subIndex < 0) off else languageName(sub.languageCode, sub.name),
+                description = "Subtitles",
+                enabled = hasSubtitles,
+                onClick = { showSubDialog.value = true },
+            )
+        }
+        val audio = audioTracks.firstOrNull { it.index.toInt() == audioIndex }
+        PlayerValueButton(
+            icon = Iconsax.Outline.AudioSquare,
+            value = audio?.let { languageName(it.languageCode, it.name) },
+            description = "Audio track",
+            enabled = hasAudioTracks,
+            onClick = { showAudioDialog.value = true },
+        )
+        PlayerValueButton(
+            icon = Iconsax.Outline.Speedometer,
+            value = speedLabel(speed),
+            description = "Playback speed",
+            onClick = openPlaybackSpeedPicker,
+        )
+    }
+}
+
+/** Chapters on the right; the guide when watching live television. */
+@Composable
+internal fun RowScope.RightButtons(
+    openChapterSelection: () -> Unit,
 ) {
     val chapters by VideoPlayerObject.chapters.collectAsState(emptyList())
     val isTVMode by VideoPlayerObject.implementation.isTVMode.collectAsState(false)
 
-
     Row(
         modifier = Modifier.weight(1f),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, alignment = Alignment.Start)
-    ) {
-        if (!isTVMode) {
-            CustomButton(
-                onClick = openChapterSelection,
-                enabled = chapters?.isNotEmpty() == true
-            ) {
-                Icon(
-                    Iconsax.Filled.Check,
-                    contentDescription = "Show chapters",
-                )
-            }
-
-            CustomButton(
-                onClick = openPlaybackSpeedPicker,
-                enabled = true
-            ) {
-                Icon(
-                    Iconsax.Filled.Flash,
-                    contentDescription = "Playback Speed",
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun RowScope.RightButtons(
-    showAudioDialog: MutableState<Boolean>,
-    showSubDialog: MutableState<Boolean>
-) {
-    val hasSubtitles by VideoPlayerObject.hasSubtracks.collectAsState(false)
-    val hasAudioTracks by VideoPlayerObject.hasAudioTracks.collectAsState(false)
-
-    val isTVMode by VideoPlayerObject.implementation.isTVMode.collectAsState(false)
-
-    Row(
-        modifier = Modifier.weight(1f),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, alignment = Alignment.End)
+        horizontalArrangement = Arrangement.spacedBy(8.dp, alignment = Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isTVMode) {
-            CustomButton(
+            PlayerIconButton(
                 onClick = {
                     VideoPlayerObject.toggleGuideVisibility()
                 },
             ) {
                 Icon(
                     Iconsax.Filled.SliderVertical,
+                    modifier = Modifier.size(28.dp),
                     contentDescription = "TV Guide",
                 )
             }
-        } else {
-            CustomButton(
-                enabled = hasAudioTracks,
-                onClick = {
-                    showAudioDialog.value = true
-                },
-            ) {
+        } else if (chapters?.isNotEmpty() == true) {
+            PlayerIconButton(onClick = openChapterSelection) {
                 Icon(
-                    Iconsax.Filled.AudioSquare,
-                    contentDescription = "Audio Track",
-                )
-            }
-            CustomButton(
-                enabled = hasSubtitles,
-                onClick = {
-                    showSubDialog.value = true
-                },
-            ) {
-                Icon(
-                    Iconsax.Filled.Subtitle,
-                    contentDescription = "Subtitles",
+                    Iconsax.Outline.Timer1,
+                    modifier = Modifier.size(28.dp),
+                    contentDescription = "Show chapters",
                 )
             }
         }
