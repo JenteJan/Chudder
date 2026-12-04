@@ -160,6 +160,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// How far each press moves - a tap a nudge, a hold a ramp. See [ScrubRamp].
   final ScrubRamp _scrubRamp = ScrubRamp();
 
+  /// The scrub ramp's clock: when each press arrived. Not the key event's
+  /// own time - on Android under Flutter 3.47 that comes in a thousandth of
+  /// its size (the system's milliseconds read as microseconds), so a hold
+  /// seemed to last no time at all: every repeat moved a sliver and the walk
+  /// never sped up.
+  static final Stopwatch _scrubClock = Stopwatch()..start();
+
   final fadeDuration = const Duration(milliseconds: 350);
 
   /// On a remote the controls come at once and only fade out: see
@@ -1869,7 +1876,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     final step = _scrubRamp.step(
       forward: forward,
       repeat: event is KeyRepeatEvent,
-      now: event.timeStamp,
+      now: _scrubClock.elapsed,
       total: playback.duration,
     );
     _scrubTo(from + step, playback);
