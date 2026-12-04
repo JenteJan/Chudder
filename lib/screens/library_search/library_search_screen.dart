@@ -795,7 +795,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                         refreshOnStart: false,
                         child: (context) {
                           return CustomScrollView(
-                            scrollCacheExtent: kPosterCacheExtent,
+                            scrollCacheExtent: posterCacheExtent(ref),
                             controller: scrollController,
                             physics: const AlwaysScrollableScrollPhysics(),
                             slivers: [

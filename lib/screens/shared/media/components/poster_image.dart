@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as jelly;
 import 'package:flutter/material.dart';
@@ -8,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/photos_model.dart';
+import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/detail_poster.dart';
@@ -144,8 +148,31 @@ class _PosterImageState extends ConsumerState<PosterImage> {
     return color;
   }
 
+  /// Whether this television decodes its posters small to save memory.
+  bool get _smallPosters =>
+      ref.read(argumentsStateProvider).leanBackMode && ref.read(lowMemoryProvider).uses(LowMemoryPart.smallPosters);
+
+  /// Decodes, on a television, the detail page's copy of this poster once
+  /// the selection has rested on it: while memory is short grids there decode
+  /// their posters small ([kLeanBackPosterDecodeHeight]), and the page's poster - the one that
+  /// flies in - would otherwise open as a blur. Not at every press: a remote
+  /// held down passes a poster a few times a second.
+  Timer? _warmDetail;
+
+  void _warmDetailPoster(bool focused) {
+    _warmDetail?.cancel();
+    _warmDetail = null;
+    if (!focused || !_smallPosters) return;
+    final image = poster.getPosters?.primary;
+    if (image == null) return;
+    _warmDetail = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) precacheImage(leanBackDetailPoster(image), context);
+    });
+  }
+
   @override
   void dispose() {
+    _warmDetail?.cancel();
     _selection.dispose();
     super.dispose();
   }
@@ -175,6 +202,8 @@ class _PosterImageState extends ConsumerState<PosterImage> {
     // [DetailPoster.fitsBeside]), so nothing here is ever drawn mid-flight and
     // it can be decoded at the size of its cell.
     final flies = DetailPoster.fitsBeside(context);
+    final smallPosters = ref.watch(argumentsStateProvider.select((value) => value.leanBackMode)) &&
+        ref.watch(lowMemoryProvider.select((value) => value.uses(LowMemoryPart.smallPosters)));
     final decodeToLayout = !flies;
 
     final progress = poster.progress;
@@ -212,6 +241,7 @@ class _PosterImageState extends ConsumerState<PosterImage> {
       },
       onFocusChanged: (focused) {
         if (focused) prefetchNextUp();
+        _warmDetailPoster(focused);
         _focused = focused;
         _updateHighlight();
         onFocusChanged?.call(focused);
@@ -240,6 +270,7 @@ class _PosterImageState extends ConsumerState<PosterImage> {
               : FladderImage(
                   image: widget._resolveImage(),
                   placeHolder: PosterPlaceholder(item: poster),
+                  decodeHeight: smallPosters ? kLeanBackPosterDecodeHeight : null,
                   decodeToLayout: decodeToLayout,
                 ),
         ),

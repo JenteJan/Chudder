@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/util/blur_placeholder_image.dart';
 
@@ -23,6 +24,22 @@ import 'package:chudder/util/blur_placeholder_image.dart';
 /// without building so far ahead that the scroll itself pays for it.
 const ScrollCacheExtent kPosterCacheExtent = ScrollCacheExtent.pixels(1000);
 
+/// How far ahead a poster list builds: [kPosterCacheExtent], or two-thirds
+/// of a screen while memory is short.
+///
+/// The thousand pixels are two rows on a desktop or a phone, but a television
+/// runs at twice the pixel ratio - 960 by 540 logical - where its rows are
+/// about 175 tall: a thousand is five and a half rows up and down, 117
+/// posters built and decoded on a Chromecast with 27 on screen, a hundred
+/// megabytes of a box with 1.4 GB. Two-thirds of a screen is two rows there
+/// and about the thousand on a desktop; a remote moves one row a press, so it
+/// is still more than any press can outrun. With memory to spare, the head
+/// start stays.
+ScrollCacheExtent posterCacheExtent(WidgetRef ref) =>
+    ref.watch(lowMemoryProvider.select((value) => value.uses(LowMemoryPart.posterPrefetch)))
+        ? const ScrollCacheExtent.viewport(2 / 3)
+        : kPosterCacheExtent;
+
 /// A picture appearing should be quick enough not to be mistaken for one that
 /// has not arrived.
 ///
@@ -32,6 +49,24 @@ const ScrollCacheExtent kPosterCacheExtent = ScrollCacheExtent.pixels(1000);
 const Duration kImageFadeIn = Duration(milliseconds: 150);
 
 const int kLeanBackDecodeHeight = 520;
+
+/// How tall a television decodes a poster in a grid or a row.
+///
+/// While memory is short ([LowMemoryPart.smallPosters]); otherwise they share
+/// the detail page's [kLeanBackDecodeHeight], so the poster that flies there
+/// is decoded already. The tallest of them is drawn about 310 pixels tall, on
+/// Home; the larger copy is nearly three times the pixels each, 0.7 MB a
+/// poster - sixty megabytes for one screen of the grid and its rows either
+/// side on a box with 1.4 GB. The detail page keeps its larger copy: see
+/// [leanBackDetailPoster].
+const int kLeanBackPosterDecodeHeight = 320;
+
+/// The picture a television's detail page draws for [image]: the one to have
+/// decoded before it opens, so that its poster flies in sharp at once.
+ImageProvider leanBackDetailPoster(ImageData image) => _fitHeight(image.imageProvider, kLeanBackDecodeHeight);
+
+ImageProvider _fitHeight(ImageProvider provider, int height) =>
+    ResizeImage(provider, policy: ResizeImagePolicy.fit, height: height);
 
 class FladderImage extends ConsumerWidget {
   final ImageData? image;
@@ -131,11 +166,7 @@ class FladderImage extends ConsumerWidget {
         );
 
     if (resizeTo != null && imageProvider != null) {
-      return stack(ResizeImage(
-        imageProvider,
-        policy: ResizeImagePolicy.fit,
-        height: resizeTo,
-      ));
+      return stack(_fitHeight(imageProvider, resizeTo));
     }
 
     if (decodeToLayout && !blurOnly && imageProvider != null) {

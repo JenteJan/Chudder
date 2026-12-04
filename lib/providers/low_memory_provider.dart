@@ -30,6 +30,16 @@ enum LowMemoryPart {
   /// went into swap until it stopped answering the remote, and Android killed
   /// the app.
   cardPreviews,
+
+  /// Poster lists build two-thirds of a screen ahead instead of a thousand
+  /// pixels: two rows on a television, where a thousand was five and a half
+  /// rows up and down - 117 posters decoded with 27 on screen. See
+  /// [posterCacheExtent].
+  posterPrefetch,
+
+  /// A television decodes the posters of its grids and rows at the size they
+  /// are drawn, not the detail page's; see [kLeanBackPosterDecodeHeight].
+  smallPosters,
 }
 
 class LowMemoryState {

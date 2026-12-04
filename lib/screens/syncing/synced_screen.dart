@@ -81,7 +81,7 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
       child: (context) => NestedScaffold(
         background: BackgroundImage(images: roots.map((value) => value.images).nonNulls.toList()),
         body: CustomScrollView(
-          scrollCacheExtent: kPosterCacheExtent,
+          scrollCacheExtent: posterCacheExtent(ref),
           physics: const AlwaysScrollableScrollPhysics(),
           controller: AdaptiveLayout.scrollOf(context, HomeTabs.sync),
           slivers: [
