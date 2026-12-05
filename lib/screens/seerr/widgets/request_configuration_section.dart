@@ -53,11 +53,11 @@ class RequestConfigurationSection extends ConsumerWidget {
         if (availableServers.isNotEmpty && availableServers.length > 1)
           EnumSelection(
             label: Text(context.localized.server),
-            current: requestState.serverLabel(currentServer),
+            current: _serverLabel(context, currentServer),
             itemBuilder: (context) => availableServers
                 .map(
                   (server) => ItemActionButton(
-                    label: Text(requestState.serverLabel(server)),
+                    label: Text(_serverLabel(context, server)),
                     action: () => notifier.selectServer(server),
                   ),
                 )
@@ -143,4 +143,12 @@ class RequestConfigurationSection extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// A Seerr server as the picker names it: its name, with 4K for the one that
+/// serves the 4K requests.
+String _serverLabel(BuildContext context, SeerrServer? server) {
+  if (server == null) return context.localized.seerrSelectServer;
+  final suffix = server.is4k == true ? ' (4K)' : '';
+  return '${server.name ?? context.localized.server}$suffix';
 }

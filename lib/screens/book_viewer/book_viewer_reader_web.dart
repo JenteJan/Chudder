@@ -1,5 +1,6 @@
 import 'package:chudder/providers/settings/book_viewer_settings_provider.dart';
 import 'package:chudder/screens/book_viewer/book_viewer_controls.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,7 +28,7 @@ class BookViewerReader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Container(
-      child: const Text("Web not supported."),
+      child: Text(context.localized.bookWebUnsupported),
     );
   }
 }

@@ -55,7 +55,7 @@ class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTick
           children: [
             ItemActionButton(
               icon: const Icon(IconsaxPlusBold.record_circle),
-              label: const Text("Record"),
+              label: Text(context.localized.liveTvRecord),
               action: () {},
             ),
           ].listTileItems(context, useIcons: true),

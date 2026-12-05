@@ -215,7 +215,7 @@ class _ControlPanelActivityCardState extends State<ControlPanelActivityCard> {
                                 DateTime.now().difference(widget.activity.lastActivityDate!).inMinutes;
                             if (lastActivityInMinutes <= 5) {
                               return Text(
-                                "${context.localized.lastActivity}: $lastActivityInMinutes ${context.localized.minutes(lastActivityInMinutes)} ago",
+                                "${context.localized.lastActivity}: ${context.localized.syncWhenMinutes(lastActivityInMinutes)}",
                                 style: Theme.of(context).textTheme.bodyMedium,
                                 textAlign: TextAlign.start,
                                 maxLines: 1,

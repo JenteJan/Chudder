@@ -10,6 +10,7 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/list_padding.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/util/string_extensions.dart';
 
@@ -20,7 +21,7 @@ class EmptyItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DetailScaffold(
-      label: "Empty",
+      label: context.localized.empty,
       item: item,
       backDrops: item.images,
       actions: (context) => item.generateActions(
@@ -69,7 +70,7 @@ class EmptyItem extends ConsumerWidget {
                 item.title,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              Text("Type of (Jelly.${item.jellyType?.name.capitalize()}) has not been implemented yet."),
+              Text(context.localized.itemTypeNotSupported(item.jellyType?.name.capitalize() ?? '?')),
             ].addInBetween(const SizedBox(height: 32)),
           ),
         ),

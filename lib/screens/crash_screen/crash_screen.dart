@@ -37,18 +37,18 @@ class CrashScreen extends ConsumerWidget {
               spacing: 8,
               children: [
                 Text(
-                  "Error logs",
+                  context.localized.errorLogs,
                   style: LookPanel.titleStyle(context),
                 ),
                 const Spacer(),
                 LookIconButton(
-                  tooltip: 'Share cast log',
+                  tooltip: context.localized.crashShareCastLog,
                   onTap: () async {
                     final file = await provider.castLogFile();
                     if (!context.mounted) return;
                     if (file == null) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('No cast log recorded yet')),
+                        SnackBar(content: Text(context.localized.crashNoCastLog)),
                       );
                       return;
                     }
@@ -137,7 +137,7 @@ class CrashScreen extends ConsumerWidget {
                 ),
               )
             else
-              const Text("No crash-logs")
+              Text(context.localized.crashNoLogs)
           ].addInBetween(const SizedBox(height: 12)),
         ),
       ),

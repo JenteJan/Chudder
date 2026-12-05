@@ -422,14 +422,6 @@ abstract class SeerrRequestModel with _$SeerrRequestModel {
     return server?.activeDirectory;
   }
 
-  String serverLabel(SeerrServer? server) {
-    if (server == null) return 'Select Server';
-    final name = server.name;
-    final is4k = server.is4k;
-    final suffix = is4k == true ? ' (4K)' : '';
-    return '${name ?? 'Server'}$suffix';
-  }
-
   SeerrServiceProfile? pickProfileForServer(SeerrServer? server) {
     final profiles = server?.profiles;
     final activeId = server is SeerrSonarrServer && isAnime

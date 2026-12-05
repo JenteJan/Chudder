@@ -78,7 +78,7 @@ class LoginEditUser extends ConsumerWidget {
           ),
           const Divider(),
           Tooltip(
-            message: "Removes the user and forces a logout",
+            message: context.localized.removeUserDesc,
             waitDuration: const Duration(milliseconds: 500),
             child: SizedBox(
               height: 50,
@@ -94,12 +94,12 @@ class LoginEditUser extends ConsumerWidget {
                     Navigator.of(context).pop();
                   }
                 },
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   spacing: 8,
                   children: [
-                    Icon(Icons.remove_rounded),
-                    Text("Remove user"),
+                    const Icon(Icons.remove_rounded),
+                    Text(context.localized.removeUser),
                   ],
                 ),
               ),

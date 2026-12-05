@@ -1,4 +1,5 @@
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,7 @@ class PosterSizeWidget extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Tooltip(
-            message: 'Set poster size',
+            message: context.localized.settingsPosterSize,
             child: LookIconButton(
               content: iconColor ?? Theme.of(context).colorScheme.onSurface,
               onTap: () =>

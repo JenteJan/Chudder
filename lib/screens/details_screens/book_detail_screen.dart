@@ -135,7 +135,7 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                                 //This one toggles all books in a collection
                                 Builder(builder: (context) {
                                   return Tooltip(
-                                    message: "Mark all chapters as read",
+                                    message: context.localized.bookMarkAllChaptersRead,
                                     child: SelectableIconButton(
                                       onPressed: () async => await Future.forEach(
                                           details.allBooks,
