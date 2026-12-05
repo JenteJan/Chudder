@@ -23,6 +23,8 @@ import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/settings/syncplay_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/update_notifications_provider.dart';
+import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/util/settings_transfer.dart';
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
   throw UnimplementedError();
@@ -105,31 +107,22 @@ class SharedHelper {
 
   const SharedHelper({this.ref, required this.sharedPreferences});
 
-  Future<bool?> addAccount(AccountModel account) async {
-    final newAccount = account.copyWith(
+  /// Keeps [account], just signed in, and returns it as kept: an account
+  /// this device already had is updated rather than replaced - see
+  /// [AccountModel.signedInAgain].
+  Future<AccountModel> addAccount(AccountModel account) async {
+    final login = account.copyWith(
       lastUsed: DateTime.now(),
     );
 
-    List<AccountModel> accounts = getAccounts().toList();
-    if (accounts.any((element) => element.sameIdentity(newAccount))) {
-      accounts = accounts
-          .map(
-            (e) => e.sameIdentity(newAccount)
-                ? e.copyWith(
-                    credentials: newAccount.credentials,
-                    lastUsed: newAccount.lastUsed,
-                  )
-                : e,
-          )
-          .toList();
-    } else {
-      accounts = [
-        ...accounts,
-        newAccount,
-      ];
-    }
-
-    return await saveAccounts(accounts);
+    final accounts = getAccounts();
+    final existing = accounts.where(login.sameIdentity).firstOrNull;
+    final kept = existing?.signedInAgain(login) ?? login;
+    await saveAccounts([
+      for (final e in accounts) e.sameIdentity(kept) ? kept : e,
+      if (existing == null) kept,
+    ]);
+    return kept;
   }
 
   Future<bool?> removeAccount(AccountModel? account) async {
@@ -210,14 +203,26 @@ class SharedHelper {
     await _savePendingRevocations(remaining);
   }
 
-  List<AccountModel> getAccounts() {
-    final savedAccounts = sharedPreferences.getStringList(SharedKeys._loginCredentialsKey);
-    try {
-      return savedAccounts != null ? savedAccounts.map((e) => AccountModel.fromJson(jsonDecode(e))).toList() : [];
-    } catch (_, stacktrace) {
-      log(stacktrace.toString());
-      return [];
+  /// The accounts kept on this device that can be read. One that cannot is
+  /// left out on its own - it used to take every other account with it.
+  List<AccountModel> getAccounts() => _readAccounts().accounts;
+
+  /// Whether a kept account could not be read, so it is missing from
+  /// [getAccounts].
+  bool get hasUnreadableAccounts => _readAccounts().unreadable.isNotEmpty;
+
+  ({List<AccountModel> accounts, List<String> unreadable}) _readAccounts() {
+    final accounts = <AccountModel>[];
+    final unreadable = <String>[];
+    for (final entry in sharedPreferences.getStringList(SharedKeys._loginCredentialsKey) ?? const <String>[]) {
+      try {
+        accounts.add(AccountModel.fromJson(jsonDecode(entry) as Map<String, dynamic>));
+      } catch (e, stacktrace) {
+        log('Unreadable account left out: $e\n$stacktrace');
+        unreadable.add(entry);
+      }
     }
+    return (accounts: accounts, unreadable: unreadable);
   }
 
   AccountModel? getActiveAccount() {
@@ -235,12 +240,22 @@ class SharedHelper {
     }
   }
 
-  Future<bool?> saveAccounts(List<AccountModel> accounts) async =>
-      sharedPreferences.setStringList(SharedKeys._loginCredentialsKey, accounts.map((e) => jsonEncode(e)).toList());
+  /// Keeps [accounts], and every account that could not be read as it was:
+  /// a list read without one, saved, would have deleted it for good, where a
+  /// later version, or a fixed one, might read it again.
+  Future<bool?> saveAccounts(List<AccountModel> accounts) async {
+    final unreadable = _readAccounts().unreadable;
+    if (unreadable.isNotEmpty) log('Keeping ${unreadable.length} unreadable account(s) as they are');
+    return sharedPreferences.setStringList(
+      SharedKeys._loginCredentialsKey,
+      [...accounts.map((e) => jsonEncode(e)), ...unreadable],
+    );
+  }
 
   ClientSettingsModel get clientSettings {
     try {
-      return ClientSettingsModel.fromJson(jsonDecode(sharedPreferences.getString(SharedKeys._clientSettingsKey) ?? ""));
+      return ClientSettingsModel.fromJson(SettingFields.withFixedValues(
+          SettingsSection.app, jsonDecode(sharedPreferences.getString(SharedKeys._clientSettingsKey) ?? "")));
     } catch (e) {
       log(e.toString());
       return ClientSettingsModel.defaultModel();
@@ -333,8 +348,10 @@ class SharedHelper {
 
   VideoPlayerSettingsModel get videoPlayerSettings {
     try {
-      return VideoPlayerSettingsModel.fromJson(
-          jsonDecode(sharedPreferences.getString(SharedKeys._videoPlayerSettingsKey) ?? ""));
+      // What means nothing on this device is held at its fixed value (see
+      // SettingFields), whatever another device left in the profile.
+      return VideoPlayerSettingsModel.fromJson(SettingFields.withFixedValues(SettingsSection.player,
+          jsonDecode(sharedPreferences.getString(SharedKeys._videoPlayerSettingsKey) ?? "")));
     } catch (e) {
       log(e.toString());
       return VideoPlayerSettingsModel();

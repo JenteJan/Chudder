@@ -59,19 +59,20 @@ class CollectionDetails {
       children.where((child) => child.playAble).firstOrNull;
 
   /// A collection rarely carries artwork of its own beyond the poster, so
-  /// borrow what's missing from what's inside it: the first child with
-  /// backdrops lends those, the first with a logo lends the franchise mark.
+  /// the first child with backdrops lends those. Never a logo: a film's logo
+  /// is that film's name, and over the collection it named the wrong thing -
+  /// "Blender Open Movies" headed by a small dark "elephants dream". Without
+  /// a logo of its own the collection's name is written instead.
   ImagesData? get effectiveImages {
     final own = collection?.images;
     final hasBackdrop = own?.backDrop?.isNotEmpty == true;
-    if (hasBackdrop && own?.logo != null) return own;
+    if (hasBackdrop) return own;
     final childWithBackdrop = children.firstWhereOrNull((c) => c.images?.backDrop?.isNotEmpty == true)?.images;
-    final childWithLogo = children.firstWhereOrNull((c) => c.images?.logo != null)?.images;
-    if (own == null && childWithBackdrop == null && childWithLogo == null) return null;
+    if (own == null && childWithBackdrop == null) return null;
     return ImagesData(
       primary: own?.primary ?? childWithBackdrop?.primary,
-      backDrop: hasBackdrop ? own?.backDrop : childWithBackdrop?.backDrop,
-      logo: own?.logo ?? childWithLogo?.logo,
+      backDrop: childWithBackdrop?.backDrop,
+      logo: own?.logo,
     );
   }
 

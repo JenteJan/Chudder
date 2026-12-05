@@ -41,7 +41,7 @@ final class ControlServerProvider
   }
 }
 
-String _$controlServerHash() => r'6b0310b063bd0de6ba7b332f056dd5da50648af4';
+String _$controlServerHash() => r'b51caa374cf687de9e4a23389fd0766c5babbc8b';
 
 abstract class _$ControlServer extends $Notifier<ControlServerModel> {
   ControlServerModel build();

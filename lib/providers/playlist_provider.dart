@@ -1,3 +1,5 @@
+import 'dart:developer';
+
 import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -6,8 +8,8 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/item_membership_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
-import 'package:chudder/util/map_bool_helper.dart';
 
 final playlistStateProvider = StateProvider<List<PlaylistModel>>((ref) => []);
 
@@ -45,54 +47,73 @@ class PlaylistNotifier extends StateNotifier<_PlaylistProviderModel> {
 
   late final JellyService api = ref.read(jellyApiProvider);
 
-  Future<void> setItems(List<ItemBaseModel> items) async {
+  /// Shows the playlists, with whether the first of [items] is in each.
+  /// [refresh] asks the server again rather than taking what is known.
+  Future<void> setItems(List<ItemBaseModel> items, {bool refresh = false}) async {
     final playlists = ref.read(playlistStateProvider);
     state = state.copyWith(
       collections: Map.fromIterables(playlists, List.generate(playlists.length, (index) => null)),
       items: items,
       isLoading: true,
     );
+    if (refresh) _forgetMembership();
     return _init();
   }
 
+  /// The playlists, and which hold the first item. What each holds comes from
+  /// the shared [MembershipCache]: a few lookups at a time, kept for a while,
+  /// and a playlist that could not be read is unknown rather than an error.
+  /// With no item to look for - the sidebar's list - only the playlists are
+  /// asked for. That used to be a request for the items of every playlist at
+  /// once, every time the list was built.
   Future<void> _init() async {
-    final serverPlaylists = await api.usersUserIdItemsGet(
-      recursive: true,
-      includeItemTypes: [
-        BaseItemKind.playlist,
-      ],
-    );
+    final List<PlaylistModel> playlists;
+    try {
+      final response = await api.usersUserIdItemsGet(
+        recursive: true,
+        includeItemTypes: [
+          BaseItemKind.playlist,
+        ],
+      );
+      if (!mounted) return;
+      playlists = response.body?.items?.map((e) => PlaylistModel.fromBaseDto(e, ref)).toList() ?? [];
+    } catch (e) {
+      log('Listing playlists failed: $e');
+      if (mounted) state = state.copyWith(isLoading: false);
+      return;
+    }
 
-    final playlists = serverPlaylists.body?.items?.map((e) => PlaylistModel.fromBaseDto(e, ref)).toList();
+    ref.read(playlistStateProvider.notifier).state = playlists;
 
-    ref.read(playlistStateProvider.notifier).state = playlists ?? [];
-
+    final itemId = state.items.firstOrNull?.id;
     state = state.copyWith(
-      collections: Map.fromIterables(playlists ?? [], List.generate(playlists?.length ?? 0, (index) => null)),
+      collections: Map.fromIterables(playlists, List.generate(playlists.length, (index) => null)),
+      isLoading: itemId != null,
     );
+    if (itemId == null) return;
 
-    playlists?.forEach(
-      (playlist) async {
-        final itemList = await api.playlistsPlaylistIdItemsGet(
-          playlistId: playlist.id,
-          enableImages: false,
-          enableUserData: false,
-          fields: [],
-        );
-        final List<String?> items = (itemList.body?.items ?? []).map((e) => e.id).toList();
-        state = state.copyWith(
-          collections: state.collections.setKey(playlist, items.contains(state.items.firstOrNull?.id)),
-        );
-      },
+    final holding = await ref.read(membershipCacheProvider).playlistsHolding(itemId);
+    if (!mounted) return;
+    state = state.copyWith(
+      collections: {for (final playlist in playlists) playlist: holding?[playlist.id]},
+      isLoading: false,
     );
+  }
 
-    state = state.copyWith(isLoading: false);
+  /// After a change to a playlist: what the cache knew is out of date, here
+  /// and on the item's page behind the dialog.
+  void _forgetMembership() {
+    ref.read(membershipCacheProvider).invalidate();
+    for (final item in state.items) {
+      ref.invalidate(itemMembershipProvider(item.id));
+    }
   }
 
   Future<Response> addToPlaylist({required PlaylistModel playlist}) async {
     final response =
         await api.playlistsPlaylistIdItemsPost(playlistId: playlist.id, ids: state.items.map((e) => e.id).toList());
     if (response.isSuccessful) {
+      _forgetMembership();
       await _init();
     }
     return response;
@@ -102,6 +123,7 @@ class PlaylistNotifier extends StateNotifier<_PlaylistProviderModel> {
     final response = await api.playlistsPlaylistIdItemsDelete(
         playlistId: playlist.id, entryIds: state.items.map((e) => e.id).toList());
     if (response.isSuccessful) {
+      _forgetMembership();
       await _init();
     }
     return response;
@@ -110,6 +132,7 @@ class PlaylistNotifier extends StateNotifier<_PlaylistProviderModel> {
   Future<Response> addToNewPlaylist({required String name}) async {
     final result = await api.playlistsPost(name: name, ids: state.items.map((e) => e.id).toList(), body: null);
     if (result.isSuccessful) {
+      _forgetMembership();
       await _init();
     }
     return result;

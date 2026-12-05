@@ -11,20 +11,35 @@ final imageUtilityProvider = Provider<ImageNotifier>((ref) {
   return ImageNotifier(ref: ref);
 });
 
+/// The current server's image URLs, for code that has a [Ref] at hand.
 class ImageNotifier {
   final Ref ref;
   ImageNotifier({
     required this.ref,
   });
 
-  String get currentServerUrl {
-    return ref.read(serverUrlProvider) ?? "";
+  /// The URLs for the server as it is now.
+  ImageUrls get urls => ImageUrls(ServerUrlBuilder.forBase(ref.read(serverUrlProvider)));
+}
+
+/// Image URLs on one server. Holds nothing but the server's parsed address,
+/// so a batch of items can make one and build every URL with it.
+///
+/// Every URL is empty when there is no valid server address.
+class ImageUrls {
+  const ImageUrls(this.server);
+
+  final ServerUrlBuilder? server;
+
+  String _build(List<String> pathSegments, [Map<String, String?>? queryParameters]) {
+    try {
+      return server?.url(pathSegments, queryParameters) ?? '';
+    } catch (e) {
+      return '';
+    }
   }
 
-  String getUserImageUrl(String id) {
-    final typeValue = ImageType.primary.value ?? 'Primary';
-    return buildServerUrl(ref, pathSegments: ['Users', id, 'Images', typeValue]);
-  }
+  String user(String id) => _build(['Users', id, 'Images', ImageType.primary.value ?? 'Primary']);
 
   /// [tag] is the server's image tag, when known. It puts the picture's
   /// version in the URL - as the backdrop URLs below already do - so that a
@@ -35,7 +50,7 @@ class ImageNotifier {
   /// covers both. With [bound] they are a bound instead, which the picture is
   /// scaled to fit inside - for logos, whose shape has nothing to do with the
   /// box they are drawn in. [format] asks the server to convert.
-  String getItemsImageUrl(String? itemId,
+  String item(String? itemId,
       {ImageType type = ImageType.primary,
       int maxHeight = _defaultHeight,
       int maxWidth = _defaultWidth,
@@ -43,104 +58,61 @@ class ImageNotifier {
       bool bound = false,
       ImageFormat? format,
       String? tag}) {
-    try {
-      if (itemId == null) return "";
-      final typeValue = type.value ?? 'Primary';
-
-      return buildServerUrl(
-        ref,
-        pathSegments: ['Items', itemId, 'Images', typeValue],
-        queryParameters: {
-          if (bound) ...{
-            'maxHeight': maxHeight.toString(),
-            'maxWidth': maxWidth.toString(),
-          } else ...{
-            'fillHeight': maxHeight.toString(),
-            'fillWidth': maxWidth.toString(),
-          },
-          'quality': quality.toString(),
-          if (format?.value != null) 'format': format!.value!,
-          if (tag != null && tag.isNotEmpty) 'tag': tag,
+    if (itemId == null) return "";
+    return _build(
+      ['Items', itemId, 'Images', type.value ?? 'Primary'],
+      {
+        if (bound) ...{
+          'maxHeight': maxHeight.toString(),
+          'maxWidth': maxWidth.toString(),
+        } else ...{
+          'fillHeight': maxHeight.toString(),
+          'fillWidth': maxWidth.toString(),
         },
-      );
-    } catch (e) {
-      return "";
-    }
+        'quality': quality.toString(),
+        if (format?.value != null) 'format': format!.value!,
+        if (tag != null && tag.isNotEmpty) 'tag': tag,
+      },
+    );
   }
 
-  String getItemsOrigImageUrl(String? itemId, {ImageType type = ImageType.primary, String? tag}) {
-    try {
-      if (itemId == null) return "";
-      final typeValue = type.value ?? 'Primary';
-      return buildServerUrl(
-        ref,
-        pathSegments: ['Items', itemId, 'Images', typeValue],
-        queryParameters: {if (tag != null && tag.isNotEmpty) 'tag': tag},
-      );
-    } catch (e) {
-      return "";
-    }
+  String itemOriginal(String? itemId, {ImageType type = ImageType.primary, String? tag}) {
+    if (itemId == null) return "";
+    return _build(
+      ['Items', itemId, 'Images', type.value ?? 'Primary'],
+      {if (tag != null && tag.isNotEmpty) 'tag': tag},
+    );
   }
 
-  String getBackdropOrigImage(
-    String itemId,
-    int index,
-    String hash,
-  ) {
-    try {
-      return buildServerUrl(
-        ref,
-        pathSegments: ['Items', itemId, 'Images', 'Backdrop', index.toString()],
-        queryParameters: {
-          'tag': hash,
-        },
-      );
-    } catch (e) {
-      return "";
-    }
-  }
+  String backdropOriginal(String itemId, int index, String hash) =>
+      _build(['Items', itemId, 'Images', 'Backdrop', index.toString()], {'tag': hash});
 
-  String getBackdropImage(
+  String backdrop(
     String itemId,
     int index,
     String hash, {
     int maxHeight = _defaultHeight,
     int maxWidth = _defaultWidth,
     int quality = _defaultQuality,
-  }) {
-    try {
-      return buildServerUrl(
-        ref,
-        pathSegments: ['Items', itemId, 'Images', 'Backdrop', index.toString()],
-        queryParameters: {
+  }) =>
+      _build(
+        ['Items', itemId, 'Images', 'Backdrop', index.toString()],
+        {
           'tag': hash,
           'fillHeight': maxHeight.toString(),
           'fillWidth': maxWidth.toString(),
           'quality': quality.toString(),
         },
       );
-    } catch (e) {
-      return "";
-    }
-  }
 
-  String getChapterUrl(String itemId, int index,
-      {ImageType type = ImageType.primary,
-      int maxHeight = _defaultHeight,
-      int maxWidth = _defaultWidth,
-      int quality = _defaultQuality}) {
-    try {
-      return buildServerUrl(
-        ref,
-        pathSegments: ['Items', itemId, 'Images', 'Chapter', index.toString()],
-        queryParameters: {
+  String chapter(String itemId, int index,
+          {int maxHeight = _defaultHeight, int maxWidth = _defaultWidth, int quality = _defaultQuality}) =>
+      _build(
+        ['Items', itemId, 'Images', 'Chapter', index.toString()],
+        {
           'fillHeight': maxHeight.toString(),
           'fillWidth': maxWidth.toString(),
           'quality': quality.toString(),
         },
       );
-    } catch (e) {
-      return "";
-    }
-  }
 }

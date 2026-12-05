@@ -21,6 +21,18 @@ abstract class TrickPlayModel with _$TrickPlayModel {
 
   int get imagesPerTile => tileWidth * tileHeight;
 
+  /// The smallest or the largest of the sizes an item has trickplay in.
+  ///
+  /// By width rather than by the order the server lists them in, which it
+  /// does not promise.
+  static TrickPlayModel? pick(Iterable<TrickPlayModel> sizes, {required bool smallest}) {
+    TrickPlayModel? best;
+    for (final size in sizes) {
+      if (best == null || (smallest ? size.width < best.width : size.width > best.width)) best = size;
+    }
+    return best;
+  }
+
   String? getTile(Duration position) {
     final int currentIndex = (position.inMilliseconds ~/ interval.inMilliseconds).clamp(0, thumbnailCount);
     final int indexOfTile = (currentIndex ~/ imagesPerTile).clamp(0, images.length);

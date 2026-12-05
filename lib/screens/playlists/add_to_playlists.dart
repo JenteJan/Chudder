@@ -83,7 +83,7 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
               ),
               LookIconButton(
                 tooltip: context.localized.refresh,
-                onTap: () => ref.read(provider.notifier).setItems(widget.items),
+                onTap: () => ref.read(provider.notifier).setItems(widget.items, refresh: true),
                 icon: const Icon(IconsaxPlusLinear.refresh),
               ),
             ],

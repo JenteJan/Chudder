@@ -19,6 +19,9 @@ final albumDetailsProvider =
   return AlbumDetailsNotifier(ref);
 });
 
+/// Every await below is followed by a look at [mounted]: the page can be left
+/// while a request is out, and its answer written into the notifier the page
+/// took with it threw.
 class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
   AlbumDetailsNotifier(this.ref) : super(null);
 
@@ -43,6 +46,7 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
     ];
 
     final response = await itemFuture;
+    if (!mounted) return response;
     if (!response.isSuccessful || response.body == null) {
       await Future.wait(rows);
       return response;
@@ -76,6 +80,7 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
           .map((item) => item.itemModel)
           .whereType<AudioModel>()
           .toList();
+      if (!mounted) return;
       state = state?.copyWith(tracks: tracks);
       return;
     }
@@ -96,6 +101,7 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
         sortOrder: [SortOrder.ascending],
         limit: 100,
       );
+      if (!mounted) return;
 
       final tracks = response.body?.items.whereType<AudioModel>().toList();
       if (tracks != null) {
@@ -113,7 +119,9 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
       final parentId = state!.parentId;
       if (parentId == null) return;
 
-      final albums = (await ref.read(syncProvider.notifier).getChildren(parentId))
+      final children = await ref.read(syncProvider.notifier).getChildren(parentId);
+      if (!mounted) return;
+      final albums = children
           .map((item) => item.itemModel)
           .whereType<AlbumModel>()
           .where((album) => album.id != state!.id)
@@ -138,6 +146,7 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
         sortOrder: [SortOrder.ascending],
         limit: 25,
       );
+      if (!mounted) return;
 
       final relatedAlbums =
           albumsResponse.body?.items.whereType<AlbumModel>().where((album) => album.id != state!.id).toList();

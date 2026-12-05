@@ -24,6 +24,7 @@ class NotificationHelpers {
     return [...servers, saved];
   }
 
+  /// A Seerr client for one check. The caller disposes its client when done.
   static SeerrChopperService createSeerrClient(SeerrCredentialsModel credentials) {
     final chopper = ChopperClient(
       baseUrl: Uri.parse(credentials.serverUrl),
@@ -183,6 +184,11 @@ class NotificationHelpers {
     } catch (e) {
       log('Error fetching latest items: $e');
       return [];
+    } finally {
+      // The client and its connections are this check's alone; the worker
+      // runs again and again in a process that lives on, and every check
+      // left another one open.
+      api?.client.dispose();
     }
   }
 }

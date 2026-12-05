@@ -14,12 +14,15 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:chudder/jellyfin/item_summary.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
+import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/models/views_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -52,6 +55,9 @@ class _FakeJellyService implements JellyService {
   /// Pages of items fail, the way a dropped connection does.
   bool failPages = false;
 
+  /// What each library holds, in the server's order; empty pages otherwise.
+  final Map<String, List<ItemBaseModel>> contents = {};
+
   int called(String name) => calls.where((call) => call.name == name).length;
 
   Response<T> _ok<T>(T body) => Response<T>(http.Response('', 200), body);
@@ -66,8 +72,22 @@ class _FakeJellyService implements JellyService {
             .then((_) => _ok(BaseItemDtoQueryResult(items: serverViews, totalRecordCount: serverViews.length)));
       case 'itemsGet':
         if (failPages) return Future<Response<ServerQueryResult>>.error(Exception('connection lost'));
-        return Future<Response<ServerQueryResult>>.value(
-            _ok(ServerQueryResult(items: const <ItemBaseModel>[], totalRecordCount: 0)));
+        final ids = invocation.namedArguments[#ids] as List<String>?;
+        if (ids != null) {
+          final byId = {for (final item in contents.values.expand((items) => items)) item.id: item};
+          return Future<Response<ServerQueryResult>>.value(
+              _ok(ServerQueryResult(items: ids.map((id) => byId[id]).nonNulls.toList())));
+        }
+        final all = contents[invocation.namedArguments[#parentId]] ?? const <ItemBaseModel>[];
+        final from = invocation.namedArguments[#startIndex] as int? ?? 0;
+        final limit = invocation.namedArguments[#limit] as int? ?? all.length;
+        return Future<Response<ServerQueryResult>>.value(_ok(ServerQueryResult(
+          items: all.skip(from).take(limit).toList(),
+          totalRecordCount: all.length,
+        )));
+      case 'itemSummariesGet':
+        final all = contents[invocation.namedArguments[#parentId]] ?? const <ItemBaseModel>[];
+        return Future<List<ItemSummary>>.value(all.map(ItemSummary.fromModel).toList());
       case 'itemsFilters2Get':
         return filterLists.future.then((_) => _ok(const QueryFilters()));
       case 'studiosGet':
@@ -112,6 +132,21 @@ ViewModel _view(String id, CollectionType type) => ViewModel(
       imageData: null,
       childCount: 0,
       path: null,
+    );
+
+ItemBaseModel _item(String library, String name) => ItemBaseModel(
+      name: name,
+      id: '$library/$name',
+      overview: const OverviewModel(),
+      parentId: library,
+      playlistId: null,
+      images: null,
+      childCount: null,
+      primaryRatio: null,
+      userData: const UserData(),
+      canDownload: null,
+      canDelete: null,
+      jellyType: null,
     );
 
 BaseItemDto _dto(String id, CollectionType type) =>
@@ -288,5 +323,55 @@ void main() {
     if (!t.api.libraries.isCompleted) t.api.libraries.complete();
     await run;
     expect(t.api.called('itemsGet'), 1);
+  });
+
+  test('several libraries page by page: one order by name, as the server sorts names', () async {
+    final t = setUp(known: [movies, shows]);
+    String letters(int i) => String.fromCharCode(97 + i ~/ 26) + String.fromCharCode(97 + i % 26);
+    // Movies run through the whole alphabet; shows sit near its start, with
+    // a leading "The" the server sorts past.
+    t.api.contents['movies'] = [for (var i = 0; i < 400; i += 2) _item('movies', 'm${letters(i)}')]
+        .map((item) => item.copyWith(name: item.name.substring(1)))
+        .toList();
+    t.api.contents['shows'] = [
+      for (var i = 1; i < 40; i += 2) _item('shows', i.isEven ? letters(i) : 'The ${letters(i)}'),
+    ];
+    final run = t.notifier.initRefresh(parentIds: const [], filters: const LibraryFilterModel(recursive: true));
+    t.api.filterLists.complete();
+    if (!t.api.libraries.isCompleted) t.api.libraries.complete();
+    await run;
+    for (var i = 0; i < 10 && !t.container.read(librarySearchProvider(const Key('movies'))).allDoneFetching; i++) {
+      await t.notifier.loadMore();
+    }
+
+    final names = t.container.read(librarySearchProvider(const Key('movies'))).posters.map((item) => item.name);
+    String key(String name) => name.startsWith('The ') ? name.substring(4) : name;
+    expect(names, hasLength(220));
+    expect(names.map(key).toList(), [...names.map(key)]..sort(), reason: 'pages from the libraries crossed');
+  });
+
+  test('a Random order is dealt from summaries of every library, then fetched a page at a time', () async {
+    final t = setUp(known: [movies, shows]);
+    t.api.contents['movies'] = [for (var i = 0; i < 150; i++) _item('movies', 'm$i')];
+    t.api.contents['shows'] = [for (var i = 0; i < 60; i++) _item('shows', 's$i')];
+    final run = t.notifier.initRefresh(
+      parentIds: const [],
+      filters: const LibraryFilterModel(recursive: true, sortingOption: SortingOptions.random),
+    );
+    t.api.filterLists.complete();
+    if (!t.api.libraries.isCompleted) t.api.libraries.complete();
+    await run;
+    for (var i = 0; i < 10 && !t.container.read(librarySearchProvider(const Key('movies'))).allDoneFetching; i++) {
+      await t.notifier.loadMore();
+    }
+
+    final posters = t.container.read(librarySearchProvider(const Key('movies'))).posters;
+    expect(posters.map((item) => item.id).toSet(), {
+      for (final item in t.api.contents.values.expand((items) => items)) item.id,
+    });
+    expect(posters, hasLength(210), reason: 'each title once');
+    expect(t.api.called('itemSummariesGet'), 2, reason: 'one whole-library load per library, for the deal');
+    expect(t.api.calls.where((call) => call.name == 'itemsGet').every((call) => call.args[#ids] != null), isTrue,
+        reason: 'the posters themselves are only fetched by id, a page at a time');
   });
 }

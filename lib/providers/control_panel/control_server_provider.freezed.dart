@@ -14,7 +14,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ControlServerModel {
 
- String get name; jelly.LocalizationOption? get language; List<jelly.LocalizationOption>? get availableLanguages; String get cachePath; String get metaDataPath; bool get quickConnectEnabled; int get maxConcurrentLibraryScan; int get maxImageDecodingThreads;
+ String get name; jelly.LocalizationOption? get language; List<jelly.LocalizationOption>? get availableLanguages; String get cachePath; String get metaDataPath; bool get quickConnectEnabled; int? get maxConcurrentLibraryScan; int? get maxImageDecodingThreads;
 /// Create a copy of ControlServerModel
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -38,7 +38,7 @@ abstract mixin class $ControlServerModelCopyWith<$Res>  {
   factory $ControlServerModelCopyWith(ControlServerModel value, $Res Function(ControlServerModel) _then) = _$ControlServerModelCopyWithImpl;
 @useResult
 $Res call({
- String name, jelly.LocalizationOption? language, List<jelly.LocalizationOption>? availableLanguages, String cachePath, String metaDataPath, bool quickConnectEnabled, int maxConcurrentLibraryScan, int maxImageDecodingThreads
+ String name, jelly.LocalizationOption? language, List<jelly.LocalizationOption>? availableLanguages, String cachePath, String metaDataPath, bool quickConnectEnabled, int? maxConcurrentLibraryScan, int? maxImageDecodingThreads
 });
 
 
@@ -55,7 +55,7 @@ class _$ControlServerModelCopyWithImpl<$Res>
 
 /// Create a copy of ControlServerModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? language = freezed,Object? availableLanguages = freezed,Object? cachePath = null,Object? metaDataPath = null,Object? quickConnectEnabled = null,Object? maxConcurrentLibraryScan = null,Object? maxImageDecodingThreads = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? language = freezed,Object? availableLanguages = freezed,Object? cachePath = null,Object? metaDataPath = null,Object? quickConnectEnabled = null,Object? maxConcurrentLibraryScan = freezed,Object? maxImageDecodingThreads = freezed,}) {
   return _then(_self.copyWith(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,language: freezed == language ? _self.language : language // ignore: cast_nullable_to_non_nullable
@@ -63,9 +63,9 @@ as jelly.LocalizationOption?,availableLanguages: freezed == availableLanguages ?
 as List<jelly.LocalizationOption>?,cachePath: null == cachePath ? _self.cachePath : cachePath // ignore: cast_nullable_to_non_nullable
 as String,metaDataPath: null == metaDataPath ? _self.metaDataPath : metaDataPath // ignore: cast_nullable_to_non_nullable
 as String,quickConnectEnabled: null == quickConnectEnabled ? _self.quickConnectEnabled : quickConnectEnabled // ignore: cast_nullable_to_non_nullable
-as bool,maxConcurrentLibraryScan: null == maxConcurrentLibraryScan ? _self.maxConcurrentLibraryScan : maxConcurrentLibraryScan // ignore: cast_nullable_to_non_nullable
-as int,maxImageDecodingThreads: null == maxImageDecodingThreads ? _self.maxImageDecodingThreads : maxImageDecodingThreads // ignore: cast_nullable_to_non_nullable
-as int,
+as bool,maxConcurrentLibraryScan: freezed == maxConcurrentLibraryScan ? _self.maxConcurrentLibraryScan : maxConcurrentLibraryScan // ignore: cast_nullable_to_non_nullable
+as int?,maxImageDecodingThreads: freezed == maxImageDecodingThreads ? _self.maxImageDecodingThreads : maxImageDecodingThreads // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -150,7 +150,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  jelly.LocalizationOption? language,  List<jelly.LocalizationOption>? availableLanguages,  String cachePath,  String metaDataPath,  bool quickConnectEnabled,  int maxConcurrentLibraryScan,  int maxImageDecodingThreads)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  jelly.LocalizationOption? language,  List<jelly.LocalizationOption>? availableLanguages,  String cachePath,  String metaDataPath,  bool quickConnectEnabled,  int? maxConcurrentLibraryScan,  int? maxImageDecodingThreads)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ControlServerModel() when $default != null:
 return $default(_that.name,_that.language,_that.availableLanguages,_that.cachePath,_that.metaDataPath,_that.quickConnectEnabled,_that.maxConcurrentLibraryScan,_that.maxImageDecodingThreads);case _:
@@ -171,7 +171,7 @@ return $default(_that.name,_that.language,_that.availableLanguages,_that.cachePa
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  jelly.LocalizationOption? language,  List<jelly.LocalizationOption>? availableLanguages,  String cachePath,  String metaDataPath,  bool quickConnectEnabled,  int maxConcurrentLibraryScan,  int maxImageDecodingThreads)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  jelly.LocalizationOption? language,  List<jelly.LocalizationOption>? availableLanguages,  String cachePath,  String metaDataPath,  bool quickConnectEnabled,  int? maxConcurrentLibraryScan,  int? maxImageDecodingThreads)  $default,) {final _that = this;
 switch (_that) {
 case _ControlServerModel():
 return $default(_that.name,_that.language,_that.availableLanguages,_that.cachePath,_that.metaDataPath,_that.quickConnectEnabled,_that.maxConcurrentLibraryScan,_that.maxImageDecodingThreads);case _:
@@ -191,7 +191,7 @@ return $default(_that.name,_that.language,_that.availableLanguages,_that.cachePa
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  jelly.LocalizationOption? language,  List<jelly.LocalizationOption>? availableLanguages,  String cachePath,  String metaDataPath,  bool quickConnectEnabled,  int maxConcurrentLibraryScan,  int maxImageDecodingThreads)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  jelly.LocalizationOption? language,  List<jelly.LocalizationOption>? availableLanguages,  String cachePath,  String metaDataPath,  bool quickConnectEnabled,  int? maxConcurrentLibraryScan,  int? maxImageDecodingThreads)?  $default,) {final _that = this;
 switch (_that) {
 case _ControlServerModel() when $default != null:
 return $default(_that.name,_that.language,_that.availableLanguages,_that.cachePath,_that.metaDataPath,_that.quickConnectEnabled,_that.maxConcurrentLibraryScan,_that.maxImageDecodingThreads);case _:
@@ -206,7 +206,7 @@ return $default(_that.name,_that.language,_that.availableLanguages,_that.cachePa
 
 
 class _ControlServerModel implements ControlServerModel {
-   _ControlServerModel({this.name = "", this.language, final  List<jelly.LocalizationOption>? availableLanguages, this.cachePath = "", this.metaDataPath = "", this.quickConnectEnabled = false, this.maxConcurrentLibraryScan = 1, this.maxImageDecodingThreads = 1}): _availableLanguages = availableLanguages;
+   _ControlServerModel({this.name = "", this.language, final  List<jelly.LocalizationOption>? availableLanguages, this.cachePath = "", this.metaDataPath = "", this.quickConnectEnabled = false, this.maxConcurrentLibraryScan, this.maxImageDecodingThreads}): _availableLanguages = availableLanguages;
   
 
 @override@JsonKey() final  String name;
@@ -223,8 +223,8 @@ class _ControlServerModel implements ControlServerModel {
 @override@JsonKey() final  String cachePath;
 @override@JsonKey() final  String metaDataPath;
 @override@JsonKey() final  bool quickConnectEnabled;
-@override@JsonKey() final  int maxConcurrentLibraryScan;
-@override@JsonKey() final  int maxImageDecodingThreads;
+@override final  int? maxConcurrentLibraryScan;
+@override final  int? maxImageDecodingThreads;
 
 /// Create a copy of ControlServerModel
 /// with the given fields replaced by the non-null parameter values.
@@ -249,7 +249,7 @@ abstract mixin class _$ControlServerModelCopyWith<$Res> implements $ControlServe
   factory _$ControlServerModelCopyWith(_ControlServerModel value, $Res Function(_ControlServerModel) _then) = __$ControlServerModelCopyWithImpl;
 @override @useResult
 $Res call({
- String name, jelly.LocalizationOption? language, List<jelly.LocalizationOption>? availableLanguages, String cachePath, String metaDataPath, bool quickConnectEnabled, int maxConcurrentLibraryScan, int maxImageDecodingThreads
+ String name, jelly.LocalizationOption? language, List<jelly.LocalizationOption>? availableLanguages, String cachePath, String metaDataPath, bool quickConnectEnabled, int? maxConcurrentLibraryScan, int? maxImageDecodingThreads
 });
 
 
@@ -266,7 +266,7 @@ class __$ControlServerModelCopyWithImpl<$Res>
 
 /// Create a copy of ControlServerModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? language = freezed,Object? availableLanguages = freezed,Object? cachePath = null,Object? metaDataPath = null,Object? quickConnectEnabled = null,Object? maxConcurrentLibraryScan = null,Object? maxImageDecodingThreads = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? language = freezed,Object? availableLanguages = freezed,Object? cachePath = null,Object? metaDataPath = null,Object? quickConnectEnabled = null,Object? maxConcurrentLibraryScan = freezed,Object? maxImageDecodingThreads = freezed,}) {
   return _then(_ControlServerModel(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,language: freezed == language ? _self.language : language // ignore: cast_nullable_to_non_nullable
@@ -274,9 +274,9 @@ as jelly.LocalizationOption?,availableLanguages: freezed == availableLanguages ?
 as List<jelly.LocalizationOption>?,cachePath: null == cachePath ? _self.cachePath : cachePath // ignore: cast_nullable_to_non_nullable
 as String,metaDataPath: null == metaDataPath ? _self.metaDataPath : metaDataPath // ignore: cast_nullable_to_non_nullable
 as String,quickConnectEnabled: null == quickConnectEnabled ? _self.quickConnectEnabled : quickConnectEnabled // ignore: cast_nullable_to_non_nullable
-as bool,maxConcurrentLibraryScan: null == maxConcurrentLibraryScan ? _self.maxConcurrentLibraryScan : maxConcurrentLibraryScan // ignore: cast_nullable_to_non_nullable
-as int,maxImageDecodingThreads: null == maxImageDecodingThreads ? _self.maxImageDecodingThreads : maxImageDecodingThreads // ignore: cast_nullable_to_non_nullable
-as int,
+as bool,maxConcurrentLibraryScan: freezed == maxConcurrentLibraryScan ? _self.maxConcurrentLibraryScan : maxConcurrentLibraryScan // ignore: cast_nullable_to_non_nullable
+as int?,maxImageDecodingThreads: freezed == maxImageDecodingThreads ? _self.maxImageDecodingThreads : maxImageDecodingThreads // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 

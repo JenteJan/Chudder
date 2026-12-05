@@ -40,6 +40,11 @@ enum LowMemoryPart {
   /// A television decodes the posters of its grids and rows at the size they
   /// are drawn, not the detail page's; see [kLeanBackPosterDecodeHeight].
   smallPosters,
+
+  /// The scrubber's previews from the smallest size the server made of them
+  /// rather than the largest: a 320 px tile sheet instead of one at the
+  /// film's own width, for a preview drawn a few hundred pixels wide.
+  smallTrickplay,
 }
 
 class LowMemoryState {

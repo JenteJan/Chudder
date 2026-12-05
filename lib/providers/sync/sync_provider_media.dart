@@ -66,7 +66,9 @@ extension SyncMediaHelpers on SyncNotifier {
     if (item == null) return null;
     final trickPlayDirectory = Directory(path.joinAll([saveDirectory.path, SyncedItem.trickPlayPath]))
       ..createSync(recursive: true);
-    final trickPlayData = await api.getTrickPlay(item: item, ref: ref);
+    // Kept for later, on whatever this device is then: the largest size, not
+    // one picked for the memory free at the moment of the download.
+    final trickPlayData = await api.getTrickPlay(item: item, ref: ref, smallest: false);
     final List<String> newStringList = [];
 
     for (var index = 0; index < (trickPlayData?.body?.images.length ?? 0); index++) {

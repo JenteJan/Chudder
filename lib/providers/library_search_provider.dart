@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:chudder/models/settings/language_preferences_model.dart';
+import 'package:chudder/jellyfin/item_summary.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -49,6 +50,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 final librarySearchProvider =
     StateNotifierProvider.family.autoDispose<LibrarySearchNotifier, LibrarySearchModel, Key>((ref, id) {
   return LibrarySearchNotifier(ref);
@@ -82,7 +84,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   final Ref ref;
 
   /// Left unset this used to be 500, and the server had to serialise all of
-  /// them before the first poster could draw.
+  /// them before the first poster could draw. 0 is no paging: the whole
+  /// library in one go.
   int get pageSize => ref.read(clientSettingsProvider).libraryPageSize ?? 100;
 
   LibraryFiltersProvider get filterProvider => libraryFiltersProvider(state.currentIds);
@@ -128,6 +131,13 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// paged through like a Random order.
   List<String>? _languageOrder;
 
+  /// Items fetched from one of several libraries but not shown yet, by
+  /// library: see handleSourcesLoading in [loadMore].
+  final Map<String, List<ItemBaseModel>> _held = {};
+
+  /// The last item fetched from each library, the furthest it has got.
+  final Map<String, ItemBaseModel> _frontier = {};
+
   LanguageQuery get _languageQuery => LanguageQuery(
         original: state.filters.originalLanguages.included.toSet(),
         audio: state.filters.audioLanguages.included.toSet(),
@@ -137,16 +147,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// The ids of [items], once each, narrowed to what the language filters
   /// keep - after reading the languages of any of them not known yet. Only
   /// these are read, not the whole server.
-  Future<List<String>> _keepLanguages(Iterable<ItemBaseModel> items) async {
+  Future<List<String>> _keepLanguages(Iterable<LanguageWanted> items) async {
     final unique = {for (final item in items) item.id: item}.values.toList();
     final query = _languageQuery;
     if (query.isEmpty) return unique.map((item) => item.id).toList();
-    await ref.read(languageIndexProvider.notifier).ensure(unique.map(_languageWanted));
+    await ref.read(languageIndexProvider.notifier).ensure(unique);
     final index = ref.read(languageIndexProvider);
     return unique.map((item) => item.id).where((id) => query.matches(index.entryFor(id))).toList();
   }
 
   static LanguageWanted _languageWanted(ItemBaseModel item) => (id: item.id, series: item is SeriesModel);
+
+  static LanguageWanted _summaryWanted(ItemSummary item) => (id: item.id, series: item.type == BaseItemKind.series);
 
   ({Object key, Future<List<LanguageWanted>> titles})? _languageScope;
 
@@ -166,15 +178,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     if (scope != null && scope.key == key) return scope.titles;
     final titles = searchTab
         ? Future.value(state.posters.map(_languageWanted).toList())
-        : () async {
-            final results = state.folderOverwrite.isNotEmpty
-                ? await Future.wait(
-                    state.folderOverwrite.included.map((folder) => _loadLibrary(id: folder.id, idsOnly: true)))
-                : await Future.wait(state.views.included.map((view) => _loadLibrary(viewModel: view, idsOnly: true)));
-            return {
-              for (final item in results.nonNulls.expand((result) => result.items)) item.id: _languageWanted(item)
-            }.values.toList();
-          }();
+        : _loadScopeSummaries()
+            .then((summaries) => {for (final item in summaries) item.id: _summaryWanted(item)}.values.toList());
     _languageScope = (key: key, titles: titles);
     return titles;
   }
@@ -356,53 +361,84 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       return result;
     }
 
-    Future<void> handleViewLoading() async {
-      final limit = pageSize ~/ state.views.included.length;
-      final results = await Future.wait(
-        state.views.included.map((viewModel) => loadPage(viewModel.id, limit, viewModel: viewModel)),
-      );
+    bool hasMore(String id) {
+      final count = newLibraryItemCounts[id];
+      final fetched = newLastIndices[id];
+      return count == null || fetched == null || fetched < count;
+    }
 
-      List<ItemBaseModel> newPosters = _rankedForSearch(results.nonNulls.expand((element) => element.items).toList());
-      if (!_rankingSearch && state.views.included.length > 1) {
-        if (state.filters.sortingOption == SortingOptions.random) {
-          newPosters = newPosters.random();
-        } else {
-          newPosters = newPosters.sorted(
-            (a, b) => sortItems(a, b, state.filters.sortingOption, state.filters.sortOrder),
-          );
-        }
+    /// The next page from each library or folder, as one list.
+    ///
+    /// Several of them are merged into one order, not each new page sorted on
+    /// its own and put at the end: every library's next page starts back at
+    /// A, so the grid went A to Z, then A to Z again, and looked sorted by
+    /// first letter at best. An item is shown once no library still holding
+    /// pages back can have anything to come before it; the rest wait here
+    /// for the next page.
+    Future<void> handleSourcesLoading(List<(String, ViewModel?)> sources) async {
+      if (isEmpty) {
+        _held.clear();
+        _frontier.clear();
       }
-      if (generation != _generation) return;
+      final limit = pageSize ~/ sources.length;
+      final merging = !_rankingSearch && sources.length > 1;
+      if (!merging || state.filters.sortingOption == SortingOptions.random) {
+        final results =
+            await Future.wait(sources.map((source) => loadPage(source.$1, limit, viewModel: source.$2)));
+        var newPosters = _rankedForSearch(results.nonNulls.expand((element) => element.items).toList());
+        if (merging) newPosters = newPosters.random();
+        if (generation != _generation) return;
+        state = state.copyWith(
+          posters: isEmpty ? newPosters : [...state.posters, ...newPosters],
+          lastIndices: newLastIndices,
+          libraryItemCounts: newLibraryItemCounts,
+        );
+        return;
+      }
+
+      int compare(ItemBaseModel a, ItemBaseModel b) =>
+          sortItems(a, b, state.filters.sortingOption, state.filters.sortOrder);
+      final ready = <ItemBaseModel>[];
+      // A round can free nothing - one library far behind the others - so a
+      // few more are asked for before the page is given up on.
+      for (var round = 0; round < 4 && ready.isEmpty; round++) {
+        final pending = sources.where((source) => hasMore(source.$1)).toList();
+        if (pending.isEmpty && _held.values.every((items) => items.isEmpty)) break;
+        final results =
+            await Future.wait(pending.map((source) => loadPage(source.$1, limit, viewModel: source.$2)));
+        if (generation != _generation) return;
+        for (var i = 0; i < pending.length; i++) {
+          final items = results[i]?.items ?? const <ItemBaseModel>[];
+          if (items.isEmpty) continue;
+          _held.putIfAbsent(pending[i].$1, () => []).addAll(items);
+          _frontier[pending[i].$1] = items.last;
+        }
+        final frontiers = [
+          for (final source in sources)
+            if (hasMore(source.$1) && _frontier[source.$1] != null) _frontier[source.$1]!,
+        ];
+        final held = _held.values.expand((items) => items).toList()..sort(compare);
+        final free = frontiers.isEmpty
+            ? held
+            : held.where((item) => frontiers.every((frontier) => compare(item, frontier) <= 0)).toList();
+        final freed = free.toSet();
+        for (final items in _held.values) {
+          items.removeWhere(freed.contains);
+        }
+        ready.addAll(free);
+      }
       state = state.copyWith(
-        posters: isEmpty ? newPosters : [...state.posters, ...newPosters],
+        posters: isEmpty ? ready : [...state.posters, ...ready],
         lastIndices: newLastIndices,
         libraryItemCounts: newLibraryItemCounts,
       );
     }
 
-    Future<void> handleFolderLoading() async {
-      final limit = pageSize ~/ state.folderOverwrite.length;
-      final results = await Future.wait(
-        state.folderOverwrite.included.map((folder) => loadPage(folder.id, limit)),
-      );
+    Future<void> handleViewLoading() =>
+        handleSourcesLoading([for (final view in state.views.included) (view.id, view)]);
 
-      List<ItemBaseModel> newPosters = _rankedForSearch(results.nonNulls.expand((element) => element.items).toList());
-      if (!_rankingSearch && state.folderOverwrite.length > 1) {
-        if (state.filters.sortingOption == SortingOptions.random) {
-          newPosters = newPosters.random();
-        } else {
-          newPosters = newPosters.sorted(
-            (a, b) => sortItems(a, b, state.filters.sortingOption, state.filters.sortOrder),
-          );
-        }
-      }
-      if (generation != _generation) return;
-      state = state.copyWith(
-        posters: isEmpty ? newPosters : [...state.posters, ...newPosters],
-        lastIndices: newLastIndices,
-        libraryItemCounts: newLibraryItemCounts,
-      );
-    }
+    Future<void> handleFolderLoading() =>
+        handleSourcesLoading([for (final folder in state.folderOverwrite.included) (folder.id, null)]);
 
     /// A page of the one shuffled order, dealing it first when the page is
     /// new: every id the filters match, from each library or folder, mixed
@@ -410,17 +446,15 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     Future<void> handleRandomLoading() async {
       var order = _randomOrder;
       if (isEmpty || order == null) {
-        final results = state.folderOverwrite.isNotEmpty
-            ? await Future.wait(
-                state.folderOverwrite.included.map((folder) => _loadLibrary(id: folder.id, idsOnly: true)))
-            : await Future.wait(state.views.included.map((view) => _loadLibrary(viewModel: view, idsOnly: true)));
+        final summaries = await _loadScopeSummaries();
         if (generation != _generation) return;
-        order = (await _keepLanguages(results.nonNulls.expand((result) => result.items)))..shuffle();
+        order = (await _keepLanguages(summaries.map(_summaryWanted)))..shuffle();
         if (generation != _generation) return;
         _randomOrder = order;
       }
       final from = newLastIndices[_randomPagingKey] ?? 0;
-      final ids = order.skip(from).take(pageSize).toList();
+      // No paging takes the rest at once.
+      final ids = order.skip(from).take(pageSize > 0 ? pageSize : order.length).toList();
       final items = await _loadByIds(ids);
       if (generation != _generation) return;
       newLastIndices[_randomPagingKey] = from + ids.length;
@@ -437,17 +471,14 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     Future<void> handleLanguageLoading() async {
       var order = _languageOrder;
       if (isEmpty || order == null) {
-        final results = state.folderOverwrite.isNotEmpty
-            ? await Future.wait(
-                state.folderOverwrite.included.map((folder) => _loadLibrary(id: folder.id, idsOnly: true)))
-            : await Future.wait(state.views.included.map((view) => _loadLibrary(viewModel: view, idsOnly: true)));
+        final summaries = await _loadScopeSummaries();
         if (generation != _generation) return;
-        order = await _keepLanguages(results.nonNulls.expand((result) => result.items));
+        order = await _keepLanguages(summaries.map(_summaryWanted));
         if (generation != _generation) return;
         _languageOrder = order;
       }
       final from = newLastIndices[_languagePagingKey] ?? 0;
-      final ids = order.skip(from).take(pageSize).toList();
+      final ids = order.skip(from).take(pageSize > 0 ? pageSize : order.length).toList();
       final items = await _loadByIds(ids);
       if (generation != _generation) return;
       newLastIndices[_languagePagingKey] = from + ids.length;
@@ -482,7 +513,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
           var found = response?.items ?? const <ItemBaseModel>[];
           // The search tab's one page: narrowed by language as it comes.
           if (state.filters.hasLanguageFilters) {
-            final keep = (await _keepLanguages(found)).toSet();
+            final keep = (await _keepLanguages(found.map(_languageWanted))).toSet();
             found = found.where((item) => keep.contains(item.id)).toList();
           }
           if (generation != _generation) return;
@@ -646,7 +677,6 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       int? startIndex,
       String? searchTerm,
       List<BaseItemKind>? types,
-      bool idsOnly = false,
       bool enableTotalRecordCount = true}) async {
     final searchString = searchTerm ?? (state.filters.searchQuery.isNotEmpty ? state.filters.searchQuery : null);
     // The letter strip: one letter narrows to titles starting with it, and
@@ -654,15 +684,11 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     final letter = searchTerm == null ? state.filters.nameStartsWith : null;
     final sortBy = shuffle == true ? [ItemSortBy.random] : state.filters.sortingOption.toSortBy;
     final response = await api.itemsGet(
-      // Only the ids, for dealing a Random order: no count, no images, no
-      // user data, and no page - every match.
-      enableTotalRecordCount: idsOnly ? false : enableTotalRecordCount,
-      enableImages: idsOnly ? false : null,
-      enableUserData: idsOnly ? false : null,
+      enableTotalRecordCount: enableTotalRecordCount,
       // One of each kind is all a poster can use. Left to the default, every
       // item carries every backdrop it has, each with its tag and blurhash.
-      imageTypeLimit: idsOnly ? 0 : 1,
-      enableImageTypes: idsOnly ? null : _posterImageTypes,
+      imageTypeLimit: 1,
+      enableImageTypes: _posterImageTypes,
       parentId: viewModel?.id ?? id,
       searchTerm: searchString,
       nameStartsWith: letter != null && letter != '#' ? letter : null,
@@ -673,8 +699,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       officialRatings: state.filters.officialRatings.included,
       years: state.filters.years.included,
       isMissing: false,
-      limit: !idsOnly && (limit ?? 0) > 0 ? limit : null,
-      startIndex: !idsOnly && (limit ?? 0) > 0 ? startIndex : null,
+      limit: (limit ?? 0) > 0 ? limit : null,
+      startIndex: (limit ?? 0) > 0 ? startIndex : null,
       // Collections ticked: the server shows each collection in place of the
       // films it holds, which is the only way it lists collections among
       // films at all - asked not to fold them, it leaves the collections out.
@@ -682,12 +708,47 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       studioIds: state.filters.studios.included.map((e) => e.id).toList(),
       sortBy: sortBy,
       sortOrder: [state.filters.sortOrder.sortOrder],
-      fields: idsOnly ? const [] : _posterFields(childCount: viewModel?.collectionType == CollectionType.tvshows),
+      fields: _posterFields(childCount: viewModel?.collectionType == CollectionType.tvshows),
       isFavorite: state.filters.favourites,
       filters: state.filters.itemFilters.included,
       includeItemTypes: types ?? state.filters.types.included.map((e) => e.dtoKind).expand((e) => e).toList(),
     );
     return response.body;
+  }
+
+  /// Every item the filters match in the libraries or folders shown, as
+  /// summaries: what a Random order is dealt from and the language filters
+  /// choose among. No page - all of them - so decoded off the UI thread.
+  Future<List<ItemSummary>> _loadScopeSummaries() async {
+    final results = state.folderOverwrite.isNotEmpty
+        ? await Future.wait(state.folderOverwrite.included.map((folder) => _loadLibrarySummaries(parentId: folder.id)))
+        : await Future.wait(state.views.included.map((view) => _loadLibrarySummaries(parentId: view.id)));
+    return [for (final result in results) ...result];
+  }
+
+  /// [_loadLibrary]'s filters, for every match under [parentId].
+  Future<List<ItemSummary>> _loadLibrarySummaries({required String parentId}) {
+    final searchString = state.filters.searchQuery.isNotEmpty ? state.filters.searchQuery : null;
+    final letter = state.filters.nameStartsWith;
+    return api.itemSummariesGet(
+      parentId: parentId,
+      searchTerm: searchString,
+      nameStartsWith: letter != null && letter != '#' ? letter : null,
+      nameLessThan: letter == '#' ? 'A' : null,
+      genres: state.filters.genres.included,
+      tags: state.filters.tags.included,
+      recursive: searchString?.isNotEmpty == true ? true : state.filters.recursive,
+      officialRatings: state.filters.officialRatings.included,
+      years: state.filters.years.included,
+      isMissing: false,
+      collapseBoxSetItems: state.filters.types[FladderItemType.boxset] == true ? null : false,
+      studioIds: state.filters.studios.included.map((e) => e.id).toList(),
+      sortBy: state.filters.sortingOption.toSortBy,
+      sortOrder: [state.filters.sortOrder.sortOrder],
+      isFavorite: state.filters.favourites,
+      filters: state.filters.itemFilters.included,
+      includeItemTypes: state.filters.types.included.map((e) => e.dtoKind).expand((e) => e).toList(),
+    );
   }
 
   static const _posterImageTypes = [ImageType.primary, ImageType.thumb, ImageType.backdrop, ImageType.logo];
@@ -1391,7 +1452,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       if (route != null && route.isActive) route.navigator?.removeRoute(route);
     }
 
-    showDialog(
+    showTvDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) {

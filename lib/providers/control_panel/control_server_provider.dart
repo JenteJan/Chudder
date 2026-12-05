@@ -8,6 +8,18 @@ import 'package:chudder/providers/service_provider.dart';
 part 'control_server_provider.freezed.dart';
 part 'control_server_provider.g.dart';
 
+/// A thread count as the server keeps it, with 0 or nothing - the server
+/// picking by the machine it runs on - as null, "auto". It used to read as 1,
+/// and a save then wrote that 1 back: one thread from then on, for a setting
+/// nobody had touched.
+int? threadCountOrAuto(int? value) => value == null || value <= 0 ? null : value;
+
+/// What a save writes for a thread count: the number chosen, or for "auto"
+/// what the server had if that was auto already - untouched, 0 or nothing -
+/// and 0, which the server reads as auto, if it had a number.
+int? threadCountForServer(int? chosen, int? stored) =>
+    threadCountOrAuto(chosen) ?? (threadCountOrAuto(stored) == null ? stored : 0);
+
 @riverpod
 class ControlServer extends _$ControlServer {
   JellyService get api => ref.read(jellyApiProvider);
@@ -36,8 +48,8 @@ class ControlServer extends _$ControlServer {
       quickConnectEnabled: saveConfig?.quickConnectAvailable ?? false,
       cachePath: saveConfig?.cachePath ?? "",
       metaDataPath: saveConfig?.metadataPath ?? "",
-      maxConcurrentLibraryScan: saveConfig?.libraryScanFanoutConcurrency ?? 1,
-      maxImageDecodingThreads: saveConfig?.parallelImageEncodingLimit ?? 1,
+      maxConcurrentLibraryScan: threadCountOrAuto(saveConfig?.libraryScanFanoutConcurrency),
+      maxImageDecodingThreads: threadCountOrAuto(saveConfig?.parallelImageEncodingLimit),
     );
   }
 
@@ -51,8 +63,10 @@ class ControlServer extends _$ControlServer {
         quickConnectAvailable: newModel.quickConnectEnabled,
         cachePath: newModel.cachePath,
         metadataPath: newModel.metaDataPath,
-        libraryScanFanoutConcurrency: newModel.maxConcurrentLibraryScan,
-        parallelImageEncodingLimit: newModel.maxImageDecodingThreads,
+        libraryScanFanoutConcurrency:
+            threadCountForServer(newModel.maxConcurrentLibraryScan, saveConfig!.libraryScanFanoutConcurrency),
+        parallelImageEncodingLimit:
+            threadCountForServer(newModel.maxImageDecodingThreads, saveConfig!.parallelImageEncodingLimit),
       ),
     );
   }
@@ -67,7 +81,8 @@ abstract class ControlServerModel with _$ControlServerModel {
     @Default("") String cachePath,
     @Default("") String metaDataPath,
     @Default(false) bool quickConnectEnabled,
-    @Default(1) int maxConcurrentLibraryScan,
-    @Default(1) int maxImageDecodingThreads,
+    // Null is "auto": the server picks by the machine it runs on.
+    int? maxConcurrentLibraryScan,
+    int? maxImageDecodingThreads,
   }) = _ControlServerModel;
 }

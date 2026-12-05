@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/movie_model.dart';
+import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/util/localization_helper.dart';
 
 enum SortingOptions {
@@ -106,6 +108,25 @@ extension ItemFilterExtension on ItemFilter {
   }
 }
 
+/// The key an item sorts under by name, as the server has it: its sort name
+/// where the server sent one (films and shows), otherwise the name as
+/// Jellyfin makes a sort name of it - lower case, without a leading "the",
+/// "a" or "an". Compared by raw name, "A Doll's House" sorted at A while the
+/// server put it at D, and pages joined from several libraries crossed.
+String sortKeyOf(ItemBaseModel item) {
+  final server = switch (item) {
+    MovieModel(:final sortName) => sortName,
+    SeriesModel(:final sortName) => sortName,
+    _ => '',
+  };
+  if (server.isNotEmpty) return server.toLowerCase();
+  final name = item.name.toLowerCase().trimLeft();
+  for (final article in const ['the ', 'a ', 'an ']) {
+    if (name.startsWith(article)) return name.substring(article.length).trimLeft();
+  }
+  return name;
+}
+
 int sortItems(ItemBaseModel a, ItemBaseModel b, SortingOptions sortingOption, SortingOrder sortingOrder) {
   for (var sortBy in sortingOption.toSortBy) {
     int comparison = 0;
@@ -133,8 +154,21 @@ int sortItems(ItemBaseModel a, ItemBaseModel b, SortingOptions sortingOption, So
       case ItemSortBy.runtime:
         comparison = (a.overview.runTime ?? Duration.zero).compareTo(b.overview.runTime ?? Duration.zero);
         break;
+      case ItemSortBy.datecreated:
+      case ItemSortBy.datelastcontentadded:
+        comparison = (a.overview.dateAdded ?? DateTime(0)).compareTo(b.overview.dateAdded ?? DateTime(0));
+        break;
+      case ItemSortBy.officialrating:
+        comparison = (a.overview.parentalRating ?? '').compareTo(b.overview.parentalRating ?? '');
+        break;
+      case ItemSortBy.isfolder:
+        comparison = 0;
+        break;
+      case ItemSortBy.sortname:
+        comparison = sortKeyOf(a).compareTo(sortKeyOf(b));
+        break;
       default:
-        comparison = a.name.compareTo(b.name);
+        comparison = a.name.toLowerCase().compareTo(b.name.toLowerCase());
     }
     if (comparison != 0) {
       return sortingOrder == SortingOrder.ascending ? comparison : -comparison;

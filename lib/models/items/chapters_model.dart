@@ -44,11 +44,11 @@ class Chapter {
 
   static List<Chapter> chaptersFromInfo(String itemId, List<dto.ChapterInfo> chapters, Ref ref) {
     if (chapters.isEmpty) return const [];
-    final images = ref.read(imageUtilityProvider);
+    final urls = ref.read(imageUtilityProvider).urls;
     return chapters
         .mapIndexed((index, element) => Chapter(
             name: element.name ?? "",
-            imageUrl: images.getChapterUrl(itemId, index),
+            imageUrl: urls.chapter(itemId, index),
             startPosition: Duration(milliseconds: (element.startPositionTicks ?? 0) ~/ 10000)))
         .toList();
   }

@@ -96,7 +96,7 @@ class User extends _$User {
       final systemConfiguration = results[2] as Response<ServerConfiguration>;
       final customConfig = results[3] as Response<UserSettings>;
 
-      var imageUrl = ref.read(imageUtilityProvider).getUserImageUrl(response.body?.id ?? "");
+      var imageUrl = ref.read(imageUtilityProvider).urls.user(response.body?.id ?? "");
 
       final user = response.body;
       if (user == null) return null;

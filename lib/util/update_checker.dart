@@ -71,11 +71,18 @@ class UpdateChecker {
   final String owner = 'JenteJan';
   final String repo = 'Chudder';
 
+  /// The repository's releases also carry things that are not the app - the
+  /// Flutter engine with HDR, as "engine-3.47.9-hdr" - which listed among the
+  /// app's versions as though one could update to them. Only a "v" and a
+  /// version number is an app release.
+  static final RegExp appReleaseTag = RegExp(r'^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$');
+
   Future<List<ReleaseInfo>> fetchRecentReleases({int count = 5}) async {
     final info = await PackageInfo.fromPlatform();
     final currentVersion = info.version;
 
-    final url = Uri.parse('https://api.github.com/repos/$owner/$repo/releases?per_page=$count');
+    // More than asked for, so the ones that are not the app leave enough.
+    final url = Uri.parse('https://api.github.com/repos/$owner/$repo/releases?per_page=${count * 2 + 5}');
     final response = await http.get(url);
 
     if (response.statusCode != 200) {
@@ -83,8 +90,16 @@ class UpdateChecker {
       return [];
     }
 
-    final List<dynamic> releases = jsonDecode(response.body);
-    return releases.map((json) {
+    return parseReleases(jsonDecode(response.body) as List<dynamic>, currentVersion).take(count).toList();
+  }
+
+  /// The app's releases among [releases] (the GitHub API's list), newest first
+  /// as the API has them, each compared with [currentVersion].
+  @visibleForTesting
+  static List<ReleaseInfo> parseReleases(List<dynamic> releases, String currentVersion) {
+    return releases
+        .where((json) => appReleaseTag.hasMatch(json['tag_name'] as String? ?? ''))
+        .map((json) {
       final tag = (json['tag_name'] as String?)?.replaceFirst(RegExp(r'^v'), '');
       final changelog = json['body'] as String? ?? '';
       final htmlUrl = json['html_url'] as String? ?? '';

@@ -54,7 +54,7 @@ class ControlActivity extends _$ControlActivity {
                 ? AccountModel(
                     name: activity.userName ?? "--",
                     id: activity.userId ?? "",
-                    avatar: ref.read(imageUtilityProvider).getUserImageUrl(activity.userId ?? ""),
+                    avatar: ref.read(imageUtilityProvider).urls.user(activity.userId ?? ""),
                     lastUsed: DateTime.now(),
                     credentials: CredentialsModel.createNewCredentials(),
                   )

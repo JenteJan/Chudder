@@ -68,7 +68,7 @@ void main() {
             ),
             ref,
           ))!;
-      final sizes = withRef(ArtworkSizes.of);
+      final sizes = withRef((ref) => ArtworkContext.of(ref).sizes);
 
       final primary = query(images.primary!.path);
       expect(primary['fillWidth'], '${sizes.posterFill}');

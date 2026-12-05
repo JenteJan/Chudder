@@ -51,8 +51,9 @@ class LibraryIndexEntry {
 final libraryIndexProvider = FutureProvider<LibraryIndex>((ref) async {
   ref.keepAlive();
 
-  final api = ref.read(jellyApiProvider);
-  final response = await api.itemsGet(
+  // A whole library's worth of names: decoded off the UI thread, and only the
+  // id and name of each - see [JellyService.itemSummariesGet].
+  final summaries = await ref.read(jellyApiProvider).itemSummariesGet(
     recursive: true,
     // The things you look up by title. People and studios are found by the
     // server well enough, and episodes would swamp the rest.
@@ -65,17 +66,11 @@ final libraryIndexProvider = FutureProvider<LibraryIndex>((ref) async {
     // Enough for a large library, small enough that a runaway one cannot pull
     // the whole server into memory.
     limit: 10000,
-    fields: const [],
-    enableImages: false,
-    enableUserData: false,
-    enableTotalRecordCount: false,
     sortBy: const [ItemSortBy.sortname],
   );
 
-  final entries = <LibraryIndexEntry>[];
-  for (final item in response.body?.items ?? const []) {
-    if (item.name.trim().isEmpty) continue;
-    entries.add(LibraryIndexEntry(id: item.id, name: item.name));
-  }
-  return LibraryIndex(entries);
+  return LibraryIndex([
+    for (final item in summaries)
+      if (item.name.trim().isNotEmpty) LibraryIndexEntry(id: item.id, name: item.name),
+  ]);
 });

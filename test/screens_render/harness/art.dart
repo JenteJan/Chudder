@@ -36,10 +36,14 @@ class FileArtImages extends ImageNotifier {
   FileArtImages({required super.ref});
 
   @override
-  String getUserImageUrl(String id) => artFile('user-$id', ArtShape.square);
+  ImageUrls get urls => const _FileArtUrls();
+}
+
+class _FileArtUrls extends ImageUrls {
+  const _FileArtUrls() : super(null);
 
   @override
-  String getItemsImageUrl(
+  String item(
     String? itemId, {
     ImageType type = ImageType.primary,
     int maxHeight = 576,
@@ -54,11 +58,11 @@ class FileArtImages extends ImageNotifier {
   }
 
   @override
-  String getItemsOrigImageUrl(String? itemId, {ImageType type = ImageType.primary, String? tag}) =>
+  String itemOriginal(String? itemId, {ImageType type = ImageType.primary, String? tag}) =>
       itemId == null ? '' : artFile(itemId, _shapeFor(itemId, type));
 
   @override
-  String getBackdropImage(
+  String backdrop(
     String itemId,
     int index,
     String hash, {
@@ -68,17 +72,11 @@ class FileArtImages extends ImageNotifier {
   }) => artFile('$itemId-$index', ArtShape.backdrop);
 
   @override
-  String getBackdropOrigImage(String itemId, int index, String hash) => artFile('$itemId-$index', ArtShape.backdrop);
+  String backdropOriginal(String itemId, int index, String hash) => artFile('$itemId-$index', ArtShape.backdrop);
 
   @override
-  String getChapterUrl(
-    String itemId,
-    int index, {
-    ImageType type = ImageType.primary,
-    int maxHeight = 576,
-    int maxWidth = 384,
-    int quality = 90,
-  }) => artFile('$itemId-chapter-$index', ArtShape.thumb);
+  String chapter(String itemId, int index, {int maxHeight = 576, int maxWidth = 384, int quality = 90}) =>
+      artFile('$itemId-chapter-$index', ArtShape.thumb);
 }
 
 /// Square art for music and wide stills for episodes, by the id's prefix the

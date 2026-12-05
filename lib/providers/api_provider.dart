@@ -93,8 +93,23 @@ class _TempJellyRequest implements Interceptor {
 
 final int _maxRetries = 3;
 
+/// A failure of the connection rather than of the request: the server was
+/// not reached, or the line dropped on the way.
+///
+/// The http package hands socket failures over as a [http.ClientException]
+/// ("Connection closed before full header was received", a reset, a refused
+/// connection) - not an [IOException] - so for a long time none of them were
+/// retried here, nor counted as a sign of being offline. One such drop as the
+/// app started left Home empty until it was restarted.
 bool _isConnectionError(Object e) {
-  return e is IOException || e is TimeoutException;
+  return e is IOException || e is TimeoutException || e is http.ClientException;
+}
+
+/// Whether sending [request] twice does no harm, so a dropped connection
+/// can be tried again. A POST that dropped may have reached the server.
+bool _isIdempotent(Request request) {
+  final method = request.method.toUpperCase();
+  return method == 'GET' || method == 'HEAD' || method == 'OPTIONS';
 }
 
 class JellyRequest implements Interceptor {
@@ -151,7 +166,10 @@ class JellyRequest implements Interceptor {
         return response;
       } catch (e) {
         final isConnectionError = _isConnectionError(e);
-        if (!isConnectionError || attempt == _maxRetries) {
+        // A ClientException may come after the request was sent; only what
+        // can be sent twice is.
+        final retryable = isConnectionError && (e is! http.ClientException || _isIdempotent(chain.request));
+        if (!retryable || attempt == _maxRetries) {
           // Only a connection failure is evidence of being offline. Anything
           // else - a parse error, a server error - says nothing about the
           // network, and claiming offline for those left the app stuck there.
@@ -307,24 +325,143 @@ Future<ProbeResult> probeAndNormalizeUrl(
   return (url: normalizeUrl(url), probed: true, httpOnly: false);
 }
 
-/// The last base URL parsed, and what it parsed to. Every image of every item
-/// builds its URL through here, so a page of posters is thousands of calls
-/// with the same base; parsing it each time was most of what they cost.
-String? _lastBaseUrl;
-Uri? _lastBase;
+/// A server's base address, parsed once, building the URLs under it.
+///
+/// Every image of every item builds its URL here, so a page of posters is
+/// thousands of URLs on the same base. Going through [Uri] for each - parse
+/// the base, encode every segment and parameter, render it all - was most of
+/// what turning a page of items into models cost.
+///
+/// Here the base is rendered by [Uri] once, and a URL is that prefix with the
+/// segments and parameters appended as they are - but only when every one of
+/// them is made of characters [Uri] leaves alone (letters, digits, `-._~`),
+/// which ids, tags, sizes and tokens are. Anything else is built by [Uri] as
+/// before, so the two ways cannot give different URLs.
+class ServerUrlBuilder {
+  ServerUrlBuilder._(this.base, this._prefix);
 
-Uri? tryParseServerBaseUri(String? url) {
-  if (url == null) return null;
-  if (url == _lastBaseUrl) return _lastBase;
-  final trimmed = url.trim();
-  if (trimmed.isEmpty) return null;
+  /// The parsed base: scheme and host always set.
+  final Uri base;
 
-  final parsed = Uri.tryParse(trimmed);
-  final valid = parsed != null && parsed.scheme.isNotEmpty && parsed.host.isNotEmpty ? parsed : null;
-  _lastBaseUrl = url;
-  _lastBase = valid;
-  return valid;
+  /// [base] as [Uri] renders it without query or fragment, or null when its
+  /// own path has a dot segment, which [Uri] would resolve against what
+  /// follows it.
+  final String? _prefix;
+
+  static String? _lastUrl;
+  static ServerUrlBuilder? _last;
+
+  /// The builder for [url], or null when it is not an absolute address. The
+  /// last one is kept: there is one server at a time.
+  static ServerUrlBuilder? forBase(String? url) {
+    if (url == null) return null;
+    if (url == _lastUrl) return _last;
+    final builder = _parse(url);
+    _lastUrl = url;
+    _last = builder;
+    return builder;
+  }
+
+  static ServerUrlBuilder? _parse(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null || parsed.scheme.isEmpty || parsed.host.isEmpty) return null;
+    final segments = _nonEmpty(parsed.pathSegments);
+    final prefix = segments.any(_isDotSegment) ? null : _viaUri(parsed, segments, null).toString();
+    return ServerUrlBuilder._(parsed, prefix);
+  }
+
+  /// The URL of [pathSegments] under the base, with [queryParameters] - those
+  /// with a value - in their order. Empty segments are left out.
+  String url(List<String> pathSegments, [Map<String, String?>? queryParameters]) {
+    final prefix = _prefix;
+    if (prefix != null) {
+      final out = StringBuffer(prefix);
+      if (_appendPlain(out, pathSegments, queryParameters)) return out.toString();
+    }
+    return uri(pathSegments, queryParameters).toString();
+  }
+
+  /// The same as [url], as a [Uri].
+  Uri uri(List<String> pathSegments, [Map<String, String?>? queryParameters, Uri? relative]) =>
+      _viaUri(base, [..._nonEmpty(base.pathSegments), ..._nonEmpty(pathSegments)], queryParameters, relative);
+
+  static bool _appendPlain(StringBuffer out, List<String> pathSegments, Map<String, String?>? queryParameters) {
+    for (final segment in pathSegments) {
+      if (segment.isEmpty) continue;
+      if (!_isPlain(segment) || _isDotSegment(segment)) return false;
+      out
+        ..write('/')
+        ..write(segment);
+    }
+    if (queryParameters == null) return true;
+    var first = true;
+    for (final entry in queryParameters.entries) {
+      final value = entry.value;
+      if (value == null) continue;
+      if (entry.key.isEmpty || !_isPlain(entry.key) || !_isPlain(value)) return false;
+      out
+        ..write(first ? '?' : '&')
+        ..write(entry.key);
+      // [Uri] writes an empty value as the bare name: `?tag`, not `?tag=`.
+      if (value.isNotEmpty) {
+        out
+          ..write('=')
+          ..write(value);
+      }
+      first = false;
+    }
+    return true;
+  }
+
+  static Uri _viaUri(Uri base, List<String> segments, Map<String, String?>? queryParameters, [Uri? relative]) {
+    final mergedQuery = <String, String>{...?(relative?.queryParameters)};
+    if (queryParameters != null) {
+      for (final entry in queryParameters.entries) {
+        final value = entry.value;
+        if (value == null) continue;
+        mergedQuery[entry.key] = value;
+      }
+    }
+    return Uri(
+      scheme: base.scheme,
+      userInfo: base.userInfo,
+      host: base.host,
+      port: base.hasPort ? base.port : null,
+      pathSegments: segments,
+      queryParameters: mergedQuery.isNotEmpty ? mergedQuery : null,
+      fragment: relative?.hasFragment == true ? relative!.fragment : null,
+    );
+  }
+
+  static List<String> _nonEmpty(List<String> segments) =>
+      segments.where((s) => s.isNotEmpty).toList(growable: false);
+
+  static bool _isDotSegment(String segment) => segment == '.' || segment == '..';
+
+  /// Only characters [Uri] writes out unencoded, in a path segment and in a
+  /// query alike: ASCII letters and digits, `-`, `.`, `_` and `~`.
+  static bool _isPlain(String text) {
+    for (var i = 0; i < text.length; i++) {
+      final c = text.codeUnitAt(i);
+      if ((c >= 0x61 && c <= 0x7A) || // a-z
+          (c >= 0x41 && c <= 0x5A) || // A-Z
+          (c >= 0x30 && c <= 0x39) || // 0-9
+          c == 0x2D || // -
+          c == 0x2E || // .
+          c == 0x5F || // _
+          c == 0x7E) {
+        // ~
+        continue;
+      }
+      return false;
+    }
+    return true;
+  }
 }
+
+Uri? tryParseServerBaseUri(String? url) => ServerUrlBuilder.forBase(url)?.base;
 
 Uri? serverBaseUri(Ref ref) => tryParseServerBaseUri(ref.read(serverUrlProvider));
 
@@ -334,8 +471,8 @@ Uri? buildServerUriFromBase(
   String? relativeUrl,
   Map<String, String?>? queryParameters,
 }) {
-  final base = tryParseServerBaseUri(baseUrl);
-  if (base == null) return null;
+  final builder = ServerUrlBuilder.forBase(baseUrl);
+  if (builder == null) return null;
 
   Uri? relative;
   if (relativeUrl != null && relativeUrl.trim().isNotEmpty) {
@@ -346,30 +483,7 @@ Uri? buildServerUriFromBase(
     return relative;
   }
 
-  final baseSegments = base.pathSegments.where((s) => s.isNotEmpty).toList(growable: false);
-  final relSegments = (relative?.pathSegments ?? const <String>[]).where((s) => s.isNotEmpty).toList(growable: false);
-  final extraSegments = pathSegments.where((s) => s.isNotEmpty).toList(growable: false);
-
-  final mergedSegments = <String>[...baseSegments, ...relSegments, ...extraSegments];
-
-  final mergedQuery = <String, String>{...?(relative?.queryParameters)};
-  if (queryParameters != null) {
-    for (final entry in queryParameters.entries) {
-      final value = entry.value;
-      if (value == null) continue;
-      mergedQuery[entry.key] = value;
-    }
-  }
-
-  return Uri(
-    scheme: base.scheme,
-    userInfo: base.userInfo,
-    host: base.host,
-    port: base.hasPort ? base.port : null,
-    pathSegments: mergedSegments,
-    queryParameters: mergedQuery.isNotEmpty ? mergedQuery : null,
-    fragment: relative?.hasFragment == true ? relative!.fragment : null,
-  );
+  return builder.uri([...?relative?.pathSegments, ...pathSegments], queryParameters, relative);
 }
 
 Uri? buildServerUri(
@@ -394,6 +508,11 @@ String buildServerUrl(
   String? relativeUrl,
   Map<String, String?>? queryParameters,
 }) {
+  // Without a relative URL to resolve, by joining strings; see
+  // [ServerUrlBuilder].
+  if (relativeUrl == null || relativeUrl.trim().isEmpty) {
+    return ServerUrlBuilder.forBase(ref.read(serverUrlProvider))?.url(pathSegments, queryParameters) ?? '';
+  }
   return buildServerUri(
         ref,
         pathSegments: pathSegments,

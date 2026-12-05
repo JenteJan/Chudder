@@ -91,6 +91,12 @@ class SeriesModel extends ItemBaseModel with SeriesModelMappable {
   @override
   bool get identifiable => true;
 
+  /// A show has no place to resume from. What the server may send for it is
+  /// how much of it was watched, which drew a resume bar on its poster and
+  /// made its play button a "resume".
+  @override
+  double get progress => 0;
+
   @override
   bool get unWatched =>
       !userData.played && userData.progress <= 0 && userData.unPlayedItemCount == 0 && childCount != 0;

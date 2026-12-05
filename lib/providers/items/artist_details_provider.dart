@@ -20,6 +20,9 @@ final artistDetailsProvider =
   return ArtistDetailsNotifier(ref);
 });
 
+/// Every await below is followed by a look at [mounted]: the page can be left
+/// while a request is out, and its answer written into the notifier the page
+/// took with it threw.
 class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
   ArtistDetailsNotifier(this.ref) : super(null);
 
@@ -80,6 +83,7 @@ class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
           .map((item) => item.itemModel)
           .whereType<AlbumModel>()
           .toList();
+      if (!mounted) return;
 
       state = state?.copyWith(albums: albums);
       return;
@@ -97,8 +101,10 @@ class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
         limit: 10,
       )..ignore();
       final albums = await fetchArtistAlbums(state!.id);
+      if (!mounted) return;
       if (albums.isNotEmpty) {
         final tracksResponse = await tracksFuture;
+        if (!mounted) return;
 
         final downloadableAlbumIds = tracksResponse.body?.items
                 .whereType<AudioModel>()
@@ -127,13 +133,14 @@ class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
     if (state == null) return;
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) {
       final syncedItem = await ref.read(syncProvider.notifier).getSyncedItem(state!.id);
-      if (syncedItem == null) return;
+      if (!mounted || syncedItem == null) return;
 
       final favoriteTracks = (await ref.read(syncProvider.notifier).getNestedChildren(syncedItem))
           .map((item) => item.itemModel)
           .whereType<AudioModel>()
           .where((element) => element.userData.isFavourite == true)
           .toList();
+      if (!mounted) return;
 
       state = state?.copyWith(favoriteTracks: favoriteTracks);
       return;
@@ -155,6 +162,7 @@ class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
         ],
       );
 
+      if (!mounted) return;
       final favoriteTracks = response.body?.items.whereType<AudioModel>().toList() ?? [];
 
       state = state?.copyWith(favoriteTracks: favoriteTracks);
@@ -168,13 +176,14 @@ class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
     if (state == null) return;
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) {
       final syncedItem = await ref.read(syncProvider.notifier).getSyncedItem(state!.id);
-      if (syncedItem == null) return;
+      if (!mounted || syncedItem == null) return;
 
       final tracks = (await ref.read(syncProvider.notifier).getNestedChildren(syncedItem))
           .map((item) => item.itemModel)
           .whereType<AudioModel>()
           .take(limit)
           .toList();
+      if (!mounted) return;
 
       state = state?.copyWith(tracks: tracks);
       return;
@@ -182,6 +191,7 @@ class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
 
     try {
       final tracks = await fetchArtistLatestTracks(api, state!.id, limit: limit);
+      if (!mounted) return;
       state = state?.copyWith(tracks: tracks);
     } catch (error, stack) {
       log('Failed to fetch tracks for artist ${state?.id} due to $error',
@@ -239,6 +249,7 @@ class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
       limit: limit,
     );
     if (response.body?.items.isEmpty == true) {
+      if (!mounted) return const [];
       final albums = await fetchArtistAlbums(artistId);
 
       final retryResponse = await api.itemsGet(

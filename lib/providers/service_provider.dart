@@ -5,6 +5,8 @@ import 'package:chopper/chopper.dart';
 import 'package:collection/collection.dart';
 import 'package:chudder/fake/fake_jellyfin_open_api.dart';
 import 'package:chudder/jellyfin/enum_models.dart';
+import 'package:chudder/jellyfin/item_summary.dart';
+import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as enums;
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/account_model.dart';
@@ -20,7 +22,9 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/auth_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/image_provider.dart';
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
+import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/jellyfin_extension.dart';
@@ -504,6 +508,85 @@ class JellyService {
     return response.copyWith(
       body: ServerQueryResult.fromBaseQuery(response.bodyOrThrow.copyWith(items: response.bodyOrThrow.items), ref),
     );
+  }
+
+  /// The id, name and kind of every item a query matches, for the loads that
+  /// take a whole library at once - no images, no user data, no fields.
+  ///
+  /// The body is decoded on a background isolate and read for those three
+  /// fields only: thousands of items through the generated client and into
+  /// full models was tens of milliseconds of the UI thread. Ordinary pages
+  /// stay on [itemsGet]; starting an isolate costs more than a page saves.
+  Future<List<ItemSummary>> itemSummariesGet({
+    String? parentId,
+    bool? recursive,
+    String? searchTerm,
+    String? nameStartsWith,
+    String? nameLessThan,
+    List<String>? genres,
+    List<String>? tags,
+    List<String>? officialRatings,
+    List<int>? years,
+    List<String>? studioIds,
+    bool? isMissing,
+    bool? isFavorite,
+    bool? collapseBoxSetItems,
+    List<ItemFilter>? filters,
+    List<BaseItemKind>? includeItemTypes,
+    List<ItemSortBy>? sortBy,
+    List<SortOrder>? sortOrder,
+    int? limit,
+  }) async {
+    if (ref.read(offlineStateProvider)) {
+      // What is on the device is a handful of models already in memory.
+      final response = await itemsGet(
+        parentId: parentId,
+        recursive: recursive,
+        searchTerm: searchTerm,
+        nameStartsWith: nameStartsWith,
+        includeItemTypes: includeItemTypes,
+        isFavorite: isFavorite,
+        genres: genres,
+        tags: tags,
+        years: years,
+        studioIds: studioIds,
+        sortBy: sortBy,
+        sortOrder: sortOrder,
+      );
+      return [...?response.body?.items.where((item) => item.id.isNotEmpty).map(ItemSummary.fromModel)];
+    }
+
+    final (response, bytes) = await withRawBody(() => api.usersUserIdItemsGet(
+          userId: account?.id,
+          parentId: parentId,
+          recursive: recursive,
+          searchTerm: searchTerm,
+          nameStartsWith: nameStartsWith,
+          nameLessThan: nameLessThan,
+          genres: genres,
+          tags: tags,
+          officialRatings: officialRatings,
+          years: years,
+          studioIds: studioIds,
+          isMissing: isMissing,
+          isFavorite: isFavorite,
+          collapseBoxSetItems: collapseBoxSetItems,
+          filters: filters,
+          includeItemTypes: includeItemTypes,
+          sortBy: sortBy,
+          sortOrder: sortOrder,
+          limit: limit,
+          fields: const [],
+          enableImages: false,
+          enableUserData: false,
+          enableTotalRecordCount: false,
+        ));
+    if (bytes != null) return compute(parseItemSummaries, bytes);
+    // A failure throws as [itemsGet]'s does; a client that decoded the body
+    // itself, like the fake one, still has its items.
+    if (response.isSuccessful && response.body == null) return const [];
+    final items = response.bodyOrThrow.items ?? const <BaseItemDto>[];
+    return [...items.where((item) => item.id?.isNotEmpty == true).map(ItemSummary.fromDto)];
   }
 
   Future<List<PhotoModel>> itemsGetAlbumPhotos({
@@ -1054,7 +1137,7 @@ class JellyService {
     return response.copyWith(
       body: response.body?.map(
         (e) {
-          var imageUrl = ref.read(imageUtilityProvider).getUserImageUrl(e.id ?? "");
+          var imageUrl = ref.read(imageUtilityProvider).urls.user(e.id ?? "");
           return AccountModel(
             name: e.name ?? "",
             credentials: credentials,
@@ -1072,7 +1155,7 @@ class JellyService {
           (response) => response.copyWith(
             body: response.body?.map(
               (e) {
-                var imageUrl = ref.read(imageUtilityProvider).getUserImageUrl(e.id ?? "");
+                var imageUrl = ref.read(imageUtilityProvider).urls.user(e.id ?? "");
                 return AccountModel(
                   name: e.name ?? "",
                   credentials: CredentialsModel.createNewCredentials(),
@@ -1643,17 +1726,23 @@ class JellyService {
     }
   }
 
+  /// The item's trickplay, in the largest size the server has - or, on a
+  /// television and while memory is short, the smallest: the previews are
+  /// drawn small either way, and a television box has little memory to spare.
+  /// [smallest] decides it instead, for a download kept for later.
   Future<Response<TrickPlayModel>?> getTrickPlay({
     required ItemBaseModel? item,
-    int? width,
+    bool? smallest,
     required Ref ref,
   }) async {
     try {
       if (item == null) return null;
-      if (item.overview.trickPlayInfo?.isEmpty == true) {
-        return null;
-      }
-      final trickPlayModel = item.overview.trickPlayInfo?.values.lastOrNull;
+      final sizes = item.overview.trickPlayInfo?.values;
+      if (sizes == null || sizes.isEmpty) return null;
+      final small = smallest ??
+          (ref.read(argumentsStateProvider).leanBackMode ||
+              ref.read(lowMemoryProvider).uses(LowMemoryPart.smallTrickplay));
+      final trickPlayModel = TrickPlayModel.pick(sizes, smallest: small);
       if (trickPlayModel == null) return null;
       final response = await api.videosItemIdTrickplayWidthTilesM3u8Get(
         itemId: item.id,

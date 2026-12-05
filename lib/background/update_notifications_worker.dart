@@ -12,6 +12,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/last_seen_notifications_model.dart';
 import 'package:chudder/models/notification_model.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/seerr/seerr_chopper_service.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/services/notification_service.dart';
 import 'package:chudder/util/notification_helpers.dart';
@@ -198,6 +199,7 @@ Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
   bool debug,
   DateTime lastUpdateCheck,
 ) async {
+  SeerrChopperService? seerrApi;
   try {
     final seerrCredentials = account.seerrCredentials;
     if (seerrCredentials == null || !seerrCredentials.isConfigured) return [];
@@ -206,10 +208,10 @@ Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
         ? seerrCredentials.serverUrl.substring(0, seerrCredentials.serverUrl.length - 1)
         : seerrCredentials.serverUrl;
 
-    final seerrApi = NotificationHelpers.createSeerrClient(seerrCredentials);
+    final api = seerrApi = NotificationHelpers.createSeerrClient(seerrCredentials);
 
     final newRequests = await NotificationHelpers.fetchSeerrRequests(
-      seerrApi,
+      api,
       seerrBase,
       lastUpdateCheck,
       debug,
@@ -231,7 +233,7 @@ Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
         if (tmdbId != null) {
           final mediaTypeRaw = (request.media?.mediaType ?? '').toLowerCase();
           if (mediaTypeRaw.contains('tv')) {
-            final detailsResp = await seerrApi.getTvDetails(tmdbId);
+            final detailsResp = await api.getTvDetails(tmdbId);
             if (detailsResp.isSuccessful && detailsResp.body != null) {
               final SeerrTvDetails details = detailsResp.body!;
               title = details.name;
@@ -239,7 +241,7 @@ Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
               payload = NotificationHelpers.buildSeerrDeepLink('tvshow', tmdbId);
             }
           } else {
-            final detailsResp = await seerrApi.getMovieDetails(tmdbId);
+            final detailsResp = await api.getMovieDetails(tmdbId);
             if (detailsResp.isSuccessful && detailsResp.body != null) {
               final SeerrMovieDetails details = detailsResp.body!;
               title = details.title;
@@ -278,5 +280,9 @@ Future<List<NotificationModel>> _fetchAndNotifySeerrRequestsForAccount(
   } catch (e) {
     log('Error fetching Seerr requests for account ${account.id}: $e');
     return [];
+  } finally {
+    // See NotificationHelpers.fetchLatestItems: one client per check, closed
+    // after it.
+    seerrApi?.client.dispose();
   }
 }

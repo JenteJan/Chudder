@@ -1,5 +1,6 @@
 import 'dart:developer';
 
+import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -43,9 +44,12 @@ class MembershipCache {
   static const int _parallel = 6;
   static const Duration maxAge = Duration(minutes: 10);
 
-  Map<String, Set<String>>? _collections;
+  /// What each collection and playlist holds, by its id. Null for one that
+  /// could not be read; null as a whole when there are too many to read or
+  /// the listing itself failed.
+  Map<String, Set<String>?>? _collections;
   Map<String, String> _collectionNames = const {};
-  Map<String, Set<String>>? _playlists;
+  Map<String, Set<String>?>? _playlists;
   DateTime? _fetched;
   Future<void>? _inFlight;
 
@@ -113,7 +117,7 @@ class MembershipCache {
     if (collections == null) return const [];
     return [
       for (final entry in collections.entries)
-        if (entry.value.contains(itemId)) (id: entry.key, name: _collectionNames[entry.key] ?? ''),
+        if (entry.value?.contains(itemId) ?? false) (id: entry.key, name: _collectionNames[entry.key] ?? ''),
     ];
   }
 
@@ -124,13 +128,41 @@ class MembershipCache {
     if (collections == null || _fetched == null) return null;
     return [
       for (final entry in collections.entries)
-        if (entry.value.contains(itemId)) entry.key,
+        if (entry.value?.contains(itemId) ?? false) entry.key,
     ];
   }
 
-  bool? _contains(Map<String, Set<String>>? groups, String itemId) {
+  /// For each playlist by id, whether it holds [itemId]: null for one that
+  /// could not be read, and null as a whole when the playlists are unknown.
+  Future<Map<String, bool?>?> playlistsHolding(String itemId) async {
+    await _fresh();
+    return _playlists?.map((id, items) => MapEntry(id, items?.contains(itemId)));
+  }
+
+  /// In one of [groups] if any holds it; unknown if not, but one could not
+  /// be read.
+  bool? _contains(Map<String, Set<String>?>? groups, String itemId) {
     if (groups == null) return null;
-    return groups.values.any((ids) => ids.contains(itemId));
+    if (groups.values.any((ids) => ids?.contains(itemId) ?? false)) return true;
+    return groups.values.any((ids) => ids == null) ? null : false;
+  }
+
+  /// The ids [ids] reads from the answer to [request], or null when it could
+  /// not be read: one group that failed is one unknown, not a lookup that
+  /// fails as a whole.
+  static Future<Set<String>?> _members<T>(
+    Future<Response<T>> Function() request,
+    Iterable<String?>? Function(T body) ids,
+  ) async {
+    try {
+      final response = await request();
+      final body = response.body;
+      if (!response.isSuccessful || body == null) return null;
+      return ids(body)?.nonNulls.toSet() ?? const {};
+    } catch (e) {
+      log('Membership lookup of one group failed: $e');
+      return null;
+    }
   }
 
   Future<void> _load() async {
@@ -146,35 +178,41 @@ class MembershipCache {
     }
   }
 
-  Future<Map<String, Set<String>>?> _loadCollections() async {
+  Future<Map<String, Set<String>?>?> _loadCollections() async {
     final response = await _api.usersUserIdItemsGet(recursive: true, includeItemTypes: [BaseItemKind.boxset]);
     final boxSets = response.body?.items ?? const <BaseItemDto>[];
     if (boxSets.length > maxLookups) return null;
     _collectionNames = {for (final boxSet in boxSets) boxSet.id ?? '': boxSet.name ?? ''};
     final entries = await _limited(boxSets, (boxSet) async {
-      final children = await _api.usersUserIdItemsGet(
-        parentId: boxSet.id,
-        enableImages: false,
-        enableUserData: false,
-        fields: const [],
+      final children = await _members(
+        () => _api.usersUserIdItemsGet(
+          parentId: boxSet.id,
+          enableImages: false,
+          enableUserData: false,
+          fields: const [],
+        ),
+        (body) => body.items?.map((e) => e.id),
       );
-      return MapEntry(boxSet.id ?? '', (children.body?.items ?? const <BaseItemDto>[]).map((e) => e.id ?? '').toSet());
+      return MapEntry(boxSet.id ?? '', children);
     });
     return Map.fromEntries(entries);
   }
 
-  Future<Map<String, Set<String>>?> _loadPlaylists() async {
+  Future<Map<String, Set<String>?>?> _loadPlaylists() async {
     final response = await _api.usersUserIdItemsGet(recursive: true, includeItemTypes: [BaseItemKind.playlist]);
     final playlists = response.body?.items ?? const <BaseItemDto>[];
     if (playlists.length > maxLookups) return null;
     final entries = await _limited(playlists, (playlist) async {
-      final children = await _api.playlistsPlaylistIdItemsGet(
-        playlistId: playlist.id,
-        enableImages: false,
-        enableUserData: false,
-        fields: [],
+      final children = await _members(
+        () => _api.playlistsPlaylistIdItemsGet(
+          playlistId: playlist.id,
+          enableImages: false,
+          enableUserData: false,
+          fields: [],
+        ),
+        (body) => body.items.map((e) => e.id),
       );
-      return MapEntry(playlist.id ?? '', (children.body?.items ?? const []).map((e) => e.id).toSet());
+      return MapEntry(playlist.id ?? '', children);
     });
     return Map.fromEntries(entries);
   }

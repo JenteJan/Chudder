@@ -175,7 +175,12 @@ class ConnectivityStatus extends _$ConnectivityStatus {
         checkConnectivity();
       }
     });
-    final subscription = osConnectivityEvents().listen(_onOsConnectivityEvent);
+    // Asking the OS can fail outright: a Linux Flatpak without access to
+    // NetworkManager errors on every read. The probe decides without it.
+    final subscription = osConnectivityEvents().listen(
+      _onOsConnectivityEvent,
+      onError: (Object error) => _connectivityLog.warning('OS connectivity events failed: $error'),
+    );
     _onlineHeartbeat = Timer.periodic(_heartbeatInterval, (_) {
       // The offline recheck timer owns recovery; this one only detects loss.
       if (state == ConnectionState.offline) return;
@@ -312,6 +317,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
       if (state != ConnectionState.offline) return;
       _offlineRechecks++;
       await checkConnectivity();
+      if (!ref.mounted) return;
       if (state == ConnectionState.offline) {
         _offlineRecheck ??= _scheduleOfflineRecheck();
       }
@@ -368,6 +374,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     localUrl = newUrl;
     final localConnection =
         localUrl != null && localUrl?.isNotEmpty == true ? await fetchSystemInfoDynamic(normalizeUrl(localUrl!)) : null;
+    if (!ref.mounted) return;
     final correctServerResponse =
         localConnection?.id == ref.read(userProvider.select((value) => value?.credentials.serverId));
     ref.read(localConnectionAvailableProvider.notifier).update((state) => correctServerResponse);
@@ -382,8 +389,20 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     // been told where the server is.
     if (serverUrl == null || serverUrl.isEmpty) return;
 
-    final connectivityResult = await readOsConnectivity();
+    // Nothing known when the OS cannot be asked (see the events above): the
+    // probe alone decides, as it does when the OS is vague.
+    List<ConnectivityResult> connectivityResult;
+    try {
+      connectivityResult = await readOsConnectivity();
+    } catch (error) {
+      _connectivityLog.warning('OS connectivity read failed: $error');
+      connectivityResult = const [];
+    }
+    // The provider can be disposed while either answer is on its way (a
+    // signed-out account, a finished test); its state is gone with it.
+    if (!ref.mounted) return;
     final reachable = await probeServer(serverUrl);
+    if (!ref.mounted) return;
     _connectivityLog.info('Probe $serverUrl -> ${reachable ? 'reachable' : 'UNREACHABLE'} '
         '(failures=$_failures, state=$state, network=$connectivityResult)');
 

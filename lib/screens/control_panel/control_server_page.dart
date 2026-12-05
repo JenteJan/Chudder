@@ -40,8 +40,9 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
       serverNameController.text = next.name;
       cachePathController.text = next.cachePath;
       metadataPathController.text = next.metaDataPath;
-      maxConcurrentLibraryScanController.text = next.maxConcurrentLibraryScan.toString();
-      maxImageDecodingThreadsController.text = next.maxImageDecodingThreads.toString();
+      // Empty for "auto", which the field's hint then says.
+      maxConcurrentLibraryScanController.text = next.maxConcurrentLibraryScan?.toString() ?? '';
+      maxImageDecodingThreadsController.text = next.maxImageDecodingThreads?.toString() ?? '';
     });
 
     return PullToRefresh(
@@ -118,8 +119,10 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
                 subLabel: Text(context.localized.maxConcurrentLibraryScanDesc),
                 trailing: IntInputField(
                   controller: maxConcurrentLibraryScanController,
+                  placeHolder: context.localized.threadCountAuto,
+                  // An empty field, or 0, is the server's own choice.
                   onSubmitted: (value) => provider.update(
-                    serverConfig.copyWith(maxConcurrentLibraryScan: value ?? serverConfig.maxConcurrentLibraryScan),
+                    serverConfig.copyWith(maxConcurrentLibraryScan: threadCountOrAuto(value)),
                   ),
                 ),
               ),
@@ -129,8 +132,9 @@ class _ControlServerPageState extends ConsumerState<ControlServerPage> {
                 subLabel: Text(context.localized.maxImageDecodingThreadsDesc),
                 trailing: IntInputField(
                   controller: maxImageDecodingThreadsController,
+                  placeHolder: context.localized.threadCountAuto,
                   onSubmitted: (value) => provider.update(
-                    serverConfig.copyWith(maxImageDecodingThreads: value ?? serverConfig.maxImageDecodingThreads),
+                    serverConfig.copyWith(maxImageDecodingThreads: threadCountOrAuto(value)),
                   ),
                 ),
               ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -90,7 +91,7 @@ class ArtworkSizes {
 
   /// For the screens this device has. The largest of them, so that moving the
   /// window to another screen does not change what is asked for.
-  static ArtworkSizes of(Ref ref) {
+  static ArtworkSizes forDisplays({required bool leanBack}) {
     var ratio = 1.0;
     var longest = 0.0;
     try {
@@ -109,7 +110,7 @@ class ArtworkSizes {
     return forScreen(
       devicePixelRatio: ratio,
       longestScreenSide: longest,
-      leanBack: ref.read(argumentsStateProvider).leanBackMode,
+      leanBack: leanBack,
     );
   }
 
@@ -133,6 +134,44 @@ class ArtworkSizes {
       };
 }
 
+/// What every artwork URL of an item needs from the app: the server, the
+/// backdrops hidden, and whether this is a television.
+///
+/// Read once for a whole batch of items rather than piece by piece for each:
+/// three provider reads per item - each checking the providers it depends on -
+/// and a size lookup were more than the URLs themselves cost to build.
+class ArtworkContext {
+  const ArtworkContext({required this.urls, required this.hiddenBackdrops, required this.leanBack});
+
+  final ImageUrls urls;
+  final Set<String> hiddenBackdrops;
+  final bool leanBack;
+
+  /// Not kept: the screens can change under a running app.
+  ArtworkSizes get sizes => ArtworkSizes.forDisplays(leanBack: leanBack);
+
+  static (ProviderContainer, ArtworkContext)? _batch;
+
+  /// The context for [ref]'s container, read once per batch: kept until the
+  /// code running now is done - a whole response converted into models - and
+  /// read afresh by the next. A server or setting changed in the middle of
+  /// such a run is picked up by the next one; what that run made keeps what
+  /// came before, as it would have had it been made a moment earlier.
+  static ArtworkContext of(Ref ref) {
+    final container = ref.container;
+    final batch = _batch;
+    if (batch != null && identical(batch.$1, container)) return batch.$2;
+    final context = ArtworkContext(
+      urls: ref.read(imageUtilityProvider).urls,
+      hiddenBackdrops: ref.read(clientSettingsProvider).hiddenBackdropTags,
+      leanBack: ref.read(argumentsStateProvider).leanBackMode,
+    );
+    if (batch == null) scheduleMicrotask(() => _batch = null);
+    _batch = (container, context);
+    return context;
+  }
+}
+
 class ImagesData {
   final ImageData? primary;
   final ImageData? thumb;
@@ -152,6 +191,19 @@ class ImagesData {
 
   ImageData? get firstOrNull {
     return primary ?? thumb ?? backDrop?.firstOrNull;
+  }
+
+  /// These images, each kind this has none of taken from [fallback]: a
+  /// season's own pictures with the show's for the kinds it lacks.
+  ImagesData orFrom(ImagesData? fallback) {
+    if (fallback == null) return this;
+    final backDrop = this.backDrop;
+    return ImagesData(
+      primary: primary ?? fallback.primary,
+      thumb: thumb ?? fallback.thumb,
+      backDrop: backDrop == null || backDrop.isEmpty ? fallback.backDrop : backDrop,
+      logo: logo ?? fallback.logo,
+    );
   }
 
   /// One of the backdrops, the same one for as long as this instance lives.
@@ -178,9 +230,10 @@ class ImagesData {
   }) {
     final itemid = item.id;
     if (itemid == null) return null;
-    final imageProvider = ref.read(imageUtilityProvider);
-    final hidden = ref.read(clientSettingsProvider).hiddenBackdropTags;
-    final sizes = ArtworkSizes.of(ref);
+    final artwork = ArtworkContext.of(ref);
+    final urls = artwork.urls;
+    final hidden = artwork.hiddenBackdrops;
+    final sizes = artwork.sizes;
     final backDropBox = backDrop ?? sizes.backdrop;
     thumb ??= sizes.thumb;
     logo ??= sizes.logo;
@@ -194,12 +247,12 @@ class ImagesData {
       primary: item.imageTags?['Primary'] != null
           ? ImageData(
               path: getOriginalSize
-                  ? imageProvider.getItemsOrigImageUrl(
+                  ? urls.itemOriginal(
                       itemid,
                       type: enums.ImageType.primary,
                       tag: item.imageTags?['Primary'],
                     )
-                  : imageProvider.getItemsImageUrl(
+                  : urls.item(
                       itemid,
                       type: enums.ImageType.primary,
                       maxHeight: primary.height.toInt(),
@@ -214,12 +267,12 @@ class ImagesData {
       thumb: item.imageTags?['Thumb'] != null
           ? ImageData(
               path: getOriginalSize
-                  ? imageProvider.getItemsOrigImageUrl(
+                  ? urls.itemOriginal(
                       itemid,
                       type: enums.ImageType.thumb,
                       tag: item.imageTags?['Thumb'],
                     )
-                  : imageProvider.getItemsImageUrl(
+                  : urls.item(
                       itemid,
                       type: enums.ImageType.thumb,
                       maxHeight: thumb.height.toInt(),
@@ -237,12 +290,12 @@ class ImagesData {
       logo: item.imageTags?['Logo'] != null
           ? ImageData(
               path: getOriginalSize
-                  ? imageProvider.getItemsOrigImageUrl(
+                  ? urls.itemOriginal(
                       itemid,
                       type: enums.ImageType.logo,
                       tag: item.imageTags?['Logo'],
                     )
-                  : imageProvider.getItemsImageUrl(
+                  : urls.item(
                       itemid,
                       type: enums.ImageType.logo,
                       maxHeight: logo.height.toInt(),
@@ -261,12 +314,12 @@ class ImagesData {
               if (hidden.contains(backdrop)) return null;
               final image = ImageData(
                 path: getOriginalSize
-                    ? imageProvider.getBackdropOrigImage(
+                    ? urls.backdropOriginal(
                         itemid,
                         index,
                         backdrop,
                       )
-                    : imageProvider.getBackdropImage(
+                    : urls.backdrop(
                         itemid,
                         index,
                         backdrop,
@@ -295,11 +348,12 @@ class ImagesData {
   }) {
     if (item.seriesId == null && item.parentId == null) return null;
 
-    final imageProvider = ref.read(imageUtilityProvider);
-    final hidden = ref.read(clientSettingsProvider).hiddenBackdropTags;
+    final artwork = ArtworkContext.of(ref);
+    final urls = artwork.urls;
+    final hidden = artwork.hiddenBackdrops;
     // The parent's primary is the show's poster, under the same key as the
     // show's own - so the same box as the show asks for.
-    final sizes = ArtworkSizes.of(ref);
+    final sizes = artwork.sizes;
     final backDropBox = backDrop ?? sizes.backdrop;
     thumb ??= sizes.thumb;
     logo ??= sizes.logo;
@@ -308,7 +362,7 @@ class ImagesData {
     final newImgesData = ImagesData(
       primary: (item.seriesPrimaryImageTag != null)
           ? ImageData(
-              path: imageProvider.getItemsImageUrl(
+              path: urls.item(
                 item.seriesId,
                 type: enums.ImageType.primary,
                 maxHeight: primary.height.toInt(),
@@ -321,7 +375,7 @@ class ImagesData {
           : null,
       thumb: ((item.seriesThumbImageTag ?? item.parentThumbImageTag) != null)
           ? ImageData(
-              path: imageProvider.getItemsImageUrl(
+              path: urls.item(
                 item.parentThumbItemId ?? item.seriesId ?? item.parentId,
                 type: enums.ImageType.thumb,
                 maxHeight: thumb.height.toInt(),
@@ -337,7 +391,7 @@ class ImagesData {
           : null,
       logo: item.parentLogoImageTag != null
           ? ImageData(
-              path: imageProvider.getItemsImageUrl(
+              path: urls.item(
                 item.seriesId,
                 type: enums.ImageType.logo,
                 maxHeight: logo.height.toInt(),
@@ -370,7 +424,7 @@ class ImagesData {
                   : (item.seriesId ?? item.parentId);
               if (itemId == null) return null;
               final image = ImageData(
-                path: imageProvider.getBackdropImage(
+                path: urls.backdrop(
                   itemId,
                   index,
                   backdrop,
@@ -396,11 +450,12 @@ class ImagesData {
   }) {
     // The same box as the person's own page asks for: both are stored under
     // the person's primary key, and whichever arrives first is what both show.
-    primary ??= ArtworkSizes.of(ref).poster;
+    final artwork = ArtworkContext.of(ref);
+    primary ??= artwork.sizes.poster;
     return ImagesData(
       primary: (item.primaryImageTag != null && item.imageBlurHashes != null)
           ? ImageData(
-              path: ref.read(imageUtilityProvider).getItemsImageUrl(
+              path: artwork.urls.item(
                     item.id ?? "",
                     type: enums.ImageType.primary,
                     maxHeight: primary.height.toInt(),

@@ -105,4 +105,34 @@ void main() {
     await answerChildren();
     expect((await next).map((collection) => collection.id), ['set3']);
   });
+
+  test('a collection that cannot be read is unknown, and the rest still answer', () async {
+    Future<ItemMembership> ask(String itemId) async {
+      final answer = cache.membershipOf(itemId);
+      await answerListings(4);
+      while (true) {
+        final open = children().where((call) => !call.completer.isCompleted).toList();
+        if (open.isEmpty) break;
+        for (final call in open) {
+          final id = call.arg<String>('parentId')!;
+          if (id == 'set1') {
+            call.completer.completeError(Exception('server error'));
+          } else {
+            call.completer.complete(okResponse(BaseItemDtoQueryResult(items: [
+              if (id == 'set3') const BaseItemDto(id: 'film'),
+            ])));
+          }
+        }
+        await settle();
+        await settle();
+      }
+      return answer;
+    }
+
+    // In a collection that was read: in one.
+    expect((await ask('film')).inCollection, isTrue);
+    // In none that were read, but one was not: unknown, not "in none".
+    expect((await cache.membershipOf('other')).inCollection, isNull);
+    expect((await cache.collectionsOf('film')).map((collection) => collection.id), ['set3']);
+  });
 }

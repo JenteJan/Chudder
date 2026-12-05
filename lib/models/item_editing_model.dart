@@ -247,12 +247,12 @@ class EditingImageModel {
       // The server's tag in the URL: a replaced picture is a new URL, so the
       // editor shows the one that is there now rather than a cached one.
       url: switch (info.imageType ?? ImageType.primary) {
-        ImageType.backdrop => ref.read(imageUtilityProvider).getBackdropOrigImage(
+        ImageType.backdrop => ref.read(imageUtilityProvider).urls.backdropOriginal(
               itemId,
               info.imageIndex ?? 0,
               info.imageTag ?? info.hashCode.toString(),
             ),
-        _ => ref.read(imageUtilityProvider).getItemsOrigImageUrl(
+        _ => ref.read(imageUtilityProvider).urls.itemOriginal(
               itemId,
               type: info.imageType ?? ImageType.primary,
               tag: info.imageTag,

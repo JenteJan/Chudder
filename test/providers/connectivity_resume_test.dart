@@ -182,6 +182,38 @@ void main() {
     await finish(tester, container);
   });
 
+  testWidgets('an OS that cannot be asked about the network leaves the verdict to the probe', (tester) async {
+    // A Linux Flatpak without access to NetworkManager: every read and
+    // every event is an error.
+    ConnectivityStatus.readOsConnectivity = () async => throw Exception('NetworkManager not reachable');
+    final container = start();
+    osEvents.addError(Exception('NetworkManager not reachable'));
+    await settleOnline(tester);
+    expect(offline(container), isFalse);
+    expect(container.read(connectivityStatusProvider.notifier).everConfirmed, isTrue);
+
+    // A real outage is still admitted.
+    serverAnswers = false;
+    await container.read(connectivityStatusProvider.notifier).checkConnectivity();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(offline(container), isTrue);
+
+    await finish(tester, container);
+  });
+
+  testWidgets('a probe that answers after the provider is gone touches nothing', (tester) async {
+    final answer = Completer<bool>();
+    ConnectivityStatus.probeServer = (_) => answer.future;
+    final container = start();
+    await tester.pump();
+    container.dispose();
+    // Reading the state of a disposed notifier throws "Ref used after dispose".
+    answer.complete(true);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   test('only a launch that never reached the server, with downloads, opens them', () {
     expect(shouldOpenDownloadsOnOfflineLaunch(serverEverAnswered: false, hasSyncedItems: true), isTrue);
     expect(shouldOpenDownloadsOnOfflineLaunch(serverEverAnswered: true, hasSyncedItems: true), isFalse,

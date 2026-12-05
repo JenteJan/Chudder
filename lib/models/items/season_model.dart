@@ -89,8 +89,21 @@ class SeasonModel extends ItemBaseModel with SeasonModelMappable {
   @override
   bool get syncAble => episodes.isNotEmpty && episodes.any((element) => element.syncAble);
 
+  /// A season has no place to resume from. What the server may send for it
+  /// is how much of it was watched, which drew a resume bar on its poster.
   @override
-  ImagesData? get getPosters => images ?? parentImages;
+  double get progress => 0;
+
+  /// The season's own pictures, and the show's for each kind it has none of.
+  ///
+  /// The season always has an images object, so falling back on the whole of
+  /// it never happened: a season with no poster of its own - which is every
+  /// season Jellyfin 12 has no picture for - showed none at all. Kept per
+  /// model, so the backdrop picked from the show's stays the same one.
+  @override
+  ImagesData? get getPosters => images == null ? parentImages : (_posters[this] ??= images!.orFrom(parentImages));
+
+  static final _posters = Expando<ImagesData>('seasonPosters');
 
   String localizedName(AppLocalizations l10n) => name.replaceFirst("Season", l10n.season(1));
 

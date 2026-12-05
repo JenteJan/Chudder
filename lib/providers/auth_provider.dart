@@ -184,7 +184,7 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
         serverId: response.body?.serverId ?? "",
         serverName: serverResponse.body?.serverName ?? "",
       );
-      var imageUrl = ref.read(imageUtilityProvider).getUserImageUrl(response.body?.user?.id ?? "");
+      var imageUrl = ref.read(imageUtilityProvider).urls.user(response.body?.user?.id ?? "");
       AccountModel newUser = AccountModel(
         name: response.body?.user?.name ?? "",
         id: response.body?.user?.id ?? "",
@@ -192,7 +192,8 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
         credentials: credentials,
         lastUsed: DateTime.now(),
       );
-      ref.read(sharedUtilityProvider).addAccount(newUser);
+      // As kept: signing in again keeps what this device had for the account.
+      newUser = await ref.read(sharedUtilityProvider).addAccount(newUser);
       ref.read(userProvider.notifier).userState = newUser;
       final currentAccounts = getSavedAccounts();
 
