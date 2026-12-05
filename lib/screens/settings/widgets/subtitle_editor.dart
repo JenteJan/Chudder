@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import 'package:flutter_blurhash/flutter_blurhash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/screens/video_player/components/video_subtitle_controls.dart';
+import 'package:chudder/util/blur_placeholder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
@@ -21,8 +21,8 @@ class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(subtitleSettingsProvider);
-    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillScreen));
-    final padding = MediaQuery.of(context).padding;
+    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillsScreen));
+    final padding = MediaQuery.paddingOf(context);
     final fakeText = context.localized.subtitleConfiguratorPlaceHolder;
     double lastScale = 0.0;
 
@@ -65,12 +65,12 @@ class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
                               padding: (fillScreen
                                   ? EdgeInsets.zero
                                   : EdgeInsets.only(left: padding.left, right: padding.right)),
-                              child: const Center(
+                              child: Center(
                                 child: AspectRatio(
                                   aspectRatio: 2.1,
                                   child: Card(
                                     child: Image(
-                                      image: BlurHashImage('LEF}}|0000~p8w~W%N4n~pIU4o%g'),
+                                      image: blurHashImage('LEF}}|0000~p8w~W%N4n~pIU4o%g', size: 32),
                                       fit: BoxFit.fill,
                                     ),
                                   ),

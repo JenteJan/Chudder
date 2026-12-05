@@ -51,4 +51,9 @@ void main() {
     expect(const BlurPlaceholderImage('00OZZy'), const BlurPlaceholderImage('00OZZy'));
     expect(const BlurPlaceholderImage('00OZZy'), isNot(const BlurPlaceholderImage('00OZZy', size: 32)));
   });
+
+  test('off the web every blur goes through the faster decoder', () {
+    expect(blurHashImage('00OZZy'), const BlurPlaceholderImage('00OZZy'));
+    expect(blurHashImage('00OZZy', size: 32), const BlurPlaceholderImage('00OZZy', size: 32));
+  });
 }

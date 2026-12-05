@@ -6,6 +6,15 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import 'package:flutter_blurhash/flutter_blurhash.dart';
+
+/// [hash]'s smear of colour as an image, [size] pixels square, on any
+/// platform: [BlurPlaceholderImage] where the engine makes an image from bare
+/// pixels, and flutter_blurhash's own decoder in a browser, which cannot.
+ImageProvider blurHashImage(String hash, {int size = 16}) => kIsWeb
+    ? BlurHashImage(hash, decodingWidth: size, decodingHeight: size)
+    : BlurPlaceholderImage(hash, size: size);
+
 /// The smear of colour a picture's blurhash stands for, as an image.
 ///
 /// What `BlurHashImage` from flutter_blurhash gives, worked out faster. The

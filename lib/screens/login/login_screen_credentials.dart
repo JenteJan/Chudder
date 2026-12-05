@@ -5,9 +5,9 @@ import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/login_screen_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -24,7 +24,6 @@ import 'package:chudder/screens/login/widgets/discover_servers_widget.dart';
 import 'package:chudder/screens/login/widgets/quick_connect_panel.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:chudder/screens/shared/media/external_urls.dart' as ext;
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/screens/shared/passcode_input.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -309,16 +308,13 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
         if (server.serverMessage?.isNotEmpty == true) ...[
           const Divider(),
           // HTML, as Jellyfin's own login page shows it: a <br> was printed
-          // as text.
+          // as text. Through SafeHtml, like every other server text: an
+          // <iframe> in the message opened a web view with JavaScript on.
           Opacity(
             opacity: 0.8,
-            child: HtmlWidget(
+            child: SafeHtml(
               '<div style="text-align: center">${server.serverMessage ?? ""}</div>',
               textStyle: theme.textTheme.bodyMedium,
-              onTapUrl: (url) async {
-                await ext.launchUrl(context, url);
-                return true;
-              },
             ),
           ),
         ],

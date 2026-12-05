@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:auto_route/annotations.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:extended_image/extended_image.dart';
-import 'package:flutter_blurhash/flutter_blurhash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -22,6 +21,7 @@ import 'package:chudder/screens/photo_viewer/simple_video_player.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/blur_placeholder_image.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/list_padding.dart';
@@ -61,8 +61,8 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
   bool showInterface = true;
   bool toolbarHover = false;
 
-  late final double topPadding = MediaQuery.of(context).viewPadding.top;
-  late final double bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+  late final double topPadding = MediaQuery.viewPaddingOf(context).top;
+  late final double bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
   int _totalPhotoCount = 0;
   int _nextFetchStartIndex = 0;
   bool _isFetchingMore = false;
@@ -193,7 +193,9 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                   child: SizedBox.expand(
                     child: Image(
                       fit: BoxFit.cover,
-                      image: BlurHashImage(imageHash),
+                      // The package's default decode size: drawn across the
+                      // whole screen, a little more of the blur's shape shows.
+                      image: blurHashImage(imageHash, size: 32),
                     ),
                   ),
                 )

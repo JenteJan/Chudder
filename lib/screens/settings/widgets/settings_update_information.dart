@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:markdown_widget/widget/markdown.dart';
 
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/update_provider.dart';
@@ -13,6 +12,7 @@ import 'package:chudder/util/theme_extensions.dart';
 import 'package:chudder/util/update_checker.dart';
 import 'package:chudder/widgets/shared/look_link_button.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 class SettingsUpdateInformation extends ConsumerStatefulWidget {
   const SettingsUpdateInformation({super.key});
@@ -97,11 +97,8 @@ class UpdateInformation extends StatelessWidget {
       children: [
         Card(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: MarkdownWidget(
-              data: releaseInfo.changelog,
-              shrinkWrap: true,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+            child: SafeHtml.markdown(releaseInfo.changelog),
           ),
         ),
         ...releaseInfo.preferredDownloads.entries.map(

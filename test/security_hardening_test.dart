@@ -142,5 +142,31 @@ void main() {
         expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: hidden);
       }
     });
+
+    testWidgets('shows pictures', (tester) async {
+      // A one-pixel PNG, inline, so nothing goes to the network.
+      await pump(
+        tester,
+        'Poster <img src="data:image/png;base64,'
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=">',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsOneWidget);
+    });
+
+    testWidgets('release notes in markdown, with the same tags dropped', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SafeHtml.markdown('## Fixes\n\n- A **bold** fix\n\n<iframe src="x">frame text</iframe>'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Fixes', findRichText: true), findsOneWidget);
+      expect(find.textContaining('bold', findRichText: true), findsOneWidget);
+      expect(find.textContaining('**', findRichText: true), findsNothing);
+      expect(find.textContaining('frame text', findRichText: true), findsNothing);
+    });
   });
 }

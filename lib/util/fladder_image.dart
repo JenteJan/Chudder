@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
-import 'package:flutter_blurhash/flutter_blurhash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/items/images_models.dart';
@@ -146,11 +145,7 @@ class FladderImage extends ConsumerWidget {
                     newImage.hash.isNotEmpty &&
                     !(provider != null && _alreadyDecoded(provider)))
               Image(
-                // The package's own decoder off the phone and the desktop:
-                // a browser cannot make an image from bare pixels this way.
-                image: kIsWeb
-                    ? BlurHashImage(newImage.hash, decodingHeight: 16, decodingWidth: 16) as ImageProvider
-                    : BlurPlaceholderImage(newImage.hash),
+                image: blurHashImage(newImage.hash),
                 fit: blurFit ?? fit,
                 height: 16,
                 excludeFromSemantics: true,
