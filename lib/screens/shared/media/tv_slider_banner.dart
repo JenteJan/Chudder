@@ -19,7 +19,6 @@ import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/navigation_scaffold/components/top_navigation_bar.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 
 const Duration _kAnimationDuration = Duration(milliseconds: 350);
@@ -64,27 +63,6 @@ class _FocusedFullBannerState extends ConsumerState<TVSliderBanner> {
     });
   }
 
-  bool _focusTopBar() {
-    if (!topBarNode.canRequestFocus || topBarNode.context?.mounted != true) {
-      return false;
-    }
-
-    final focused = topBarNode.focusedChild;
-    if (focused != null && focused.canRequestFocus) {
-      focused.requestFocus();
-      return true;
-    }
-
-    for (final descendant in topBarNode.descendants) {
-      if (descendant.canRequestFocus && !descendant.skipTraversal) {
-        descendant.requestFocus();
-        return true;
-      }
-    }
-
-    return false;
-  }
-
   KeyEventResult _handleFocusKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -97,9 +75,6 @@ class _FocusedFullBannerState extends ConsumerState<TVSliderBanner> {
       _navigateRight();
       return KeyEventResult.handled;
     } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      if (_focusTopBar()) {
-        return KeyEventResult.handled;
-      }
       Actions.maybeInvoke(context, const DirectionalFocusIntent(TraversalDirection.up));
       return KeyEventResult.handled;
     }

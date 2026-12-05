@@ -8,6 +8,7 @@ import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 
 /// What a page shows in place of its content when that content lives on the
@@ -22,8 +23,12 @@ class OfflineEmptyState extends ConsumerWidget {
     this.title,
     this.body,
     this.showDownloads = true,
+    this.icon = IconsaxPlusLinear.cloud_cross,
     super.key,
   });
+
+  /// A cloud with a cross; another state can bring its own.
+  final IconData icon;
 
   /// Defaults to saying the page is not available offline.
   final String? title;
@@ -38,7 +43,7 @@ class OfflineEmptyState extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final hasDownloads = showDownloads && ref.watch(syncProvider.select((value) => value.items.isNotEmpty));
+    final hasDownloads = showDownloads && DeviceCan.download && ref.watch(syncProvider.select((value) => value.items.isNotEmpty));
     return Center(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(32, 28, 32, 28),
@@ -51,7 +56,7 @@ class OfflineEmptyState extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, shape: BoxShape.circle),
-                child: Icon(IconsaxPlusLinear.cloud_cross, size: 30, color: theme.colorScheme.onSurfaceVariant),
+                child: Icon(icon, size: 30, color: theme.colorScheme.onSurfaceVariant),
               ),
               Text(
                 title ?? context.localized.offlinePageTitle,

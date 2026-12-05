@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/digit_keys.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 class PassCodeInput extends ConsumerStatefulWidget {
   final ValueChanged<String> passCode;
@@ -43,9 +45,9 @@ class _PassCodeInputState extends ConsumerState<PassCodeInput> {
   bool _onKey(KeyEvent value) {
     if (_done) return false;
     if (value is KeyDownEvent) {
-      final keyInt = int.tryParse(value.logicalKey.keyLabel);
-      if (keyInt != null) {
-        addToPassCode(value.logicalKey.keyLabel);
+      final digit = digitOfKey(value.logicalKey);
+      if (digit != null) {
+        addToPassCode('$digit');
         return true;
       }
       if (value.logicalKey == LogicalKeyboardKey.backspace) {
@@ -228,7 +230,7 @@ class _PassCodeInputState extends ConsumerState<PassCodeInput> {
 }
 
 void showPassCodeDialog(BuildContext context, ValueChanged<String> newPin) {
-  showDialog(
+  showTvDialog(
     context: context,
     builder: (context) => PassCodeInput(
       passCode: (value) {

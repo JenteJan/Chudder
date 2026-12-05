@@ -7,6 +7,7 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 Future<(SortingOptions? sortOptions, SortingOrder? sortingOrder)?> openSortByDialogue(
   BuildContext context, {
@@ -16,7 +17,8 @@ Future<(SortingOptions? sortOptions, SortingOrder? sortingOrder)?> openSortByDia
 }) async {
   SortingOptions? newSortingOptions = options.$1;
   SortingOrder? newSortOrder = options.$2;
-  await showDialog(
+  // By the button it came from, with a pointer: a picker, not a decision.
+  await showAnchoredDialog(
     context: context,
     builder: (context) {
       return StatefulBuilder(

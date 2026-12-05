@@ -20,12 +20,14 @@ import 'package:chudder/screens/shared/input_fields.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/size_formatting.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Function setState) {
   final clientSettings = ref.watch(clientSettingsProvider);
@@ -33,7 +35,8 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
   final canSync = ref.watch(userProvider.select((value) => value?.canDownload ?? false));
 
   return [
-    if (canSync && !kIsWeb) ...[
+    // Not on a television, which has no room for films to take with it.
+    if (canSync && !kIsWeb && SettingFields.downloads.appliesHere) ...[
       ...settingsListGroup(
         context,
         SettingsLabelDivider(label: context.localized.downloadsTitle),
@@ -43,7 +46,7 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
               label: Text(context.localized.downloadsPath),
               subLabel: Text(currentFolder ?? context.localized.downloadsPathNotSet),
               onTap: currentFolder != null
-                  ? () async => await showDialog(
+                  ? () async => await showTvDialog(
                         context: context,
                         builder: (context) => LookAlertDialog(
                           title: Text(context.localized.pathEditTitle),
@@ -95,41 +98,29 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
             future: ref.watch(syncProvider.notifier).directorySize,
             builder: (context, snapshot) {
               final data = snapshot.data ?? 0;
+              // Nothing to clear with nothing synced: the button stays, quiet.
+              final clear = data <= 0
+                  ? null
+                  : () => showDefaultAlertDialog(
+                        context,
+                        context.localized.downloadsClearTitle,
+                        context.localized.downloadsClearDesc,
+                        (context) async {
+                          await ref.read(syncProvider.notifier).removeAllSyncedData();
+                          setState(() {});
+                          Navigator.of(context).pop();
+                        },
+                        context.localized.clear,
+                        (context) => Navigator.of(context).pop(),
+                        context.localized.cancel,
+                      );
               return SettingsListTile(
                 label: Text(context.localized.downloadsSyncedData),
                 subLabel: Text(data.byteFormat ?? ""),
-                onTap: () {
-                  showDefaultAlertDialog(
-                    context,
-                    context.localized.downloadsClearTitle,
-                    context.localized.downloadsClearDesc,
-                    (context) async {
-                      await ref.read(syncProvider.notifier).removeAllSyncedData();
-                      setState(() {});
-                      Navigator.of(context).pop();
-                    },
-                    context.localized.clear,
-                    (context) => Navigator.of(context).pop(),
-                    context.localized.cancel,
-                  );
-                },
+                onTap: clear,
                 trailing: LookButton(
                   role: LookRole.secondary,
-                  onTap: () {
-                    showDefaultAlertDialog(
-                      context,
-                      context.localized.downloadsClearTitle,
-                      context.localized.downloadsClearDesc,
-                      (context) async {
-                        await ref.read(syncProvider.notifier).removeAllSyncedData();
-                        setState(() {});
-                        Navigator.of(context).pop();
-                      },
-                      context.localized.clear,
-                      (context) => Navigator.of(context).pop(),
-                      context.localized.cancel,
-                    );
-                  },
+                  onTap: clear,
                   child: Text(context.localized.clear),
                 ),
               );

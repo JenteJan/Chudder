@@ -43,7 +43,7 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
         _fetchPeople(),
       ]);
     } finally {
-      state = state.copyWith(loading: false);
+      state = state.copyWith(loading: false, loaded: true);
     }
   }
 

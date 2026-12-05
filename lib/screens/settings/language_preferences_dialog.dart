@@ -93,6 +93,7 @@ class _LanguagePreferencesView extends ConsumerWidget {
     final notifier = ref.read(languagePreferencesProvider.notifier);
     final cultures = ref.watch(culturesProvider);
     final userId = ref.watch(userProvider.select((user) => user?.id));
+    final userConfiguration = ref.watch(userProvider.select((user) => user?.userConfiguration));
     final remembered = preferences.remembered.values.where((choice) => choice.userId == userId).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final rules = [...preferences.rules]..sort((a, b) {
@@ -206,6 +207,27 @@ class _LanguagePreferencesView extends ConsumerWidget {
                     onTap: () => notifier.forgetAllOf(userId),
                   ),
                 ),
+              // The server's own memory, for every app on the account: the
+              // track picked for one episode taken again for the next. Here,
+              // beside the choices this device remembers, not in the player
+              // settings where it read as a second, different memory.
+              if (userConfiguration != null) ...[
+                header(context.localized.languageAccountMemoryTitle, context.localized.languageAccountMemoryDesc),
+                LookTile.toggle(
+                  value: userConfiguration.rememberAudioSelections ?? true,
+                  title: Text(context.localized.rememberAudioSelections),
+                  subtitle: Text(context.localized.rememberAudioSelectionsDesc),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  onTap: () => ref.read(userProvider.notifier).setRememberAudioSelections(),
+                ),
+                LookTile.toggle(
+                  value: userConfiguration.rememberSubtitleSelections ?? true,
+                  title: Text(context.localized.rememberSubtitleSelections),
+                  subtitle: Text(context.localized.rememberSubtitleSelectionsDesc),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  onTap: () => ref.read(userProvider.notifier).setRememberSubtitleSelections(),
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

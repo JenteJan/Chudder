@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/material.dart';
 
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 Future<List<T>> openMultiSelectOptions<T>(
   BuildContext context, {
@@ -15,7 +16,7 @@ Future<List<T>> openMultiSelectOptions<T>(
   required Widget Function(T type, bool selected, Function onTap) itemBuilder,
 }) async {
   Set<T> currentSelection = selected.toSet();
-  await showDialog(
+  await showAnchoredDialog(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => LookAlertDialog(
@@ -25,7 +26,7 @@ Future<List<T>> openMultiSelectOptions<T>(
         // a phone on its side the rows below the fold could not be reached.
         contentScrolls: true,
         content: SizedBox(
-          width: MediaQuery.of(context).size.width * 0.85,
+          width: MediaQuery.sizeOf(context).width * 0.85,
           child: ListView(
             shrinkWrap: true,
             children: items.map((item) {

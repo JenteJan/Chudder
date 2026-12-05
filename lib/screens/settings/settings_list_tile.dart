@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
@@ -75,6 +76,40 @@ class SettingsListTileEnum extends StatelessWidget {
           "At least one of 'current' or 'currentWidget' must be provided",
         );
 
+  /// The row for a setting that is one of [choices]: each named by [labelOf]
+  /// (with [iconOf] beside it), the one equal to [value] marked. A [value]
+  /// that is not among them - stored before these were the choices - is
+  /// offered too, so the row still says what is set and it can be picked
+  /// again.
+  static SettingsListTileEnum choice<T>(
+    BuildContext context, {
+    required Widget label,
+    Widget? subLabel,
+    required T value,
+    required Iterable<T> choices,
+    required String Function(BuildContext context, T choice) labelOf,
+    Widget? Function(T choice)? iconOf,
+    required void Function(T choice) onChanged,
+    Key? key,
+  }) {
+    final offered = [...choices, if (!choices.contains(value)) value];
+    return SettingsListTileEnum(
+      key: key,
+      label: label,
+      subLabel: subLabel,
+      current: labelOf(context, value),
+      itemBuilder: (context) => [
+        for (final choice in offered)
+          ItemActionButton(
+            selected: choice == value,
+            icon: iconOf?.call(choice),
+            label: Text(labelOf(context, choice)),
+            action: () => onChanged(choice),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final itemList = itemBuilder(context);
@@ -141,6 +176,10 @@ class SettingsListTile extends StatelessWidget {
 
   /// A row that is a switch: its state, for a screen reader.
   final bool? toggled;
+
+  /// The choices the row opens, which it does not show: the settings search
+  /// finds the row by them ("dark" finds the theme's mode).
+  final List<String> searchValues;
   const SettingsListTile({
     required this.label,
     this.subLabel,
@@ -154,6 +193,7 @@ class SettingsListTile extends StatelessWidget {
     this.onTap,
     this.enabled,
     this.toggled,
+    this.searchValues = const [],
     super.key,
   });
 
@@ -325,6 +365,50 @@ class SettingsListTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A setting and the ones that only mean something while it is on, as one
+/// row of its group: no line between them, the dependents indented under it,
+/// folding away when [show] is false so a remote never lands on a choice
+/// that does nothing.
+class SettingsWithDependents extends StatelessWidget {
+  final Widget parent;
+  final bool show;
+  final List<Widget> dependents;
+
+  const SettingsWithDependents({
+    required this.parent,
+    required this.show,
+    required this.dependents,
+    super.key,
+  });
+
+  /// How far a dependent stands in from the setting it hangs from.
+  static const indent = 24.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        parent,
+        AnimatedFadeSize(
+          alignment: Alignment.topCenter,
+          child: show
+              ? Padding(
+                  padding: const EdgeInsetsDirectional.only(start: indent),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: dependents,
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
 }

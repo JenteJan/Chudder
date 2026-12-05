@@ -10,6 +10,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// Toggles an item's favorite state, with episode smarts: favoriting an
 /// episode asks — once per show — whether the user means the episode or the
@@ -34,7 +35,7 @@ Future<UserData?> setAsFavoriteWithPrompt(
   final remembered = ref.read(clientSettingsProvider).episodeFavoritePrefersShow[seriesId];
   bool? prefersShow = remembered;
   if (prefersShow == null) {
-    prefersShow = await showDialog<bool>(
+    prefersShow = await showTvDialog<bool>(
       context: context,
       builder: (context) => LookAlertDialog(
         title: Text(context.localized.favoritePromptTitle),

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -11,13 +10,11 @@ import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/view_model.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/widgets/library_views.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
 import 'package:chudder/theme.dart';
-import 'package:chudder/util/color_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_buttons.dart';
@@ -145,21 +142,21 @@ List<Widget> buildMusicDashboardNavItems(
   List<ViewModel> views,
   Map<PlaylistModel, bool?> playLists,
   bool expanded,
-  WidgetRef ref,
-) {
+  WidgetRef ref, {
+  FocusNode? litFocusNode,
+}) {
   final musicItems = MusicLibraryItem.fromViews(context, views, expanded, ref);
-  final usePostersForLibrary = ref.watch(clientSettingsProvider.select((value) => value.usePosterForLibrary));
   return [
     ...musicItems.map(
       (item) => CombinedViewNavigationItem(
         label: item.label,
         expandedSideBar: expanded,
-        usePostersForLibrary: usePostersForLibrary,
         shouldExpand: expanded,
         pathKey: item.pathKey,
         selectedIcon: item.selectedIcon,
         icon: item.icon,
         onTap: item.onTap,
+        litFocusNode: litFocusNode,
       ),
     ),
     if (playLists.isNotEmpty)
@@ -169,26 +166,14 @@ List<Widget> buildMusicDashboardNavItems(
       ),
     ...playLists.entries.map(
       (entry) {
-        final derivePosterColor = ref.watch(clientSettingsProvider.select((value) => value.dynamicPosterColors));
-        final backgroundColor = derivePosterColor
-            ? entry.key.name.toColor.harmonizeWith(Theme.of(context).colorScheme.surface)
-            : Theme.of(context).colorScheme.surface;
-
         return CombinedViewNavigationItem(
           label: entry.key.name,
           expandedSideBar: expanded,
-          usePostersForLibrary: usePostersForLibrary,
           shouldExpand: expanded,
           pathKey: entry.key.id,
           selectedIcon: Icon(FladderItemType.playlist.selectedicon),
           icon: Icon(FladderItemType.playlist.icon),
-          customIcon: usePostersForLibrary
-              ? entry.key.iconWidget(
-                  context,
-                  usePoster: usePostersForLibrary,
-                  backgroundColor: backgroundColor,
-                )
-              : null,
+          litFocusNode: litFocusNode,
           onTap: () {
             ref.read(libraryViewTypeProvider.notifier).state = LibraryViewTypes.list;
             entry.key.navigateTo(context);
@@ -199,51 +184,65 @@ List<Widget> buildMusicDashboardNavItems(
   ];
 }
 
-/// Whether the page at [url] is the library [viewId] on its own: a library
-/// page opened on that one library and no saved filter.
+/// What the library page on top of the app was opened on - its libraries, a
+/// saved filter's key, "albums" and the like - or null when the page on top is
+/// not a library page.
 ///
-/// Read from the url's query rather than by looking for "parentId=" and an id in
-/// it, which only matched while another parameter happened to follow - a
-/// library opened with nothing else in its address lit nothing.
-bool isLibraryPageOf(String url, String viewId) {
-  if (url.contains('filter')) return false;
-  final parents = Uri.tryParse(url)?.queryParametersAll['parentId'] ?? const [];
-  return parents.length == 1 && parents.first == viewId;
+/// Read from the page's own arguments, not from the address. auto_route takes
+/// the query off every page of a stack whenever one is popped from it, so
+/// after Back from a collection the library's address had no parentId left:
+/// its entry went dark, Home lit up, and Left off the grid went to Home.
+List<String>? libraryPageParents(StackRouter router) {
+  final top = router.root.topRoute;
+  if (top.name != LibrarySearchRoute.name) return null;
+  final args = top.args;
+  if (args is LibrarySearchRouteArgs) return args.parentId ?? const [];
+  // Opened from an address (the web), with no arguments made in the app.
+  return top.queryParams.optList('parentId') ?? const [];
 }
 
-/// Whether one of the bar's own library or filter entries lights up for the
-/// page at [url]. Then that entry is the one lit, and the tab the page was
-/// opened on is not: two lit entries at once said nothing about where you are.
-bool sideBarEntryClaims(String url, Iterable<ViewModel> views, Iterable<LibraryFiltersModel> filters) =>
-    views.any((view) => isLibraryPageOf(url, view.id)) ||
-    filters.any((filter) => url.contains(filter.navKey.toString()));
+/// Whether a library page opened on [parents] (see [libraryPageParents]) is
+/// the library [viewId] on its own: that one library and no saved filter.
+bool isLibraryPageOf(List<String>? parents, String viewId) =>
+    parents != null && parents.length == 1 && parents.first == viewId;
+
+/// Whether one of the bar's own library or filter entries lights up for a
+/// library page opened on [parents]. Then that entry is the one lit, and the
+/// tab the page was opened on is not: two lit entries at once said nothing
+/// about where you are.
+bool sideBarEntryClaims(List<String>? parents, Iterable<ViewModel> views, Iterable<LibraryFiltersModel> filters) =>
+    views.any((view) => isLibraryPageOf(parents, view.id)) ||
+    filters.any((filter) => parents?.contains(filter.navKey.toString()) ?? false);
 
 class CombinedViewNavigationItem extends ConsumerWidget {
   final String label;
   final String pathKey;
   final bool expandedSideBar;
-  final bool usePostersForLibrary;
   final bool shouldExpand;
   final Icon selectedIcon;
   final Icon icon;
   final Widget? customIcon;
   final VoidCallback? onTap;
+
+  /// The node this entry takes while it is the lit one, so a press off a
+  /// page's left edge lands on it (see [focusNavBar]); none otherwise.
+  final FocusNode? litFocusNode;
   const CombinedViewNavigationItem({
     super.key,
     required this.label,
     required this.pathKey,
     required this.expandedSideBar,
-    required this.usePostersForLibrary,
     required this.shouldExpand,
     required this.selectedIcon,
     required this.icon,
     this.customIcon,
     this.onTap,
+    this.litFocusNode,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selected = context.router.currentUrl.contains(pathKey);
+    final selected = libraryPageParents(context.router)?.contains(pathKey) ?? false;
     return CustomTooltip(
       tooltipContent: expandedSideBar
           ? null
@@ -264,6 +263,7 @@ class CombinedViewNavigationItem extends ConsumerWidget {
       child: NavigationButton(
         label: label,
         selected: selected,
+        focusNode: selected ? litFocusNode : null,
         onPressed: onTap,
         horizontal: true,
         expanded: shouldExpand,
@@ -279,16 +279,19 @@ class FilterNavigationItem extends ConsumerWidget {
   final List<ViewModel> views;
   final LibraryFiltersModel filter;
   final bool expandedSideBar;
-  final bool usePostersForLibrary;
   final bool shouldExpand;
   final TooltipPosition toolTipPosition;
+
+  /// The node this entry takes while it is the lit one, so a press off a
+  /// page's left edge lands on it (see [focusNavBar]); none otherwise.
+  final FocusNode? litFocusNode;
   const FilterNavigationItem({
     required this.views,
     required this.filter,
     required this.expandedSideBar,
-    required this.usePostersForLibrary,
     required this.shouldExpand,
     this.toolTipPosition = TooltipPosition.right,
+    this.litFocusNode,
     super.key,
   });
 
@@ -297,7 +300,7 @@ class FilterNavigationItem extends ConsumerWidget {
     final createdViews =
         views.isNotEmpty ? views : filter.ids.map((e) => ViewModel.createEmpty(e, CollectionType.folders));
 
-    final selected = context.router.currentUrl.contains(filter.navKey.toString());
+    final selected = libraryPageParents(context.router)?.contains(filter.navKey.toString()) ?? false;
 
     final viewNames = filter.viewNames.isEmpty ? views.map((e) => e.name).join(", ") : filter.viewNames.join(", ");
 
@@ -338,6 +341,7 @@ class FilterNavigationItem extends ConsumerWidget {
         true,
         shouldExpand,
         label: filter.name,
+        focusNode: selected ? litFocusNode : null,
         () => filter.navigateTo(context),
         onSecondaryTapDown: (details) => showItemContextMenu(
           context,
@@ -355,13 +359,6 @@ class FilterNavigationItem extends ConsumerWidget {
         ),
         selectedIcon: filter.selectedIcon,
         icon: filter.icon,
-        customIcon: filter.createIcon(
-          context,
-          usePostersForLibrary: usePostersForLibrary,
-          expandedSideBar: expandedSideBar,
-          selected: selected,
-          views: views,
-        ),
         trailing: actions,
       ),
     );
@@ -371,28 +368,33 @@ class FilterNavigationItem extends ConsumerWidget {
 class ViewNavigationItem extends ConsumerWidget {
   final ViewModel view;
   final bool expandedSideBar;
-  final bool usePostersForLibrary;
   final bool shouldExpand;
   final TooltipPosition toolTipPosition;
+
+  /// The node this entry takes while it is the lit one, so a press off a
+  /// page's left edge lands on it (see [focusNavBar]); none otherwise.
+  final FocusNode? litFocusNode;
   const ViewNavigationItem({
     required this.view,
     required this.expandedSideBar,
-    required this.usePostersForLibrary,
     required this.shouldExpand,
     this.toolTipPosition = TooltipPosition.right,
+    this.litFocusNode,
     super.key,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selected = isLibraryPageOf(context.router.currentUrl, view.id);
+    final selected = isLibraryPageOf(libraryPageParents(context.router), view.id);
 
+    // Scanning is the server's to allow, and it is the only thing here.
     final actions = [
-      ItemActionButton(
-        label: Text(context.localized.scanLibrary),
-        icon: const Icon(IconsaxPlusLinear.refresh),
-        action: () => showRefreshPopup(context, view.id, view.name),
-      )
+      if (ref.watch(userProvider.select((user) => user?.isAdmin ?? false)))
+        ItemActionButton(
+          label: Text(context.localized.scanLibrary),
+          icon: const Icon(IconsaxPlusLinear.refresh),
+          action: () => showRefreshPopup(context, view.id, view.name),
+        )
     ];
     return CustomTooltip(
       tooltipContent: expandedSideBar
@@ -416,21 +418,25 @@ class ViewNavigationItem extends ConsumerWidget {
         true,
         shouldExpand,
         () => view.navigateToView(context),
-        onSecondaryTapDown: (details) => showItemContextMenu(
-          context,
-          ref,
-          details.globalPosition,
-          actions,
-        ),
-        onLongPress: () => showBottomSheetPill(
-          context: context,
-          content: (context, scrollController) => ListView(
-            shrinkWrap: true,
-            controller: scrollController,
-            children: actions.listTileItems(context, useIcons: true),
-          ),
-        ),
-        customIcon: usePostersForLibrary ? view.createIcon(context, selected: selected) : null,
+        focusNode: selected ? litFocusNode : null,
+        onSecondaryTapDown: actions.isEmpty
+            ? null
+            : (details) => showItemContextMenu(
+                  context,
+                  ref,
+                  details.globalPosition,
+                  actions,
+                ),
+        onLongPress: actions.isEmpty
+            ? null
+            : () => showBottomSheetPill(
+                  context: context,
+                  content: (context, scrollController) => ListView(
+                    shrinkWrap: true,
+                    controller: scrollController,
+                    children: actions.listTileItems(context, useIcons: true),
+                  ),
+                ),
         trailing: actions,
       ),
     );

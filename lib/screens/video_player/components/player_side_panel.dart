@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
@@ -17,13 +18,26 @@ import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 /// the panel slides in from the side (up from the bottom when the phone is
 /// upright), and the barrier closes it.
 Future<void> showPlayerSidePanel(BuildContext context, {required WidgetBuilder builder}) {
+  // With a mouse it hangs off the button instead: no dim, no slide from the
+  // edge, nothing to travel to. [PlayerSidePanel] draws itself as the panel.
+  final anchor = anchorForSurface(context);
+  if (anchor != null) {
+    return showAnchoredSurface<void>(
+      context: context,
+      anchor: anchor,
+      width: 460,
+      maxHeight: 640,
+      builder: builder,
+    );
+  }
   final navigator = Navigator.of(context, rootNavigator: true);
+  playerPanelsOpen.value++;
   // The player paints itself in the dark theme through a Theme of its own.
   // showDialog carries that into what it opens; a general dialog does not,
   // so it is carried by hand or the panel comes up in the app's light theme.
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
 
-  return showGeneralDialog(
+  return showGeneralDialog<void>(
     context: context,
     useRootNavigator: true,
     barrierDismissible: true,
@@ -56,7 +70,67 @@ Future<void> showPlayerSidePanel(BuildContext context, {required WidgetBuilder b
         ),
       );
     },
-  );
+  ).whenComplete(() => playerPanelsOpen.value--);
+}
+
+/// How many [showPlayerSidePanel] panels are over the player, for
+/// [UncoveredByPlayerPanel].
+final ValueNotifier<int> playerPanelsOpen = ValueNotifier(0);
+
+/// The panel's width beside the picture, or its height up from the bottom.
+double playerPanelExtent(Size size, {required bool fromSide}) =>
+    fromSide ? math.min(460, size.width * 0.9) : size.height * 0.75;
+
+/// Draws [child] only where no side panel covers it.
+///
+/// The panel's pane is see-through over playing video, so the picture shows
+/// through it; the player's own controls under it showed through as well, a
+/// faint second SyncPlay button under the panel's header buttons. They stay
+/// in the tree, and the selection comes back to the one that opened the
+/// panel when it closes.
+class UncoveredByPlayerPanel extends StatelessWidget {
+  const UncoveredByPlayerPanel({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: playerPanelsOpen,
+        child: child,
+        builder: (context, open, child) => open == 0
+            ? child!
+            : ClipRect(
+                clipper: UncoveredClipper(
+                  fromSide: playerPanelFromSide(context),
+                  textDirection: Directionality.of(context),
+                ),
+                child: child,
+              ),
+      );
+}
+
+/// The part of the player a side panel leaves uncovered: see
+/// [UncoveredByPlayerPanel].
+class UncoveredClipper extends CustomClipper<Rect> {
+  const UncoveredClipper({required this.fromSide, required this.textDirection});
+
+  final bool fromSide;
+  final TextDirection textDirection;
+
+  @override
+  Rect getClip(Size size) {
+    final covered = playerPanelExtent(size, fromSide: fromSide);
+    if (!fromSide) return Rect.fromLTWH(0, 0, size.width, math.max(0, size.height - covered));
+    final width = math.max(0.0, size.width - covered);
+    // The panel comes in at the end: the right, or the left right-to-left.
+    return textDirection == TextDirection.ltr
+        ? Rect.fromLTWH(0, 0, width, size.height)
+        : Rect.fromLTWH(size.width - width, 0, width, size.height);
+  }
+
+  @override
+  bool shouldReclip(UncoveredClipper oldClipper) =>
+      oldClipper.fromSide != fromSide || oldClipper.textDirection != textDirection;
 }
 
 /// Whether the panel comes in from the side or up from the bottom. A window
@@ -84,6 +158,19 @@ class PlayerSidePanel extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final fromSide = playerPanelFromSide(context);
     final hairline = BorderSide(color: colors.onSurface.withValues(alpha: 0.08));
+    // Hanging off its button (see [showPlayerSidePanel]): the panel of every
+    // such surface, as tall as the list up to what the route allows.
+    if (!embedded && AnchoredSurfaceScope.of(context)) {
+      return AnchoredPanel(
+        header: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [header, ...belowHeader, Divider(height: 1, color: hairline.color)],
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: child,
+      );
+    }
     if (embedded) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -102,8 +189,8 @@ class PlayerSidePanel extends StatelessWidget {
             : BorderRadius.vertical(top: corner),
       ),
       child: SizedBox(
-        width: fromSide ? math.min(460, size.width * 0.9) : size.width,
-        height: fromSide ? size.height : size.height * 0.75,
+        width: fromSide ? playerPanelExtent(size, fromSide: true) : size.width,
+        height: fromSide ? size.height : playerPanelExtent(size, fromSide: false),
         child: SafeArea(
           left: false,
           top: fromSide,

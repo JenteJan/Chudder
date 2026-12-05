@@ -4,6 +4,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:flutter/foundation.dart';
 // ignore: depend_on_referenced_packages
@@ -147,39 +148,42 @@ class _FilePickerBarState extends ConsumerState<FilePickerBar> {
                         style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: contentColor),
                       ),
                     ),
-                    LookButton(
-                      role: LookRole.primary,
-                      onTap: dragStart
-                          ? null
-                          : () async {
-                              final extensions = widget.extensions.toList();
-                              final picked = widget.multipleFiles
-                                  ? await FilePicker.pickFiles(allowedExtensions: extensions, type: FileType.custom)
-                                  : [
-                                      ?await FilePicker.pickFile(allowedExtensions: extensions, type: FileType.custom),
-                                    ];
-                              if (picked.isNotEmpty) {
-                                List<FladderFile> newFiles = [];
-                                await Future.forEach(picked, (element) async {
-                                  newFiles.add(
-                                    FladderFile(
-                                      name: element.name,
-                                      path: element.path,
-                                      data: await element.readAsBytes(),
-                                    ),
-                                  );
-                                });
-                                widget.onFilesPicked?.call(newFiles);
-                              }
-                              FilePicker.clearTemporaryFiles();
-                            },
-                      child: Text(
-                        widget.multipleFiles ? "file(s) picker" : "file picker",
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                              color: Theme.of(context).colorScheme.onPrimary,
-                            ),
+                    // A television has no file browser to choose with; a
+                    // web address still works there.
+                    if (DeviceCan.pickFiles)
+                      LookButton(
+                        role: LookRole.primary,
+                        onTap: dragStart
+                            ? null
+                            : () async {
+                                final extensions = widget.extensions.toList();
+                                final picked = widget.multipleFiles
+                                    ? await FilePicker.pickFiles(allowedExtensions: extensions, type: FileType.custom)
+                                    : [
+                                        ?await FilePicker.pickFile(allowedExtensions: extensions, type: FileType.custom),
+                                      ];
+                                if (picked.isNotEmpty) {
+                                  List<FladderFile> newFiles = [];
+                                  await Future.forEach(picked, (element) async {
+                                    newFiles.add(
+                                      FladderFile(
+                                        name: element.name,
+                                        path: element.path,
+                                        data: await element.readAsBytes(),
+                                      ),
+                                    );
+                                  });
+                                  widget.onFilesPicked?.call(newFiles);
+                                }
+                                FilePicker.clearTemporaryFiles();
+                              },
+                        child: Text(
+                          widget.multipleFiles ? "file(s) picker" : "file picker",
+                          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                color: Theme.of(context).colorScheme.onPrimary,
+                              ),
+                        ),
                       ),
-                    ),
                   ],
                 ),
         ),

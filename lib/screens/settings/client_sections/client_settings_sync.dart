@@ -18,8 +18,10 @@ import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/settings_sync/sync_engine.dart';
 import 'package:chudder/util/settings_sync/sync_model.dart';
+import 'package:chudder/util/settings_sync/sync_notice.dart';
 import 'package:chudder/util/settings_transfer.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
@@ -178,18 +180,22 @@ List<Widget> buildClientSettingsSync(BuildContext context, WidgetRef ref) {
             onTap: () => showTvDialog(context: context, builder: (_) => const SyncDevicesDialog()),
           ),
         ],
-        SettingsListTile(
-          icon: IconsaxPlusLinear.document_upload,
-          label: Text(context.localized.settingsExportFile),
-          subLabel: Text(context.localized.settingsExportFileDesc),
-          onTap: () => exportSettingsToFile(context, ref),
-        ),
-        SettingsListTile(
-          icon: IconsaxPlusLinear.document_download,
-          label: Text(context.localized.settingsImportFile),
-          subLabel: Text(context.localized.settingsImportFileDesc),
-          onTap: () => importSettingsFromFile(context, ref),
-        ),
+        // A file to save or choose needs a file browser, which a television
+        // has not; its profiles carry settings across instead.
+        if (DeviceCan.pickFiles) ...[
+          SettingsListTile(
+            icon: IconsaxPlusLinear.document_upload,
+            label: Text(context.localized.settingsExportFile),
+            subLabel: Text(context.localized.settingsExportFileDesc),
+            onTap: () => exportSettingsToFile(context, ref),
+          ),
+          SettingsListTile(
+            icon: IconsaxPlusLinear.document_download,
+            label: Text(context.localized.settingsImportFile),
+            subLabel: Text(context.localized.settingsImportFileDesc),
+            onTap: () => importSettingsFromFile(context, ref),
+          ),
+        ],
       ],
     ),
   ];
@@ -837,6 +843,18 @@ class _SettingsSyncHostState extends ConsumerState<SettingsSyncHost> with Widget
   Timer? _check;
   Timer? _pull;
 
+  /// A word when settings change underneath - the subtitles grew because
+  /// they were changed on the phone, not by themselves - once per run of
+  /// changes rather than once per sync.
+  late final SyncNoticeGate _notices = SyncNoticeGate(onNotice: (sections, by) {
+    if (!mounted) return;
+    final parts = _parts(context, sections);
+    FladderSnack.show(
+      by.isEmpty ? context.localized.syncTakenNoDevice(parts) : context.localized.syncTaken(by.join(', '), parts),
+      context: context,
+    );
+  });
+
   @override
   void initState() {
     super.initState();
@@ -898,6 +916,7 @@ class _SettingsSyncHostState extends ConsumerState<SettingsSyncHost> with Widget
   void dispose() {
     _check?.cancel();
     _pull?.cancel();
+    _notices.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -910,15 +929,9 @@ class _SettingsSyncHostState extends ConsumerState<SettingsSyncHost> with Widget
     ref.listen(offlineStateProvider, (previous, offline) {
       if (previous == true && !offline) ref.read(settingsSyncProvider.notifier).syncNow();
     });
-    // A word when settings change underneath: the subtitles grew because
-    // they were changed on the phone, not by themselves.
     ref.listen(settingsSyncProvider.select((sync) => sync.taken), (previous, taken) {
       if (taken == null || identical(previous, taken)) return;
-      final parts = _parts(context, taken.sections);
-      FladderSnack.show(
-        taken.by.isEmpty ? context.localized.syncTakenNoDevice(parts) : context.localized.syncTaken(taken.by, parts),
-        context: context,
-      );
+      _notices.add(taken.sections, taken.by);
     });
     return widget.child;
   }

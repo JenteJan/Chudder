@@ -26,6 +26,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 @RoutePage()
 class ControlUsersPage extends ConsumerWidget {
@@ -142,10 +143,9 @@ class ControlUsersPage extends ConsumerWidget {
 
   Future<void> _showContextMenu(
       BuildContext context, WidgetRef ref, Offset globalPos, List<ItemAction> otherActions) async {
-    final position = RelativeRect.fromLTRB(globalPos.dx, globalPos.dy, globalPos.dx, globalPos.dy);
     await showLookMenu(
       context: context,
-      position: position,
+      anchor: SurfaceAnchor.point(globalPos),
       items: otherActions.popupMenuItems(useIcons: true),
     );
   }

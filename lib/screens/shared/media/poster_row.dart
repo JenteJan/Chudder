@@ -7,10 +7,8 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
-import 'package:chudder/screens/shared/media/tv_poster_row.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
-import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 
 /// The shape of one card in a row, worked out once for every row on a page.
@@ -61,11 +59,10 @@ class PosterRow extends ConsumerWidget {
   final EdgeInsets contentPadding;
   final Function(ItemBaseModel focused)? onFocused;
   final List<jelly.ImageType>? imagePriority;
-  final bool tvMode;
   final bool showSyncStatus;
 
   /// Wide cards: a picture of each thing rather than its poster, see
-  /// [WideCardImage]. Wide in [tvMode] too, as a plain row of them.
+  /// [WideCardImage].
   final bool wideArt;
 
   const PosterRow({
@@ -76,7 +73,6 @@ class PosterRow extends ConsumerWidget {
     this.onLabelClick,
     this.onFocused,
     this.imagePriority,
-    this.tvMode = false,
     this.showSyncStatus = false,
     this.wideArt = false,
     super.key,
@@ -91,17 +87,6 @@ class PosterRow extends ConsumerWidget {
     final preferredType = imagePriority?.firstOrNull;
     final isWideArt = preferredType == jelly.ImageType.thumb || preferredType == jelly.ImageType.backdrop;
     final dominantRatio = isWideArt ? 1.2 : collectionAspectRatio ?? mostCommon.aspectRatio;
-    if (tvMode && !wideArt) {
-      return TVPosterRow(
-        posters: posters,
-        label: label,
-        primaryRatio: dominantRatio,
-        contentPadding: contentPadding,
-        onLabelClick: onLabelClick,
-        onFocused: onFocused,
-        autoFocus: ref.read(argumentsStateProvider).htpcMode ? FocusProvider.autoFocusOf(context) : false,
-      );
-    }
     // Cards as wide as this row's type has always made them, and as tall as
     // the picture whole with the text under it.
     final artRatio = wideArt
@@ -123,13 +108,9 @@ class PosterRow extends ConsumerWidget {
       onLabelClick: onLabelClick,
       dominantRatio: metrics.ratio,
       items: posters,
-      onFocused: (index) {
-        if (onFocused != null) {
-          onFocused?.call(posters[index]);
-        } else {
-          context.ensureVisible();
-        }
-      },
+      onFocused: onFocused == null ? null : (index) => onFocused!(posters[index]),
+      // A row told of its selection places the page itself.
+      revealAlignment: onFocused == null ? 0.5 : null,
       itemBuilder: (context, index) {
         final poster = posters[index];
         return PosterWidget(

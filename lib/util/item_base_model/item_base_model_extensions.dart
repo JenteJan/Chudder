@@ -47,16 +47,18 @@ import 'package:chudder/screens/shared/media/external_urls.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/favourite_prompt.dart';
-import 'package:chudder/util/file_downloader.dart';
+import 'package:chudder/util/browser/browser.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/item_base_model/video_queue_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/pop_up/delete_file.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 extension ItemBaseModelsBooleans on List<ItemBaseModel> {
   Map<FladderItemType, List<ItemBaseModel>> get groupedItems {
     Map<FladderItemType, List<ItemBaseModel>> groupedItems = {};
@@ -148,8 +150,10 @@ extension ItemBaseModelExtensions on ItemBaseModel {
     Function(ItemBaseModel item)? onItemUpdated,
     Function(ItemBaseModel item)? onDeleteSuccesFully,
   }) {
-    final isAdmin = ref.read(userProvider)?.policy?.isAdministrator ?? false;
-    final downloadEnabled = ref.read(userProvider.select(
+    final isAdmin = ref.read(userProvider)?.isAdmin ?? false;
+    // A television stays put: nothing to take along.
+    final downloadEnabled = DeviceCan.download &&
+        ref.read(userProvider.select(
           (value) => value?.canDownload ?? false,
         )) &&
         syncAble &&
@@ -528,7 +532,8 @@ extension ItemBaseModelExtensions on ItemBaseModel {
         ),
       // Where else it can be opened: only the sites people actually look
       // things up on, so the menu does not end in a list of every provider.
-      if (!exclude.contains(ItemActions.openExternal)) ...[
+      // Not on a television, which has no browser worth opening them in.
+      if (!exclude.contains(ItemActions.openExternal) && DeviceCan.openLinks) ...[
         ...externalLinks()
             .where((link) => const {ExternalSite.imdb, ExternalSite.tmdb, ExternalSite.letterboxd, ExternalSite.trakt}
                 .contains(link.site))
@@ -601,7 +606,7 @@ Future<void> _showTrackLyricsPopup(BuildContext context, WidgetRef ref, AudioMod
     return _showTrackLyricsPopupWithTimeline(context, providerState.lines);
   }
 
-  return showDialog<void>(
+  return showTvDialog<void>(
     context: context,
     builder: (context) {
       return LookAlertDialog(
@@ -649,7 +654,7 @@ Future<void> _showTrackLyricsPopupWithTimeline(
   BuildContext context,
   List<SyncedLyricLine> timeline,
 ) {
-  return showDialog<void>(
+  return showTvDialog<void>(
     context: context,
     builder: (context) {
       return LookAlertDialog(

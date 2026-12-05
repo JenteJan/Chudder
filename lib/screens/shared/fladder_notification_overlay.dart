@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +13,10 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 class FladderSnack {
   static final FladderSnack _instance = FladderSnack._internal();
@@ -49,10 +52,61 @@ class FladderSnack {
     VoidCallback? onActionPressed,
     bool showCloseButton = false,
   }) {
+    _insert(
+      ValueNotifier(message),
+      context: context,
+      duration: duration,
+      permanent: permanent,
+      actionLabel: actionLabel,
+      onActionPressed: onActionPressed,
+      showCloseButton: showCloseButton,
+    );
+  }
+
+  /// A notice for work that takes a while - Bazarr listening to a film's
+  /// audio, a translation: a spinner and [message], up until
+  /// [FladderSnackProgress.done] or [FladderSnackProgress.close]. Small and
+  /// at the top, where a panel over the picture covered the film for minutes.
+  static FladderSnackProgress progress(String message, {BuildContext? context}) {
+    final text = ValueNotifier(message);
+    final busy = ValueNotifier(true);
+    final handle = _insert(text, context: context, permanent: true, busy: busy);
+    return FladderSnackProgress._(text, busy, handle.close);
+  }
+
+  /// A notice that stays one notice: its text can be changed while it is up,
+  /// and it is taken down through the handle - so a run of events that each
+  /// would have stacked a notice of their own (one jump after another in the
+  /// player) keeps saying the latest in the one place. Stays up until
+  /// [FladderSnackHandle.close], or the person swipes it away.
+  static FladderSnackHandle showLive(
+    String message, {
+    BuildContext? context,
+    String? actionLabel,
+    VoidCallback? onActionPressed,
+  }) =>
+      _insert(
+        ValueNotifier(message),
+        context: context,
+        permanent: true,
+        actionLabel: actionLabel,
+        onActionPressed: onActionPressed,
+      );
+
+  static FladderSnackHandle _insert(
+    ValueNotifier<String> message, {
+    BuildContext? context,
+    Duration? duration,
+    bool permanent = false,
+    String? actionLabel,
+    VoidCallback? onActionPressed,
+    bool showCloseButton = false,
+    ValueListenable<bool>? busy,
+  }) {
     final effectiveContext = context ?? _storedContext;
     if (effectiveContext == null || !effectiveContext.mounted) {
       debugPrint('FladderNotificationManager: No valid context available');
-      return;
+      return FladderSnackHandle._(message, () {}).._open = false;
     }
 
     final overlay = Overlay.of(effectiveContext);
@@ -64,8 +118,10 @@ class FladderSnack {
     late OverlayEntry overlayEntry;
     Timer? timer;
     final widgetKey = GlobalKey<_NotificationOverlayWidgetState>();
+    late final FladderSnackHandle handle;
 
     void removeNotification() async {
+      handle._open = false;
       final state = widgetKey.currentState;
       if (state != null && state.mounted) {
         await state.dismiss();
@@ -88,6 +144,7 @@ class FladderSnack {
         actionLabel: actionLabel,
         onActionPressed: onActionPressed,
         showCloseButton: showCloseButton,
+        busy: busy,
       ),
     );
 
@@ -104,6 +161,12 @@ class FladderSnack {
       timer = Timer(effectiveDuration, removeNotification);
       entry.timer = timer;
     }
+    var removed = false;
+    return handle = FladderSnackHandle._(message, () {
+      if (removed) return;
+      removed = true;
+      removeNotification();
+    });
   }
 
   static void showException(
@@ -190,7 +253,8 @@ class _NotificationEntry {
 
 class _NotificationOverlayWidget extends StatefulWidget {
   final int id;
-  final String message;
+  final ValueListenable<String> message;
+  final ValueListenable<bool>? busy;
   final VoidCallback onDismiss;
   final String? actionLabel;
   final VoidCallback? onActionPressed;
@@ -204,6 +268,7 @@ class _NotificationOverlayWidget extends StatefulWidget {
     this.actionLabel,
     this.onActionPressed,
     this.showCloseButton = false,
+    this.busy,
   });
 
   @override
@@ -248,7 +313,7 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
   Widget build(BuildContext context) {
     final viewSize = AdaptiveLayout.viewSizeOf(context);
     final inputDevice = AdaptiveLayout.inputDeviceOf(context);
-    final screenSize = MediaQuery.of(context).size;
+    final screenSize = MediaQuery.sizeOf(context);
 
     final positioning = _getPositioning(viewSize, screenSize);
 
@@ -284,7 +349,9 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
                   maxWidth: positioning.maxWidth ?? double.infinity,
                 ),
                 child: _NotificationCard(
+                  id: widget.id,
                   message: widget.message,
+                  busy: widget.busy,
                   onDismiss: widget.onDismiss,
                   actionLabel: widget.actionLabel,
                   onActionPressed: () {
@@ -306,10 +373,10 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
   }
 
   void _showActionDialog(BuildContext context) {
-    showDialog(
+    showTvDialog(
       context: context,
       builder: (dialogContext) => LookAlertDialog(
-        title: Text(widget.message),
+        title: Text(widget.message.value),
         actions: [
           LookDialogAction(
             label: widget.actionLabel ?? context.localized.ok,
@@ -347,7 +414,7 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
       maxWidth: maxWidth,
       slideOffset: const Offset(0, -1),
       padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top + 12,
+        top: MediaQuery.paddingOf(context).top + 12,
         left: 12,
         right: 12,
       ),
@@ -376,7 +443,9 @@ class _NotificationPositioning {
 }
 
 class _NotificationCard extends StatelessWidget {
-  final String message;
+  final int id;
+  final ValueListenable<String> message;
+  final ValueListenable<bool>? busy;
   final VoidCallback onDismiss;
   final String? actionLabel;
   final VoidCallback? onActionPressed;
@@ -384,7 +453,9 @@ class _NotificationCard extends StatelessWidget {
   final bool showActionInline;
 
   const _NotificationCard({
+    required this.id,
     required this.message,
+    this.busy,
     required this.onDismiss,
     this.actionLabel,
     this.onActionPressed,
@@ -412,7 +483,7 @@ class _NotificationCard extends StatelessWidget {
     final foregroundColor = scheme.onSurface;
 
     return Dismissible(
-      key: ValueKey(message),
+      key: ValueKey(id),
       direction: dismissDirection,
       onDismissed: (_) => onDismiss(),
       child: _SnackSurface(
@@ -423,26 +494,17 @@ class _NotificationCard extends StatelessWidget {
             mainAxisSize: isPhone ? MainAxisSize.max : MainAxisSize.min,
             spacing: 12,
             children: [
-              if (isPhone)
-                Expanded(
-                  child: Text(
-                    message,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w500,
-                          color: foregroundColor,
-                        ),
-                  ),
-                )
-              else
-                Flexible(
-                  child: Text(
-                    message,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w500,
-                          color: foregroundColor,
-                        ),
-                  ),
+              if (busy case final busy?)
+                ValueListenableBuilder<bool>(
+                  valueListenable: busy,
+                  builder: (context, working, _) => working
+                      ? const SizedBox.square(dimension: 18, child: LookSpinner())
+                      : const SizedBox.shrink(),
                 ),
+              if (isPhone)
+                Expanded(child: _MessageText(message: message, color: foregroundColor))
+              else
+                Flexible(child: _MessageText(message: message, color: foregroundColor)),
               if (showAction)
                 LookButton(
                   role: LookRole.primary,
@@ -527,5 +589,67 @@ class _SnackSurface extends StatelessWidget {
       decoration: BoxDecoration(borderRadius: radius, boxShadow: shadow),
       child: LookPanel(radius: radius, child: child),
     );
+  }
+}
+
+class _MessageText extends StatelessWidget {
+  const _MessageText({required this.message, required this.color});
+
+  final ValueListenable<String> message;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String>(
+        valueListenable: message,
+        builder: (context, text, _) => Text(
+          text,
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500, color: color),
+        ),
+      );
+}
+
+/// A notice from [FladderSnack.showLive], to change and take down.
+class FladderSnackHandle {
+  FladderSnackHandle._(this._message, this._close);
+
+  final ValueNotifier<String> _message;
+  final VoidCallback _close;
+  bool _open = true;
+
+  /// Whether the notice is still up: not closed, timed out or swiped away.
+  bool get isOpen => _open;
+
+  /// What the notice says now.
+  set message(String value) => _message.value = value;
+
+  /// Takes the notice down.
+  void close() => _close();
+}
+
+/// A notice from [FladderSnack.progress], for the work it stands for to move
+/// along and end.
+class FladderSnackProgress {
+  FladderSnackProgress._(this._message, this._busy, this._close);
+
+  final ValueNotifier<String> _message;
+  final ValueNotifier<bool> _busy;
+  final VoidCallback _close;
+  Timer? _closing;
+
+  /// What is happening now.
+  set message(String value) => _message.value = value;
+
+  /// The work is over: [message] in place of the spinner for a few seconds.
+  void done(String message, {Duration duration = const Duration(seconds: 5)}) {
+    _busy.value = false;
+    _message.value = message;
+    _closing?.cancel();
+    _closing = Timer(duration, close);
+  }
+
+  /// Takes the notice down at once.
+  void close() {
+    _closing?.cancel();
+    _close();
   }
 }

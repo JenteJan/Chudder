@@ -12,6 +12,7 @@ import 'package:chudder/screens/video_player/components/stroke_glyph.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
@@ -679,51 +680,23 @@ Future<void> showPlayerChoice(
         ),
       );
     case PlayerChoiceStyle.anchored:
-      final box = anchorBox as RenderBox;
-      final rect = box.localToGlobal(Offset.zero) & box.size;
-      final navigator = Navigator.of(context, rootNavigator: true);
-      final themes = InheritedTheme.capture(from: context, to: navigator.context);
-      return showGeneralDialog<void>(
+      // Above its button on the bar at the foot of the picture, as every
+      // panel hangs off its control ([showAnchoredSurface]).
+      return showAnchoredSurface<void>(
         context: context,
-        useRootNavigator: true,
-        barrierDismissible: true,
-        barrierLabel: context.localized.close,
-        barrierColor: Colors.transparent,
-        transitionDuration: const Duration(milliseconds: 160),
-        transitionBuilder: (context, animation, _, child) {
-          final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-          return FadeTransition(
-            opacity: curved,
-            child: SlideTransition(
-              position: Tween(begin: const Offset(0, 0.04), end: Offset.zero).animate(curved),
-              child: child,
-            ),
-          );
-        },
-        pageBuilder: (dialogContext, _, _) {
-          final screen = MediaQuery.sizeOf(dialogContext);
-          final width = math.min(menuWidth, screen.width - 24);
-          final left = rect.left.clamp(12.0, math.max(12.0, screen.width - width - 12)).toDouble();
-          return themes.wrap(
-            Stack(
-              children: [
-                Positioned(
-                  left: left,
-                  bottom: screen.height - rect.top + 8,
-                  width: width,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: math.max(200, rect.top - 24)),
-                    child: _ChoiceMenu(header: header, child: Builder(builder: builder)),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+        anchor: SurfaceAnchor.rectOf(anchorKey!.currentContext)!,
+        width: menuWidth,
+        maxHeight: double.infinity,
+        prefer: AnchoredSide.above,
+        builder: (context) => _ChoiceMenu(header: header, child: Builder(builder: builder)),
       );
   }
 }
 
+/// The player's quick choice by its button: the side panel's header over a
+/// rule, on the panel every anchored surface has - without its blur, which
+/// over playing video is redone every frame (the player says so through
+/// [LookPanelBlur]).
 class _ChoiceMenu extends StatelessWidget {
   const _ChoiceMenu({required this.header, required this.child});
 
@@ -733,18 +706,17 @@ class _ChoiceMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return PlayerPanelMaterial(
-      elevation: 8,
-      shape: (side) => RoundedRectangleBorder(side: side, borderRadius: BorderRadius.circular(16)),
-      child: Column(
+    return AnchoredPanel(
+      padding: EdgeInsets.zero,
+      header: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
           Divider(height: 1, color: colors.onSurface.withValues(alpha: 0.08)),
-          Flexible(child: child),
         ],
       ),
+      child: child,
     );
   }
 }

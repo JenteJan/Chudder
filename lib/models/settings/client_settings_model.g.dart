@@ -18,9 +18,6 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
       : TranscodeMusicDownloadModel.fromJson(
           json['transcodeMusicDownloadModel'] as Map<String, dynamic>,
         ),
-  position: json['position'] == null
-      ? const Vector2(x: 0, y: 0)
-      : Vector2.fromJson(json['position'] as String),
   size: json['size'] == null
       ? const Vector2(x: 1280, y: 720)
       : Vector2.fromJson(json['size'] as String),
@@ -59,6 +56,12 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   screensaver:
       $enumDecodeNullable(_$ScreensaverDelayEnumMap, json['screensaver']) ??
       ScreensaverDelay.auto,
+  screensaverStyle:
+      $enumDecodeNullable(
+        _$ScreensaverStyleEnumMap,
+        json['screensaverStyle'],
+      ) ??
+      ScreensaverStyle.drift,
   discoverImageCache:
       $enumDecodeNullable(
         _$ImageCachePolicyEnumMap,
@@ -99,9 +102,7 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
       BackgroundType.blurred,
   enableBlurEffects: json['enableBlurEffects'] as bool? ?? true,
   checkForUpdates: json['checkForUpdates'] as bool? ?? true,
-  usePosterForLibrary: json['usePosterForLibrary'] as bool? ?? false,
   useSystemIME: json['useSystemIME'] as bool? ?? false,
-  useTVExpandedLayout: json['useTVExpandedLayout'] as bool? ?? false,
   forceLeanBackMode: json['forceLeanBackMode'] as bool? ?? false,
   lastViewedUpdate: json['lastViewedUpdate'] as String?,
   castServerUrl: json['castServerUrl'] as String?,
@@ -133,7 +134,6 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'syncPath': instance.syncPath,
   'transcodeDownloadModel': instance.transcodeDownloadModel,
   'transcodeMusicDownloadModel': instance.transcodeMusicDownloadModel,
-  'position': instance.position,
   'size': instance.size,
   'timeOut': instance.timeOut?.inMicroseconds,
   'nextUpDateCutoff': instance.nextUpDateCutoff?.inMicroseconds,
@@ -151,6 +151,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'imageKeepTime': _$ImageKeepTimeEnumMap[instance.imageKeepTime]!,
   'lowMemoryMode': _$LowMemoryModeEnumMap[instance.lowMemoryMode]!,
   'screensaver': _$ScreensaverDelayEnumMap[instance.screensaver]!,
+  'screensaverStyle': _$ScreensaverStyleEnumMap[instance.screensaverStyle]!,
   'discoverImageCache': _$ImageCachePolicyEnumMap[instance.discoverImageCache]!,
   'photoImageCache': _$ImageCachePolicyEnumMap[instance.photoImageCache]!,
   'chapterImageCache': _$ImageCachePolicyEnumMap[instance.chapterImageCache]!,
@@ -169,9 +170,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'backgroundImage': _$BackgroundTypeEnumMap[instance.backgroundImage]!,
   'enableBlurEffects': instance.enableBlurEffects,
   'checkForUpdates': instance.checkForUpdates,
-  'usePosterForLibrary': instance.usePosterForLibrary,
   'useSystemIME': instance.useSystemIME,
-  'useTVExpandedLayout': instance.useTVExpandedLayout,
   'forceLeanBackMode': instance.forceLeanBackMode,
   'lastViewedUpdate': instance.lastViewedUpdate,
   'castServerUrl': instance.castServerUrl,
@@ -246,6 +245,11 @@ const _$ScreensaverDelayEnumMap = {
   ScreensaverDelay.ten: 'ten',
   ScreensaverDelay.fifteen: 'fifteen',
   ScreensaverDelay.thirty: 'thirty',
+};
+
+const _$ScreensaverStyleEnumMap = {
+  ScreensaverStyle.drift: 'drift',
+  ScreensaverStyle.posterMaze: 'posterMaze',
 };
 
 const _$ImageCachePolicyEnumMap = {

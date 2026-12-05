@@ -20,6 +20,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 @RoutePage()
 class ControlLiveTvPage extends ConsumerWidget {
@@ -100,7 +101,7 @@ class ControlLiveTvPage extends ConsumerWidget {
   }
 
   Future<void> _addTunerHost(BuildContext context, WidgetRef ref) async {
-    final result = await showDialog<TunerHostInfo>(
+    final result = await showTvDialog<TunerHostInfo>(
       context: context,
       builder: (context) => const TunerHostEditDialog(),
     );
@@ -118,7 +119,7 @@ class ControlLiveTvPage extends ConsumerWidget {
   }
 
   Future<void> _editTunerHost(BuildContext context, WidgetRef ref, TunerHostInfo tunerHost) async {
-    final result = await showDialog<TunerHostInfo>(
+    final result = await showTvDialog<TunerHostInfo>(
       context: context,
       builder: (context) => TunerHostEditDialog(tunerHost: tunerHost),
     );
@@ -158,7 +159,7 @@ class ControlLiveTvPage extends ConsumerWidget {
 
   Future<void> _editListingProvider(
       BuildContext context, WidgetRef ref, ListingsProviderInfo provider, List<TunerHostInfo> tunerHosts) async {
-    final result = await showDialog<ListingsProviderInfo>(
+    final result = await showTvDialog<ListingsProviderInfo>(
       context: context,
       builder: (context) => ListingProviderEditDialog(provider: provider, availableTuners: tunerHosts),
     );

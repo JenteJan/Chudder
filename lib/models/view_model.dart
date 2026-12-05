@@ -13,8 +13,6 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
-import 'package:chudder/theme.dart';
-import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 
@@ -155,30 +153,6 @@ class ViewModel {
     );
   }
 
-  Widget createIcon(
-    BuildContext context, {
-    required bool selected,
-    bool rounded = true,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: rounded ? FladderTheme.smallShape.borderRadius : BorderRadius.zero,
-      ),
-      clipBehavior: Clip.hardEdge,
-      child: SizedBox.square(
-        dimension: 45,
-        child: FladderImage(
-          image: imageData?.primary,
-          placeHolder: Card(
-            child: Icon(
-              selected ? collectionType.icon : collectionType.iconOutlined,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   factory ViewModel.createEmpty(String id, CollectionType collectionType) {
     return ViewModel(
         name: "",
@@ -208,8 +182,10 @@ class ViewModel {
     Widget? customIcon,
     IconData? selectedIcon,
     IconData? icon,
+    FocusNode? focusNode,
   }) {
     return NavigationButton(
+      focusNode: focusNode,
       label: label ?? name,
       selected: selected,
       onPressed: action,

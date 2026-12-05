@@ -13,13 +13,14 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/selectable_icon_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 Future<void> showTracksDetailsScreen({
   required BuildContext context,
   required ItemBaseModel item,
   required WidgetRef ref,
   required PlaybackQueueSource queueSource,
 }) async {
-  await showDialog(
+  await showTvDialog(
     context: context,
     builder: (context) => TracksDetailsScreen(
       item: item,

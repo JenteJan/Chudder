@@ -64,4 +64,20 @@ void main() {
     await r.settle(rounds: 8);
     expect(r.router.currentUrl, contains('details'));
   });
+
+  // A press outside the field and its list closes the list: a click beside
+  // it on a desktop, the finger that starts a scroll on a phone.
+  renderScreen('search_suggestions_close', sizes: const [ScreenSize.phone, ScreenSize.desktop], (r) async {
+    await r.open('/search');
+    await r.tester.enterText(find.byType(TextField).first, 'the');
+    await r.settle(rounds: 16);
+    expect(find.text('Series · 2019'), findsOneWidget, reason: 'the suggestions are up');
+    final screen = r.tester.getSize(find.byType(MaterialApp));
+    // Low on the page, under the list: where a scroll of the results starts.
+    final gesture = await r.tester.startGesture(Offset(screen.width / 2, screen.height - 40));
+    await gesture.moveBy(const Offset(0, -120));
+    await gesture.up();
+    await r.settle(rounds: 8);
+    expect(find.text('Series · 2019'), findsNothing, reason: 'the list stayed over the page');
+  });
 }

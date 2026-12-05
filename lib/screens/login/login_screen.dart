@@ -24,6 +24,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/fladder_app_bar.d
 import 'package:chudder/widgets/shared/look_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 @RoutePage()
 class LoginScreen extends ConsumerStatefulWidget {
   final String? authLink;
@@ -57,7 +58,7 @@ class _LoginPageState extends ConsumerState<LoginScreen> {
         if (data != null) {
           initLink(data);
         } else {
-          FladderSnack.show("Invalid auth link");
+          FladderSnack.show(context.localized.invalidAuthLink);
         }
       }
     });
@@ -204,7 +205,7 @@ class _LoginPageState extends ConsumerState<LoginScreen> {
   }
 
   void openUserEditDialogue(BuildContext context, AccountModel user) {
-    showDialog(
+    showTvDialog(
       context: context,
       builder: (context) => LoginEditUser(
         user: user,

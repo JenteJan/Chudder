@@ -6,12 +6,13 @@ import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/deep_link_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 Future<void> showConnectLinkDialog(
   BuildContext context,
   Function(AuthLinkData link) initLink,
 ) {
-  return showDialog(
+  return showTvDialog(
     context: context,
     builder: (context) {
       final textController = TextEditingController();

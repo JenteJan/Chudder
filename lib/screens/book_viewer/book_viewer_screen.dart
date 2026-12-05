@@ -14,13 +14,14 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 Future<void> openBookViewer(
   BuildContext context,
   StateNotifierProvider<BookDetailsProviderNotifier, BookProviderModel> provider, {
   int? initialPage,
 }) async {
-  return showDialog(
+  return showTvDialog(
     context: context,
     useRootNavigator: true,
     useSafeArea: false,

@@ -9,6 +9,7 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -18,11 +19,18 @@ Future<void> showItemContextMenu(
     BuildContext context, WidgetRef ref, Offset globalPos, List<ItemAction> actions) async {
   await showLookMenu(
     context: context,
-    position: lookMenuPositionAt(globalPos),
+    anchor: Rect.fromLTWH(globalPos.dx, globalPos.dy, 0, 0),
     items: actions.popupMenuItems(useIcons: true),
   );
 }
 
+/// The app's sheet of rows: up from the foot of the screen on a touch screen
+/// and a remote, and with a pointer hanging off the control that opened it
+/// ([anchorForSurface]), as a panel by the button - unless [anchored] is
+/// false, for a sheet whose content needs the room.
+///
+/// [item]'s picture heads the sheet; by its button, where the item is in
+/// sight already, its name heads the panel instead.
 Future<void> showBottomSheetPill({
   ItemBaseModel? item,
   String? title,
@@ -30,12 +38,25 @@ Future<void> showBottomSheetPill({
   Function()? onDismiss,
   EdgeInsets padding = const EdgeInsets.all(16),
   RouteSettings? routeSettings,
+  bool anchored = true,
+  Rect? anchor,
   required BuildContext context,
   required Widget Function(
     BuildContext context,
     ScrollController scrollController,
   ) content,
 }) async {
+  final at = anchored ? anchorForSurface(context, anchor: anchor) : null;
+  if (at != null) {
+    await showAnchoredSurface<void>(
+      context: context,
+      anchor: at,
+      routeSettings: routeSettings,
+      builder: (context) => _PillSheet(title: title, item: item, content: content),
+    );
+    onDismiss?.call();
+    return;
+  }
   // Hosted on the root navigator: in the nested shell navigator the sheet
   // renders underneath the bottom navigation bar on small windows.
   await showLookModalBottomSheet(
@@ -73,9 +94,12 @@ class _PillSheetState extends State<_PillSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.item;
+    // By its button the item is in sight: its name heads the panel, not its
+    // picture again.
+    final anchored = AnchoredSurfaceScope.of(context);
+    final item = anchored ? null : widget.item;
     return LookSheet(
-      title: widget.title,
+      title: widget.title ?? (anchored ? widget.item?.title : null),
       child: ListView(
         shrinkWrap: true,
         controller: _controller,
@@ -169,6 +193,11 @@ class LookSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Hung off its control (see [showBottomSheetPill]): the same header and
+    // list on the panel by the button, without the handle and the safe area.
+    if (AnchoredSurfaceScope.of(context)) {
+      return AnchoredPanel(title: this.title, subtitle: subtitle, actions: actions, header: this.header, child: child);
+    }
     final media = MediaQuery.of(context);
     final look = ButtonLookData.of(context).look;
     final corner = LookPanel.radiusFor(look).topLeft;

@@ -11,6 +11,7 @@ import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/input_fields.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
@@ -19,7 +20,6 @@ List<Widget> buildClientSettingsVisual(
   BuildContext context,
   WidgetRef ref,
   TextEditingController nextUpDaysEditor,
-  TextEditingController libraryPageSizeController,
 ) {
   final clientSettings = ref.watch(clientSettingsProvider);
   Locale currentLocale = WidgetsBinding.instance.platformDispatcher.locale;
@@ -92,48 +92,33 @@ List<Widget> buildClientSettingsVisual(
         onTap: () => ref.read(clientSettingsProvider.notifier).setMediaKeys(!clientSettings.enableMediaKeys),
         trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.enableMediaKeys),
       ),
-      if (AdaptiveLayout.viewSizeOf(context) == ViewSize.television)
-        SettingsListTile(
-          label: Text(context.localized.enableNewTVLayout),
-          subLabel: Text(context.localized.enableNewTVLayoutDesc),
-          onTap: () =>
-              ref.read(clientSettingsProvider.notifier).setExpandedTVLayout(!clientSettings.useTVExpandedLayout),
-          trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.useTVExpandedLayout),
-        ),
-      SettingsListTileEnum(
+      SettingsListTileEnum.choice(
+        context,
         label: Text(context.localized.screensaver),
         subLabel: Text(context.localized.screensaverDesc),
-        current: clientSettings.screensaver.label(context),
-        itemBuilder: (context) => ScreensaverDelay.values
-            .map(
-              (e) => ItemActionButton(
-                selected: e == clientSettings.screensaver,
-                label: Text(e.label(context)),
-                action: () => ref.read(clientSettingsProvider.notifier).update((cb) => cb.copyWith(screensaver: e)),
-              ),
-            )
-            .toList(),
+        value: clientSettings.screensaver,
+        choices: ScreensaverDelay.values,
+        labelOf: (context, delay) => delay.label(context),
+        onChanged: (delay) => ref.read(clientSettingsProvider.notifier).update((cb) => cb.copyWith(screensaver: delay)),
       ),
-      SettingsListTileEnum(
+      SettingsListTileEnum.choice(
+        context,
+        label: Text(context.localized.screensaverStyle),
+        subLabel: Text(context.localized.screensaverStyleDesc),
+        value: clientSettings.screensaverStyle,
+        choices: ScreensaverStyle.values,
+        labelOf: (context, style) => style.label(context),
+        onChanged: (style) =>
+            ref.read(clientSettingsProvider.notifier).update((cb) => cb.copyWith(screensaverStyle: style)),
+      ),
+      SettingsListTileEnum.choice(
+        context,
         label: Text(context.localized.enableBackgroundPostersTitle),
         subLabel: Text(context.localized.enableBackgroundPostersDesc),
-        current: clientSettings.backgroundImage.label(context),
-        itemBuilder: (context) => BackgroundType.values
-            .map(
-              (e) => ItemActionButton(
-                label: Text(e.label(context)),
-                action: () => ref.read(clientSettingsProvider.notifier).update((cb) => cb.copyWith(backgroundImage: e)),
-              ),
-            )
-            .toList(),
-      ),
-      SettingsListTile(
-        label: Text(context.localized.usePostersForLibraryIconsTitle),
-        subLabel: Text(context.localized.usePostersForLibraryIconsDesc),
-        onTap: () => ref
-            .read(clientSettingsProvider.notifier)
-            .update((cb) => cb.copyWith(usePosterForLibrary: !clientSettings.usePosterForLibrary)),
-        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.usePosterForLibrary),
+        value: clientSettings.backgroundImage,
+        choices: BackgroundType.values,
+        labelOf: (context, type) => type.label(context),
+        onChanged: (type) => ref.read(clientSettingsProvider.notifier).update((cb) => cb.copyWith(backgroundImage: type)),
       ),
       SettingsListTile(
         label: Text(context.localized.settingsNextUpCutoffDays),
@@ -149,26 +134,27 @@ List<Widget> buildClientSettingsVisual(
           },
         ),
       ),
-      SettingsListTile(
+      SettingsListTileEnum.choice(
+        context,
         label: Text(context.localized.libraryPageSizeTitle),
         subLabel: Text(context.localized.libraryPageSizeDesc),
-        trailing: IntInputField(
-          controller: libraryPageSizeController,
-          placeHolder: "100",
-          onSubmitted: (value) => ref.read(clientSettingsProvider.notifier).update(
-                (current) => current.copyWith(libraryPageSize: value),
+        value: clientSettings.libraryPageSize ?? 100,
+        choices: _pageSizeChoices,
+        labelOf: (context, size) => size <= 0 ? context.localized.libraryPageSizeAll : size.toString(),
+        onChanged: (size) =>
+            ref.read(clientSettingsProvider.notifier).update((current) => current.copyWith(libraryPageSize: size)),
+      ),
+      // Pinching or dragging a slider: a remote does neither.
+      if (SettingFields.posterZoom.appliesHere)
+        SettingsListTile(
+          label: Text(AdaptiveLayout.of(context).isDesktop
+              ? context.localized.settingsShowScaleSlider
+              : context.localized.settingsPosterPinch),
+          onTap: () => ref.read(clientSettingsProvider.notifier).update(
+                (current) => current.copyWith(pinchPosterZoom: !current.pinchPosterZoom),
               ),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.pinchPosterZoom),
         ),
-      ),
-      SettingsListTile(
-        label: Text(AdaptiveLayout.of(context).isDesktop
-            ? context.localized.settingsShowScaleSlider
-            : context.localized.settingsPosterPinch),
-        onTap: () => ref.read(clientSettingsProvider.notifier).update(
-              (current) => current.copyWith(pinchPosterZoom: !current.pinchPosterZoom),
-            ),
-        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.pinchPosterZoom),
-      ),
       Column(
         children: [
           SettingsListTile(
@@ -194,3 +180,6 @@ List<Widget> buildClientSettingsVisual(
     ],
   );
 }
+
+/// Posters a library loads at a time; 0 is the whole library at once.
+const _pageSizeChoices = [50, 100, 200, 500, 0];

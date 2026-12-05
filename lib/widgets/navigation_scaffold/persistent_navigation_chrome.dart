@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart' hide AutoRouter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/widgets/shared/adjusted_media_query.dart';
 import 'package:chudder/providers/library_filters_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -37,8 +38,8 @@ const _routesWithChrome = {
 /// instead (see [_ChromeBar]), and the pages underneath keep the width they
 /// have - a page that re-laid itself the frame the player opened jumped
 /// sideways under the picture growing over it.
-bool _wantsBar(AutoRouter router, AdaptiveLayoutModel layout, {required bool tvLayout}) =>
-    _routesWithChrome.contains(router.current.name) && layout.viewSize != ViewSize.phone && !tvLayout;
+bool _wantsBar(AutoRouter router, AdaptiveLayoutModel layout) =>
+    _routesWithChrome.contains(router.current.name) && layout.viewSize != ViewSize.phone;
 
 /// The one side bar, over Home and over every page you browse to from it.
 ///
@@ -108,9 +109,7 @@ class _PersistentNavigationChromeState extends ConsumerState<PersistentNavigatio
   @override
   Widget build(BuildContext context) {
     final layout = AdaptiveLayout.of(context);
-    final tvLayout = layout.viewSize >= ViewSize.television &&
-        ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
-    final showBar = _wantsBar(widget.router, layout, tvLayout: tvLayout);
+    final showBar = _wantsBar(widget.router, layout);
     final expanded = ref.watch(clientSettingsProvider.select((value) => value.expandSideBar));
 
     // The mini player bar over a page that is not Home (see
@@ -120,7 +119,6 @@ class _PersistentNavigationChromeState extends ConsumerState<PersistentNavigatio
     // scaffold adds it for the bar inside it. Home itself takes it back off
     // (see [RootPlayerBarInset]) - it is under the page, not under the bar.
     final barInset = rootPlayerBarInset(context, ref, widget.router.current.name);
-    final mediaQuery = MediaQuery.of(context);
 
     // The pages keep clear of the bar the way Home's do. Always the same
     // wrappers whether or not the bars are up, so the navigator inside is
@@ -128,10 +126,8 @@ class _PersistentNavigationChromeState extends ConsumerState<PersistentNavigatio
     return AdaptiveLayout(
       key: sideNavigationPageLayerKey,
       data: showBar ? layout.copyWith(sideBarWidth: SideNavigationRail.widthFor(context, expanded: expanded)) : layout,
-      child: MediaQuery(
-        data: mediaQuery.copyWith(
-          padding: mediaQuery.padding.copyWith(bottom: mediaQuery.padding.bottom + barInset),
-        ),
+      child: AdjustedMediaQuery(
+        padding: (padding) => padding.copyWith(bottom: padding.bottom + barInset),
         child: RootPlayerBarInset(inset: barInset, child: widget.child),
       ),
     );
@@ -177,12 +173,17 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
 
   FocusNode _entryNode(DestinationModel destination) => _tabNode(destination.tab);
 
+  /// The node of whichever library, filter or music entry is lit: one, as
+  /// only one is lit at a time, and it moves with the light.
+  final FocusNode _litLibraryNode = FocusNode(debugLabel: 'chromeNavBar lit library');
+
   @override
   void dispose() {
-    if (_entryNodes.values.contains(chromeNavBarNode)) chromeNavBarNode = null;
+    if (_entryNodes.values.contains(chromeNavBarNode) || chromeNavBarNode == _litLibraryNode) chromeNavBarNode = null;
     for (final node in _entryNodes.values) {
       node.dispose();
     }
+    _litLibraryNode.dispose();
     super.dispose();
   }
 
@@ -191,23 +192,25 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
   @override
   Widget build(BuildContext context) {
     final layout = AdaptiveLayout.of(context);
-    final tvLayout = layout.viewSize >= ViewSize.television &&
-        ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
-    final showBar = _wantsBar(widget.router, layout, tvLayout: tvLayout);
+    final showBar = _wantsBar(widget.router, layout);
 
     if (!showBar) {
       chromeNavBarNode = null;
       return const SizedBox.shrink();
     }
 
-    // A dialog or a sheet over the page covers the page, and should cover
-    // the bar with it - an overlay entry would otherwise sit on top of the
-    // barrier. The player covers it too, being above the pages - and takes
-    // it out with a fade rather than a cut, since it opens by growing its
-    // picture over the page while the black comes up behind: a bar gone in
-    // the first frame was the one thing in that picture that jumped.
+    // A dialog, a menu or a sheet over the page leaves the bar where it is:
+    // it was taken away with the page, and with it the app's way around, for
+    // as long as anything was open. Dialogs dim the page beside it (see
+    // RailClearScrim); the bar only stops taking presses and the remote,
+    // which belong to what is open. The player covers it, being above the
+    // pages - and takes it out with a fade rather than a cut, since it opens
+    // by growing its picture over the page while the black comes up behind:
+    // a bar gone in the first frame was the one thing in that picture that
+    // jumped.
     final playerOpen = ref.watch(isVideoPlayerRouteOpenProvider);
-    final covered = widget.router.hasPagelessTopRoute || playerOpen;
+    final covered = playerOpen;
+    final busy = covered || widget.router.hasPagelessTopRoute;
 
     final routeName = widget.router.current.name;
     final destinations = buildHomeDestinations(
@@ -223,7 +226,7 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
     // A library the bar lists, opened on a tab, lights its own entry instead
     // of the tab's: exactly one entry is lit.
     final libraryClaimed = sideBarEntryClaims(
-      widget.router.currentUrl,
+      libraryPageParents(widget.router),
       ref.watch(viewsProvider.select((value) => value.views)),
       ref.watch(userLibraryFilters).where((filter) => filter.showInSideBar),
     );
@@ -237,17 +240,20 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
     final settingsSelected = settingsTabShown(widget.router);
 
     // While this bar is up it is the one a press off a page's edge lands on:
-    // on the entry that is lit, or the first on a page none claims.
+    // on the entry that is lit - a library's own when it claims the page -
+    // or the first on a page none claims.
     chromeNavBarNode = playerOpen
         ? null
         : settingsSelected
             ? _tabNode(HomeTabs.settings)
-            : destinations.isEmpty
-                ? null
-                : _entryNode(destinations[currentIndex >= 0 ? currentIndex : 0]);
+            : libraryClaimed
+                ? _litLibraryNode
+                : destinations.isEmpty
+                    ? null
+                    : _entryNode(destinations[currentIndex >= 0 ? currentIndex : 0]);
 
     return IgnorePointer(
-      ignoring: covered,
+      ignoring: busy,
       child: AnimatedOpacity(
         duration: Duration(milliseconds: playerOpen ? 250 : 150),
         curve: Curves.easeOut,
@@ -258,7 +264,7 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
           // Out of the pad's reach as well while it is covered, or left off
           // a row in a sheet could hand the selection to a bar nobody sees.
           child: ExcludeFocus(
-            excluding: covered,
+            excluding: busy,
             // The Material a page's scaffold would have given it. Up here in
             // the overlay there is none, so any text without a style of its
             // own came out in Flutter's glaring fallback - large, red and
@@ -275,6 +281,7 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
                 focusNodeFor: _entryNode,
                 settingsSelected: settingsSelected,
                 settingsFocusNode: _tabNode(HomeTabs.settings),
+                litEntryNode: _litLibraryNode,
               ),
             ),
           ),

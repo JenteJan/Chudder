@@ -8,6 +8,7 @@ import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
@@ -56,12 +57,14 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
         onTap: () => setWide(!wide),
         trailing: LookStateMark(kind: LookMarkKind.toggle, value: wide),
       ),
-      SettingsListTile(
-        label: Text(context.localized.settingsCardPreviewsTitle),
-        subLabel: Text(context.localized.settingsCardPreviewsDesc),
-        onTap: () => notifier.update((current) => current.copyWith(cardPreviews: !previews)),
-        trailing: LookStateMark(kind: LookMarkKind.toggle, value: previews),
-      ),
+      // A preview starts on a hover or a remote's focus: never by finger.
+      if (SettingFields.cardPreviews.appliesHere)
+        SettingsListTile(
+          label: Text(context.localized.settingsCardPreviewsTitle),
+          subLabel: Text(context.localized.settingsCardPreviewsDesc),
+          onTap: () => notifier.update((current) => current.copyWith(cardPreviews: !previews)),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: previews),
+        ),
     ],
   );
 }

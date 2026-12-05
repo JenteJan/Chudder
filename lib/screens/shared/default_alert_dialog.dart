@@ -8,6 +8,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// What a dialog's button does, which decides how it is drawn: cancel is the
 /// look's plain button, the main action its primary one, a way on that is
@@ -127,7 +128,7 @@ Future<bool> showLookConfirm(
   bool barrierDismissible = true,
   bool scrollable = false,
 }) async {
-  final answer = await showDialog<bool>(
+  final answer = await showTvDialog<bool>(
     context: context,
     barrierDismissible: barrierDismissible,
     builder: (dialogContext) => _LookConfirmDialog(
@@ -244,7 +245,7 @@ Future<void> showDefaultAlertDialog(
   /// gets the main action instead.
   bool danger = true,
 }) {
-  return showDialog(
+  return showTvDialog(
     context: context,
     builder: (context) => LookAlertDialog(
       title: Text(title),

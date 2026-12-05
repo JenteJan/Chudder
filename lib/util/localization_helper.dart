@@ -11,7 +11,25 @@ import 'package:chudder/src/translations_pigeon.g.dart' as messenger;
 final localizationContextProvider = StateProvider<BuildContext?>((ref) => null);
 
 extension BuildContextExtension on BuildContext {
-  AppLocalizations get localized => AppLocalizations.of(this);
+  AppLocalizations get localized => readingIn ?? AppLocalizations.of(this);
+}
+
+/// While set, every [BuildContextExtension.localized] answers in this
+/// language instead of the page's. Only for reading widgets that are built and
+/// never shown - the settings search reads every row in English too, so
+/// "dark" finds the theme whatever language the app is in. Set and cleared
+/// within one synchronous call; see [readInLanguage].
+AppLocalizations? readingIn;
+
+/// [build] with every label in [language].
+T readInLanguage<T>(AppLocalizations language, T Function() build) {
+  final before = readingIn;
+  readingIn = language;
+  try {
+    return build();
+  } finally {
+    readingIn = before;
+  }
 }
 
 class LocalizationContextWrapper extends ConsumerStatefulWidget {

@@ -16,6 +16,7 @@ import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 class AccessSchedulesEditor extends StatelessWidget {
   final String label;
@@ -60,7 +61,7 @@ class AccessSchedulesEditor extends StatelessWidget {
                   DynamicDayOfWeek selectedDay = DynamicDayOfWeek.values.first;
                   TimeOfDay startTime = const TimeOfDay(hour: 8, minute: 0);
                   TimeOfDay endTime = const TimeOfDay(hour: 20, minute: 0);
-                  showDialog(
+                  showTvDialog(
                     context: context,
                     builder: (context) {
                       return LookAlertDialog(
@@ -253,7 +254,7 @@ class TagsEditor extends StatelessWidget {
                 role: LookRole.secondary,
                 tooltip: context.localized.addTag,
                 onTap: () {
-                  showDialog(
+                  showTvDialog(
                     context: context,
                     builder: (context) {
                       TextEditingController tagController = TextEditingController();

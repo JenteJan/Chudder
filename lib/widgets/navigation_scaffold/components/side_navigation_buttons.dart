@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:collection/collection.dart';
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -16,7 +15,6 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
-import 'package:chudder/util/color_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
@@ -26,6 +24,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/simple_overflow_widget.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 class SideNavigationButtons extends ConsumerWidget {
   const SideNavigationButtons({
@@ -38,6 +37,7 @@ class SideNavigationButtons extends ConsumerWidget {
     this.useOverflow = true,
     this.useNavFocusNode = true,
     this.focusNodeFor,
+    this.litEntryNode,
   });
 
   final bool largeBar;
@@ -57,11 +57,14 @@ class SideNavigationButtons extends ConsumerWidget {
   /// whichever is lit.
   final FocusNode? Function(DestinationModel destination)? focusNodeFor;
 
+  /// The caller's node for whichever library, filter or music entry is lit:
+  /// the bar over the pages hands the selection to it (see [focusNavBar]).
+  final FocusNode? litEntryNode;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final expandedSideBar = ref.watch(clientSettingsProvider.select((value) => value.expandSideBar));
     final views = ref.watch(viewsProvider.select((value) => value.views));
-    final usePostersForLibrary = ref.watch(clientSettingsProvider.select((value) => value.usePosterForLibrary));
     final musicDashboard = ref.watch(musicDashboardModeProvider);
 
     // Only where they are actually listed, which is the music dashboard alone.
@@ -91,9 +94,9 @@ class SideNavigationButtons extends ConsumerWidget {
             views: viewsInFilter,
             filter: filter,
             expandedSideBar: expandedSideBar,
-            usePostersForLibrary: usePostersForLibrary,
             shouldExpand: shouldExpand,
             toolTipPosition: tooltipPosition,
+            litFocusNode: litEntryNode,
           );
         },
       ),
@@ -105,15 +108,16 @@ class SideNavigationButtons extends ConsumerWidget {
           playLists,
           shouldExpand,
           ref,
+          litFocusNode: litEntryNode,
         )
       ] else ...[
         ...views.map(
           (view) => ViewNavigationItem(
             view: view,
             expandedSideBar: expandedSideBar,
-            usePostersForLibrary: usePostersForLibrary,
             shouldExpand: shouldExpand,
             toolTipPosition: tooltipPosition,
+            litFocusNode: litEntryNode,
           ),
         )
       ]
@@ -189,7 +193,7 @@ class SideNavigationButtons extends ConsumerWidget {
                       padding: EdgeInsets.zero,
                       onTap: () => showLookMenu(
                         context: buttonContext,
-                        position: lookMenuPositionOver(buttonContext),
+                        anchor: SurfaceAnchor.rectOf(buttonContext),
                         items: overFlowItems.sublist(overFlowItems.length - remainingCount).map(
                           (e) {
                             if (e is ViewModel) {
@@ -198,9 +202,7 @@ class SideNavigationButtons extends ConsumerWidget {
                                 child: Row(
                                   spacing: 8,
                                   children: [
-                                    usePostersForLibrary
-                                        ? e.createIcon(context, selected: false)
-                                        : Icon(e.collectionType.iconOutlined),
+                                    Icon(e.collectionType.iconOutlined),
                                     Text(e.name),
                                   ],
                                 ),
@@ -211,34 +213,18 @@ class SideNavigationButtons extends ConsumerWidget {
                                 child: Row(
                                   spacing: 8,
                                   children: [
-                                    e.createIcon(
-                                          context,
-                                          usePostersForLibrary: usePostersForLibrary,
-                                          expandedSideBar: false,
-                                          selected: false,
-                                          views: views,
-                                        ) ??
-                                        const Icon(IconsaxPlusLinear.document_filter),
+                                    const Icon(IconsaxPlusLinear.document_filter),
                                     Text(e.name),
                                   ],
                                 ),
                               );
                             } else if (e is PlaylistModel) {
-                              final derivePosterColor =
-                                  ref.read(clientSettingsProvider.select((value) => value.dynamicPosterColors));
-                              final backgroundColor = derivePosterColor
-                                  ? e.name.toColor.harmonizeWith(Theme.of(context).colorScheme.surface)
-                                  : Theme.of(context).colorScheme.surface;
                               return LookPopupMenuItem(
                                 onTap: () => e.navigateTo(context),
                                 child: Row(
                                   spacing: 8,
                                   children: [
-                                    e.iconWidget(
-                                      context,
-                                      usePoster: usePostersForLibrary,
-                                      backgroundColor: backgroundColor,
-                                    ),
+                                    e.iconWidget(context),
                                     Text(e.name),
                                   ],
                                 ),
@@ -269,17 +255,6 @@ class SideNavigationButtons extends ConsumerWidget {
                           selectedIcon: const Icon(IconsaxPlusLinear.arrow_square_down),
                           icon: const Icon(IconsaxPlusLinear.arrow_square_down),
                           expanded: shouldExpand,
-                          customIcon: usePostersForLibrary
-                              ? ClipRRect(
-                                  borderRadius: FladderTheme.smallShape.borderRadius,
-                                  child: const SizedBox.square(
-                                    dimension: 50,
-                                    child: Card(
-                                      child: Icon(IconsaxPlusLinear.arrow_square_down),
-                                    ),
-                                  ),
-                                )
-                              : null,
                           horizontal: true,
                         ),
                       ),

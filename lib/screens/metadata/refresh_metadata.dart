@@ -13,9 +13,10 @@ import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 Future<void> showRefreshPopup(BuildContext context, String itemId, String itemName) async {
-  return showDialog(
+  return showTvDialog(
     context: context,
     builder: (context) => RefreshPopupDialog(
       itemId: itemId,

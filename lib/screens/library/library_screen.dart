@@ -13,8 +13,8 @@ import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_screen_provider.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/dashboard/dashboard_rows.dart';
 import 'package:chudder/screens/home_screen.dart';
@@ -38,6 +38,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 @RoutePage()
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -101,8 +102,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
     // [LibraryScreenNotifier]); searching one or asking the server to scan it
     // has nothing to act on.
     final offline = ref.watch(offlineStateProvider);
+    // Scanning is the server's to allow: for anyone else it failed.
+    final canScan = ref.watch(userProvider.select((user) => user?.isAdmin ?? false));
 
-    final useTVExpandedLayout = ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
 
     return NestedScaffold(
       topScrim: true,
@@ -203,7 +205,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                               selectedValues: viewTypes,
                               onSelected: (value) => ref.read(libraryScreenProvider.notifier).setViewType(value),
                             ),
-                            if (!offline) ...[
+                            if (!offline && canScan) ...[
                               const Padding(
                                 padding: EdgeInsets.symmetric(horizontal: 4.0),
                                 child: VerticalDivider(),
@@ -247,7 +249,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                         ...recommendations.where((element) => element.posters.isNotEmpty).map(
                               (element) => PosterRow(
                                 key: ValueKey('lib-rec-${element.name.label(context.localized)}-${element.type}'),
-                                tvMode: useTVExpandedLayout,
                                 contentPadding: padding,
                                 posters: element.posters,
                                 wideArt: continueWide && (element.name is Continue || element.name is NextUp),
@@ -268,7 +269,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                       if (viewTypes.contains(LibraryViewType.favourites) && favourites.isNotEmpty)
                         PosterRow(
                           key: const ValueKey('lib-favourites'),
-                          tvMode: useTVExpandedLayout,
                           contentPadding: padding,
                           onLabelClick: () => context.pushRoute(
                             LibrarySearchRoute(
@@ -287,7 +287,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                         ...genres.where((element) => element.posters.isNotEmpty).map(
                               (element) => PosterRow(
                                 key: ValueKey('lib-genre-${element.name.label(context.localized)}'),
-                                tvMode: useTVExpandedLayout,
                                 contentPadding: padding,
                                 posters: element.posters,
                                 onLabelClick: () => context.pushRoute(
@@ -339,6 +338,7 @@ class LibraryRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final canScan = ref.watch(userProvider.select((user) => user?.isAdmin ?? false));
     return HorizontalList(
       label: context.localized.library(views.length),
       items: views,
@@ -359,11 +359,12 @@ class LibraryRow extends ConsumerWidget {
             icon: const Icon(IconsaxPlusLinear.search_normal_1),
             action: () => context.pushRoute(LibrarySearchRoute(parentId: [view.id])),
           ),
-          ItemActionButton(
-            label: Text(context.localized.scanLibrary),
-            icon: const Icon(IconsaxPlusLinear.refresh),
-            action: () => showRefreshPopup(context, view.id, view.name),
-          ),
+          if (canScan)
+            ItemActionButton(
+              label: Text(context.localized.scanLibrary),
+              icon: const Icon(IconsaxPlusLinear.refresh),
+              action: () => showRefreshPopup(context, view.id, view.name),
+            ),
           ...?viewActions?.call(view),
         ];
         return Column(
@@ -380,12 +381,9 @@ class LibraryRow extends ConsumerWidget {
                   ? () => onLongPress?.call(view)
                   : () => context.pushRoute(LibrarySearchRoute(parentId: [view.id])),
               onSecondaryTapDown: (details) async {
-                Offset localPosition = details.globalPosition;
-                RelativeRect position =
-                    RelativeRect.fromLTRB(localPosition.dx, localPosition.dy, localPosition.dx, localPosition.dy);
                 await showLookMenu(
                   context: context,
-                  position: position,
+                  anchor: SurfaceAnchor.point(details.globalPosition),
                   items: combinedViewActions.popupMenuItems(useIcons: true),
                 );
               },

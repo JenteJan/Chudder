@@ -22,6 +22,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/app_in_use.dart';
 import 'package:chudder/util/key_steering.dart';
+import 'package:chudder/util/settings_fields.dart';
 
 final _log = Logger('CardPreview');
 
@@ -100,7 +101,7 @@ class CardPreviewController {
 
   /// Whether [item] can be previewed at all right now.
   bool canPreview(ItemBaseModel item) {
-    if (kIsWeb || _disposed || !foreground.value) return false;
+    if (!SettingFields.cardPreviews.appliesHere || _disposed || !foreground.value) return false;
     if (item is! MovieModel && item is! EpisodeModel) return false;
     if (!ref.read(homeSettingsProvider).cardPreviews) return false;
     if (ref.read(lowMemoryProvider).uses(LowMemoryPart.cardPreviews)) return false;

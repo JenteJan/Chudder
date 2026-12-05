@@ -12,6 +12,7 @@ import 'package:chudder/models/seerr_credentials_model.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/home_preferences_provider.dart';
+import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/seerr_user_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/update_notifications_provider.dart';
@@ -128,28 +129,34 @@ List<Widget> buildProfileSettingsItems(
       context,
       SettingsLabelDivider(label: context.localized.settingsSecurity),
       [
-        SettingsListTile(
-          label: Text(context.localized.settingSecurityApplockTitle),
-          subLabel: Text(user?.authMethod.name(context) ?? ""),
-          onTap: () => showAuthOptionsDialogue(
-            context,
-            user!,
-            (newUser) {
-              ref.read(userProvider.notifier).updateUser(newUser);
-            },
+        // Asking at launch and locking again after a while away are
+        // questions of the lock: with none they were rows that did nothing.
+        SettingsWithDependents(
+          show: user?.authMethod.shouldLock == true,
+          parent: SettingsListTile(
+            label: Text(context.localized.settingSecurityApplockTitle),
+            subLabel: Text(user?.authMethod.name(context) ?? ""),
+            onTap: () => showAuthOptionsDialogue(
+              context,
+              user!,
+              (newUser) {
+                ref.read(userProvider.notifier).updateUser(newUser);
+              },
+            ),
           ),
-        ),
-        SettingsListTileCheckbox(
-          label: Text(context.localized.profileSettingsOpenAuthAtLaunch),
-          value: user?.askForAuthOnLaunch ?? false,
-          onChanged: user?.authMethod.shouldLock == true
-              ? (val) async {
-                  if (user == null || val == null) return;
-                  ref.read(userProvider.notifier).updateUser(
-                        user.copyWith(askForAuthOnLaunch: val),
-                      );
-                }
-              : null,
+          dependents: [
+            SettingsListTileCheckbox(
+              label: Text(context.localized.profileSettingsOpenAuthAtLaunch),
+              value: user?.askForAuthOnLaunch ?? false,
+              onChanged: (val) async {
+                if (user == null || val == null) return;
+                ref.read(userProvider.notifier).updateUser(
+                      user.copyWith(askForAuthOnLaunch: val),
+                    );
+              },
+            ),
+            const _LockTimeOutSetting(),
+          ],
         ),
         SettingsListTile(
           label: Text(context.localized.password),
@@ -231,6 +238,13 @@ List<Widget> buildProfileSettingsItems(
                 ),
               )
               .toList(),
+        ),
+        // Bazarr is where the subtitles come from: with the language and the
+        // mode, not in a second "Subtitles" group further down the page.
+        SettingsListTile(
+          label: const Text('Bazarr'),
+          subLabel: Text(bazarrStatusLabel(context, user?.bazarrCredentials)),
+          onTap: () => showBazarrConnectionDialog(context),
         ),
       ],
     ),
@@ -370,18 +384,6 @@ List<Widget> buildProfileSettingsItems(
       ],
     ),
     const SizedBox(height: 16),
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.subtitles),
-      [
-        SettingsListTile(
-          label: const Text('Bazarr'),
-          subLabel: Text(bazarrStatusLabel(context, user?.bazarrCredentials)),
-          onTap: () => showBazarrConnectionDialog(context),
-        ),
-      ],
-    ),
-    const SizedBox(height: 16),
     const LibraryOrderEditor(),
     const SizedBox(height: 16),
     ...settingsListGroup(
@@ -426,9 +428,10 @@ List<Widget> buildProfileSettingsItems(
               Text(context.localized.incognitoModeLocal),
             ],
           ),
-          value: user?.incognitoMode ?? false,
+          // What is in effect, the debug build's default included.
+          value: ref.watch(incognitoProvider),
           subLabel: Text(context.localized.incognitoModeDesc),
-          onChanged: (value) => ref.read(userProvider.notifier).toggleIncognitoMode(),
+          onChanged: (value) => ref.read(userProvider.notifier).setIncognitoMode(value ?? false),
         ),
       ],
     ),
@@ -452,4 +455,28 @@ String _seerrStatusLabel(
   }
 
   return context.localized.none;
+}
+
+/// How long the app may be away - in the background, or minimised - before
+/// it asks for the lock again.
+class _LockTimeOutSetting extends ConsumerWidget {
+  const _LockTimeOutSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final timeOut = ref.watch(clientSettingsProvider.select((value) => value.timeOut));
+    return SettingsListTile(
+      label: Text(context.localized.timeOut),
+      subLabel: Text(timePickerString(context, timeOut)),
+      onTap: () async {
+        final picked = await showSimpleDurationPicker(context: context, initialValue: timeOut ?? const Duration());
+        if (picked == null) return;
+        ref
+            .read(clientSettingsProvider.notifier)
+            .setTimeOut(
+              picked != Duration.zero ? Duration(minutes: picked.inMinutes, seconds: picked.inSeconds % 60) : null,
+            );
+      },
+    );
+  }
 }

@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/util/settings_sync/sync_engine.dart';
 import 'package:chudder/util/settings_sync/sync_model.dart';
 import 'package:chudder/util/settings_transfer.dart';
@@ -63,12 +64,12 @@ void main() {
     clock = _Clock();
     tv = _Device();
     phone = _Device();
-    tvSync = SyncEngine(local: tv, remote: account, clock: clock.call);
-    phoneSync = SyncEngine(local: phone, remote: account, clock: clock.call);
+    tvSync = SyncEngine(local: tv, remote: account, clock: clock.call, kind: DeviceKind.tv);
+    phoneSync = SyncEngine(local: phone, remote: account, clock: clock.call, kind: DeviceKind.phone);
 
     tv.set(SettingsSection.player, {'enableSpeedBoost': true, 'playerOptions': 'libMDK', 'skipForward': 30});
-    tv.set(SettingsSection.subtitles, {'fontSize': 60});
-    tv.set(SettingsSection.app, {'posterSize': 1.4, 'syncPath': '/tv/downloads'});
+    tv.set(SettingsSection.subtitles, {'outlineSize': 60});
+    tv.set(SettingsSection.app, {'maxConcurrentDownloads': 4, 'syncPath': '/tv/downloads'});
     tv.set(SettingsSection.languages, {
       'askToRemember': true,
       'rules': [
@@ -80,8 +81,8 @@ void main() {
     });
 
     phone.set(SettingsSection.player, {'enableSpeedBoost': false, 'playerOptions': 'libMPV', 'skipForward': 10});
-    phone.set(SettingsSection.subtitles, {'fontSize': 30});
-    phone.set(SettingsSection.app, {'posterSize': 0.8, 'syncPath': '/phone/downloads'});
+    phone.set(SettingsSection.subtitles, {'outlineSize': 30});
+    phone.set(SettingsSection.app, {'maxConcurrentDownloads': 1, 'syncPath': '/phone/downloads'});
     phone.set(SettingsSection.languages, {
       'askToRemember': false,
       'rules': [],
@@ -113,7 +114,7 @@ void main() {
       expect(outcome.error, isNull);
       expect(outcome.pulled, containsAll([SettingsSection.player, SettingsSection.subtitles, SettingsSection.app]));
       expect(phone.json(SettingsSection.player)['skipForward'], 30);
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 60);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 60);
       // What describes the phone stays the phone's.
       expect(phone.json(SettingsSection.player)['playerOptions'], 'libMPV');
       expect(phone.json(SettingsSection.app)['syncPath'], '/phone/downloads');
@@ -127,14 +128,14 @@ void main() {
       phoneSetup = phoneSync.follow(const SyncSetup(), tvSetup.profileId!,
           keepOwn: {SettingsSection.subtitles}, deviceName: 'Phone');
       await syncPhone();
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 30);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 30);
 
-      phone.set(SettingsSection.subtitles, {'fontSize': 25});
+      phone.set(SettingsSection.subtitles, {'outlineSize': 25});
       clock.advance(const Duration(minutes: 1));
       final outcome = await syncPhone();
       expect(outcome.pushed, isNot(contains(SettingsSection.subtitles)));
       await syncTv();
-      expect(tv.json(SettingsSection.subtitles)['fontSize'], 60);
+      expect(tv.json(SettingsSection.subtitles)['outlineSize'], 60);
     });
   });
 
@@ -157,29 +158,29 @@ void main() {
     test('changes to different sections on both devices both survive', () async {
       clock.advance(const Duration(minutes: 5));
       phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'skipForward': 15});
-      tv.set(SettingsSection.subtitles, {'fontSize': 70});
+      tv.set(SettingsSection.subtitles, {'outlineSize': 70});
       tvSetup = tvSync.track(tvSetup).setup;
       phoneSetup = phoneSync.track(phoneSetup).setup;
       await syncPhone();
       await syncTv();
       await syncPhone();
       expect(tv.json(SettingsSection.player)['skipForward'], 15);
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 70);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 70);
     });
 
     test('the same section changed on both: the later change wins on both', () async {
       clock.advance(const Duration(minutes: 5));
-      tv.set(SettingsSection.subtitles, {'fontSize': 70});
+      tv.set(SettingsSection.subtitles, {'outlineSize': 70});
       tvSetup = tvSync.track(tvSetup).setup;
       clock.advance(const Duration(minutes: 1));
-      phone.set(SettingsSection.subtitles, {'fontSize': 40});
+      phone.set(SettingsSection.subtitles, {'outlineSize': 40});
       phoneSetup = phoneSync.track(phoneSetup).setup;
       // The TV gets there first, with the older change.
       await syncTv();
       await syncPhone();
       await syncTv();
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 40);
-      expect(tv.json(SettingsSection.subtitles)['fontSize'], 40);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 40);
+      expect(tv.json(SettingsSection.subtitles)['outlineSize'], 40);
     });
 
     test('nothing changed: nothing written', () async {
@@ -264,15 +265,15 @@ void main() {
 
     test('a device on no profile still shares memories, and its settings stay its own', () async {
       phoneSetup = phoneSetup.copyWith(enabled: false, profileId: () => null, sections: const {});
-      phone.set(SettingsSection.subtitles, {'fontSize': 20});
+      phone.set(SettingsSection.subtitles, {'outlineSize': 20});
       await syncTv();
       final outcome = await syncPhone();
       expect(outcome.error, isNull);
       final remembered = (phone.json(SettingsSection.languages)['remembered'] as List).map((e) => e['scopeId']);
       expect(remembered, unorderedEquals(['show-a', 'show-b']));
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 20);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 20);
       final record = SyncRecord.fromPrefs(account.prefs);
-      expect(record.profiles.single.sections[SettingsSection.subtitles]!.value, {'fontSize': 60});
+      expect(record.profiles.single.sections[SettingsSection.subtitles]!.value, {'outlineSize': 60});
       expect(record.devices.values.where((device) => device.profileId == null), hasLength(1));
     });
 
@@ -288,30 +289,30 @@ void main() {
     test('earlier versions are kept, one per sitting, and can be put back', () async {
       await syncPhone();
       clock.advance(const Duration(hours: 1));
-      tv.set(SettingsSection.subtitles, {'fontSize': 70});
+      tv.set(SettingsSection.subtitles, {'outlineSize': 70});
       await syncTv();
       clock.advance(const Duration(minutes: 2));
-      tv.set(SettingsSection.subtitles, {'fontSize': 80});
+      tv.set(SettingsSection.subtitles, {'outlineSize': 80});
       await syncTv();
 
       final record = SyncRecord.fromPrefs(account.prefs);
       final versions = record.history[tvSetup.profileId]!;
       expect(versions, hasLength(1), reason: 'two changes minutes apart are one sitting');
-      expect(versions.single.profile.sections[SettingsSection.subtitles]!.value, {'fontSize': 60});
+      expect(versions.single.profile.sections[SettingsSection.subtitles]!.value, {'outlineSize': 60});
 
       clock.advance(const Duration(minutes: 1));
       final restored = await phoneSync.restore(versions.single, deviceName: 'Phone');
       expect(restored.error, isNull);
       await syncTv();
       await syncPhone();
-      expect(tv.json(SettingsSection.subtitles)['fontSize'], 60);
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 60);
+      expect(tv.json(SettingsSection.subtitles)['outlineSize'], 60);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 60);
     });
 
     test('at most twelve versions', () async {
       for (var i = 0; i < 20; i++) {
         clock.advance(const Duration(hours: 1));
-        tv.set(SettingsSection.subtitles, {'fontSize': 40 + i});
+        tv.set(SettingsSection.subtitles, {'outlineSize': 40 + i});
         await syncTv();
       }
       expect(SyncRecord.fromPrefs(account.prefs).history[tvSetup.profileId], hasLength(SyncRecord.maxHistory));
@@ -323,7 +324,7 @@ void main() {
       account.reachable = false;
       final outcome = await syncPhone();
       expect(outcome.error, SyncError.unreachable);
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 30);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 30);
     });
 
     test('a profile deleted elsewhere: this device stops following it', () async {
@@ -332,18 +333,18 @@ void main() {
       final outcome = await syncPhone();
       expect(outcome.error, SyncError.profileGone);
       expect(phoneSetup.enabled, isFalse);
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 60, reason: 'what it had stays');
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 60, reason: 'what it had stays');
     });
 
     test('a write lost to another device is tried again', () async {
       await syncPhone();
       clock.advance(const Duration(minutes: 5));
-      phone.set(SettingsSection.subtitles, {'fontSize': 45});
+      phone.set(SettingsSection.subtitles, {'outlineSize': 45});
       account.loseWrites = 1;
       final outcome = await syncPhone();
       expect(outcome.error, isNull);
       await syncTv();
-      expect(tv.json(SettingsSection.subtitles)['fontSize'], 45);
+      expect(tv.json(SettingsSection.subtitles)['outlineSize'], 45);
     });
   });
 
@@ -353,7 +354,7 @@ void main() {
           name: 'Phone', kind: DeviceKind.phone, deviceName: 'Phone', copyFromId: tvSetup.profileId);
       phoneSetup = made.setup;
       await syncPhone();
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 60);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 60);
       expect(SyncRecord.fromPrefs(account.prefs).profiles.map((p) => p.name), ['TV', 'Phone']);
     });
 
@@ -361,13 +362,13 @@ void main() {
       final taken = await phoneSync.takeOnce(tvSetup.profileId!);
       expect(taken.error, isNull);
       expect(taken.taken, contains(SettingsSection.subtitles));
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 60);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 60);
       expect(phone.json(SettingsSection.app)['syncPath'], '/phone/downloads');
       // Not following: a later change on the TV does not come.
-      tv.set(SettingsSection.subtitles, {'fontSize': 99});
+      tv.set(SettingsSection.subtitles, {'outlineSize': 99});
       clock.advance(const Duration(hours: 1));
       await syncTv();
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 60);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 60);
     });
 
     test('renamed', () async {
@@ -396,7 +397,7 @@ void main() {
     test('a device unseen for long goes off the list, the settings stay, and it comes back', () async {
       await syncPhone();
       clock.advance(const Duration(hours: 1));
-      phone.set(SettingsSection.subtitles, {'fontSize': 45});
+      phone.set(SettingsSection.subtitles, {'outlineSize': 45});
       await syncPhone();
       final profileBefore = SyncRecord.fromPrefs(account.prefs).profile(tvSetup.profileId)!;
 
@@ -410,8 +411,8 @@ void main() {
       expect(record.devices.keys, [tvSetup.deviceId]);
       final profileAfter = record.profile(tvSetup.profileId)!;
       expect(profileAfter.name, profileBefore.name);
-      expect(profileAfter.sections[SettingsSection.subtitles]!.value, {'fontSize': 45});
-      expect(tv.json(SettingsSection.subtitles)['fontSize'], 45);
+      expect(profileAfter.sections[SettingsSection.subtitles]!.value, {'outlineSize': 45});
+      expect(tv.json(SettingsSection.subtitles)['outlineSize'], 45);
 
       // Back after months: on the list again, on its profile, its settings as they were.
       final outcome = await syncPhone();
@@ -419,13 +420,13 @@ void main() {
       expect(phoneSetup.enabled, isTrue);
       record = SyncRecord.fromPrefs(account.prefs);
       expect(record.devicesOn(tvSetup.profileId!).map((device) => device.id), contains(phoneSetup.deviceId));
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 45);
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 45);
     });
 
     test('recent changes say who changed what, and one part of a change can be undone', () async {
       await syncPhone();
       clock.advance(const Duration(hours: 1));
-      phone.set(SettingsSection.subtitles, {'fontSize': 45});
+      phone.set(SettingsSection.subtitles, {'outlineSize': 45});
       phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'skipForward': 5});
       phoneSetup = phoneSync.track(phoneSetup).setup;
       await syncPhone();
@@ -434,7 +435,7 @@ void main() {
       final changes = record.changesOf(tvSetup.profileId!);
       expect(changes.first.by, 'Phone');
       expect(changes.first.before.keys, unorderedEquals([SettingsSection.subtitles, SettingsSection.player]));
-      expect(changes.first.before[SettingsSection.subtitles], {'fontSize': 60});
+      expect(changes.first.before[SettingsSection.subtitles], {'outlineSize': 60});
 
       clock.advance(const Duration(minutes: 1));
       final undone =
@@ -442,10 +443,191 @@ void main() {
       expect(undone.error, isNull);
       await syncTv();
       await syncPhone();
-      expect(phone.json(SettingsSection.subtitles)['fontSize'], 60, reason: 'undone');
+      expect(phone.json(SettingsSection.subtitles)['outlineSize'], 60, reason: 'undone');
       expect(phone.json(SettingsSection.player)['skipForward'], 5, reason: 'left as changed');
       record = SyncRecord.fromPrefs(account.prefs);
       expect(record.changesOf(tvSetup.profileId!).first.by, 'TV', reason: 'the undo is a change too');
+    });
+  });
+
+  group('what is whose', () {
+    tearDown(() => leanBackMode = false);
+
+    test('how the picture fits is shared by devices of one kind, and each kind keeps its own', () async {
+      final secondPhone = _Device();
+      final secondPhoneSync = SyncEngine(local: secondPhone, remote: account, clock: clock.call, kind: DeviceKind.phone);
+      var secondSetup = secondPhoneSync.follow(const SyncSetup(), tvSetup.profileId!, deviceName: 'Phone 2');
+      secondPhone.set(SettingsSection.player, {'videoFit': 'contain'});
+
+      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'videoFit': 'contain'});
+      tvSetup = tvSync.track(tvSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncTv();
+      await syncPhone();
+      // The phone picks "fill"; the other phone follows, the TV does not.
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'videoFit': 'cover'});
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      secondSetup = (await secondPhoneSync.sync(secondSetup, deviceKind: DeviceKind.phone)).setup;
+      await syncTv();
+      expect(secondPhone.json(SettingsSection.player)['videoFit'], 'cover', reason: 'phones share it');
+      expect(tv.json(SettingsSection.player)['videoFit'], 'contain', reason: 'the TV keeps its own');
+
+      // The TV changes its own: the phones keep theirs, and the TV's survives
+      // the phones' next pushes. (A minute on: a change made in the same
+      // instant as the profile's last one is no later than it.)
+      clock.advance(const Duration(minutes: 1));
+      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'videoFit': 'fill'});
+      tvSetup = tvSync.track(tvSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncTv();
+      await syncPhone();
+      clock.advance(const Duration(minutes: 1));
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'skipForward': 15});
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      await syncTv();
+      expect(phone.json(SettingsSection.player)['videoFit'], 'cover');
+      expect(tv.json(SettingsSection.player)['videoFit'], 'fill', reason: "a phone's push undid the TV's own");
+      expect(tv.json(SettingsSection.player)['skipForward'], 15, reason: 'taste still travels');
+    });
+
+    test('a phone following the TV\'s profile keeps its decoding, its quality and its subtitle size', () async {
+      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'hardwareAccel': false, 'maxHomeBitrate': 'mbps4'});
+      tv.set(SettingsSection.subtitles, {'outlineSize': 60, 'fontSize': 30});
+      tv.set(SettingsSection.app, {...tv.json(SettingsSection.app), 'enableBlurEffects': false, 'backgroundImage': 'disabled'});
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'hardwareAccel': true, 'maxHomeBitrate': 'original'});
+      phone.set(SettingsSection.subtitles, {'outlineSize': 30, 'fontSize': 60});
+      phone.set(SettingsSection.app, {...phone.json(SettingsSection.app), 'enableBlurEffects': true, 'backgroundImage': 'blurred'});
+      tvSetup = tvSync.track(tvSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncTv();
+      await syncPhone();
+
+      expect(phone.json(SettingsSection.player)['skipForward'], 30, reason: 'taste travels');
+      expect(phone.json(SettingsSection.player)['hardwareAccel'], isTrue);
+      expect(phone.json(SettingsSection.player)['maxHomeBitrate'], 'original');
+      expect(phone.json(SettingsSection.subtitles), {'outlineSize': 60, 'fontSize': 60});
+      expect(phone.json(SettingsSection.app)['enableBlurEffects'], isTrue);
+      expect(phone.json(SettingsSection.app)['backgroundImage'], 'blurred');
+    });
+
+    test('a television neither sends nor takes the speed boost it has no use for', () async {
+      await syncPhone();
+      leanBackMode = true;
+      // The TV's stored "on" never reaches the profile...
+      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'enableSpeedBoost': false});
+      tvSetup = tvSync.track(tvSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      final sent = await syncTv();
+      expect(sent.pushed, isEmpty);
+
+      // ...and the phone's change does not reach the TV.
+      leanBackMode = false;
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'enableSpeedBoost': true, 'skipForward': 20});
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      leanBackMode = true;
+      await syncTv();
+      expect(tv.json(SettingsSection.player)['skipForward'], 20);
+      expect(tv.json(SettingsSection.player)['enableSpeedBoost'], isFalse);
+    });
+
+    test('a television takes a phone\'s profile once, not again on every sync', () async {
+      // The phone sends its speed boost, which means nothing on a TV.
+      await syncPhone();
+      clock.advance(const Duration(minutes: 1));
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'enableSpeedBoost': true});
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      leanBackMode = true;
+      await syncTv();
+      for (var i = 0; i < 3; i++) {
+        clock.advance(const Duration(minutes: 10));
+        final again = await syncTv();
+        expect(again.pulled, isEmpty, reason: 'nothing that bears on the TV changed');
+        expect(again.pushed, isEmpty);
+      }
+    });
+
+    test('a television\'s change hands the phone\'s speed boost on unchanged', () async {
+      await syncPhone();
+      clock.advance(const Duration(minutes: 1));
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'enableSpeedBoost': true});
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      leanBackMode = true;
+      await syncTv();
+      clock.advance(const Duration(minutes: 1));
+      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'enableSpeedBoost': false, 'skipForward': 45});
+      tvSetup = tvSync.track(tvSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      final sent = await syncTv();
+      expect(sent.pushed, contains(SettingsSection.player));
+      leanBackMode = false;
+      final taken = await syncPhone();
+      expect(taken.pulled, contains(SettingsSection.player));
+      expect(phone.json(SettingsSection.player)['skipForward'], 45);
+      expect(phone.json(SettingsSection.player)['enableSpeedBoost'], isTrue, reason: "the TV's push dropped it");
+    });
+
+    test('a device setting an older version left in the profile is no change, and goes on the next push', () async {
+      await syncPhone();
+      final record = SyncRecord.fromPrefs(account.prefs);
+      final profile = record.profile(tvSetup.profileId)!;
+      final player = profile.sections[SettingsSection.player]!;
+      account.prefs = record
+          .withProfile(
+            profile.copyWith(sections: {
+              ...profile.sections,
+              SettingsSection.player: SyncedSection(
+                value: {...player.value as Map, 'playerOptions': 'libMDK', 'internalVolume': 12},
+                at: player.at,
+                by: player.by,
+              ),
+            }),
+            now: clock.now,
+            device: 'old',
+          )
+          .toPrefs();
+      clock.advance(const Duration(minutes: 1));
+      expect((await syncPhone()).pulled, isEmpty);
+      clock.advance(const Duration(minutes: 1));
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'skipForward': 5});
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      final sent = SyncRecord.fromPrefs(account.prefs).profile(tvSetup.profileId)!.sections[SettingsSection.player]!;
+      expect((sent.value as Map).keys, isNot(contains('playerOptions')));
+      expect((sent.value as Map).keys, isNot(contains('internalVolume')));
+      expect(phone.json(SettingsSection.player)['playerOptions'], 'libMPV');
+    });
+
+    test('a change says which device made it, by id', () async {
+      await syncPhone();
+      clock.advance(const Duration(minutes: 1));
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'skipForward': 5});
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      final sent = SyncRecord.fromPrefs(account.prefs).profile(tvSetup.profileId)!.sections[SettingsSection.player]!;
+      expect(sent.byId, phoneSetup.deviceId);
+      expect(sent.byId, isNot(tvSetup.deviceId));
+    });
+
+    test('SyncPlay\'s clock correction is not in a profile, even one copied from an old one', () async {
+      tv.set(SettingsSection.syncPlay, {'timeOffsetMs': 300});
+      final created = await tvSync.createProfile(tvSetup, name: 'Copy', kind: DeviceKind.tv, deviceName: 'TV',
+          copyFromId: tvSetup.profileId);
+      final record = created.record!;
+      for (final profile in record.profiles) {
+        expect(profile.sections.keys, isNot(contains(SettingsSection.syncPlay)));
+      }
     });
   });
 

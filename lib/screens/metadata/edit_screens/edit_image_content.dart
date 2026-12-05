@@ -20,6 +20,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 class EditImageContent extends ConsumerStatefulWidget {
   final ImageType type;
   const EditImageContent({required this.type, super.key});
@@ -145,7 +146,7 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
       // Delete lives one step further away than it used to: a long press or
       // right-click opens this, and only its second entry removes the file.
       Future<void> showServerImageMenu() async {
-        await showDialog(
+        await showTvDialog(
           context: context,
           builder: (context) => LookAlertDialog(
             title: Text(context.localized.serverImage),
@@ -316,7 +317,7 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
                   children: allImageCards,
                 ),
                 if (loading) const Center(child: LookSpinner()),
-                if (!loading && allImageCards.isEmpty) Center(child: Text("No ${widget.type.value}s found"))
+                if (!loading && allImageCards.isEmpty) Center(child: Text(context.localized.noImagesFound))
               ],
             ),
           ),

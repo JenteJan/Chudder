@@ -38,7 +38,10 @@ void main() {
     final focused = FocusManager.instance.primaryFocus;
     expect(focused, isNotNull);
     expect(focused!.rect.width, lessThan(400), reason: 'a poster, not the field');
-    expect(focused.rect.top, greaterThan(140), reason: 'the selection is in the results, not on the field');
+    // Below the field, by its own place: the focused poster is brought up to
+    // rest under the bar, so a fixed line would only hold before it moves.
+    final field = r.tester.getRect(find.byType(EditableText).first);
+    expect(focused.rect.top, greaterThan(field.bottom), reason: 'the selection is in the results, not on the field');
     await r.capture('search_keyboard_to_results');
   });
 

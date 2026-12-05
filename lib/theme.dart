@@ -1,6 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'package:chinese_font_library/chinese_font_library.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 
 import 'package:chudder/theme/button_look.dart';
@@ -309,26 +309,31 @@ class FladderTheme {
     return ColorScheme.fromSeed(seedColor: ColorThemes.fladder.color, brightness: brightness);
   }
 
-  /// Apply Chinese system font to a light theme (for Windows, macOS, Android, iOS)
-  static ThemeData applyChineseFontToTheme({
-    required ThemeData lightTheme,
-    required ThemeData darkTheme,
-  }) {
-    return lightTheme.copyWith(
-      textTheme: lightTheme.textTheme.useSystemChineseFont(Brightness.light),
-      primaryTextTheme: lightTheme.primaryTextTheme.useSystemChineseFont(
-        Brightness.light,
-      ),
-    );
+  /// The system's own Chinese fonts, asked for by name ahead of whatever the
+  /// engine falls back to on its own, which was drawing Chinese badly on
+  /// Windows: its pick can be a face made for another CJK language, whose
+  /// shapes differ for the characters they share. A name a system does not
+  /// have is skipped, so a phone that is not a Xiaomi passes over theirs.
+  ///
+  /// Nothing on the web, where the browser chooses, or on Linux, where
+  /// fontconfig does.
+  static List<String> get cjkFontFallback {
+    if (kIsWeb) return const [];
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.windows => const ['Microsoft YaHei'],
+      TargetPlatform.macOS || TargetPlatform.iOS => const ['.AppleSystemUIFont', 'PingFang SC'],
+      TargetPlatform.android => const ['sans-serif', 'miui', 'mipro'],
+      TargetPlatform.linux || TargetPlatform.fuchsia => const [],
+    };
   }
 
-  /// Apply Chinese system font to a dark theme (for Windows, macOS, Android, iOS)
-  static ThemeData applyChineseFontToDarkTheme({required ThemeData darkTheme}) {
-    return darkTheme.copyWith(
-      textTheme: darkTheme.textTheme.useSystemChineseFont(Brightness.dark),
-      primaryTextTheme: darkTheme.primaryTextTheme.useSystemChineseFont(
-        Brightness.dark,
-      ),
+  /// [theme] with [cjkFontFallback] behind every text style.
+  static ThemeData withCjkFontFallback(ThemeData theme) {
+    final fallback = cjkFontFallback;
+    if (fallback.isEmpty) return theme;
+    return theme.copyWith(
+      textTheme: theme.textTheme.apply(fontFamilyFallback: fallback),
+      primaryTextTheme: theme.primaryTextTheme.apply(fontFamilyFallback: fallback),
     );
   }
 }

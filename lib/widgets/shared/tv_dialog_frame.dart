@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/widgets/shared/rail_clear_scrim.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
@@ -121,22 +123,50 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
       scheduleMicrotask(() {
         if (!mounted || !tvControlsOf(context, ref)) return;
         if (_scope.focusedChild != null) return;
-        _scope.nextFocus();
-        // The move lands in the focus manager's own microtask, queued by now.
-        scheduleMicrotask(() {
-          if (!mounted || !LookCloseButton.isClose(FocusManager.instance.primaryFocus)) return;
-          final close = FocusManager.instance.primaryFocus;
-          _scope.nextFocus();
-          scheduleMicrotask(() {
-            // Round to a second close (one in a header, one at the foot):
-            // back to the first, which is where a lone close leaves it too.
-            final now = FocusManager.instance.primaryFocus;
-            if (mounted && now != close && LookCloseButton.isClose(now)) close?.requestFocus();
-          });
-        });
+        _placeOnceThere(DateTime.now());
       });
     });
   }
+
+  /// [_placeOnFirstEntry] now, and again after the next frames while the
+  /// selection stays on nothing, for a moment: entries that arrive late build
+  /// in a frame of their own, and nothing moves the selection when they do.
+  void _placeOnceThere(DateTime since) {
+    if (!mounted || !_onNothing() && _scope.hasFocus) return;
+    _placeOnFirstEntry();
+    if (DateTime.now().difference(since) > const Duration(seconds: 2)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduleMicrotask(() {
+        if (mounted && _onNothing()) _placeOnceThere(since);
+      });
+    });
+  }
+
+  /// Set while a move made here has yet to land: a second "next" asked in that
+  /// time, from the frame and the focus listener both, went one entry further.
+  bool _placing = false;
+
+  void _placeOnFirstEntry() {
+    if (_placing) return;
+    _placing = true;
+    _scope.nextFocus();
+    // The move lands in the focus manager's own microtask, queued by now.
+    scheduleMicrotask(() {
+      _placing = false;
+      if (!mounted || !LookCloseButton.isClose(FocusManager.instance.primaryFocus)) return;
+      final close = FocusManager.instance.primaryFocus;
+      _scope.nextFocus();
+      scheduleMicrotask(() {
+        // Round to a second close (one in a header, one at the foot):
+        // back to the first, which is where a lone close leaves it too.
+        final now = FocusManager.instance.primaryFocus;
+        if (mounted && now != close && LookCloseButton.isClose(now)) close?.requestFocus();
+      });
+    });
+  }
+
+  /// Whether the selection is on the frame itself: on no control at all.
+  bool _onNothing() => FocusManager.instance.primaryFocus == _scope;
 
   /// Takes the selection back when something underneath took it while this
   /// is the top of the screen.
@@ -149,27 +179,40 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
   void _keepFocus() {
     if (!mounted || !tvControlsOf(context, ref)) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    // Left on nothing: the entries were not there yet when the frame looked
+    // (a sheet whose rows come a frame late on a slow television), or the one
+    // that had it was rebuilt away. Nothing showed the selection until the
+    // first press, which then went to the close in the corner. Back onto the
+    // first entry, once there is one; rate-limited with the reclaims below.
+    if (_onNothing()) {
+      if (_reclaimAllowed()) _placeOnceThere(DateTime.now());
+      return;
+    }
     final focused = FocusManager.instance.primaryFocus;
     if (focused == null || focused == _scope || _scope.hasFocus) return;
     // Something on the screen outside any route - an overlay this dialog put
     // up - is left alone; only a page underneath gives it back.
     final focusedRoute = focused.context == null ? null : ModalRoute.of(focused.context!);
     if (focusedRoute == null || focusedRoute == ModalRoute.of(context)) return;
-    // Never a tug of war: something under that asks again every frame would
-    // have the two pass the selection back and forth for as long as this is
-    // open. A few times a second at most, then the page keeps it.
-    final now = DateTime.now();
-    if (now.difference(_reclaimWindow) > const Duration(seconds: 1)) {
-      _reclaimWindow = now;
-      _reclaims = 0;
-    }
-    if (++_reclaims > 5) return;
+    if (!_reclaimAllowed()) return;
     final back = _scope.focusedChild;
     if (back != null) {
       back.requestFocus();
     } else {
       _scope.nextFocus();
     }
+  }
+
+  // Never a tug of war: something under that asks again every frame would
+  // have the two pass the selection back and forth for as long as this is
+  // open. A few times a second at most, then the page keeps it.
+  bool _reclaimAllowed() {
+    final now = DateTime.now();
+    if (now.difference(_reclaimWindow) > const Duration(seconds: 1)) {
+      _reclaimWindow = now;
+      _reclaims = 0;
+    }
+    return ++_reclaims <= 5;
   }
 
   DateTime _reclaimWindow = DateTime.fromMillisecondsSinceEpoch(0);
@@ -184,6 +227,12 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
 
   @override
   Widget build(BuildContext context) {
+    // Dimmed beside the rail, not over it (see [RailClearScrim]); over the
+    // player there is no rail to leave.
+    return RailClearScrim(hidden: ref.watch(isVideoPlayerRouteOpenProvider), child: _framed(context));
+  }
+
+  Widget _framed(BuildContext context) {
     // Nothing at a desk. Escape already dismisses these there, and taking the
     // key first would only risk closing two things at once.
     if (!tvControlsOf(context, ref)) return widget.child;
@@ -229,7 +278,9 @@ Future<T?> showTvDialog<T>({
       barrierDismissible: barrierDismissible,
       useRootNavigator: useRootNavigator,
       useSafeArea: useSafeArea,
-      barrierColor: barrierColor,
+      // Clear: the frame dims the page beside the rail itself (see
+      // [RailClearScrim]). A darker one asked for covers everything.
+      barrierColor: barrierColor ?? Colors.transparent,
       builder: (context) => TvDialogFrame(child: Builder(builder: builder)),
     );
 

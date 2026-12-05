@@ -61,6 +61,21 @@ abstract class AccountModel with _$AccountModel {
 
   bool get canDownload => policy?.enableContentDownloading ?? lastKnownCanDownload;
 
+  /// Whether the server lets this account run it: scan libraries, refresh and
+  /// edit metadata. False until the policy has been read.
+  bool get isAdmin => policy?.isAdministrator == true;
+
+  /// This account, signed in again as [login]: the new token, name and
+  /// avatar, and everything this device keeps for it - its local address
+  /// (unless the login gave one), profile, lock, settings and filters - as
+  /// they were. Replaced by the login, all of that was lost.
+  AccountModel signedInAgain(AccountModel login) => copyWith(
+        name: login.name,
+        avatar: login.avatar,
+        lastUsed: login.lastUsed,
+        credentials: login.credentials.copyWith(localUrl: login.credentials.localUrl ?? credentials.localUrl),
+      );
+
   //Check if it's the same account on the same server
   bool sameIdentity(AccountModel other) {
     if (identical(this, other)) return true;
@@ -118,16 +133,26 @@ enum Authentication {
       };
 
   static Future<Set<Authentication>> available() async {
-    final localAuthentication = LocalAuthentication();
-    final canCheckBiometrics = await localAuthentication.canCheckBiometrics;
-    final getAvailableBiometrics = await localAuthentication.getAvailableBiometrics();
-    final bool hasBiometrics = canCheckBiometrics || getAvailableBiometrics.isNotEmpty;
+    final hasBiometrics = await _hasBiometrics();
     return {
       Authentication.autoLogin,
       if (hasBiometrics) Authentication.biometrics,
       Authentication.passcode,
       Authentication.none,
     };
+  }
+
+  /// Whether this device can check a face or a finger. local_auth has no
+  /// Linux side at all - asking there threw, and the lock's options never
+  /// opened - so a failed question is a no.
+  static Future<bool> _hasBiometrics() async {
+    try {
+      final localAuthentication = LocalAuthentication();
+      if (await localAuthentication.canCheckBiometrics) return true;
+      return (await localAuthentication.getAvailableBiometrics()).isNotEmpty;
+    } catch (_) {
+      return false;
+    }
   }
 
   String name(BuildContext context) {

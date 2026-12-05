@@ -13,6 +13,7 @@ import 'package:chudder/util/size_formatting.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 Future<void> showTranscodeSettingsPopup({
   required BuildContext context,
@@ -29,8 +30,9 @@ Future<void> showTranscodeSettingsPopup({
   /// take up. Without it the sizes are per hour.
   DownloadScope? scope,
 }) async {
-  await showDialog(
+  await showAnchoredDialog(
     context: context,
+    width: 440,
     builder: (context) {
       return LookDialog(
         child: Padding(

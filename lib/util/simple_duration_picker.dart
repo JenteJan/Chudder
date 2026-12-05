@@ -9,6 +9,7 @@ import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 String timePickerString(BuildContext context, Duration? duration) {
   if (duration == null) return context.localized.never;
@@ -42,7 +43,7 @@ Future<Duration?> showSimpleDurationPicker({
   bool showNever = true,
 }) async {
   Duration? duration;
-  await showDialog(
+  await showAnchoredDialog(
     context: context,
     builder: (context) => LookAlertDialog(
       title: Text(context.localized.selectTime),

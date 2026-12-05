@@ -49,21 +49,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // dispose - where `ref` is already gone and throws mid-unmount, leaving a
   // tree that cannot build another frame.
   late final TextEditingController nextUpDaysEditor;
-  late final TextEditingController libraryPageSizeController;
 
   @override
   void initState() {
     super.initState();
     final settings = ref.read(clientSettingsProvider);
     nextUpDaysEditor = TextEditingController(text: (settings.nextUpDateCutoff?.inDays ?? 14).toString());
-    libraryPageSizeController = TextEditingController(text: settings.libraryPageSize?.toString() ?? "");
   }
 
   @override
   void dispose() {
     searchController.dispose();
     nextUpDaysEditor.dispose();
-    libraryPageSizeController.dispose();
     scrollController.dispose();
     super.dispose();
   }
@@ -161,7 +158,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     final hasNewUpdate = ref.watch(hasNewUpdateProvider);
 
-    final isAdmin = ref.watch(userProvider.select((value) => value?.policy?.isAdministrator ?? false));
+    final isAdmin = ref.watch(userProvider.select((value) => value?.isAdmin ?? false));
 
     return Padding(
       padding: EdgeInsetsDirectional.only(start: AdaptiveLayout.of(context).sideBarWidth),
@@ -176,7 +173,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           items: [
             SettingsSearchField(
               controller: searchController,
-              query: searchQuery,
               onChanged: (value) => setState(() => searchQuery = value),
               suggestions: (query) => settingsSuggestions(searchSettings(
                 context,
@@ -184,7 +180,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 query,
                 setState: setState,
                 nextUpDaysEditor: nextUpDaysEditor,
-                libraryPageSizeController: libraryPageSizeController,
               )),
             ),
             if (searchQuery.trim().isNotEmpty)
@@ -194,7 +189,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 searchQuery,
                 setState: setState,
                 nextUpDaysEditor: nextUpDaysEditor,
-                libraryPageSizeController: libraryPageSizeController,
                 onNavigate: navigateTo,
               )
             else ...[

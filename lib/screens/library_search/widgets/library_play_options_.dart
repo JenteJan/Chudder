@@ -7,6 +7,7 @@ import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 Future<void> showLibraryPlayOptions(
   BuildContext context,
@@ -21,7 +22,7 @@ Future<void> showLibraryPlayOptions(
     return Future.value();
   }
 
-  return showDialog(
+  return showAnchoredDialog(
       context: context,
       builder: (context) => LibraryPlayOptions(
             label: label,

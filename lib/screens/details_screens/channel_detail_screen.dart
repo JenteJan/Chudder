@@ -98,7 +98,8 @@ class _ChannelDetailScreenState extends ConsumerState<ChannelDetailScreen> {
                                 context,
                                 ref,
                                 channel,
-                                actions: channel.generateActions(context, ref),
+                                // Not "show details": this is the page it opens.
+                                actions: channel.generateActions(context, ref, exclude: const {ItemActions.details}),
                               );
                             },
                             selected: false,

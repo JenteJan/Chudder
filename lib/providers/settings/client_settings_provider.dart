@@ -55,9 +55,6 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
     }
   }
 
-  void setWindowPosition(Offset windowPosition) =>
-      state = state.copyWith(position: Vector2.fromPosition(windowPosition));
-
   void setWindowSize(Size windowSize) => state = state.copyWith(size: Vector2.fromSize(windowSize));
 
   void setThemeMode(ThemeMode? themeMode) {
@@ -166,8 +163,6 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
       state = state.copyWith(shortcuts: state.shortcuts.setOrRemove(newEntry, state.defaultShortCuts));
 
   Future<void> closeDirectory() => DirectoryBookmark().closeDirectory(syncPathKey);
-
-  void setExpandedTVLayout(bool value) => state = state.copyWith(useTVExpandedLayout: value);
 
   void setBlurEffects(bool value) => state = state.copyWith(enableBlurEffects: value);
 

@@ -119,9 +119,13 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
           _hidden = false;
         }
         break;
+      // A phone passes through hidden on its way to paused; a computer's
+      // window stops at hidden when it is minimised. Either is leaving, and
+      // the time away counts from the first of them.
+      case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
+        if (!_hidden) _lastPaused = DateTime.now();
         _hidden = true;
-        _lastPaused = DateTime.now();
         break;
       default:
         break;

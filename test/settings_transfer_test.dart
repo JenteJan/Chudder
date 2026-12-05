@@ -13,7 +13,7 @@ void main() {
       'loginCredentialsKey': ['secret'],
       'clientSettings': jsonEncode({
         'syncPath': r'D:\Films',
-        'posterSize': 0.9,
+        'maxConcurrentDownloads': 3,
         'size': {'x': 1, 'y': 2}
       }),
       'videoPlayerSettings': jsonEncode({'playerOptions': 'libMDK', 'enableSpeedBoost': true}),
@@ -26,7 +26,7 @@ void main() {
     expect(encoded, isNot(contains('secret')));
     expect(encoded, isNot(contains('Films')));
     expect(encoded, isNot(contains('libMDK')));
-    expect(bundle.sections[SettingsSection.app], {'posterSize': 0.9});
+    expect(bundle.sections[SettingsSection.app], {'maxConcurrentDownloads': 3});
     expect(bundle.sections[SettingsSection.player], {'enableSpeedBoost': true});
   });
 
@@ -37,7 +37,7 @@ void main() {
       'exportedAt': '2026-10-15T10:00:00.000',
       'device': '1.0 (Android TV)',
       'settings': {
-        'clientSettings': {'posterSize': 0.5, 'syncPath': '/sdcard/other'},
+        'clientSettings': {'maxConcurrentDownloads': 1, 'syncPath': '/sdcard/other'},
         'homeSettings': {'nextUp': false},
       },
     }));
@@ -45,7 +45,7 @@ void main() {
     expect(bundle!.device, '1.0 (Android TV)');
 
     SharedPreferences.setMockInitialValues({
-      'clientSettings': jsonEncode({'syncPath': r'D:\Films', 'posterSize': 0.9}),
+      'clientSettings': jsonEncode({'syncPath': r'D:\Films', 'maxConcurrentDownloads': 3}),
       'homeSettings': jsonEncode({'nextUp': true}),
     });
     final preferences = await SharedPreferences.getInstance();
@@ -53,7 +53,7 @@ void main() {
     await bundle.writeTo(preferences, {SettingsSection.app});
 
     final client = jsonDecode(preferences.getString('clientSettings')!);
-    expect(client['posterSize'], 0.5);
+    expect(client['maxConcurrentDownloads'], 1);
     expect(client['syncPath'], r'D:\Films');
     // Not chosen: untouched.
     expect(jsonDecode(preferences.getString('homeSettings')!)['nextUp'], isTrue);

@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/widgets/shared/adjusted_media_query.dart';
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
@@ -20,7 +22,6 @@ import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/nested_bottom_appbar.dart';
 import 'package:chudder/screens/video_player/audio_player_full_screen.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/fladder_app_bar.dart';
@@ -158,6 +159,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
       if (!mounted) return;
       final stillOrphaned = ref.read(playBackModel) != null &&
           ref.read(mediaPlaybackProvider).state == VideoPlayerState.fullScreen &&
+          !ref.read(mediaPlaybackProvider).buffering &&
           !ref.read(isVideoPlayerRouteOpenProvider) &&
           ref.read(playBackModel)?.item is! AudioModel;
       if (!stillOrphaned) return;
@@ -199,9 +201,16 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
     final showAudioFullScreen = playerState == VideoPlayerState.fullScreen && currentItem is AudioModel;
     final showAudioSidePanel = showAudioFullScreen && AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual;
 
+    // Not while the film is still opening: the player is pushed once it has
+    // loaded, and on a slow television that takes longer than the wait - the
+    // bottom bar came up under the loading card, a second picture with it,
+    // for a moment of extra work at the slowest time. Nor on a television at
+    // all, which has no minimized player: leaving the player there stops.
     _keepPlaybackVisible(
       orphaned: currentItem != null &&
           playerState == VideoPlayerState.fullScreen &&
+          !ref.watch(mediaPlaybackProvider.select((value) => value.buffering)) &&
+          !ref.watch(argumentsStateProvider.select((value) => value.leanBackMode)) &&
           !ref.watch(isVideoPlayerRouteOpenProvider) &&
           currentItem is! AudioModel,
     );
@@ -209,15 +218,15 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
 
     final isDesktop = AdaptiveLayout.of(context).isDesktop || kIsWeb;
 
-    final mediaQuery = MediaQuery.of(context);
+    final padding = MediaQuery.paddingOf(context);
 
     // Less the mini bar's share while it floats over a page above this one:
     // this scaffold fits its own bar itself (see [RootPlayerBarInset]).
     final rootBarInset = RootPlayerBarInset.of(context);
-    final paddingOf = mediaQuery.padding.copyWith(
-      bottom: (mediaQuery.padding.bottom - rootBarInset).clamp(0.0, double.infinity),
+    final paddingOf = padding.copyWith(
+      bottom: (padding.bottom - rootBarInset).clamp(0.0, double.infinity),
     );
-    final viewPaddingOf = mediaQuery.viewPadding;
+    final viewPaddingOf = MediaQuery.viewPaddingOf(context);
 
     final bottomPadding = isDesktop ? 12.0 : paddingOf.bottom;
     final bottomViewPadding = isDesktop ? 12.0 : viewPaddingOf.bottom;
@@ -337,7 +346,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
         body: widget.nestedChild != null
             ? NotificationListener<ScrollNotification>(
                 onNotification: (notification) {
-                  _barShown.handle(notification, minViewport: mediaQuery.size.height / 2);
+                  _barShown.handle(notification, minViewport: MediaQuery.sizeOf(context).height / 2);
                   return false;
                 },
                 child: NavigationBody(
@@ -395,18 +404,13 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
         alignment: Alignment.bottomCenter,
         children: [
           Positioned.fill(
-            child: MediaQuery(
-              data: mediaQuery.copyWith(
-                padding: paddingOf.copyWith(
-                  bottom: showPlayerBar && !playerBarOverPhoneBar
-                      ? floatingPlayerHeight(context) + 12 + bottomPadding
-                      : bottomPadding,
-                ),
-                viewPadding: viewPaddingOf.copyWith(
-                  top: mediaQuery.viewPadding.top,
-                  bottom: calculatedBottomViewPadding,
-                ),
+            child: AdjustedMediaQuery(
+              padding: (_) => paddingOf.copyWith(
+                bottom: showPlayerBar && !playerBarOverPhoneBar
+                    ? floatingPlayerHeight(context) + 12 + bottomPadding
+                    : bottomPadding,
               ),
+              viewPadding: (_) => viewPaddingOf.copyWith(bottom: calculatedBottomViewPadding),
               child: SplitArea(
                 axis: Axis.horizontal,
                 areas: [
@@ -459,9 +463,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
               !fullScreenChildRoute &&
               onTabsOwnPage &&
               currentTab != HomeTabs.search &&
-              AdaptiveLayout.viewSizeOf(context) != ViewSize.phone &&
-              (AdaptiveLayout.viewSizeOf(context) < ViewSize.television ||
-                  !ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout))))
+              AdaptiveLayout.viewSizeOf(context) != ViewSize.phone)
             Positioned(
               // Directly under the window's close button, plus a little air so
               // they don't sit flush against the title bar. The title bar's

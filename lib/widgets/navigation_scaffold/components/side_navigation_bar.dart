@@ -19,6 +19,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.d
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/settings_user_icon.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_buttons.dart';
+import 'package:chudder/widgets/shared/rail_clear_scrim.dart';
 import 'package:chudder/widgets/shared/custom_tooltip.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
@@ -203,6 +204,9 @@ class SideNavigationRailOverlay extends ConsumerWidget {
   /// The caller's own node for the profile picture, the Settings tab's entry.
   final FocusNode? settingsFocusNode;
 
+  /// The caller's node for the lit library entry. See [SideNavigationButtons.litEntryNode].
+  final FocusNode? litEntryNode;
+
   const SideNavigationRailOverlay({
     required this.currentIndex,
     required this.destinations,
@@ -211,6 +215,7 @@ class SideNavigationRailOverlay extends ConsumerWidget {
     this.focusNodeFor,
     this.settingsSelected = false,
     this.settingsFocusNode,
+    this.litEntryNode,
     super.key,
   });
 
@@ -339,7 +344,10 @@ class SideNavigationRailOverlay extends ConsumerWidget {
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 250),
                         opacity: !fullScreenChildRoute ? 1 : 0,
-                        child: SizedBox(
+                        // For the dialogs, which dim beside it.
+                        child: RailWidthReporter(
+                          width: fullScreenChildRoute ? 0 : (shouldExpand ? expandedWidth : collapsedWidth),
+                          child: SizedBox(
                           width: shouldExpand ? expandedWidth : collapsedWidth,
                           child: Padding(
                             key: const Key('navigation_rail'),
@@ -412,6 +420,7 @@ class SideNavigationRailOverlay extends ConsumerWidget {
                                           shouldExpand: shouldExpand,
                                           useNavFocusNode: useNavFocusNode,
                                           focusNodeFor: focusNodeFor,
+                                          litEntryNode: litEntryNode,
                                           // The list scrolls now, so it does not need
                                           // to hide items behind a "more" menu to fit.
                                           useOverflow: false,
@@ -435,6 +444,7 @@ class SideNavigationRailOverlay extends ConsumerWidget {
                               ],
                             ),
                           ),
+                        ),
                         ),
                       ),
                     ),

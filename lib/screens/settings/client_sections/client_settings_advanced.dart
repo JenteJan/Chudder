@@ -1,14 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
-import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
-import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
@@ -16,7 +11,7 @@ import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/settings/widgets/settings_message_box.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/option_dialogue.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
 List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
@@ -24,105 +19,6 @@ List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
     context,
     SettingsLabelDivider(label: context.localized.advanced),
     [
-      SettingsListTile(
-        label: Text(context.localized.settingsLayoutSizesTitle),
-        subLabel: Text(context.localized.settingsLayoutSizesDesc),
-        onTap: () async {
-          final newItems = await openMultiSelectOptions<ViewSize>(
-            context,
-            label: context.localized.settingsLayoutSizesTitle,
-            items: ViewSize.values,
-            allowMultiSelection: true,
-            selected: ref.read(homeSettingsProvider.select((value) => value.layoutStates.toList())),
-            itemBuilder: (type, selected, tap) => LookTile.checkbox(
-              value: selected,
-              title: Text(type.label(context)),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              onTap: () => tap(),
-            ),
-          );
-          ref.read(homeSettingsProvider.notifier).setViewSize(newItems.toSet());
-        },
-        trailing: Card(
-          color: Theme.of(context).colorScheme.primaryContainer,
-          shadowColor: Colors.transparent,
-          elevation: 0,
-          child: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Column(
-              spacing: 4,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: ViewSize.values.map((e) {
-                final isCurrent = AdaptiveLayout.viewSizeOf(context) == e;
-                final isEnabled = ref.watch(homeSettingsProvider.select((value) => value.layoutStates.contains(e)));
-
-                return Row(
-                  spacing: 4,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      e.label(context),
-                      style: TextStyle(
-                        color: isEnabled ? null : Theme.of(context).disabledColor,
-                      ),
-                    ),
-                    if (isCurrent) const Icon(IconsaxPlusLinear.tick_circle, size: 16),
-                  ],
-                );
-              }).toList(),
-            ),
-          ),
-        ),
-      ),
-      SettingsListTile(
-        label: Text(context.localized.settingsLayoutModesTitle),
-        subLabel: Text(context.localized.settingsLayoutModesDesc),
-        onTap: () async {
-          final newItems = await openMultiSelectOptions<LayoutMode>(
-            context,
-            label: context.localized.settingsLayoutModesTitle,
-            items: LayoutMode.values,
-            allowMultiSelection: true,
-            selected: ref.read(homeSettingsProvider.select((value) => value.screenLayouts.toList())),
-            itemBuilder: (type, selected, tap) => LookTile.checkbox(
-              value: selected,
-              title: Text(type.label(context)),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              onTap: () => tap(),
-            ),
-          );
-          ref.read(homeSettingsProvider.notifier).setLayoutModes(newItems.toSet());
-        },
-        trailing: Card(
-          color: Theme.of(context).colorScheme.primaryContainer,
-          shadowColor: Colors.transparent,
-          elevation: 0,
-          child: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Column(
-              spacing: 4,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: LayoutMode.values.map((e) {
-                final isCurrent = AdaptiveLayout.layoutModeOf(context) == e;
-                final isEnabled = ref.watch(homeSettingsProvider.select((value) => value.screenLayouts.contains(e)));
-                return Row(
-                  spacing: 4,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      e.label(context),
-                      style: TextStyle(
-                        color: isEnabled ? null : Theme.of(context).disabledColor,
-                      ),
-                    ),
-                    if (isCurrent) const Icon(IconsaxPlusLinear.tick_circle, size: 16),
-                  ],
-                );
-              }).toList(),
-            ),
-          ),
-        ),
-      ),
       if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad)
         SettingsListTile(
           label: Text(context.localized.clientSettingsUseSystemIMETitle),
@@ -132,12 +28,6 @@ List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
               .useSystemIME(!ref.read(clientSettingsProvider.select((value) => value.useSystemIME))),
           trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(clientSettingsProvider.select((value) => value.useSystemIME))),
         ),
-      SettingsListTile(
-        label: Text(context.localized.incognitoModeGlobal),
-        subLabel: Text(context.localized.incognitoModeDesc),
-        onTap: () => ref.read(incognitoModeProvider.notifier).state = !ref.read(incognitoModeProvider),
-        trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(incognitoModeProvider)),
-      ),
       if (defaultTargetPlatform == TargetPlatform.android)
         Column(
           children: [
@@ -152,13 +42,12 @@ List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
             ),
           ],
         ),
-      if (!kIsWeb && Platform.isAndroid)
+      // DLNA casts from every app but the web one, and the address is used
+      // on each; a television is cast to, not from.
+      if (SettingFields.castServerUrl.appliesHere)
         SettingsListTile(
-          label: const Text('Cast server URL (advanced)'),
-          subLabel: const Text(
-              'Optional. By default the stream is proxied through this phone so DLNA devices (TVs) can play it with '
-              'no server setup. Set a plain-HTTP, LAN-reachable Jellyfin address here (e.g. http://192.168.0.50:8096) '
-              'to have the device fetch directly from the server instead.'),
+          label: Text(context.localized.castServerUrlTitle),
+          subLabel: Text(context.localized.castServerUrlDesc),
           trailing: SizedBox(
             width: 260,
             child: OutlinedTextField(

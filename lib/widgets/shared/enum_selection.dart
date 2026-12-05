@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/position_provider.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -171,6 +173,9 @@ Future<void> showItemActions(
       context: context,
       title: title,
       content: (context, scrollController) => ListView(
+        // Every row built, not only those in sight: the chosen one is where
+        // a remote's selection starts, however far down the list it is.
+        scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
         shrinkWrap: true,
         controller: scrollController,
         children: items.listTileItems(context, useIcons: useIcons),
@@ -178,14 +183,13 @@ Future<void> showItemActions(
     );
     return;
   }
-  final box = context.findRenderObject() as RenderBox?;
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
-  if (box == null || overlay == null) return;
-  final topLeft = box.localToGlobal(Offset(0, box.size.height + 4), ancestor: overlay);
-  final bottomRight = box.localToGlobal(box.size.bottomRight(const Offset(0, 4)), ancestor: overlay);
+  // Hangs off the control: below it, or above it near the foot of the
+  // window, where it used to slide up over the control itself.
+  final anchor = SurfaceAnchor.rectOf(context);
+  if (anchor == null) return;
   await showLookMenu(
     context: context,
-    position: RelativeRect.fromRect(Rect.fromPoints(topLeft, bottomRight), Offset.zero & overlay.size),
+    anchor: anchor,
     items: items.popupMenuItems(useIcons: useIcons),
   );
 }

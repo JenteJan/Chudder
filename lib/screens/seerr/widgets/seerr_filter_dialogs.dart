@@ -6,10 +6,10 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/search_field.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/seerr_search_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
-import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
@@ -22,6 +22,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 String yearLabel(BuildContext context, (int? minYear, int? maxYear) yearRange) {
   final minYear = yearRange.$1;
   final maxYear = yearRange.$2;
@@ -59,13 +60,13 @@ Future<void> openSearchModeDialog(
   SeerrSearch notifier,
   SeerrSearchMode selectedMode,
 ) async {
-  return showDialog(
+  return showAnchoredDialog(
     context: context,
     builder: (dialogContext) {
       return LookAlertDialog(
         title: Text(context.localized.search),
         content: SizedBox(
-          width: MediaQuery.of(context).size.width * 0.65,
+          width: MediaQuery.sizeOf(context).width * 0.65,
           child: ListView(
             shrinkWrap: true,
             children: SeerrSearchMode.values
@@ -205,13 +206,13 @@ Future<void> openSortDialog(
   SeerrSearch notifier,
   SeerrFilterModel filters,
 ) async {
-  return showDialog(
+  return showAnchoredDialog(
     context: context,
     builder: (dialogContext) {
       return LookAlertDialog(
         title: Text(context.localized.sortBy),
         content: SizedBox(
-          width: MediaQuery.of(context).size.width * 0.65,
+          width: MediaQuery.sizeOf(context).width * 0.65,
           child: ListView(
             shrinkWrap: true,
             children: SeerrSortBy.values
@@ -249,7 +250,7 @@ Future<void> openWatchRegionDialog(
   };
   final sortedRegions = [...watchRegions]..sort((a, b) => regionDisplayNames[a]!.compareTo(regionDisplayNames[b]!));
 
-  return showDialog(
+  return showAnchoredDialog(
     context: context,
     builder: (dialogContext) {
       return LookAlertDialog(
@@ -258,7 +259,7 @@ Future<void> openWatchRegionDialog(
         // view, where the dialog's own scroll view built every one.
         contentScrolls: true,
         content: SizedBox(
-          width: MediaQuery.of(context).size.width * 0.65,
+          width: MediaQuery.sizeOf(context).width * 0.65,
           child: ListView(
             children: sortedRegions.map(
               (region) {
@@ -345,7 +346,7 @@ Future<void> _showRangeDialog({
     }
   }
 
-  return showDialog(
+  return showAnchoredDialog(
     context: context,
     builder: (dialogContext) {
       return StatefulBuilder(
@@ -353,7 +354,7 @@ Future<void> _showRangeDialog({
           return LookAlertDialog(
             title: Text(title),
             content: SizedBox(
-              width: MediaQuery.of(context).size.width * 0.65,
+              width: MediaQuery.sizeOf(context).width * 0.65,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 12,
@@ -409,7 +410,7 @@ Future<void> openStudioDialog(
   SeerrSearch notifier,
   SeerrFilterModel filters,
 ) async {
-  return showDialog(
+  return showAnchoredDialog(
     context: context,
     builder: (dialogContext) {
       return _StudioSearchDialog(
@@ -482,18 +483,18 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
     return LookAlertDialog(
       title: Text(context.localized.studio(1)),
       content: SizedBox(
-        width: MediaQuery.of(context).size.width * 0.65,
+        width: MediaQuery.sizeOf(context).width * 0.65,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            OutlinedTextField(
+            SearchField(
               controller: _searchController,
-              label: '${context.localized.search}...',
               onChanged: (value) {
                 _debouncer.run(() {
                   _performSearch(value);
                 });
               },
+              onCleared: () => _performSearch(''),
             ),
             const SizedBox(height: 16),
             if (_isSearching)

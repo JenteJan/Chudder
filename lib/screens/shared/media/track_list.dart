@@ -24,6 +24,7 @@ import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 typedef TrackTapCallback = void Function(AudioModel track);
 typedef TrackArtistTapCallback = void Function(AudioModel track);
@@ -74,15 +75,14 @@ const double _trackCellSpacing = 16;
 enum _TrackSortColumn { position, title, album, plays, duration }
 
 enum _TrackColumn {
-  position(label: '#', width: 45, sortable: false, sortColumn: _TrackSortColumn.position, align: TextAlign.center),
-  title(label: 'Title', flex: 4, sortable: true, sortColumn: _TrackSortColumn.title),
-  album(label: 'Album', flex: 3, sortable: true, sortColumn: _TrackSortColumn.album),
-  plays(label: 'Plays', width: 90, sortable: true, sortColumn: _TrackSortColumn.plays, align: TextAlign.end),
-  duration(label: 'Duration', width: 80, sortable: true, sortColumn: _TrackSortColumn.duration, align: TextAlign.end),
-  sync(label: '', width: 40, sortable: false),
-  action(label: '', width: 40, sortable: false);
+  position(width: 45, sortable: false, sortColumn: _TrackSortColumn.position, align: TextAlign.center),
+  title(flex: 4, sortable: true, sortColumn: _TrackSortColumn.title),
+  album(flex: 3, sortable: true, sortColumn: _TrackSortColumn.album),
+  plays(width: 90, sortable: true, sortColumn: _TrackSortColumn.plays, align: TextAlign.end),
+  duration(width: 80, sortable: true, sortColumn: _TrackSortColumn.duration, align: TextAlign.end),
+  sync(width: 40, sortable: false),
+  action(width: 40, sortable: false);
 
-  final String label;
   final int? flex;
   final double? width;
   final bool sortable;
@@ -90,13 +90,22 @@ enum _TrackColumn {
   final TextAlign align;
 
   const _TrackColumn({
-    required this.label,
     this.flex,
     this.width,
     required this.sortable,
     this.sortColumn,
     this.align = TextAlign.start,
   });
+
+  /// The heading over the column, in the app's language.
+  String label(BuildContext context) => switch (this) {
+        _TrackColumn.position => '#',
+        _TrackColumn.title => context.localized.trackColumnTitle,
+        _TrackColumn.album => context.localized.musicAlbum(1),
+        _TrackColumn.plays => context.localized.trackColumnPlays,
+        _TrackColumn.duration => context.localized.trackColumnDuration,
+        _TrackColumn.sync || _TrackColumn.action => '',
+      };
 }
 
 class _TrackListState extends ConsumerState<TrackList> {
@@ -229,7 +238,7 @@ class _TrackListState extends ConsumerState<TrackList> {
           TextAlign.end => Alignment.centerRight,
           _ => Alignment.centerLeft,
         },
-        child: Text(column.label, style: style, textAlign: column.align),
+        child: Text(column.label(context), style: style, textAlign: column.align),
       );
     }
 
@@ -262,7 +271,7 @@ class _TrackListState extends ConsumerState<TrackList> {
             // colour on the new fill.
             child: Builder(
               builder: (context) => Text(
-                column.label,
+                column.label(context),
                 style: style?.copyWith(color: DefaultTextStyle.of(context).style.color),
                 textAlign: column.align,
                 overflow: TextOverflow.ellipsis,
@@ -452,10 +461,9 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
   bool _hovering = false;
 
   Future<void> _showContextMenu(Offset globalPosition) async {
-    final position = RelativeRect.fromLTRB(globalPosition.dx, globalPosition.dy, globalPosition.dx, globalPosition.dy);
     await showLookMenu(
       context: context,
-      position: position,
+      anchor: SurfaceAnchor.point(globalPosition),
       items: widget.actions.popupMenuItems(useIcons: true),
     );
   }

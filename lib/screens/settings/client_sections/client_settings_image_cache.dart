@@ -12,8 +12,7 @@ import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/option_dialogue.dart';
-import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/util/settings_fields.dart';
 
 /// What the artwork caches occupy on disk right now.
 final imageCacheUsageProvider = FutureProvider.autoDispose<int>((ref) => CustomCacheManager.diskUsage());
@@ -24,82 +23,59 @@ List<Widget> buildClientSettingsImageCache(BuildContext context, WidgetRef ref) 
   final usage = kIsWeb ? null : ref.watch(imageCacheUsageProvider).value;
   final savingMemory = ref.watch(lowMemoryProvider.select((value) => value.active));
 
-  Widget option<T>(T type, bool selected, Function tap, String title, [String? subtitle]) => LookTile.checkbox(
-        value: selected,
-        title: Text(title),
-        subtitle: subtitle != null ? Text(subtitle) : null,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        onTap: () => tap(),
-      );
-
-  Widget policyTile(ImageKind kind, String label) {
-    final current = settings.imageCachePolicies[kind] ?? ImageCachePolicy.keep;
-    return SettingsListTile(
-      label: Text(label),
-      subLabel: Text(current.label(context)),
-      onTap: () => openMultiSelectOptions<ImageCachePolicy>(
-        context,
-        label: label,
-        items: ImageCachePolicy.values,
-        selected: [current],
-        onChanged: (values) => notifier.setImageCachePolicy(kind, values.first),
-        itemBuilder: (type, selected, tap) => option(type, selected, tap, type.label(context)),
-      ),
-    );
-  }
-
   return settingsListGroup(context, SettingsLabelDivider(label: context.localized.imageCacheSize), [
-    SettingsListTile(
+    SettingsListTileEnum.choice(
+      context,
       label: Text(context.localized.imageCacheSize),
       subLabel: Text(settings.imageCacheSize.description(context)),
-      onTap: () => openMultiSelectOptions<ImageCacheSize>(
-        context,
-        label: context.localized.imageCacheSize,
-        items: ImageCacheSize.values,
-        selected: [settings.imageCacheSize],
-        onChanged: (values) => notifier.setImageCacheSize(values.first),
-        itemBuilder: (type, selected, tap) =>
-            option(type, selected, tap, type.label(context), type.description(context)),
-      ),
+      value: settings.imageCacheSize,
+      choices: ImageCacheSize.values,
+      labelOf: (context, size) => size.label(context),
+      onChanged: notifier.setImageCacheSize,
     ),
-    SettingsListTile(
+    SettingsListTileEnum.choice(
+      context,
       label: Text(context.localized.imageKeepTime),
-      subLabel: Text('${settings.imageKeepTime.label(context)} · ${context.localized.imageKeepTimeDesc}'),
-      onTap: () => openMultiSelectOptions<ImageKeepTime>(
-        context,
-        label: context.localized.imageKeepTime,
-        items: ImageKeepTime.values,
-        selected: [settings.imageKeepTime],
-        onChanged: (values) => notifier.setImageKeepTime(values.first),
-        itemBuilder: (type, selected, tap) => option(type, selected, tap, type.label(context)),
-      ),
+      subLabel: Text(context.localized.imageKeepTimeDesc),
+      value: settings.imageKeepTime,
+      choices: ImageKeepTime.values,
+      labelOf: (context, time) => time.label(context),
+      onChanged: notifier.setImageKeepTime,
     ),
-    SettingsListTile(
+    SettingsListTileEnum.choice(
+      context,
       label: Text(context.localized.lowMemoryMode),
       subLabel: Text([
-        settings.lowMemoryMode.label(context),
         if (savingMemory) context.localized.lowMemoryModeActive,
         context.localized.lowMemoryModeDesc,
+        if (settings.lowMemoryMode == LowMemoryMode.auto) context.localized.lowMemoryModeAutoDesc,
       ].join(' · ')),
-      onTap: () => openMultiSelectOptions<LowMemoryMode>(
-        context,
-        label: context.localized.lowMemoryMode,
-        items: LowMemoryMode.values,
-        selected: [settings.lowMemoryMode],
-        onChanged: (values) => notifier.setLowMemoryMode(values.first),
-        itemBuilder: (type, selected, tap) => option(type, selected, tap, type.label(context),
-            type == LowMemoryMode.auto ? context.localized.lowMemoryModeAutoDesc : null),
-      ),
+      value: settings.lowMemoryMode,
+      choices: LowMemoryMode.values,
+      labelOf: (context, mode) => mode.label(context),
+      onChanged: notifier.setLowMemoryMode,
     ),
-    policyTile(ImageKind.discover, context.localized.imageCacheDiscover),
-    policyTile(ImageKind.photos, context.localized.imageCachePhotos),
-    policyTile(ImageKind.chapters, context.localized.imageCacheChapters),
+    for (final (kind, label) in [
+      (ImageKind.discover, context.localized.imageCacheDiscover),
+      (ImageKind.photos, context.localized.imageCachePhotos),
+      (ImageKind.chapters, context.localized.imageCacheChapters),
+    ])
+      SettingsListTileEnum.choice(
+        context,
+        label: Text(label),
+        value: settings.imageCachePolicies[kind] ?? ImageCachePolicy.keep,
+        choices: ImageCachePolicy.values,
+        labelOf: (context, policy) => policy.label(context),
+        onChanged: (policy) => notifier.setImageCachePolicy(kind, policy),
+      ),
     if (!kIsWeb)
       SettingsListTile(
         label: Text(context.localized.imageCacheClear),
         subLabel: Text([
           if (usage != null) context.localized.imageCacheInUse(formatBytes(usage)),
-          context.localized.imageCacheClearDesc,
+          // Where nothing is downloaded (a television) there is no artwork of
+          // downloads to reassure about.
+          DeviceCan.download ? context.localized.imageCacheClearDesc : context.localized.imageCacheClearDescNoDownloads,
         ].join(' · ')),
         onTap: () async {
           await CustomCacheManager.clear();

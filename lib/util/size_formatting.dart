@@ -4,7 +4,9 @@ extension IntExtension on int? {
   String? get byteFormat {
     final bytes = this;
     if (bytes == null) return null;
-    if (bytes == 0) return "- bytes";
+    // Nothing is a size like any other: "- bytes" read as a value missing,
+    // under Synced data with nothing synced yet.
+    if (bytes <= 0) return '0 B';
     const int KB = 1024;
     const int MB = KB * KB;
     const int GB = MB * KB;
@@ -16,7 +18,7 @@ extension IntExtension on int? {
     } else if (bytes >= KB) {
       return '${(bytes / KB).toStringAsFixed(2)} KB';
     } else {
-      return '$bytes Bytes';
+      return '$bytes B';
     }
   }
 }

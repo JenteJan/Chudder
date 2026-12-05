@@ -7,11 +7,7 @@ import 'package:xid/xid.dart';
 
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
-import 'package:chudder/models/view_model.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
-import 'package:chudder/theme.dart';
-import 'package:chudder/util/color_extensions.dart';
-import 'package:chudder/util/string_extensions.dart';
 
 part 'library_filters_model.freezed.dart';
 part 'library_filters_model.g.dart';
@@ -68,66 +64,4 @@ abstract class LibraryFiltersModel with _$LibraryFiltersModel {
 
   IconData get icon => IconsaxPlusLinear.document_filter;
   IconData get selectedIcon => IconsaxPlusBold.document_filter;
-
-  Widget? createIcon(
-    BuildContext context, {
-    required bool usePostersForLibrary,
-    required bool expandedSideBar,
-    required bool selected,
-    required List<ViewModel> views,
-  }) {
-    final filteredViews = views.where((view) => ids.contains(view.id)).toList();
-    final nameColor = name.toColor;
-    return usePostersForLibrary
-        ? Container(
-            decoration: BoxDecoration(
-              borderRadius: FladderTheme.smallShape.borderRadius,
-            ),
-            clipBehavior: Clip.hardEdge,
-            child: SizedBox.square(
-              dimension: 45,
-              child: Stack(
-                children: [
-                  Container(
-                    color: nameColor,
-                    child: Center(child: Text(name.getInitials())),
-                  ),
-                  filteredViews.length == 1
-                      ? filteredViews.first.createIcon(
-                          context,
-                          selected: false,
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: filteredViews
-                                    .take(2)
-                                    .map((view) =>
-                                        Expanded(child: view.createIcon(context, selected: false, rounded: false)))
-                                    .toList(),
-                              ),
-                            ),
-                            if (filteredViews.length > 2)
-                              Expanded(
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: filteredViews
-                                      .skip(2)
-                                      .take(2)
-                                      .map((view) =>
-                                          Expanded(child: view.createIcon(context, selected: false, rounded: false)))
-                                      .toList(),
-                                ),
-                              )
-                          ],
-                        )
-                ],
-              ),
-            ),
-          )
-        : null;
-  }
 }

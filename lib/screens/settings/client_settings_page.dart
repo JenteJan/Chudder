@@ -23,7 +23,7 @@ import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/simple_duration_picker.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
 @RoutePage()
@@ -38,9 +38,6 @@ class _ClientSettingsPageState extends ConsumerState<ClientSettingsPage> {
   late final nextUpDaysEditor = TextEditingController(
       text: ref.read(clientSettingsProvider.select((value) => value.nextUpDateCutoff?.inDays ?? 14)).toString());
 
-  late final libraryPageSizeController = TextEditingController(
-      text: ref.read(clientSettingsProvider.select((value) => value.libraryPageSize))?.toString() ?? "");
-
   @override
   Widget build(BuildContext context) {
     return SettingsScaffold(
@@ -50,7 +47,6 @@ class _ClientSettingsPageState extends ConsumerState<ClientSettingsPage> {
         ref,
         setState: setState,
         nextUpDaysEditor: nextUpDaysEditor,
-        libraryPageSizeController: libraryPageSizeController,
       ),
     );
   }
@@ -63,34 +59,11 @@ List<Widget> buildClientSettingsItems(
   WidgetRef ref, {
   required Function setState,
   required TextEditingController nextUpDaysEditor,
-  required TextEditingController libraryPageSizeController,
 }) {
-  final clientSettings = ref.watch(clientSettingsProvider);
   return [
     ...buildClientSettingsDownload(context, ref, setState),
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.lockscreen),
-      [
-        SettingsListTile(
-          label: Text(context.localized.timeOut),
-          subLabel: Text(timePickerString(context, clientSettings.timeOut)),
-          onTap: () async {
-            final timePicker = await showSimpleDurationPicker(
-              context: context,
-              initialValue: clientSettings.timeOut ?? const Duration(),
-            );
-
-            if (timePicker == null) return;
-
-            ref.read(clientSettingsProvider.notifier).setTimeOut(timePicker != Duration.zero
-                ? Duration(minutes: timePicker.inMinutes, seconds: timePicker.inSeconds % 60)
-                : null);
-          },
-        ),
-      ],
-    ),
-    if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.touch) ...[
+    // Keys to press: not on a touch screen, and not on a television's remote.
+    if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.touch && SettingFields.appShortcuts.appliesHere) ...[
       const SizedBox(height: 12),
       ...buildClientSettingsShortCuts(context, ref),
     ],
@@ -99,25 +72,13 @@ List<Widget> buildClientSettingsItems(
     const SizedBox(height: 12),
     ...buildClientSettingsContinue(context, ref),
     const SizedBox(height: 12),
-    ...buildClientSettingsVisual(context, ref, nextUpDaysEditor, libraryPageSizeController),
+    ...buildClientSettingsVisual(context, ref, nextUpDaysEditor),
     const SizedBox(height: 12),
     ...buildClientSettingsTheme(context, ref),
     const SizedBox(height: 12),
     ...buildClientSettingsImageCache(context, ref),
     const SizedBox(height: 12),
-    if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer) ...[
-      ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.controls), [
-        SettingsListTile(
-          label: Text(context.localized.mouseDragSupport),
-          subLabel: Text(clientSettings.mouseDragSupport ? context.localized.enabled : context.localized.disabled),
-          onTap: () => ref
-              .read(clientSettingsProvider.notifier)
-              .update((current) => current.copyWith(mouseDragSupport: !clientSettings.mouseDragSupport)),
-          trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.mouseDragSupport),
-        ),
-      ]),
-      const SizedBox(height: 12),
-    ],
+    ...buildClientSettingsControls(context, ref),
     ...buildClientSettingsSync(context, ref),
     const SizedBox(height: 12),
     ...buildClientSettingsAdvanced(context, ref),
@@ -152,5 +113,27 @@ List<Widget> buildClientSettingsItems(
         },
       ),
     ],
+  ];
+}
+
+/// Dragging the page with a mouse: with a mouse in hand on a computer or in
+/// a browser, with the gap under it that the group after it expects.
+List<Widget> buildClientSettingsControls(BuildContext context, WidgetRef ref) {
+  if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer || !SettingFields.mouseDrag.appliesHere) {
+    return const [];
+  }
+  final mouseDrag = ref.watch(clientSettingsProvider.select((value) => value.mouseDragSupport));
+  return [
+    ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.controls), [
+      SettingsListTile(
+        label: Text(context.localized.mouseDragSupport),
+        subLabel: Text(mouseDrag ? context.localized.enabled : context.localized.disabled),
+        onTap: () => ref
+            .read(clientSettingsProvider.notifier)
+            .update((current) => current.copyWith(mouseDragSupport: !current.mouseDragSupport)),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: mouseDrag),
+      ),
+    ]),
+    const SizedBox(height: 12),
   ];
 }

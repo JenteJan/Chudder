@@ -186,7 +186,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     final viewSize = AdaptiveLayout.viewSizeOf(context);
 
-    final useTVExpandedLayout = ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
     // Only the rows of things to carry on with. Music and books keep their
     // covers in rows of their own.
     final continueWide = homeSettings.continueArt == HomeContinueArt.screenshots;
@@ -229,7 +228,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         refreshOnStart: false,
         contextRefresh: false,
         refreshKey: _refreshIndicatorKey,
-        displacement: 80 + MediaQuery.of(context).viewPadding.top,
+        displacement: 80 + MediaQuery.viewPaddingOf(context).top,
         onRefresh: () async => await _refreshHome(),
         child: (context) => PinchPosterZoom(
           scaleDifference: (difference) => ref.read(clientSettingsProvider.notifier).addPosterSize(difference),
@@ -277,7 +276,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     PosterRow(
                       key: const ValueKey('row-live-tv'),
                       contentPadding: padding,
-                      tvMode: useTVExpandedLayout,
                       label: context.localized.activeTvChannels,
                       collectionAspectRatio: 0.55,
                       onLabelClick: () {
@@ -287,7 +285,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                   if (showResumeRows && resumeVideo.isNotEmpty && !bannerIsResumeRow)
                     PosterRow(
-                      tvMode: useTVExpandedLayout,
                       contentPadding: padding,
                       key: const ValueKey('row-resume-video'),
                       wideArt: continueWide,
@@ -296,7 +293,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                   if (showResumeRows && resumeAudio.isNotEmpty)
                     PosterRow(
-                      tvMode: useTVExpandedLayout,
                       contentPadding: padding,
                       key: const ValueKey('row-resume-audio'),
                       label: context.localized.dashboardContinueListening,
@@ -304,7 +300,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                   if (showResumeRows && resumeBooks.isNotEmpty)
                     PosterRow(
-                      tvMode: useTVExpandedLayout,
                       contentPadding: padding,
                       key: const ValueKey('row-resume-books'),
                       label: context.localized.dashboardContinueReading,
@@ -314,7 +309,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       !bannerIsNextUpRow &&
                       (homeSettings.nextUp == HomeNextUp.nextUp || homeSettings.nextUp == HomeNextUp.separate))
                     PosterRow(
-                      tvMode: useTVExpandedLayout,
                       contentPadding: padding,
                       key: const ValueKey('row-next-up'),
                       wideArt: continueWide,
@@ -323,7 +317,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ),
                   if (combined.isNotEmpty && combinedMode && !bannerIsCombinedRow)
                     PosterRow(
-                      tvMode: useTVExpandedLayout,
                       contentPadding: padding,
                       key: const ValueKey('row-continue'),
                       wideArt: continueWide,
@@ -344,7 +337,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         .map(
                           (view) => PosterRow(
                             key: ValueKey('row-recent-${view.id}'),
-                            tvMode: useTVExpandedLayout,
                             contentPadding: padding,
                             label: context.localized.dashboardRecentlyAdded(view.name),
                             collectionAspectRatio: view.collectionType.aspectRatio,
@@ -392,7 +384,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ...dashboardData.suggestions.map(
                       (row) => PosterRow(
                         key: ValueKey('row-suggestion-${row.name.label(context.localized)}-${row.type}'),
-                        tvMode: useTVExpandedLayout,
                         contentPadding: padding,
                         // The category says what the row is for; the film it was
                         // drawn from says which one it is.
@@ -405,7 +396,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     ...dashboardData.genres.map(
                       (row) => PosterRow(
                         key: ValueKey('row-genre-${row.name.label(context.localized)}'),
-                        tvMode: useTVExpandedLayout,
                         contentPadding: padding,
                         label: row.name.label(context.localized),
                         onLabelClick: row.name is Other

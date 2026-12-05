@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/session_info_provider.dart';
@@ -15,13 +16,14 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 
 Future<void> showVideoPlaybackInformation(BuildContext context) {
-  return showDialog(
+  return showAnchoredDialog<void>(
     context: context,
-    builder: (context) => const TvDialogFrame(child: _VideoPlaybackInformation()),
+    width: 480,
+    maxHeight: 640,
+    builder: (context) => const _VideoPlaybackInformation(),
   );
 }
 

@@ -11,6 +11,7 @@ import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 Future<void> showAuthOptionsDialogue(
   BuildContext context,
@@ -23,7 +24,7 @@ Future<void> showAuthOptionsDialogue(
   // nothing, or the tile wore a focus mark nobody put there.
   final dpad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
   final pageContext = context;
-  showDialog(
+  showTvDialog(
     context: context,
     builder: (context) => LookAlertDialog(
       scrollable: true,

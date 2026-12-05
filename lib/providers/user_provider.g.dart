@@ -49,7 +49,7 @@ final class ShowSyncButtonProviderProvider
 }
 
 String _$showSyncButtonProviderHash() =>
-    r'c09f42cd6536425bf9417da41c83e15c135d0edb';
+    r'b72efe5639872c12bd901f59d3123207b201df34';
 
 @ProviderFor(User)
 final userProvider = UserProvider._();
@@ -82,7 +82,7 @@ final class UserProvider extends $NotifierProvider<User, AccountModel?> {
   }
 }
 
-String _$userHash() => r'8a5dcb4b192313aa723c899bb75e895d5cbf4d8a';
+String _$userHash() => r'a6c57b61622c3865369ae9cdbefbeb4d274bda12';
 
 abstract class _$User extends $Notifier<AccountModel?> {
   AccountModel? build();

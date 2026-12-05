@@ -24,12 +24,16 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 
 part 'user_provider.g.dart';
 
 @riverpod
 bool showSyncButtonProvider(Ref ref) {
+  // The Downloads tab and what leads there: not on a television.
+  if (!DeviceCan.download) return false;
   final userCanSync = ref.watch(userProvider.select((value) => value?.canDownload ?? false));
   final hasSyncedItems = ref.watch(syncProvider.select((value) => value.items.isNotEmpty));
   return userCanSync || hasSyncedItems;
@@ -186,9 +190,21 @@ class User extends _$User {
     }
   }
 
-  Future<Response<dynamic>> updateCustomConfig(UserSettings settings) async {
+  /// The account's settings change here at once and reach the server a
+  /// second after the last change: the skip lengths save as they are typed,
+  /// and every digit was a round trip of its own (a read of the display
+  /// preferences and a write back), finishing in any order.
+  final Debouncer _customConfigWrite = Debouncer(const Duration(seconds: 1));
+
+  void updateCustomConfig(UserSettings settings) {
     state = state?.copyWith(userSettings: settings);
-    return api.setCustomConfig(settings);
+    final accountId = state?.id;
+    _customConfigWrite.run(() {
+      // Not into another account signed in meanwhile.
+      if (accountId == null || state?.id != accountId) return;
+      final latest = state?.userSettings;
+      if (latest != null) api.setCustomConfig(latest);
+    });
   }
 
   Future<ApiResult> refreshMetaData(
@@ -430,6 +446,7 @@ class User extends _$User {
 
   @override
   AccountModel? build() {
+    ref.onDispose(_customConfigWrite.cancel);
     return null;
   }
 
@@ -492,8 +509,8 @@ class User extends _$User {
     );
   }
 
-  void toggleIncognitoMode() {
-    final currentMode = state?.incognitoMode;
-    userState = state?.copyWith(incognitoMode: currentMode == true ? null : true);
-  }
+  /// Stored either way, off as well: the profile's switch is the only one now
+  /// the app-wide one is gone, and a debug build, incognito unless told
+  /// otherwise, has to be told otherwise here.
+  void setIncognitoMode(bool value) => userState = state?.copyWith(incognitoMode: value);
 }

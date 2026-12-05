@@ -4,6 +4,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/search_field.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/seerr_search_provider.dart';
@@ -14,7 +15,6 @@ import 'package:chudder/screens/seerr/widgets/seerr_poster_card.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
-import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -226,10 +226,9 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
                           child: _SeerSearchScreenAppBar(
                             menuActions: additonalActions,
                             scrollController: scrollController,
-                            searchBar: OutlinedTextField(
+                            searchBar: SearchField(
                               autoFocus: widget.mode == SeerrSearchMode.search,
                               controller: controller,
-                              textInputAction: TextInputAction.search,
                               onSubmitted: (value) => _triggerSubmitViaRefresh(value: value),
                               onChanged: (value) {
                                 ref.read(seerrSearchProvider.notifier).setQuery(value);
@@ -239,12 +238,11 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
                                   });
                                 }
                               },
-                              decoration: InputDecoration(
-                                hintText: "${context.localized.search}...",
-                                contentPadding: const EdgeInsets.only(top: 6),
-                                icon: const Icon(IconsaxPlusLinear.search_normal_1),
-                                border: InputBorder.none,
-                              ),
+                              onCleared: () {
+                                ref.read(seerrSearchProvider.notifier).setQuery('');
+                                _triggerSubmitViaRefresh();
+                              },
+                              contentPadding: const EdgeInsets.only(top: 6),
                             ),
                           ),
                         )
@@ -267,7 +265,7 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
                         final posterSize = MediaQuery.sizeOf(context).width /
                             (AdaptiveLayout.poster(context).gridRatio *
                                 ref.watch(clientSettingsProvider.select((value) => value.posterSize)));
-                        final width = MediaQuery.of(context).size.width;
+                        final width = MediaQuery.sizeOf(context).width;
                         final cellWidth = (width / posterSize).floorToDouble();
                         final crossAxisCount = ((width / cellWidth).floor()).clamp(2, 10);
 

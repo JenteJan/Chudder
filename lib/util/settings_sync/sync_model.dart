@@ -29,13 +29,14 @@ enum DeviceKind {
 
 /// The sections that are settings, newest wins. The languages section is
 /// one, for its rules - what it remembers per show travels as a memory.
+/// SyncPlay is not: its clock correction is this device's own lag (see
+/// SettingFields.deviceSections).
 const syncedSettingSections = [
   SettingsSection.app,
   SettingsSection.home,
   SettingsSection.player,
   SettingsSection.subtitles,
   SettingsSection.languages,
-  SettingsSection.syncPlay,
   SettingsSection.books,
   SettingsSection.photos,
 ];
@@ -43,7 +44,7 @@ const syncedSettingSections = [
 /// One section in a profile: its stored value (decoded JSON, device-only
 /// fields left out), when it was changed and where.
 class SyncedSection {
-  const SyncedSection({required this.value, required this.at, required this.by});
+  const SyncedSection({required this.value, required this.at, required this.by, this.byId = ''});
 
   final Object? value;
   final DateTime at;
@@ -51,13 +52,23 @@ class SyncedSection {
   /// The device that changed it, by name.
   final String by;
 
-  Map<String, Object?> toJson() => {'v': value, 'at': at.toUtc().toIso8601String(), 'by': by};
+  /// The same device by its id: names repeat - two computers are both
+  /// "Windows" - and a device must know its own changes when they come back
+  /// to it. Empty in what older versions wrote.
+  final String byId;
+
+  Map<String, Object?> toJson() => {
+        'v': value,
+        'at': at.toUtc().toIso8601String(),
+        'by': by,
+        if (byId.isNotEmpty) 'id': byId,
+      };
 
   static SyncedSection? fromJson(Object? json) {
     if (json is! Map) return null;
     final at = DateTime.tryParse('${json['at']}');
     if (at == null) return null;
-    return SyncedSection(value: json['v'], at: at, by: '${json['by'] ?? ''}');
+    return SyncedSection(value: json['v'], at: at, by: '${json['by'] ?? ''}', byId: '${json['id'] ?? ''}');
   }
 }
 
@@ -517,10 +528,17 @@ enum SectionAction { none, pull, push }
 
 /// The rule for one section: whichever side changed since the two last
 /// matched goes to the other; when both did, the later change wins.
-SectionAction decideSection({required LocalSection? local, required SyncedSection? remote, required String localHash}) {
+///
+/// [same] says whether the two hold the same for this device; without it
+/// the values are compared whole, by [localHash].
+SectionAction decideSection({
+  required LocalSection? local,
+  required SyncedSection? remote,
+  required String localHash,
+  bool? same,
+}) {
   if (remote == null) return SectionAction.push;
-  final remoteHash = canonicalJson(remote.value);
-  if (remoteHash == localHash) return SectionAction.none;
+  if (same ?? canonicalJson(remote.value) == localHash) return SectionAction.none;
   if (local == null) {
     // Never synced here: the profile is what this device signed up to follow.
     return SectionAction.pull;

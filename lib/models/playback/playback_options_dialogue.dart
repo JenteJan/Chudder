@@ -32,6 +32,8 @@ Future<PlaybackType?> showPlaybackTypeSelection({
   await showDialog(
     context: context,
     useSafeArea: false,
+    // The frame dims beside the rail (see RailClearScrim).
+    barrierColor: Colors.transparent,
     // Framed like every other dialog: on a pad the selection lands inside and
     // stays there, and back or the close button is a way out.
     builder: (context) => TvDialogFrame(

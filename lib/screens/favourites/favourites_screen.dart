@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/models/library_filter_model.dart';
@@ -33,7 +34,6 @@ class FavouritesScreen extends ConsumerWidget {
     final favourites = ref.watch(favouritesProvider);
     final padding = AdaptiveLayout.adaptivePadding(context);
 
-    final useTVExpandedLayout = ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
 
     return PullToRefresh(
       onRefresh: () async => await ref.read(favouritesProvider.notifier).fetchFavourites(),
@@ -71,7 +71,6 @@ class FavouritesScreen extends ConsumerWidget {
                 ...favourites.favourites.entries.where((element) => element.value.isNotEmpty).map(
                       (e) => PosterRow(
                         key: ValueKey('favourites-${e.key.name}'),
-                        tvMode: useTVExpandedLayout,
                         contentPadding: padding,
                         onLabelClick: () => context.pushRoute(
                           LibrarySearchRoute().withFilter(
@@ -92,7 +91,6 @@ class FavouritesScreen extends ConsumerWidget {
                   PosterRow(
                     key: const ValueKey('favourites-people'),
                     contentPadding: padding,
-                    tvMode: useTVExpandedLayout,
                     label: context.localized.actor(favourites.people.length),
                     posters: favourites.people,
                   ),
@@ -106,6 +104,20 @@ class FavouritesScreen extends ConsumerWidget {
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: OfflineEmptyState(body: context.localized.offlineFavouritesBody),
+                )
+              // And online with none at all, it was blank too: on a television
+              // only the filter button, and nothing to say why.
+              else if (favourites.loaded &&
+                  favourites.people.isEmpty &&
+                  favourites.favourites.values.every((items) => items.isEmpty))
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: OfflineEmptyState(
+                    icon: IconsaxPlusLinear.heart,
+                    title: context.localized.favouritesEmptyTitle,
+                    body: context.localized.favouritesEmptyBody,
+                    showDownloads: false,
+                  ),
                 ),
               const DefaultSliverBottomPadding(),
             ],

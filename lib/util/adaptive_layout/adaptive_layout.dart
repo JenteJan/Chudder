@@ -7,12 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/bootstrap/app_bootstrap.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
-import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
-import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/debug_banner.dart';
@@ -180,6 +178,8 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
     if (!shouldEnable) return;
 
     leanBackMode = true;
+    // As main() does when it knows from the start (see there).
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
 
     if (!currentArgs.leanBackMode) {
       ref.read(argumentsStateProvider.notifier).update((state) => state.copyWith(leanBackMode: true));
@@ -209,7 +209,7 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
   void calculateLayout() {
     ViewSize? newType;
     for (var element in layoutPoints) {
-      if (MediaQuery.of(context).size.width > element.start && MediaQuery.of(context).size.width < element.end) {
+      if (MediaQuery.sizeOf(context).width > element.start && MediaQuery.sizeOf(context).width < element.end) {
         newType = element.type;
       }
     }
@@ -218,7 +218,7 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
 
   void calculateSize() {
     LayoutMode newSize;
-    if (MediaQuery.of(context).size.width > 0 && MediaQuery.of(context).size.width < 960) {
+    if (MediaQuery.sizeOf(context).width > 0 && MediaQuery.sizeOf(context).width < 960) {
       newSize = LayoutMode.single;
     } else {
       newSize = LayoutMode.dual;
@@ -232,13 +232,10 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
     // and a change to any other argument rebuilt all of them.
     final (htpcMode, isAndroidTV) =
         ref.watch(argumentsStateProvider.select((value) => (value.htpcMode, value.leanBackMode)));
-    final acceptedLayouts =
-        htpcMode ? {LayoutMode.dual} : ref.watch(homeSettingsProvider.select((value) => value.screenLayouts));
-    final acceptedViewSizes =
-        htpcMode ? {ViewSize.television} : ref.watch(homeSettingsProvider.select((value) => value.layoutStates));
-
-    final selectedViewSize = selectAvailableOrSmaller<ViewSize>(viewSize, acceptedViewSizes, ViewSize.values);
-    final selectedLayoutMode = selectAvailableOrSmaller<LayoutMode>(layoutMode, acceptedLayouts, LayoutMode.values);
+    // The window's size decides, except in HTPC mode, which is a television
+    // whatever the window.
+    final selectedViewSize = htpcMode ? ViewSize.television : viewSize;
+    final selectedLayoutMode = htpcMode ? LayoutMode.dual : layoutMode;
 
     final posterDefaults = const PosterDefaults(size: 350, ratio: 0.55);
 
@@ -253,7 +250,7 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
           topBarHeight: 0,
           controller: scrollControllers,
           posterDefaults: posterDefaults,
-          statusBarHeight: MediaQuery.of(context).padding.top,
+          statusBarHeight: MediaQuery.paddingOf(context).top,
         );
 
     final mediaQuery = MediaQuery.of(context);

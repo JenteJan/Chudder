@@ -6,6 +6,8 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/search_field.dart';
+import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/screens/settings/widgets/button_look_picker.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -18,10 +20,9 @@ import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
-import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/theme_extensions.dart';
-import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
 
 /// The search field at the top of the Settings list.
 ///
@@ -31,7 +32,6 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 /// walking a caret that has nowhere to go.
 class SettingsSearchField extends StatelessWidget {
   final TextEditingController controller;
-  final String query;
   final ValueChanged<String> onChanged;
 
   /// The titles to suggest for what has been typed, shown above the keys of
@@ -40,7 +40,6 @@ class SettingsSearchField extends StatelessWidget {
 
   const SettingsSearchField({
     required this.controller,
-    required this.query,
     required this.onChanged,
     this.suggestions,
     super.key,
@@ -50,28 +49,14 @@ class SettingsSearchField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      child: OutlinedTextField(
+      child: SearchField(
         controller: controller,
-        textInputAction: TextInputAction.search,
         onChanged: onChanged,
         onSubmitted: onChanged,
+        onCleared: () => onChanged(''),
+        hint: context.localized.search,
         searchQuery: suggestions,
-        placeHolder: context.localized.search,
-        decoration: InputDecoration(
-          hintText: context.localized.search,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          prefixIcon: const Icon(IconsaxPlusLinear.search_normal_1),
-          suffixIcon: query.isEmpty
-              ? null
-              : LookIconButton(
-                tooltip: context.localized.clear,
-                onTap: () {
-                    controller.clear();
-                    onChanged('');
-                  },
-                icon: const Icon(LookCloseButton.glyph),
-              ),
-        ),
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
       ),
     );
   }
@@ -112,7 +97,6 @@ List<Widget> buildSettingsSearchResults(
   String query, {
   required Function setState,
   required TextEditingController nextUpDaysEditor,
-  required TextEditingController libraryPageSizeController,
   required void Function(PageRouteInfo route) onNavigate,
 }) {
   final hits = searchSettings(
@@ -121,7 +105,6 @@ List<Widget> buildSettingsSearchResults(
     query,
     setState: setState,
     nextUpDaysEditor: nextUpDaysEditor,
-    libraryPageSizeController: libraryPageSizeController,
   );
 
   if (hits.isEmpty) {
@@ -179,7 +162,6 @@ List<SettingsSearchHit> searchSettings(
   String query, {
   required Function setState,
   required TextEditingController nextUpDaysEditor,
-  required TextEditingController libraryPageSizeController,
   int limit = 50,
 }) {
   final tokens = _tokenize(query);
@@ -194,7 +176,6 @@ List<SettingsSearchHit> searchSettings(
             ref,
             setState: setState,
             nextUpDaysEditor: nextUpDaysEditor,
-            libraryPageSizeController: libraryPageSizeController,
           ),
     ),
     (
@@ -209,6 +190,12 @@ List<SettingsSearchHit> searchSettings(
     ),
   ];
 
+  // English always works besides the app's own language: the rows are read
+  // a second time in English, and a row is found by either.
+  final english = Localizations.localeOf(context).languageCode == 'en'
+      ? null
+      : lookupAppLocalizations(const Locale('en'));
+
   final hits = <SettingsSearchHit>[];
 
   for (final (page, route, builder) in sources) {
@@ -218,26 +205,58 @@ List<SettingsSearchHit> searchSettings(
     } catch (_) {
       continue;
     }
+    List<Widget>? inEnglish;
+    String? englishPage;
+    if (english != null) {
+      try {
+        inEnglish = readInLanguage(english, builder);
+        englishPage = switch (route) {
+          ClientSettingsRoute() => english.settingsClientTitle,
+          PlayerSettingsRoute() => english.settingsPlayerTitle,
+          ProfileSettingsRoute() => english.settingsProfileTitle,
+          _ => null,
+        };
+      } catch (_) {
+        inEnglish = null;
+      }
+      // Rows are matched by place: a page that came out differently is read
+      // in one language only rather than mixing rows up.
+      if (inEnglish != null && inEnglish.length != items.length) inEnglish = null;
+    }
 
     String? section;
-    for (final item in items) {
+    String? englishSection;
+    for (final (index, item) in items.indexed) {
+      final englishItem = inEnglish?[index];
       final header = _sectionTitleOf(item);
       if (header != null) {
         section = header;
+        englishSection = englishItem == null ? null : _sectionTitleOf(englishItem);
         continue;
       }
 
       final texts = <String>[];
+      final englishTexts = <String>[];
       try {
         _collectText(context, item, texts);
+        if (englishItem != null) readInLanguage(english!, () => _collectText(context, englishItem, englishTexts));
       } catch (_) {
-        continue;
+        if (texts.isEmpty) continue;
       }
       if (texts.isEmpty) continue;
 
       final title = texts.first;
-      final details = [...texts.skip(1), page, ?section].join(" ");
-      final score = _matchScore(tokens, title, details);
+      final details = [...texts.skip(1), page, ?section, ...englishTexts, ?englishPage, ?englishSection].join(" ");
+      var score = _matchScore(tokens, title, details);
+      if (englishTexts.isNotEmpty) {
+        // The English title counts as a title.
+        final asEnglish = _matchScore(
+          tokens,
+          englishTexts.first,
+          [...englishTexts.skip(1), ?englishPage, ?englishSection, ...texts, page, ?section].join(" "),
+        );
+        if (asEnglish != null && (score == null || asEnglish > score)) score = asEnglish;
+      }
       if (score == null) continue;
 
       hits.add(SettingsSearchHit(
@@ -395,7 +414,7 @@ List<String> settingsRowText(BuildContext context, Widget widget) {
 /// Only the wrappers the settings pages actually use are unpacked; anything
 /// else contributes nothing rather than guessing.
 void _collectText(BuildContext context, Widget? widget, List<String> out, {int depth = 0}) {
-  if (widget == null || depth > 8 || out.length > 12) return;
+  if (widget == null || depth > 8 || out.length > 60) return;
 
   void recurse(Widget? child) => _collectText(context, child, out, depth: depth + 1);
 
@@ -408,6 +427,7 @@ void _collectText(BuildContext context, Widget? widget, List<String> out, {int d
     case SettingsListTile tile:
       recurse(tile.label);
       recurse(tile.subLabel);
+      out.addAll(tile.searchValues);
     case SettingsListTileCheckbox tile:
       recurse(tile.label);
       recurse(tile.subLabel);
@@ -415,6 +435,14 @@ void _collectText(BuildContext context, Widget? widget, List<String> out, {int d
       recurse(tile.label);
       recurse(tile.subLabel);
       if (tile.current != null) out.add(tile.current!);
+      // Every choice it offers, not only the one it is on.
+      try {
+        for (final action in tile.itemBuilder(context)) {
+          if (action is ItemActionButton) recurse(action.label);
+        }
+      } catch (_) {
+        // Choices that need a mounted element.
+      }
     case ButtonLookPicker _:
       // Cards rather than a row: indexed by what they are called, so
       // "button", "glass" or "spotlight" finds them.
@@ -423,6 +451,11 @@ void _collectText(BuildContext context, Widget? widget, List<String> out, {int d
       for (final look in ButtonLook.values) {
         out.add(look.label(context));
       }
+    case SettingsWithDependents setting:
+      // Found by its dependents' words too, folded away or not: "crossfade
+      // duration" finds the crossfade, which shows the duration once on.
+      recurse(setting.parent);
+      setting.dependents.forEach(recurse);
     case SettingsListChild child:
       recurse(child.child);
     case SettingsListGroupTitle title:

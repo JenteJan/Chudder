@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
@@ -47,7 +49,11 @@ class CastButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!castSupported) return const SizedBox.shrink();
+    // Not from a television: it is the screen things are cast to, and the
+    // button was one more stop for the remote on every player and page.
+    if (!castSupported || !DeviceCan.cast) {
+      return const SizedBox.shrink();
+    }
 
     final connected = ref.watch(castProvider.select((value) => value.isConnected));
     final deviceName = ref.watch(castProvider.select((value) => value.connectedDeviceName));
@@ -320,9 +326,10 @@ void showCastHelpDialog(BuildContext context) {
     (l10n.castHelpWebTitle, l10n.castHelpWebBody),
     (l10n.castHelpStillNothingTitle, l10n.castHelpStillNothingBody),
   ];
-  showDialog<void>(
+  showAnchoredDialog<void>(
     context: context,
-    useRootNavigator: true,
+    width: 440,
+    maxHeight: 640,
     builder: (context) {
       final theme = Theme.of(context);
       return LookAlertDialog(

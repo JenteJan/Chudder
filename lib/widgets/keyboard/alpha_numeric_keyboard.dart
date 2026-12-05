@@ -215,7 +215,8 @@ class _AlphaNumericKeyboardState extends ConsumerState<AlphaNumericKeyboard> {
         final reserved = (helperButtons.isNotEmpty ? helperHeight + 6 + 16 : 0) + 12 * 2;
         final available = constraints.maxHeight.isFinite ? constraints.maxHeight - reserved : double.infinity;
         // The keys' rows and the actions' row share what is left.
-        final keyHeight = ((available / (rows.length + 1)) - 6).clamp(34.0, 60.0);
+        // 28 at the least: a television is 540 tall, and at 34 the rows did not fit.
+        final keyHeight = ((available / (rows.length + 1)) - 6).clamp(28.0, 60.0);
 
         return FocusTraversalGroup(
           policy: OrderedTraversalPolicy(),

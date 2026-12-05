@@ -25,6 +25,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 class SeerrPosterCard extends ConsumerStatefulWidget {
   final SeerrDashboardPosterModel poster;
@@ -286,10 +287,9 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
 
   Future<void> _showContextMenu(
       BuildContext context, List<ItemAction> itemActions, WidgetRef ref, Offset globalPos) async {
-    final position = RelativeRect.fromLTRB(globalPos.dx, globalPos.dy, globalPos.dx, globalPos.dy);
     await showLookMenu(
       context: context,
-      position: position,
+      anchor: SurfaceAnchor.point(globalPos),
       items: itemActions.popupMenuItems(
         useIcons: true,
       ),

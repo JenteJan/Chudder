@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/settings_sync/sync_model.dart';
 import 'package:chudder/util/settings_transfer.dart';
 
@@ -157,11 +158,34 @@ enum SyncError { unreachable, profileGone, writeFailed }
 /// Syncs one device with its account. No state of its own: everything it
 /// knows comes in as a [SyncSetup] and goes out as a new one.
 class SyncEngine {
-  SyncEngine({required this.local, required this.remote, DateTime Function()? clock}) : clock = clock ?? DateTime.now;
+  SyncEngine({required this.local, required this.remote, DateTime Function()? clock, this.kind = DeviceKind.desktop})
+    : clock = clock ?? DateTime.now;
 
   final SyncLocalStore local;
   final SyncRemote remote;
   final DateTime Function() clock;
+
+  /// This device's kind: the fields shared per kind (see
+  /// [SettingScope.deviceKind]) travel as `field@kind`, and only this kind's
+  /// are taken in.
+  final DeviceKind kind;
+
+  static String _kindKey(String field, DeviceKind kind) => '$field@${kind.name}';
+
+  /// The other kinds' values of [section]'s per-kind fields, as last heard:
+  /// kept beside the section so a push from here hands them on unchanged.
+  String _otherKindsKey(SettingsSection section) => 'syncOtherKinds.${section.key}';
+
+  Map<String, Object?> _otherKinds(SettingsSection section) {
+    final stored = local.getString(_otherKindsKey(section));
+    if (stored == null || stored.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(stored);
+      return decoded is Map ? Map<String, Object?>.from(decoded) : {};
+    } catch (_) {
+      return {};
+    }
+  }
 
   static const _rememberedField = 'remembered';
 
@@ -185,7 +209,68 @@ class SyncEngine {
     final copy = Map<String, Object?>.from(value);
     copy.removeWhere((key, _) => section.deviceOnly.contains(key));
     if (section == SettingsSection.languages) copy.remove(_rememberedField);
+    final perKind = SettingFields.perKindIn(section);
+    if (perKind.isNotEmpty) {
+      copy.addAll(_otherKinds(section));
+      for (final field in perKind) {
+        if (!copy.containsKey(field)) continue;
+        copy[_kindKey(field, kind)] = copy.remove(field);
+      }
+    }
     return copy;
+  }
+
+  /// Whether [local] and [remote] - [section] as it is here and as the
+  /// profile holds it - hold the same for this device. Only what bears on it
+  /// counts: not what it keeps to itself (its own settings, and the shared
+  /// ones that mean nothing here, which another kind of device sends along),
+  /// nor the other kinds' values of a per-kind field. Compared whole, a television on a phone's profile found the two
+  /// different on every sync, took the profile again each time, and said so.
+  bool sameHere(SettingsSection section, Object? local, Object? remote) {
+    if (local is! Map || remote is! Map) return canonicalJson(local) == canonicalJson(remote);
+    final perKind = SettingFields.perKindIn(section);
+    final staying = section.deviceOnly;
+    bool bears(String key) {
+      if (staying.contains(key)) return false;
+      if (section == SettingsSection.languages && key == _rememberedField) return false;
+      final at = key.lastIndexOf('@');
+      if (at >= 0 && perKind.contains(key.substring(0, at))) {
+        return key.substring(at + 1) == kind.name;
+      }
+      return true;
+    }
+
+    Map<String, Object?> bearing(Map value) => {
+          for (final entry in value.entries)
+            if (bears('${entry.key}')) '${entry.key}': entry.value,
+        };
+    return canonicalJson(bearing(local)) == canonicalJson(bearing(remote));
+  }
+
+  /// [value] - [section] as it is here, as [localValue] gives it - as it goes
+  /// to the profile: what this device keeps to itself is not in it, so the
+  /// profile's own values of those are handed on unchanged, the other kinds'
+  /// as the profile has them now. Sent as it was, a computer's change
+  /// dropped the phone's full-screen choice from the profile, and every phone
+  /// on it lost the setting. A device's own settings never travel, also not
+  /// where an older version left them in the profile.
+  Object? _forProfile(SettingsSection section, Object? value, Object? remote) {
+    if (value is! Map) return value;
+    final out = Map<String, Object?>.from(value);
+    final own = SettingFields.deviceScopedIn(section);
+    final perKind = SettingFields.perKindIn(section);
+    if (remote is Map) {
+      for (final entry in remote.entries) {
+        final key = '${entry.key}';
+        final at = key.lastIndexOf('@');
+        final otherKind =
+            at >= 0 && perKind.contains(key.substring(0, at)) && key.substring(at + 1) != kind.name;
+        final meansNothingHere = section.deviceOnly.contains(key) && !own.contains(key);
+        if (otherKind || meansNothingHere) out[key] = entry.value;
+      }
+    }
+    out.removeWhere((key, _) => own.contains(key));
+    return out;
   }
 
   Future<void> _writeSection(SettingsSection section, Object? value) async {
@@ -193,8 +278,35 @@ class SyncEngine {
     final current = _decoded(section);
     Object? merged = value;
     if (value is Map) {
+      final incoming = Map<String, Object?>.from(value);
+      final perKind = SettingFields.perKindIn(section);
+      if (perKind.isNotEmpty) {
+        // Every kind's value is held on to, to hand on; this kind's is taken.
+        // Without one for this kind - a record from before, or from devices
+        // of other kinds only - the value here stays.
+        final others = <String, Object?>{};
+        final mine = <String, Object?>{};
+        for (final key in incoming.keys.toList()) {
+          final at = key.lastIndexOf('@');
+          if (at < 0 || !perKind.contains(key.substring(0, at))) continue;
+          final value = incoming.remove(key);
+          if (key.substring(at + 1) == kind.name) {
+            mine[key.substring(0, at)] = value;
+          } else {
+            others[key] = value;
+          }
+        }
+        for (final field in perKind) {
+          if (mine.containsKey(field)) {
+            incoming[field] = mine[field];
+          } else if (current is Map && current.containsKey(field)) {
+            incoming[field] = current[field];
+          }
+        }
+        await local.setString(_otherKindsKey(section), jsonEncode(others));
+      }
       merged = {
-        ...Map<String, Object?>.from(value),
+        ...incoming,
         if (current is Map)
           for (final key in section.deviceOnly)
             if (current.containsKey(key)) key: current[key],
@@ -328,21 +440,43 @@ class SyncEngine {
       // A section never synced here counts as unchanged here: the profile is
       // what this device chose to follow.
       final neverSynced = known == null || known.syncedAt == null;
+      final same = remoteSection != null && sameHere(section, value, remoteSection.value);
       final action = neverSynced
-          ? (remoteSection == null
-              ? SectionAction.push
-              : (canonicalJson(remoteSection.value) == hash ? SectionAction.none : SectionAction.pull))
-          : decideSection(local: known, remote: remoteSection, localHash: hash);
+          ? (remoteSection == null ? SectionAction.push : (same ? SectionAction.none : SectionAction.pull))
+          : decideSection(local: known, remote: remoteSection, localHash: hash, same: same);
       switch (action) {
         case SectionAction.pull:
           await _writeSection(section, remoteSection!.value);
-          final newHash = canonicalJson(localValue(section));
-          sections[section] = LocalSection(hash: newHash, changedAt: remoteSection.at, syncedAt: remoteSection.at);
-          pulled.add(section);
+          final taken = localValue(section);
+          final newHash = canonicalJson(taken);
+          // Read in again, and news, only when something that bears on this
+          // device changed.
+          if (!sameHere(section, value, taken)) pulled.add(section);
+          if (sameHere(section, taken, remoteSection.value)) {
+            sections[section] = LocalSection(hash: newHash, changedAt: remoteSection.at, syncedAt: remoteSection.at);
+            break;
+          }
+          // The profile has no value yet of a field this kind keeps its own
+          // of - it came from other kinds only - and this device's stays.
+          // Handed to the profile, or the two would differ on every sync
+          // and the profile be taken again each time.
+          profileSections[section] = SyncedSection(
+            value: _forProfile(section, taken, remoteSection.value),
+            at: now,
+            by: device,
+            byId: setup.deviceId,
+          );
+          sections[section] = LocalSection(hash: newHash, changedAt: now, syncedAt: now);
+          pushed.add(section);
         case SectionAction.push:
           if (value == null) break;
           final at = (known != null && !neverSynced) ? known.changedAt : now;
-          profileSections[section] = SyncedSection(value: value, at: at, by: device);
+          profileSections[section] = SyncedSection(
+            value: _forProfile(section, value, remoteSection?.value),
+            at: at,
+            by: device,
+            byId: setup.deviceId,
+          );
           sections[section] = LocalSection(hash: hash, changedAt: at, syncedAt: at);
           pushed.add(section);
         case SectionAction.none:
@@ -439,12 +573,11 @@ class SyncEngine {
     final now = clock().toUtc();
     final source = record.profile(copyFromId);
     final sections = <SettingsSection, SyncedSection>{
-      if (source != null)
-        ...source.sections
-            .map((key, value) => MapEntry(key, SyncedSection(value: value.value, at: now, by: deviceName)))
-      else
-        for (final section in syncedSettingSections)
-          if (localValue(section) case final value?) section: SyncedSection(value: value, at: now, by: deviceName),
+      // Only the synced sections, also of a profile copied: one made before
+      // SyncPlay stayed home may still carry it.
+      for (final section in syncedSettingSections)
+        if ((source != null ? source.sections[section]?.value : localValue(section)) case final value?)
+          section: SyncedSection(value: value, at: now, by: deviceName, byId: withDeviceId(setup).deviceId),
     };
     final profile = SyncProfile(
       id: _newId(),
@@ -495,8 +628,8 @@ class SyncEngine {
     if (profile == null) return (taken: <SettingsSection>{}, error: SyncError.profileGone);
     final taken = <SettingsSection>{};
     for (final entry in profile.sections.entries) {
-      if (except.contains(entry.key)) continue;
-      if (canonicalJson(entry.value.value) == canonicalJson(localValue(entry.key))) continue;
+      if (except.contains(entry.key) || !syncedSettingSections.contains(entry.key)) continue;
+      if (sameHere(entry.key, localValue(entry.key), entry.value.value)) continue;
       await _writeSection(entry.key, entry.value.value);
       taken.add(entry.key);
     }
@@ -518,7 +651,11 @@ class SyncEngine {
 
   /// Puts an earlier version of a profile back, as a new change: every
   /// device following it takes it on its next sync.
-  Future<({SyncRecord? record, SyncError? error})> restore(ProfileVersion version, {required String deviceName}) async {
+  Future<({SyncRecord? record, SyncError? error})> restore(
+    ProfileVersion version, {
+    required String deviceName,
+    String deviceId = '',
+  }) async {
     final record = await remote.read();
     if (record == null) return (record: null, error: SyncError.unreachable);
     final current = record.profile(version.profile.id);
@@ -526,7 +663,7 @@ class SyncEngine {
     final now = clock().toUtc();
     final restored = current.copyWith(
       sections: version.profile.sections
-          .map((key, value) => MapEntry(key, SyncedSection(value: value.value, at: now, by: deviceName))),
+          .map((key, value) => MapEntry(key, SyncedSection(value: value.value, at: now, by: deviceName, byId: deviceId))),
       updatedAt: now,
       updatedBy: deviceName,
     );
@@ -542,6 +679,7 @@ class SyncEngine {
     ProfileChange change, {
     Set<SettingsSection>? parts,
     required String deviceName,
+    String deviceId = '',
   }) async {
     final record = await remote.read();
     if (record == null) return (record: null, error: SyncError.unreachable);
@@ -554,7 +692,7 @@ class SyncEngine {
       if (entry.value == null) {
         sections.remove(entry.key);
       } else {
-        sections[entry.key] = SyncedSection(value: entry.value, at: now, by: deviceName);
+        sections[entry.key] = SyncedSection(value: entry.value, at: now, by: deviceName, byId: deviceId);
       }
     }
     final updated = record.withProfile(

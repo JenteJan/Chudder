@@ -13,6 +13,7 @@ import 'package:chudder/screens/shared/media/external_links_row.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 
 /// The rating sites' scores for a film or show, as one quiet line of text:
 /// "IMDb 7.8 · TMDB 74% · 85% · 91%", with the site's name small in front of
@@ -127,6 +128,8 @@ class RatingsRow extends ConsumerWidget {
     // Grows with the text size: held at 28, a large text setting was scaled
     // straight back down to fit it.
     final height = MediaQuery.textScalerOf(context).scale(lineHeight);
+    // On a television the scores stay; they are just not links.
+    final links = DeviceCan.openLinks ? this.links : const <ExternalLink>[];
     if (scores.isEmpty && links.isEmpty) {
       final coming = reserve || (lookup?.isLoading ?? false);
       return coming ? SizedBox(height: height) : const SizedBox.shrink();

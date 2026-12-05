@@ -12,6 +12,7 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 class RefreshGuideButton extends ConsumerWidget {
   static const String refreshGuideTaskId = 'bea9b218c97bbf98c5dc1303bdb9a0ca';
@@ -40,7 +41,7 @@ class RefreshGuideButton extends ConsumerWidget {
                 final liveTvState = ref.watch(controlLiveTvProvider);
                 final tunerHosts = liveTvState.liveTvOptions?.tunerHosts ?? [];
 
-                final result = await showDialog<ListingsProviderInfo>(
+                final result = await showTvDialog<ListingsProviderInfo>(
                   context: context,
                   builder: (context) => ListingProviderEditDialog(availableTuners: tunerHosts),
                 );

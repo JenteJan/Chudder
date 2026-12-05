@@ -20,6 +20,11 @@ class AdaptiveColor extends ConsumerStatefulWidget {
 }
 
 class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindingObserver {
+  /// Whether the system handed over colours of its own (Android 12 and on,
+  /// a desktop's accent). Where it does not - iOS, older Android, the web -
+  /// "dynamic" is the app's default colour, and the settings say so.
+  static final systemColors = ValueNotifier<bool>(false);
+
   ColorScheme? _light;
   ColorScheme? _dark;
 
@@ -63,6 +68,7 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
       }
       _corePalette = corePalette;
       if (corePalette != null && mounted) {
+        systemColors.value = true;
         setState(() {
           _light = corePalette.toColorScheme(brightness: Brightness.light);
           _dark = corePalette.toColorScheme(brightness: Brightness.dark);
@@ -76,6 +82,7 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
     try {
       final accentColor = await DynamicColorPlugin.getAccentColor();
       if (accentColor != null && mounted) {
+        systemColors.value = true;
         setState(() {
           _light = ColorScheme.fromSeed(seedColor: accentColor, brightness: Brightness.light);
           _dark = ColorScheme.fromSeed(seedColor: accentColor, brightness: Brightness.dark);
@@ -91,7 +98,6 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
   Widget build(BuildContext context) {
     // Linux and the web keep the base fonts: the Chinese-font helper probes
     // the filesystem for system fonts, which the browser cannot do.
-    final isLinux = kIsWeb || defaultTargetPlatform == TargetPlatform.linux;
     final themeColor = ref.watch(clientSettingsProvider.select((value) => value.themeColor));
     final schemeVariant = ref.watch(clientSettingsProvider.select((value) => value.schemeVariant));
     final singleColor = ref.watch(clientSettingsProvider.select((value) => value.singleColorTheme));
@@ -100,7 +106,7 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
     final accent = themeColor?.accentFor(singleColor: singleColor);
     final look = ref.watch(clientSettingsProvider.select((value) => value.buttonLook));
 
-    final key = (themeColor, schemeVariant, singleColor, _light, _dark, isLinux, look);
+    final key = (themeColor, schemeVariant, singleColor, _light, _dark, look);
     final built = _built;
     final ThemeData lightTheme;
     final ThemeData darkTheme;
@@ -116,11 +122,8 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
           ? FladderTheme.theme(_dark ?? FladderTheme.defaultScheme(Brightness.dark), schemeVariant, look: look)
           : FladderTheme.theme(themeColor.schemeDark, schemeVariant, accent: accent, look: look);
 
-      // Apply fonts
-      lightTheme = isLinux
-          ? baseLightTheme
-          : FladderTheme.applyChineseFontToTheme(lightTheme: baseLightTheme, darkTheme: baseDarkTheme);
-      darkTheme = isLinux ? baseDarkTheme : FladderTheme.applyChineseFontToDarkTheme(darkTheme: baseDarkTheme);
+      lightTheme = FladderTheme.withCjkFontFallback(baseLightTheme);
+      darkTheme = FladderTheme.withCjkFontFallback(baseDarkTheme);
       _built = (key, lightTheme, darkTheme);
     }
 

@@ -16,13 +16,15 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 Future<void> showSavedFilters(
   BuildContext context,
   Key providerKey,
 ) {
-  return showDialog(
+  return showAnchoredDialog(
     context: context,
+    width: 420,
     builder: (context) => LibrarySavedFiltersDialogue(
       providerKey: providerKey,
     ),

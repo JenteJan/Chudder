@@ -9,6 +9,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
@@ -83,14 +84,6 @@ class AnchoredPopoverController {
 /// How long after a hover has opened the panel a press on the chip is taken
 /// as the press that meant to open it, and does nothing.
 const Duration _hoverSettle = Duration(seconds: 2);
-
-final Set<LogicalKeyboardKey> _closers = {
-  LogicalKeyboardKey.escape,
-  LogicalKeyboardKey.goBack,
-  LogicalKeyboardKey.browserBack,
-  LogicalKeyboardKey.backspace,
-  LogicalKeyboardKey.gameButtonB,
-};
 
 class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final OverlayPortalController _portal = OverlayPortalController();
@@ -260,7 +253,7 @@ class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProv
     final focused = FocusManager.instance.primaryFocus;
     final editable = focused?.context?.findAncestorStateOfType<EditableTextState>();
 
-    if (_closers.contains(key)) {
+    if (isBackKey(key)) {
       if (event is! KeyDownEvent) return KeyEventResult.ignored;
       if (editable != null && key == LogicalKeyboardKey.backspace) return KeyEventResult.ignored;
       _close();

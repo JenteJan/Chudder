@@ -20,6 +20,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 class SeerrRequestBannerCard extends ConsumerWidget {
   final SeerrDashboardPosterModel poster;
@@ -234,10 +235,9 @@ class SeerrRequestBannerCard extends ConsumerWidget {
 
   Future<void> _showContextMenu(
       BuildContext context, List<ItemAction> itemActions, WidgetRef ref, Offset globalPos) async {
-    final position = RelativeRect.fromLTRB(globalPos.dx, globalPos.dy, globalPos.dx, globalPos.dy);
     await showLookMenu(
       context: context,
-      position: position,
+      anchor: SurfaceAnchor.point(globalPos),
       items: itemActions.popupMenuItems(
         useIcons: true,
       ),

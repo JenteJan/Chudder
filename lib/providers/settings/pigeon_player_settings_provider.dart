@@ -7,12 +7,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/items/media_segments_model.dart';
-import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/src/player_settings_helper.g.dart' as pigeon;
+import 'package:chudder/util/settings_fields.dart';
 
 final pigeonPlayerSettingsSyncProvider = Provider<void>((ref) {
   void sendSettings() {
@@ -30,7 +30,7 @@ final pigeonPlayerSettingsSyncProvider = Provider<void>((ref) {
         pigeon.PlayerSettings(
           enableTunneling: value.enableTunneling,
           // Only a television's screen is switched (see DisplayModeMatch).
-          matchRefreshRate: value.matchRefreshRate && leanBackMode,
+          matchRefreshRate: value.matchRefreshRate && SettingFields.matchRefreshRate.appliesHere,
           screensaver: switch (value.screensaver) {
             Screensaver.disabled => pigeon.Screensaver.disabled,
             Screensaver.dvd => pigeon.Screensaver.dvd,

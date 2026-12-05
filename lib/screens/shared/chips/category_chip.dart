@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
 
-import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/widgets/shared/search_field.dart';
 import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
@@ -136,6 +136,7 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
   /// Ticks made here that the filter has not been handed yet.
   bool _pending = false;
   String _query = '';
+  final TextEditingController _search = TextEditingController();
 
   @override
   void didUpdateWidget(covariant _CategoryPanel<T> oldWidget) {
@@ -151,6 +152,7 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
 
   @override
   void dispose() {
+    _search.dispose();
     // Whatever was ticked last still counts when the panel goes - applied
     // after this frame, since the panel is taken down in the middle of one.
     if (_pending) {
@@ -207,14 +209,13 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
             // The app's one field, in the look's box, and reachable by a
             // remote with its keyboard like every other.
-            child: OutlinedTextField(
+            child: SearchField(
+              controller: _search,
               typeDirectly: true,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(IconsaxPlusLinear.search_normal_1),
-                hintText: context.localized.search,
-                isDense: true,
-              ),
+              dense: true,
+              hint: context.localized.search,
               onChanged: (value) => setState(() => _query = value),
+              onCleared: () => setState(() => _query = ''),
             ),
           ),
         Flexible(

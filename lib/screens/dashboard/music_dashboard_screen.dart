@@ -80,7 +80,6 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
   Widget build(BuildContext context) {
     final padding = AdaptiveLayout.adaptivePadding(context);
     final musicDashboard = ref.watch(musicDashboardProvider);
-    final useTVExpandedLayout = ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
     final viewSize = AdaptiveLayout.viewSizeOf(context);
     final layoutMode = AdaptiveLayout.of(context).layoutMode;
 
@@ -132,7 +131,7 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
       ),
       body: PullToRefresh(
         refreshKey: _refreshIndicatorKey,
-        displacement: 80 + MediaQuery.of(context).viewPadding.top,
+        displacement: 80 + MediaQuery.viewPaddingOf(context).top,
         onRefresh: () async => await _refreshHome(),
         child: (context) => PinchPosterZoom(
           scaleDifference: (difference) => ref.read(clientSettingsProvider.notifier).addPosterSize(difference),
@@ -214,7 +213,6 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
                     ),
                   if (musicDashboard.recentlyAddedAlbums.isNotEmpty)
                     PosterRow(
-                      tvMode: useTVExpandedLayout,
                       contentPadding: padding,
                       label: context.localized.dashboardRecentlyAddedItems(
                         FladderItemType.musicAlbum
@@ -270,7 +268,6 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
                     ),
                   if (musicDashboard.recentlyAddedArtists.isNotEmpty)
                     PosterRow(
-                      tvMode: useTVExpandedLayout,
                       contentPadding: padding,
                       label: context.localized.dashboardRecentlyAddedItems(
                         FladderItemType.musicArtist
@@ -282,7 +279,6 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
                     ),
                   if (musicDashboard.mostPlayed.isNotEmpty)
                     PosterRow(
-                      tvMode: useTVExpandedLayout,
                       contentPadding: padding,
                       label: context.localized.mostPlayed,
                       collectionAspectRatio: FladderItemType.musicAlbum.aspectRatio,

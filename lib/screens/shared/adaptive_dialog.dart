@@ -14,6 +14,8 @@ Future<void> showDialogAdaptive({
     return showDialog(
       context: context,
       useSafeArea: false,
+      // The frame dims beside the rail (see RailClearScrim).
+      barrierColor: Colors.transparent,
       builder: (context) => TvDialogFrame(
         child: Padding(
           padding: MediaQuery.paddingOf(context),
@@ -27,6 +29,8 @@ Future<void> showDialogAdaptive({
     return showDialog(
       context: context,
       useSafeArea: false,
+      // The frame dims beside the rail (see RailClearScrim).
+      barrierColor: Colors.transparent,
       builder: (context) => TvDialogFrame(
         child: Dialog.fullscreen(
           child: Padding(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -21,6 +22,21 @@ Future<void> showSubtitleControls({
   required BuildContext context,
   String? label,
 }) async {
+  // By its button under a mouse, the picture left in view around it.
+  final anchor = anchorForSurface(context);
+  if (anchor != null) {
+    await showAnchoredSurface<void>(
+      context: context,
+      anchor: anchor,
+      width: 440,
+      maxHeight: 640,
+      builder: (context) => Material(
+        type: MaterialType.transparency,
+        child: TvDialogSurface(child: VideoSubtitleControls(label: label)),
+      ),
+    );
+    return;
+  }
   await showDialog(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.1),

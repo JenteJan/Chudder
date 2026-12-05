@@ -69,6 +69,20 @@ enum ScreensaverDelay {
       };
 }
 
+/// What the screensaver shows once [ScreensaverDelay] has passed.
+enum ScreensaverStyle {
+  /// Backdrops slowly panning, the logo wandering over them.
+  drift,
+
+  /// A walk through a maze walled with posters, after the old desktop one.
+  posterMaze;
+
+  String label(BuildContext context) => switch (this) {
+        ScreensaverStyle.drift => context.localized.screensaverStyleDrift,
+        ScreensaverStyle.posterMaze => context.localized.screensaverStylePosterMaze,
+      };
+}
+
 /// When the app gives up some of what it keeps in memory for looks and speed.
 enum LowMemoryMode {
   /// While the machine is running out of memory.
@@ -117,7 +131,6 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     String? syncPath,
     required TranscodeDownloadModel transcodeDownloadModel,
     @Default(TranscodeMusicDownloadModel()) TranscodeMusicDownloadModel transcodeMusicDownloadModel,
-    @Default(Vector2(x: 0, y: 0)) Vector2 position,
     @Default(Vector2(x: 1280, y: 720)) Vector2 size,
     @Default(Duration(seconds: 30)) Duration? timeOut,
     Duration? nextUpDateCutoff,
@@ -149,6 +162,9 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     /// When artwork takes over the screen while nothing is pressed.
     @Default(ScreensaverDelay.auto) ScreensaverDelay screensaver,
 
+    /// What it shows when it does.
+    @Default(ScreensaverStyle.drift) ScreensaverStyle screensaverStyle,
+
     /// Seerr and other outside artwork: browsing Discover would otherwise
     /// push library posters out of the cache for pictures of things you do
     /// not have.
@@ -176,9 +192,7 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     @Default(BackgroundType.blurred) BackgroundType backgroundImage,
     @Default(true) bool enableBlurEffects,
     @Default(true) bool checkForUpdates,
-    @Default(false) bool usePosterForLibrary,
     @Default(false) bool useSystemIME,
-    @Default(false) bool useTVExpandedLayout,
     @Default(false) bool forceLeanBackMode,
     String? lastViewedUpdate,
     String? castServerUrl,
@@ -186,6 +200,9 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     /// A key for omdbapi.com, so a film's IMDb, Rotten Tomatoes and Metacritic
     /// scores can be shown without Jellyseerr. Free keys exist; none is shipped.
     String? omdbApiKey,
+
+    /// Posters loaded at a time in a library; 0 loads all of it at once.
+    /// Unset is 100.
     int? libraryPageSize,
     @Default({}) Map<GlobalHotKeys, KeyCombination> shortcuts,
 
@@ -208,7 +225,6 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
       backgroundImage: leanBackMode ? BackgroundType.disabled : BackgroundType.blurred,
       themeMode: leanBackMode ? ThemeMode.dark : ThemeMode.system,
       enableBlurEffects: leanBackMode ? false : true,
-      useTVExpandedLayout: false,
       dynamicPosterColors: leanBackMode ? false : true,
       imageCacheSize: ImageCacheSize.forDevice,
     );
@@ -240,7 +256,7 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     return switch (themeMode) {
       ThemeMode.dark => Brightness.light,
       ThemeMode.light => Brightness.dark,
-      _ => MediaQuery.of(context).platformBrightness == Brightness.dark ? Brightness.light : Brightness.dark,
+      _ => MediaQuery.platformBrightnessOf(context) == Brightness.dark ? Brightness.light : Brightness.dark,
     };
   }
 }
@@ -342,8 +358,6 @@ class Vector2 {
 
   @override
   int get hashCode => x.hashCode ^ y.hashCode;
-
-  static Vector2 fromPosition(Offset windowPosition) => Vector2(x: windowPosition.dx, y: windowPosition.dy);
 }
 
 Map<GlobalHotKeys, KeyCombination> get _defaultGlobalHotKeys => switch (defaultTargetPlatform) {

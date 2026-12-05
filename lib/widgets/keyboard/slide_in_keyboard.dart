@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -480,13 +481,21 @@ class _SearchResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final minHeight = MediaQuery.sizeOf(context).height * 0.25;
+    // A quarter of the screen for the lines, at most: on a television (540
+    // tall) a fixed quarter held for "No results" before anything was typed
+    // pushed the keys past their smallest size, and they slid under the
+    // button below them.
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final short = screenHeight < 700;
+    final minHeight = short ? 0.0 : screenHeight * 0.25;
+    if (query.isEmpty) return const SizedBox.shrink();
     return AnimatedFadeSize(
       alignment: Alignment.topCenter,
-      child: results.isNotEmpty && query.isNotEmpty
+      child: results.isNotEmpty
           ? ConstrainedBox(
-              constraints: BoxConstraints(minHeight: minHeight),
-              child: Column(
+              constraints: BoxConstraints(minHeight: minHeight, maxHeight: math.max(minHeight, screenHeight * 0.3)),
+              child: SingleChildScrollView(
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 4,
                 children: [
@@ -514,9 +523,10 @@ class _SearchResults extends StatelessWidget {
                   ),
                 ],
               ),
+              ),
             )
           : SizedBox(
-              height: minHeight,
+              height: short ? 48 : minHeight,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 spacing: 8,

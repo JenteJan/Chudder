@@ -288,6 +288,28 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
           )),
     );
 
+    // Up and down leave a one-line field for the row above or below, as they
+    // leave everything else. The text field took them to jump its caret to
+    // either end, and arrow keys that reached a search field never got out:
+    // the selection sat in it and the chips under it could not be reached.
+    //
+    // Taken over as the text field's own caret move, not as the keys: a
+    // field whose page does something with them - the search's suggestions,
+    // the language picker's first result - still gets them first, and only
+    // what the field itself would have done turns into leaving it. The move
+    // is asked from the field's own stop - the text inside it is kept out of
+    // the traversal, and a search from there started the page over.
+    final lineField = widget.maxLines != 1 || widget.typeDirectly
+        ? textField
+        : Actions(
+            actions: {
+              ExtendSelectionVerticallyToAdjacentLineIntent: _LeaveLineAction(
+                (direction) => FocusTraversalGroup.of(context).inDirection(_wrapperFocus, direction),
+              ),
+            },
+            child: textField,
+          );
+
     final given = widget.decoration;
     final hasLabel = given != null ? (given.labelText != null || given.label != null) : widget.label != null;
     final look = ButtonLookData.of(context);
@@ -375,7 +397,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                       }
                     }
                   },
-                  child: widget.typeDirectly ? textField : ExcludeFocusTraversal(child: textField),
+                  child: widget.typeDirectly ? lineField : ExcludeFocusTraversal(child: lineField),
                 ),
               ),
             ),
@@ -410,5 +432,24 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
         ),
       ],
     );
+  }
+}
+
+/// Up or down out of a one-line field, in place of the caret's jump to
+/// either end. With shift held the selection still grows as it did.
+/// See [_OutlinedTextFieldState.build].
+class _LeaveLineAction extends ContextAction<ExtendSelectionVerticallyToAdjacentLineIntent> {
+  _LeaveLineAction(this.leave);
+
+  final bool Function(TraversalDirection direction) leave;
+
+  @override
+  bool isEnabled(ExtendSelectionVerticallyToAdjacentLineIntent intent, [BuildContext? context]) =>
+      intent.collapseSelection || (callingAction?.isActionEnabled ?? false);
+
+  @override
+  Object? invoke(ExtendSelectionVerticallyToAdjacentLineIntent intent, [BuildContext? context]) {
+    if (!intent.collapseSelection) return callingAction?.invoke(intent);
+    return leave(intent.forward ? TraversalDirection.down : TraversalDirection.up);
   }
 }

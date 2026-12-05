@@ -7,11 +7,12 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 Future<void> openQuickConnectDialog(
   BuildContext context,
 ) async {
-  return showDialog(context: context, builder: (context) => const QuickConnectDialog());
+  return showTvDialog(context: context, builder: (context) => const QuickConnectDialog());
 }
 
 class QuickConnectDialog extends ConsumerStatefulWidget {

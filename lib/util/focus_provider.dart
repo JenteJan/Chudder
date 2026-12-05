@@ -8,6 +8,7 @@ import 'package:chudder/screens/shared/flat_button.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 
 final acceptKeys = {
@@ -136,6 +137,14 @@ class FocusButtonState extends State<FocusButton> {
     }
     return KeyEventResult.ignored;
   }
+
+  // A press says where it came from while it runs, so what it opens can
+  // hang off this button ([SurfaceAnchor]); a right click, off the point it
+  // landed on.
+  void _tap() => SurfaceAnchor.fromControl(context, () => widget.onTap?.call());
+  void _longPress() => SurfaceAnchor.fromControl(context, () => widget.onLongPress?.call());
+  void _secondaryTapDown(TapDownDetails details) =>
+      SurfaceAnchor.fromPoint(details.globalPosition, () => widget.onSecondaryTapDown?.call(details));
 
   void _startLongPressTimer() {
     _longPressTriggered = false;
@@ -273,9 +282,9 @@ class FocusButtonState extends State<FocusButton> {
             borderRadius: radius,
             clipBehavior: Clip.hardEdge,
             child: FlatButton(
-              onTap: widget.onTap,
-              onSecondaryTapDown: widget.onSecondaryTapDown,
-              onLongPress: widget.onLongPress,
+              onTap: widget.onTap == null ? null : _tap,
+              onSecondaryTapDown: widget.onSecondaryTapDown == null ? null : _secondaryTapDown,
+              onLongPress: widget.onLongPress == null ? null : _longPress,
               // Never the ink well's to hold, so never its ring to draw.
               focusRing: false,
               child: widget.child,

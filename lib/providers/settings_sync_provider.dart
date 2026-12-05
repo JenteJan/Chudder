@@ -131,6 +131,7 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
   late final SyncEngine _engine = SyncEngine(
     local: _PrefsStore(ref.read(sharedPreferencesProvider)),
     remote: _AccountRemote(ref),
+    kind: currentDeviceKind(ref.read(applicationInfoProvider)),
   );
 
   Future<void>? _running;
@@ -193,12 +194,19 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
     _saveSetup(outcome.setup);
     await _reload(outcome.pulled, memories: outcome.memoriesChanged);
     final profile = outcome.record?.profile(outcome.setup.profileId);
-    final by = outcome.pulled.map((section) => profile?.sections[section]?.by).nonNulls.toSet();
+    // What this device changed itself - an undo or a restore made here, come
+    // back on the sync after - is no news to it.
+    final news = {
+      for (final section in outcome.pulled)
+        if (profile?.sections[section]?.byId case final byId when byId == null || byId != outcome.setup.deviceId)
+          section,
+    };
+    final by = news.map((section) => profile?.sections[section]?.by).nonNulls.toSet();
     state = state.copyWith(
       record: outcome.record != null ? () => outcome.record : null,
       status: outcome.error == null ? SyncStatus.idle : SyncStatus.error,
       error: () => outcome.error,
-      taken: outcome.pulled.isEmpty ? null : (sections: outcome.pulled, by: by.join(', '), at: DateTime.now()),
+      taken: news.isEmpty ? null : (sections: news, by: by.join(', '), at: DateTime.now()),
     );
     if (outcome.pulled.isNotEmpty || outcome.pushed.isNotEmpty || outcome.error != null) {
       _log.info('sync: took ${outcome.pulled.map((s) => s.name)}, gave ${outcome.pushed.map((s) => s.name)}'
@@ -232,7 +240,7 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
   List<SettingsSection> differences(SyncProfile profile) => [
         for (final section in syncedSettingSections)
           if (profile.sections[section] case final remote?)
-            if (canonicalJson(remote.value) != canonicalJson(_engine.localValue(section))) section,
+            if (!_engine.sameHere(section, _engine.localValue(section), remote.value)) section,
       ];
 
   /// Whether there is a change here not yet sent.
@@ -281,7 +289,8 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
   Future<SyncError?> undo(ProfileChange change, {Set<SettingsSection>? parts}) async {
     final profileId = state.setup.profileId;
     if (profileId == null) return SyncError.profileGone;
-    final result = await _engine.undo(profileId, change, parts: parts, deviceName: deviceName);
+    final result =
+        await _engine.undo(profileId, change, parts: parts, deviceName: deviceName, deviceId: state.setup.deviceId);
     if (!mounted) return result.error;
     if (result.record != null) state = state.copyWith(record: () => result.record);
     if (result.error == null) await syncNow();
@@ -334,7 +343,7 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
   }
 
   Future<SyncError?> restore(ProfileVersion version) async {
-    final result = await _engine.restore(version, deviceName: deviceName);
+    final result = await _engine.restore(version, deviceName: deviceName, deviceId: state.setup.deviceId);
     if (!mounted) return result.error;
     if (result.record != null) state = state.copyWith(record: () => result.record);
     if (result.error == null) await syncNow();

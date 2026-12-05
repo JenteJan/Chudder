@@ -32,6 +32,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// Opens the download [syncItem] belongs to: the whole film, show or album,
 /// whichever part of it was asked about.
@@ -529,7 +530,7 @@ Future<MusicRemovalMode?> _askRemovalMode(
   required String description,
   required List<(String, MusicRemovalMode)> options,
 }) {
-  return showDialog<MusicRemovalMode>(
+  return showTvDialog<MusicRemovalMode>(
     context: context,
     builder: (dialogContext) => LookAlertDialog(
       title: Text(title),

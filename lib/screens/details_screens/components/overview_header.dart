@@ -7,6 +7,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart' show debugTraceFocusMoves;
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' show PersonKind;
 import 'package:chudder/models/items/images_models.dart';
@@ -68,6 +69,58 @@ final List<FocusNode> _artworkPlayAnchors = [];
 /// the show's stays the newest while it is up.
 FocusNode? get artworkPlayAnchor => _artworkPlayAnchors.isEmpty ? null : _artworkPlayAnchors.last;
 
+/// The header's row of buttons - play, shuffle, the stream pickers, the menu -
+/// while a page has one, newest page last, as [_artworkPlayAnchors].
+///
+/// Down from the artwork play button goes here. The genre and studio chips
+/// stand between the two, and the directional search took the one nearest
+/// the button's middle, the last chip on the line, over the play button at
+/// the start of the row under it.
+final List<FocusNode> _actionRowAnchors = [];
+
+/// The row on the page on top: see [_actionRowAnchors].
+FocusNode? get actionRowAnchor => _actionRowAnchors.isEmpty ? null : _actionRowAnchors.last;
+
+/// Holds a node of [anchors] round [child] while it is built, for a page's
+/// traversal to find by name. The node takes no focus itself.
+class _RegisteredAnchor extends StatefulWidget {
+  const _RegisteredAnchor({required this.anchors, required this.debugLabel, required this.child, this.onFocusChange});
+
+  final List<FocusNode> anchors;
+  final String debugLabel;
+  final ValueChanged<bool>? onFocusChange;
+  final Widget child;
+
+  @override
+  State<_RegisteredAnchor> createState() => _RegisteredAnchorState();
+}
+
+class _RegisteredAnchorState extends State<_RegisteredAnchor> {
+  late final FocusNode _anchor = FocusNode(debugLabel: widget.debugLabel, skipTraversal: true, canRequestFocus: false);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.anchors.add(_anchor);
+  }
+
+  @override
+  void dispose() {
+    widget.anchors.remove(_anchor);
+    _anchor.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        focusNode: _anchor,
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: widget.onFocusChange,
+        child: widget.child,
+      );
+}
+
 /// Holds [artworkPlayAnchor] for the button it wraps, and brings the artwork
 /// back when the button is selected again.
 ///
@@ -85,39 +138,22 @@ class _ArtworkPlayAnchor extends StatefulWidget {
 }
 
 class _ArtworkPlayAnchorState extends State<_ArtworkPlayAnchor> {
-  final FocusNode _anchor = FocusNode(debugLabel: 'artworkPlay', skipTraversal: true, canRequestFocus: false);
-
-  @override
-  void initState() {
-    super.initState();
-    _artworkPlayAnchors.add(_anchor);
-  }
-
-  @override
-  void dispose() {
-    _artworkPlayAnchors.remove(_anchor);
-    _anchor.dispose();
-    super.dispose();
-  }
-
   void _revealArtwork() {
     final position = Scrollable.maybeOf(context)?.position;
     if (debugTraceFocusMoves) debugPrint('[reveal] artwork focused, scroll=${position?.pixels.round()}');
     if (position == null || position.pixels == 0) return;
-    // After the button's own ensureVisible has had its say, so this is the
-    // last word rather than the first.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      position.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.fastOutSlowIn);
-    });
+    // At once and as the only movement: whatever the button and its row asked
+    // for in this same moment is replaced before a frame shows it, and what
+    // they ask for later stands aside (see [claimScroll]). Left for the frame
+    // after, it cut into their glides and the page came up in hops.
+    claimScroll(position, 0);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
-      focusNode: _anchor,
-      canRequestFocus: false,
-      skipTraversal: true,
+    return _RegisteredAnchor(
+      anchors: _artworkPlayAnchors,
+      debugLabel: 'artworkPlay',
       onFocusChange: (focused) {
         if (focused) _revealArtwork();
       },
@@ -653,14 +689,18 @@ class OverviewHeader extends ConsumerWidget {
             // Play (and restart), then shuffle, then the menu: centred, the
             // play button at its own size.
             if (mainButton != null || menuButton != null || centerButtons != null)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 8,
-                children: [
-                  if (mainButton != null) Flexible(child: mainButton!),
-                  ?centerButtons,
-                  ?menuButton,
-                ],
+              _RegisteredAnchor(
+                anchors: _actionRowAnchors,
+                debugLabel: 'actionRow',
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 8,
+                  children: [
+                    if (mainButton != null) Flexible(child: mainButton!),
+                    ?centerButtons,
+                    ?menuButton,
+                  ],
+                ),
               ),
             if (streamOptionsButtons.isNotEmpty || reserveStreamLine)
               ConstrainedBox(
@@ -696,22 +736,26 @@ class OverviewHeader extends ConsumerWidget {
         )
       else
         Flexible(
-          child: FocusRow(
-            ensureVisibleAlignment: 1.0,
-            // Held at the height it will have once everything has arrived.
-            // The play button and the stream pickers are not known on the
-            // first frame, and a row that grows when they turn up pushes the
-            // whole page down under the reader.
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: _actionRowHeight),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  // Play (and restart), shuffle, the pickers, the menu.
-                  children: [mainButton, centerButtons, ...streamOptionsButtons, menuButton].nonNulls.toList(),
+          child: _RegisteredAnchor(
+            anchors: _actionRowAnchors,
+            debugLabel: 'actionRow',
+            child: FocusRow(
+              ensureVisibleAlignment: 1.0,
+              // Held at the height it will have once everything has arrived.
+              // The play button and the stream pickers are not known on the
+              // first frame, and a row that grows when they turn up pushes the
+              // whole page down under the reader.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: _actionRowHeight),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    // Play (and restart), shuffle, the pickers, the menu.
+                    children: [mainButton, centerButtons, ...streamOptionsButtons, menuButton].nonNulls.toList(),
+                  ),
                 ),
               ),
             ),

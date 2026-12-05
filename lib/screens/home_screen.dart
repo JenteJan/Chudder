@@ -17,6 +17,7 @@ import 'package:chudder/screens/settings/client_sections/client_settings_sync.da
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/global_hotkeys.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:chudder/widgets/navigation_scaffold/home_destinations.dart';
@@ -332,10 +333,11 @@ class _OfflineTabRedirect extends ConsumerWidget {
       _launchHandled = true;
       // A launch that reached the server first is not an offline launch, and
       // losing the connection later is one of the moves described above.
-      if (!shouldOpenDownloadsOnOfflineLaunch(
-        serverEverAnswered: ref.read(connectivityStatusProvider.notifier).everConfirmed,
-        hasSyncedItems: ref.read(syncProvider).items.isNotEmpty,
-      )) {
+      if (!DeviceCan.download ||
+          !shouldOpenDownloadsOnOfflineLaunch(
+            serverEverAnswered: ref.read(connectivityStatusProvider.notifier).everConfirmed,
+            hasSyncedItems: ref.read(syncProvider).items.isNotEmpty,
+          )) {
         return;
       }
       // Not from inside the listener: it runs while this tree is building, and

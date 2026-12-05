@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
-import 'package:chudder/models/settings/arguments_model.dart';
-import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 
 part 'home_settings_model.freezed.dart';
@@ -14,8 +12,6 @@ abstract class HomeSettingsModel with _$HomeSettingsModel {
   const HomeSettingsModel._();
 
   factory HomeSettingsModel({
-    @Default({...LayoutMode.values}) Set<LayoutMode> screenLayouts,
-    @Default({...ViewSize.values}) Set<ViewSize> layoutStates,
     @Default(HomeBanner.detailedBanner) HomeBanner homeBanner,
     @Default(HomeCarouselSettings.combined) HomeCarouselSettings carouselSettings,
     @Default(HomeNextUp.combined) HomeNextUp nextUp,
@@ -24,29 +20,9 @@ abstract class HomeSettingsModel with _$HomeSettingsModel {
     @Default(true) bool cardPreviews,
   }) = _HomeSettingsModel;
 
-  static HomeSettingsModel defaultModel() {
-    return HomeSettingsModel(
-      homeBanner: leanBackMode ? HomeBanner.tvSliderBanner : HomeBanner.detailedBanner,
-    );
-  }
+  static HomeSettingsModel defaultModel() => HomeSettingsModel();
 
   factory HomeSettingsModel.fromJson(Map<String, dynamic> json) => _$HomeSettingsModelFromJson(json);
-}
-
-T selectAvailableOrSmaller<T>(T value, Set<T> availableOptions, List<T> allOptions) {
-  if (availableOptions.contains(value)) {
-    return value;
-  }
-
-  int index = allOptions.indexOf(value);
-
-  for (int i = index - 1; i >= 0; i--) {
-    if (availableOptions.contains(allOptions[i])) {
-      return allOptions[i];
-    }
-  }
-
-  return availableOptions.first;
 }
 
 enum HomeBanner {

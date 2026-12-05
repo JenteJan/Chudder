@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/models/items/chapters_model.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
@@ -19,6 +20,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 /// The chapters of the item you are looking at, behind their own heading.
 ///
@@ -197,12 +199,9 @@ class _ChapterCard extends StatelessWidget {
       // card itself did nothing, though it looked as pressable as any other.
       onTap: onPressed == null ? null : () => onPressed!(chapter),
       onSecondaryTapDown: (details) async {
-        Offset localPosition = details.globalPosition;
-        RelativeRect position =
-            RelativeRect.fromLTRB(localPosition.dx, localPosition.dy, localPosition.dx, localPosition.dy);
         await showLookMenu(
           context: context,
-          position: position,
+          anchor: SurfaceAnchor.point(details.globalPosition),
           items: generateActions().popupMenuItems(),
         );
       },
@@ -230,6 +229,7 @@ class _ChapterCard extends StatelessWidget {
           aspectRatio: 1.75,
           child: CachedNetworkImage(
             imageUrl: chapter.imageUrl,
+            cacheManager: CustomCacheManager.instance,
             fit: BoxFit.cover,
             placeholder: (context, url) => const Icon(IconsaxPlusBold.image),
           ),
@@ -266,7 +266,7 @@ class _ChapterCard extends StatelessWidget {
                 builder: (buttonContext) => CardHoverOptions(
                   onPressed: () => showLookMenu(
                     context: buttonContext,
-                    position: menuPositionBelow(buttonContext),
+                    anchor: SurfaceAnchor.rectOf(buttonContext),
                     items: generateActions().popupMenuItems(),
                   ),
                 ),

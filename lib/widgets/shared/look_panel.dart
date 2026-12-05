@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/frozen_frost.dart';
 
 /// A surface that floats over the app - a dialog, a sheet, the player's
@@ -272,6 +273,9 @@ class LookDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Hung off its control rather than in the middle of the screen: the
+    // panel there is the surface, as wide as the opener asked.
+    if (AnchoredSurfaceScope.of(context)) return AnchoredPanel(padding: EdgeInsets.zero, child: child);
     final look = ButtonLookData.of(context).look;
     return Dialog(
       insetPadding: insetPadding,
@@ -409,6 +413,8 @@ class LookAlertDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hasTitle = title != null;
+    // By its control, the title a size down, as an [AnchoredPanel]'s.
+    final anchored = AnchoredSurfaceScope.of(context);
     // One header for every dialog: the title at the start in the panels'
     // title type, a picture of what it is about before it on the same line.
     // An icon over a centred title, above a body that starts at the left,
@@ -426,12 +432,12 @@ class LookAlertDialog extends StatelessWidget {
       final heading = !hasTitle
           ? null
           : DefaultTextStyle(
-              style: LookPanel.titleStyle(context),
+              style: anchored ? AnchoredPanelHeader.titleStyle(context) : LookPanel.titleStyle(context),
               textAlign: TextAlign.start,
               child: title!,
             );
       titleWidget = Padding(
-        padding: EdgeInsets.fromLTRB(24, 24, 24, content == null ? 20 : 0),
+        padding: EdgeInsets.fromLTRB(24, anchored ? 16 : 24, 24, content == null ? 20 : 0),
         child: Row(
           spacing: 12,
           children: [

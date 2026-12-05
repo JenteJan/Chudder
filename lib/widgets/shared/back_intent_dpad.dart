@@ -8,6 +8,37 @@ import 'package:auto_route/auto_route.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_helper.dart';
 import 'package:chudder/util/web_navigation_guard/web_navigation_guard.dart';
+import 'package:chudder/widgets/shared/back_clears_search.dart';
+
+/// Every key that means back: a keyboard's Backspace and Escape, a remote's
+/// back, a browser key's and a gamepad's B. Only Backspace counted, so a
+/// keyboard's Escape and a gamepad did nothing on a page.
+final Set<LogicalKeyboardKey> backKeys = {
+  LogicalKeyboardKey.backspace,
+  LogicalKeyboardKey.escape,
+  LogicalKeyboardKey.goBack,
+  LogicalKeyboardKey.browserBack,
+  LogicalKeyboardKey.gameButtonB,
+};
+
+bool isBackKey(LogicalKeyboardKey key) => backKeys.contains(key);
+
+/// The back keys the platform turns into a back of its own, which reaches the
+/// app through the router and its pop scopes like a back gesture.
+///
+/// Android's back and a gamepad's B (which Android answers with back when the
+/// app does not take the key) end in the system's back, and from there in
+/// auto_route, every page's PopScope and the closing of the app at the root
+/// (see util/android_back.dart). Taken here as a key, the root's back would
+/// have been swallowed and the app never closed. A browser goes back through
+/// its own history for its back key, which the app follows.
+bool _platformAnswersBack(LogicalKeyboardKey key) {
+  if (kIsWeb) return key == LogicalKeyboardKey.browserBack;
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return key == LogicalKeyboardKey.goBack || key == LogicalKeyboardKey.gameButtonB;
+  }
+  return false;
+}
 
 class BackIntentDpad extends StatelessWidget {
   final Widget child;
@@ -74,16 +105,24 @@ class BackIntentDpad extends StatelessWidget {
             return KeyEventResult.ignored;
           }
 
-          if (event.logicalKey == LogicalKeyboardKey.backspace) {
-            if (isEditableTextFocused()) {
-              return KeyEventResult.ignored;
-            } else {
-              _goBack(context);
-              return KeyEventResult.handled;
-            }
-        }
+          final key = event.logicalKey;
+          if (!isBackKey(key) || _platformAnswersBack(key)) {
+            return KeyEventResult.ignored;
+          }
 
-          return KeyEventResult.ignored;
+          if (isEditableTextFocused()) {
+            // In a field Backspace deletes.
+            if (key == LogicalKeyboardKey.backspace) return KeyEventResult.ignored;
+            // Any other back leaves the field before the page: a search
+            // with something in it is emptied first, as back does to it
+            // anywhere, and any other field is stepped out of, so a slip of
+            // Escape does not throw away what was typed with the page.
+            if (!BackClearsSearch.clearFocused()) leaveEditableText(context);
+            return KeyEventResult.handled;
+          }
+
+          _goBack(context);
+          return KeyEventResult.handled;
         },
         child: child,
       ),

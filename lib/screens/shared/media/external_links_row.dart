@@ -7,6 +7,7 @@ import 'package:chudder/screens/shared/media/external_urls.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_menu_button.dart';
 
@@ -17,8 +18,8 @@ import 'package:chudder/widgets/shared/look_menu_button.dart';
 /// The look's button, sized like the buttons beside it: the action row's
 /// square next to a person's favourite, and [compact] - a plain icon the
 /// height of the line - at the end of a line of scores, quiet enough not to
-/// compete with anything there. On a television too: a remote reaches it
-/// like any other button.
+/// compete with anything there. Not on a television, which has no browser
+/// worth sending anyone to.
 class LinksMenuButton extends StatelessWidget {
   final List<ExternalLink> links;
   final bool compact;
@@ -30,7 +31,7 @@ class LinksMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (links.isEmpty) return const SizedBox.shrink();
+    if (links.isEmpty || !DeviceCan.openLinks) return const SizedBox.shrink();
     return LookMenuButton(
       tooltip: context.localized.links,
       icon: const Icon(IconsaxPlusLinear.export_3),

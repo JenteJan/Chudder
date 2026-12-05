@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/look_style.dart';
@@ -112,9 +113,18 @@ Color chromeClassicRest(ColorScheme colors) => colors.surfaceContainerHigh.withV
 /// pane over a light base. A light theme's icons are dark, and on the bare
 /// pane over dark artwork they all but vanished. Null in a dark theme, where
 /// the pane's own wash under white icons reads.
+///
+/// Glass in a dark theme gets a dark base under its pane for the same reason
+/// the other way round: its white icons on the clear pane went with the
+/// artwork whenever that was light - a bright sky behind a details page's top
+/// row, and its back, SyncPlay and Cast buttons were gone.
 Color? chromeLightRest(BuildContext context) {
-  if (Theme.of(context).brightness != Brightness.light) return null;
-  return Color.alphaBlend(ButtonLookData.of(context).secondaryFill, Colors.white.withValues(alpha: 0.62));
+  final look = ButtonLookData.of(context);
+  if (Theme.of(context).brightness != Brightness.light) {
+    if (look.look != ButtonLook.glass) return null;
+    return Color.alphaBlend(look.secondaryFill, Colors.black.withValues(alpha: 0.38));
+  }
+  return Color.alphaBlend(look.secondaryFill, Colors.white.withValues(alpha: 0.62));
 }
 
 /// The top bar's round buttons in glass frost what scrolls under them, in
@@ -214,9 +224,30 @@ Future<void> showChromeSheet(
   // window's theme for controls on a picture (white text), which the sheet
   // carried along - white words on a light sheet.
   final appTheme = MediaControlsTheme.appThemeOf(context);
+  // Taken before anything else: the control that was pressed, for a mouse
+  // to find the panel where it already is.
+  final anchor = anchorForSurface(context);
   final host = sheetHost(context, name: name);
   if (host == null) return;
   context = host;
+  // With a mouse, a panel hanging off the button - in the player too: the
+  // picture plays on around it, and nothing slides in from the edge.
+  if (anchor != null) {
+    await showAnchoredSurface<void>(
+      context: context,
+      anchor: anchor,
+      width: 400,
+      routeSettings: RouteSettings(name: name),
+      builder: (context) => Theme(
+        data: appTheme,
+        child: AnchoredPanel(
+          header: header(false),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 8), children: [child]),
+        ),
+      ),
+    );
+    return;
+  }
   final inPlayer = ProviderScope.containerOf(context, listen: false).read(isVideoPlayerRouteOpenProvider);
   if (inPlayer) {
     await showPlayerSidePanel(

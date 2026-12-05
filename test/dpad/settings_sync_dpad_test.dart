@@ -31,7 +31,7 @@ SyncProfile _profile(String id, String name, DeviceKind kind, {int fontSize = 60
       updatedAt: _at,
       updatedBy: 'Living room TV',
       sections: {
-        SettingsSection.subtitles: SyncedSection(value: {'fontSize': fontSize}, at: _at, by: 'Living room TV'),
+        SettingsSection.subtitles: SyncedSection(value: {'outlineSize': fontSize}, at: _at, by: 'Living room TV'),
         SettingsSection.player: SyncedSection(value: {'skipForward': skip}, at: _at, by: 'Living room TV'),
       },
     );

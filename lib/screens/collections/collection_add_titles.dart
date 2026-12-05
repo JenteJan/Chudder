@@ -6,6 +6,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/search_field.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -15,7 +16,6 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -234,11 +234,12 @@ class _AddTitlesState extends ConsumerState<_AddTitles> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            OutlinedTextField(
+            SearchField(
               label: context.localized.collectionSearchTitles,
               controller: _query,
               autoFocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer,
               onChanged: _onQuery,
+              onCleared: () => _onQuery(''),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),

@@ -10,9 +10,10 @@ import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 Future<String?> showAdvancedLoginOptionsDialog(BuildContext context, {String? initialSeerrUrl}) async {
-  return await showDialog<String>(
+  return await showTvDialog<String>(
     context: context,
     builder: (context) => _AdvancedLoginOptionsDialog(initialSeerrUrl: initialSeerrUrl),
   );

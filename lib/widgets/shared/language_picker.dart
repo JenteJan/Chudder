@@ -17,8 +17,8 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 /// A language's everyday name: "Dutch" for "Dutch; Flemish", "Spanish"
 /// for "Spanish; Castilian".
@@ -88,8 +88,9 @@ Future<String?> showLanguagePicker(
   List<CultureDto> suggestions = const [],
   String? offLabel,
 }) {
-  return showTvDialog<String>(
+  return showAnchoredDialog<String>(
     context: context,
+    width: 420,
     builder: (context) => LanguagePicker(
       cultures: cultures,
       title: title,

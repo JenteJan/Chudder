@@ -98,6 +98,25 @@ class _Host extends RouterDelegate<Object> with ChangeNotifier {
 
 Widget _routed(Widget child) => Router(routerDelegate: _Host(child), backButtonDispatcher: RootBackButtonDispatcher());
 
+/// A router with a navigator of its own, as the app's: the system's back goes
+/// to the router, which pops whatever is on top of its navigator.
+class _NavigatorHost extends RouterDelegate<Object> with ChangeNotifier {
+  _NavigatorHost(this.child);
+
+  final Widget child;
+  final GlobalKey<NavigatorState> navigator = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) =>
+      Navigator(key: navigator, onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => child));
+
+  @override
+  Future<bool> popRoute() => navigator.currentState!.maybePop();
+
+  @override
+  Future<void> setNewRoutePath(Object configuration) async {}
+}
+
 void main() {
   final tracks = [for (var i = 1; i <= 5; i++) _track(i)];
   final PlaybackModel playing = DirectPlaybackModel(
@@ -167,6 +186,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(VideoPlayerQueue), findsOneWidget);
     expect(find.byType(Dialog), findsNothing, reason: 'not the old centred dialog');
+  });
+
+  testWidgets('the full-screen music player: back with a dialog over it closes the dialog only', (tester) async {
+    final host = _NavigatorHost(const AudioPlayerFullScreen());
+    await pumpDpad(
+      tester,
+      overrides: overrides(),
+      child: Router(routerDelegate: host, backButtonDispatcher: RootBackButtonDispatcher()),
+    );
+    final container = ProviderScope.containerOf(tester.element(find.byType(AudioPlayerFullScreen)));
+    final before = container.read(mediaPlaybackProvider).state;
+
+    showDialog<void>(
+      context: tester.element(find.byType(AudioPlayerFullScreen)),
+      useRootNavigator: false,
+      builder: (context) => const AlertDialog(content: Text('a dialog over the player')),
+    );
+    await tester.pumpAndSettle();
+
+    // The system's back, as a phone's gesture or a remote's back sends it.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('a dialog over the player'), findsNothing, reason: 'back is for the dialog on top');
+    expect(container.read(mediaPlaybackProvider).state, before, reason: 'the player closed under the dialog');
   });
 
   testWidgets('the music queue panel: every track, its menu and clearing "up next" by remote', (tester) async {

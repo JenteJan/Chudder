@@ -8,8 +8,6 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/overview_model.dart';
-import 'package:chudder/theme.dart';
-import 'package:chudder/util/fladder_image.dart';
 
 part 'playlist_model.mapper.dart';
 
@@ -53,42 +51,8 @@ class PlaylistModel extends ItemBaseModel with PlaylistModelMappable {
   @override
   bool get playAble => true;
 
-  Widget iconWidget(
-    BuildContext context, {
-    bool usePoster = false,
-    Color? backgroundColor = Colors.transparent,
-  }) {
-    if (usePoster) {
-      return SizedBox.square(
-        dimension: 45,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: FladderTheme.smallShape.borderRadius,
-            color: backgroundColor,
-          ),
-          clipBehavior: Clip.hardEdge,
-          padding: const EdgeInsets.all(2),
-          child: ClipRRect(
-            borderRadius: FladderTheme.smallShape.borderRadius,
-            child: FladderImage(
-              image: images?.primary,
-              placeHolder: Container(
-                color: backgroundColor,
-                child: Icon(
-                  FladderItemType.playlist.icon,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-              fit: BoxFit.cover,
-            ),
-          ),
-        ),
-      );
-    } else {
-      return Icon(
+  Widget iconWidget(BuildContext context) => Icon(
         FladderItemType.playlist.icon,
         color: Theme.of(context).colorScheme.onSurface,
       );
-    }
-  }
 }

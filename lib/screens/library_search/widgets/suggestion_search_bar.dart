@@ -4,10 +4,11 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_typeahead/flutter_typeahead.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 
+import 'package:chudder/util/custom_cache_manager.dart';
+import 'package:chudder/widgets/shared/search_field.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
@@ -21,7 +22,6 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
-import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
 
@@ -317,6 +317,29 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (node, event) {
+            // Up and down walk the suggestions while there are some. With
+            // none - an empty field opens an empty box - the type-ahead
+            // still took them, and arrow keys never got out of the field:
+            // they leave it then, as from any one-line field.
+            final vertical =
+                event.logicalKey == LogicalKeyboardKey.arrowDown || event.logicalKey == LogicalKeyboardKey.arrowUp;
+            if (vertical &&
+                suggestionsBoxController.isOpen &&
+                (suggestionsBoxController.suggestions?.isEmpty ?? true) &&
+                AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) {
+              final field = FocusManager.instance.primaryFocus?.context;
+              if (event is KeyDownEvent && field != null) {
+                suggestionsBoxController.close();
+                Actions.maybeInvoke(
+                  field,
+                  ExtendSelectionVerticallyToAdjacentLineIntent(
+                    forward: event.logicalKey == LogicalKeyboardKey.arrowDown,
+                    collapseSelection: true,
+                  ),
+                );
+              }
+              return KeyEventResult.handled;
+            }
             final enter =
                 event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter;
             if (!enter || AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) return KeyEventResult.ignored;
@@ -324,54 +347,49 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
             if (event is KeyDownEvent) _submit(controller.text);
             return KeyEventResult.handled;
           },
-          child: OutlinedTextField(
-          focusNode: focusNode,
-          autoFocus: widget.autoFocus,
-          focusTrigger: widget.focusTrigger,
-          controller: controller,
-          onSubmitted: _submit,
-          onChanged: (value) {
-            setState(() {
-              isEmpty = value.isEmpty;
-            });
-            if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) {
-              _liveSearch.run(() {
-                if (mounted && textEditingController.text == value) widget.onSubmited?.call(value);
-              });
-            }
+          // A press anywhere but the field and its list closes the list: a
+          // click beside it on a desktop, and on a phone the finger that
+          // starts scrolling the results under it. The field kept its focus
+          // there - a touch outside a text field does not take it away on a
+          // phone - so the list stayed over the page being scrolled. The
+          // list is in the field's own tap region, so picking from it is no
+          // press outside.
+          child: TextFieldTapRegion(
+          onTapOutside: (_) {
+            if (!suggestionsBoxController.isOpen && !focusNode.hasFocus) return;
+            suggestionsBoxController.close();
+            focusNode.unfocus();
           },
-          keyboardSuggestions: _keyboardSuggestions,
-          onKeyboardPick: (picked) {
-            if (picked.value case final ItemBaseModel item) item.navigateTo(context);
-          },
-          onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
-          placeHolder: widget.title ?? "${context.localized.search}...",
-          decoration: InputDecoration(
-            hintText: widget.title ?? "${context.localized.search}...",
-            // The field's own text colour: left to the theme, spotlight's lit
-            // foreground (near-black) leaked onto the focused field, which
-            // stays dark.
-            prefixIcon: Icon(
-              IconsaxPlusLinear.search_normal_1,
-              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-            ),
+          child: SearchField(
+            focusNode: focusNode,
+            autoFocus: widget.autoFocus,
+            focusTrigger: widget.focusTrigger,
+            controller: controller,
+            hint: widget.title,
             contentPadding: const EdgeInsets.only(top: 13),
-            suffixIcon: controller.text.isNotEmpty
-                ? LookIconButton(
-                  tooltip: context.localized.clear,
-                  onTap: () {
-                      widget.onSubmited?.call('');
-                      controller.text = '';
-                      suggestionsBoxController.close();
-                      setState(() {
-                        isEmpty = true;
-                      });
-                    },
-                  icon: const Icon(LookCloseButton.glyph),
-                )
-                : null,
+            onSubmitted: _submit,
+            onChanged: (value) {
+              setState(() {
+                isEmpty = value.isEmpty;
+              });
+              if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) {
+                _liveSearch.run(() {
+                  if (mounted && textEditingController.text == value) widget.onSubmited?.call(value);
+                });
+              }
+            },
+            onCleared: () {
+              widget.onSubmited?.call('');
+              suggestionsBoxController.close();
+              setState(() => isEmpty = true);
+            },
+            keyboardSuggestions: _keyboardSuggestions,
+            onKeyboardPick: (picked) {
+              if (picked.value case final ItemBaseModel item) item.navigateTo(context);
+            },
+            onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
           ),
-        ),
+          ),
         ),
         loadingBuilder: (context) => const SizedBox(
           height: 50,
@@ -458,6 +476,7 @@ class _RemoteThumbnail extends ConsumerWidget {
               ? fallback
               : CachedNetworkImage(
                   imageUrl: url,
+                  cacheManager: CustomCacheManager.instance,
                   fit: BoxFit.contain,
                   errorWidget: (context, url, error) => fallback,
                 ),

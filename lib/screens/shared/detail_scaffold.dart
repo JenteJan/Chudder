@@ -341,7 +341,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
     // that was never scraped - gets a way to ask for it, for whoever may.
     final images = widget.backDrops;
     final offerMetadataFetch = (item is MovieModel || item is SeriesModel) &&
-        (ref.watch(userProvider)?.policy?.isAdministrator ?? false) &&
+        (ref.watch(userProvider.select((user) => user?.isAdmin ?? false))) &&
         images != null &&
         images.primary == null &&
         images.thumb == null &&

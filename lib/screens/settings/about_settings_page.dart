@@ -17,6 +17,7 @@ import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_link_button.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 class _Socials {
   final String label;
@@ -85,7 +86,7 @@ class AboutSettingsPage extends ConsumerWidget {
           children: [
             LookButton(
               role: LookRole.secondary,
-              onTap: () => showDialog(
+              onTap: () => showTvDialog(
                 context: context,
                 builder: (context) => const CrashScreen(),
               ),

@@ -27,6 +27,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 typedef QueueSectionReorderCallback = Future<void> Function(
   AudioQueueSection section,
   int oldIndex,
@@ -276,12 +277,7 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
 
     await showLookMenu(
       context: context,
-      position: RelativeRect.fromLTRB(
-        globalPosition.dx,
-        globalPosition.dy,
-        globalPosition.dx,
-        globalPosition.dy,
-      ),
+      anchor: SurfaceAnchor.point(globalPosition),
       items: [
         if (section != null)
           ItemActionButton(

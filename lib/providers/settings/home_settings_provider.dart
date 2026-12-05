@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/providers/shared_provider.dart';
-import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 
 final homeSettingsProvider = StateNotifierProvider<HomeSettingsNotifier, HomeSettingsModel>((ref) {
   return HomeSettingsNotifier(ref);
@@ -21,8 +20,4 @@ class HomeSettingsNotifier extends StateNotifier<HomeSettingsModel> {
   }
 
   HomeSettingsModel update(HomeSettingsModel Function(HomeSettingsModel currentState) value) => state = value(state);
-
-  void setLayoutModes(Set<LayoutMode> set) => state = state.copyWith(screenLayouts: set);
-
-  void setViewSize(Set<ViewSize> set) => state = state.copyWith(layoutStates: set);
 }

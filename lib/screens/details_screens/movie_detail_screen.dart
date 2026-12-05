@@ -192,7 +192,13 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                     ),
                     menuButton: SubtleIconButton(
                       tooltip: detailsContext.localized.moreOptions,
-                      onTap: () => showItemActionsSheet(detailsContext, ref, details),
+                      // Not "show details": this is the page it opens.
+                      onTap: () => showItemActionsSheet(
+                        detailsContext,
+                        ref,
+                        details,
+                        exclude: const {ItemActions.details},
+                      ),
                       icon: IconsaxPlusLinear.more,
                     ),
                     originalTitle: details.originalTitle.isEmpty ? null : details.originalTitle,

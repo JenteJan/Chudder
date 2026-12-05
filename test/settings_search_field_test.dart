@@ -52,7 +52,6 @@ Future<void> _pump(
                 children: [
                   SettingsSearchField(
                     controller: controller,
-                    query: '',
                     onChanged: onChanged ?? (_) {},
                     suggestions: suggestions,
                   ),

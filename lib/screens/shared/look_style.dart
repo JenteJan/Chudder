@@ -170,17 +170,6 @@ ButtonStyle lookTonalIconStyle(BuildContext context, {Color? rest, Color? conten
   );
 }
 
-/// Where a menu opened from the control at [context] goes: just below it, as
-/// a popup menu button puts its menu.
-RelativeRect menuPositionBelow(BuildContext context) {
-  final box = context.findRenderObject() as RenderBox?;
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
-  if (box == null || overlay == null) return RelativeRect.fill;
-  final topLeft = box.localToGlobal(Offset(0, box.size.height), ancestor: overlay);
-  final bottomRight = box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay);
-  return RelativeRect.fromRect(Rect.fromPoints(topLeft, bottomRight), Offset.zero & overlay.size);
-}
-
 /// A floating action button's shape that carries the look's ring while it is
 /// focused. The button resolves its shape by state, but nothing gave it one
 /// that changed: a remote's selection on it showed no mark at all.

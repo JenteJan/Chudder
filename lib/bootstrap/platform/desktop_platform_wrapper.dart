@@ -117,20 +117,6 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
   }
 
   @override
-  void onWindowMove() async {
-    final position = await windowManager.getPosition();
-    ref.read(clientSettingsProvider.notifier).setWindowPosition(position);
-    super.onWindowMove();
-  }
-
-  @override
-  void onWindowMoved() async {
-    final position = await windowManager.getPosition();
-    ref.read(clientSettingsProvider.notifier).setWindowPosition(position);
-    super.onWindowMoved();
-  }
-
-  @override
   void onWindowEnterFullScreen() {
     unawaited(toggleMacTrafficLights(true));
     super.onWindowEnterFullScreen();

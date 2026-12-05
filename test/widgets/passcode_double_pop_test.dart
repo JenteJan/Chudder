@@ -41,4 +41,24 @@ void main() {
     expect(find.text('page under the dialog'), findsOneWidget, reason: 'only the dialog went');
     expect(codes, ['1234']);
   });
+
+  testWidgets('the numpad types a code as well as the row above the letters', (tester) async {
+    final codes = <String>[];
+    await pumpDpad(tester, child: const Text('page under the dialog'));
+    showPassCodeDialog(tester.element(find.text('page under the dialog')), codes.add);
+    await tester.pumpAndSettle();
+
+    // Its labels read "Numpad 1" and so on, which the dialog used to parse as
+    // no number at all.
+    for (final digit in [
+      LogicalKeyboardKey.numpad9,
+      LogicalKeyboardKey.digit0,
+      LogicalKeyboardKey.numpad0,
+      LogicalKeyboardKey.numpad7,
+    ]) {
+      await tester.sendKeyEvent(digit);
+    }
+    await tester.pumpAndSettle();
+    expect(codes, ['9007']);
+  });
 }

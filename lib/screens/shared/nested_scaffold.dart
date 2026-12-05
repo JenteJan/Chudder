@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/sticky_heading.dart';
 
 class NestedScaffold extends ConsumerWidget {
   final Widget body;
@@ -24,12 +24,8 @@ class NestedScaffold extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final viewSize = AdaptiveLayout.viewSizeOf(context);
-    // A phone has its pinned app bar, which brings its own band; a television
-    // on the expanded layout has its top bar instead of the corner pair.
-    final scrim = topScrim &&
-        viewSize != ViewSize.phone &&
-        !(viewSize == ViewSize.television &&
-            ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout)));
+    // A phone has its pinned app bar, which brings its own band.
+    final scrim = topScrim && viewSize != ViewSize.phone;
     return Stack(
       alignment: Alignment.bottomCenter,
       children: [
@@ -76,7 +72,6 @@ class _ScrolledTopScrimState extends State<_ScrolledTopScrim> {
     // title bar, plus its own 50 and a little air.
     final solid = (isDesktop ? defaultTitleBarHeight : MediaQuery.paddingOf(context).top) + 6 + 50 + 6;
     const fade = 24.0;
-    final surface = Theme.of(context).colorScheme.surface;
     return Stack(
       children: [
         NotificationListener<ScrollNotification>(onNotification: _onScroll, child: widget.child),
@@ -93,17 +88,7 @@ class _ScrolledTopScrimState extends State<_ScrolledTopScrim> {
                 duration: const Duration(milliseconds: 200),
                 child: child,
               ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    // A soft shade, no solid part: a solid band of the page
-                    // colour read as a dark lid over the rows.
-                    colors: [surface.withValues(alpha: 0.55), surface.withValues(alpha: 0)],
-                  ),
-                ),
-              ),
+              child: const ChromeVeil(),
             ),
           ),
         ),

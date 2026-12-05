@@ -8,6 +8,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 Future<void> showTranscodeMusicSettingsPopup({
   required BuildContext context,
@@ -20,8 +21,9 @@ Future<void> showTranscodeMusicSettingsPopup({
   bool showAlwaysOption = false,
   Function(bool always)? onAlways,
 }) async {
-  await showDialog(
+  await showAnchoredDialog(
     context: context,
+    width: 400,
     builder: (context) {
       return LookDialog(
         child: Padding(

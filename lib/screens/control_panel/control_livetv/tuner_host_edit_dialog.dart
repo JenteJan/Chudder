@@ -14,6 +14,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 class TunerHostEditDialog extends ConsumerWidget {
   final TunerHostInfo? tunerHost;
@@ -21,7 +22,7 @@ class TunerHostEditDialog extends ConsumerWidget {
   const TunerHostEditDialog({super.key, this.tunerHost});
 
   Future<void> _discoverDevices(BuildContext context, WidgetRef ref) async {
-    final selected = await showDialog<TunerHostInfo>(
+    final selected = await showTvDialog<TunerHostInfo>(
       context: context,
       barrierDismissible: false,
       builder: (context) => DeviceDiscoveryDialog(

@@ -15,6 +15,7 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 class MusicPlaylistRow extends ConsumerWidget {
   const MusicPlaylistRow({
@@ -67,10 +68,9 @@ class MusicPlaylistRow extends ConsumerWidget {
     }
 
     Future<void> showContextMenu(BuildContext context, WidgetRef ref, Offset globalPos, ItemBaseModel playlist) async {
-      final position = RelativeRect.fromLTRB(globalPos.dx, globalPos.dy, globalPos.dx, globalPos.dy);
       await showLookMenu(
         context: context,
-        position: position,
+        anchor: SurfaceAnchor.point(globalPos),
         items: playlist
             .generateActions(
               context,

@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/adjusted_media_query.dart';
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/screens/shared/media/people_row.dart';
 import 'package:chudder/providers/search_extras_provider.dart';
@@ -80,7 +82,9 @@ import 'package:chudder/widgets/shared/poster_size_slider.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/scroll_position.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
+import 'package:chudder/widgets/shared/sticky_heading.dart';
 
 @RoutePage()
 class LibrarySearchScreen extends ConsumerStatefulWidget {
@@ -289,7 +293,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     final adaptiveLayout = AdaptiveLayout.of(context);
     final isPhone = adaptiveLayout.viewSize == ViewSize.phone;
 
-    final mediaQuery = MediaQuery.of(context);
+    final padding = MediaQuery.paddingOf(context);
 
     // The letter strip: for a list long enough to need it, or one a letter
     // already narrows. Five shows under a strip of 27 letters was all strip.
@@ -356,9 +360,10 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
         label: Text(context.localized.selectViewType),
         icon: Icon(libraryViewType.icon),
         action: () {
-          showAdaptiveDialog(
+          // By the menu's button with a pointer; the dialog (showTvDialog's,
+          // which keeps a remote inside it) otherwise.
+          showAnchoredDialog(
             context: context,
-            barrierDismissible: true,
             // The look's dialog and rows: the current type in the look's
             // selected fill, the remote landing on it (a pointer does not
             // need the focus mark on top of the fill).
@@ -705,11 +710,9 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       }
     }
 
-    return MediaQuery(
-      data: mediaQuery.copyWith(
-        padding: mediaQuery.padding.copyWith(top: mediaQuery.padding.top + adaptiveLayout.topBarHeight),
-        viewPadding: mediaQuery.viewPadding.copyWith(top: mediaQuery.viewPadding.top + adaptiveLayout.topBarHeight),
-      ),
+    return AdjustedMediaQuery(
+      padding: (padding) => padding.copyWith(top: padding.top + adaptiveLayout.topBarHeight),
+      viewPadding: (viewPadding) => viewPadding.copyWith(top: viewPadding.top + adaptiveLayout.topBarHeight),
       child: PopScope(
         key: uniqueKey,
         // Picking for a collection, the selection is the page: back leaves.
@@ -742,15 +745,13 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                   : AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad
                   ? HideOnScroll(
                       controller: scrollController,
-                      visibleBuilder: (visible) => MediaQuery(
+                      visibleBuilder: (visible) => AdjustedMediaQuery(
                         // Above the phone's bottom bar, not under it: the
                         // bar's height is in the page's padding, which the
                         // menu bar does not read. Less the mini player's
                         // share, which the menu bar adds itself.
-                        data: mediaQuery.copyWith(
-                          viewPadding: mediaQuery.viewPadding.copyWith(
-                            bottom: math.max(0.0, mediaQuery.padding.bottom - playerBarShare),
-                          ),
+                        viewPadding: (viewPadding) => viewPadding.copyWith(
+                          bottom: math.max(0.0, padding.bottom - playerBarShare),
                         ),
                         child: BottomMenuBar(
                           actions: generateQuickActions(false),
@@ -802,44 +803,45 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                               PinnedHeaderSliver(
                                 child: HideOnScroll(
                                   controller: scrollController,
-                                  visibleBuilder: (visible) => Stack(
-                                    children: [
-                                      Container(
-                                        width: double.infinity,
-                                        height: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? 160 : 80,
-                                        decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment.topCenter,
-                                            end: Alignment.bottomCenter,
-                                            colors: [
-                                              Theme.of(context).colorScheme.surface.withAlpha(255),
-                                              Theme.of(context).colorScheme.surface.withAlpha(0),
-                                            ],
+                                  visibleBuilder: (visible) => AnimatedSlide(
+                                    duration: const Duration(milliseconds: 250),
+                                    offset: visible || floatingAppBar ? Offset.zero : const Offset(0, -1),
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        // A light shade from the top edge, as it
+                                        // always was: the field and the chips
+                                        // carry their own panes. A backing over
+                                        // the whole bar read as a slab across
+                                        // the page.
+                                        IgnorePointer(
+                                          child: Container(
+                                            width: double.infinity,
+                                            height: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? 160 : 80,
+                                            decoration: BoxDecoration(
+                                              gradient: LinearGradient(
+                                                begin: Alignment.topCenter,
+                                                end: Alignment.bottomCenter,
+                                                colors: [
+                                                  Theme.of(context).colorScheme.surface.withAlpha(255),
+                                                  Theme.of(context).colorScheme.surface.withAlpha(0),
+                                                ],
+                                              ),
+                                            ),
+                                            child: useBlurredBackground
+                                                ? EdgeSafeShaderMask(
+                                                    shaderCallback: (bounds) => LinearGradient(
+                                                      begin: Alignment.topCenter,
+                                                      end: Alignment.bottomCenter,
+                                                      colors: [Colors.white.withAlpha(255), Colors.white.withAlpha(0)],
+                                                    ).createShader(Rect.fromLTRB(0, 10, bounds.width, bounds.height)),
+                                                    blendMode: BlendMode.dstIn,
+                                                    child: const BackgroundImage(),
+                                                  )
+                                                : null,
                                           ),
                                         ),
-                                        child: useBlurredBackground
-                                            ? EdgeSafeShaderMask(
-                                                shaderCallback: (bounds) {
-                                                  return LinearGradient(
-                                                    begin: Alignment.topCenter,
-                                                    end: Alignment.bottomCenter,
-                                                    colors: [
-                                                      Colors.white.withAlpha(255),
-                                                      Colors.white.withAlpha(0),
-                                                    ],
-                                                  ).createShader(
-                                                    Rect.fromLTRB(0, 10, bounds.width, bounds.height),
-                                                  );
-                                                },
-                                                blendMode: BlendMode.dstIn,
-                                                child: const BackgroundImage(),
-                                              )
-                                            : null,
-                                      ),
-                                      AnimatedSlide(
-                                        duration: const Duration(milliseconds: 250),
-                                        offset: visible || floatingAppBar ? Offset.zero : const Offset(0, -1),
-                                        child: LibraryAppBar(
+                                        LibraryAppBar(
                                           toolbarHeight: toolbarHeight,
                                           menuActions: menuActions,
                                           librarySearchResults: librarySearchResults,
@@ -852,8 +854,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                           libraryProvider: libraryProvider,
                                           scrollController: scrollController,
                                         ),
-                                      )
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -876,8 +878,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                     if (postersList.isNotEmpty)
                                       SliverPadding(
                                         padding: EdgeInsets.only(
-                                          left: mediaQuery.padding.left,
-                                          right: mediaQuery.padding.right,
+                                          left: padding.left,
+                                          right: padding.right,
                                         ).add(
                                           EdgeInsetsDirectional.only(
                                               start: adaptiveLayout.sideBarWidth, end: lettersGutter),
@@ -894,8 +896,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                       child: _DiscoverResults(
                                         query: librarySearchResults.filters.searchQuery,
                                         contentPadding: EdgeInsets.only(
-                                          left: mediaQuery.padding.left,
-                                          right: mediaQuery.padding.right,
+                                          left: padding.left,
+                                          right: padding.right,
                                         )
                                             .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth))
                                             .add(const EdgeInsets.symmetric(horizontal: 16))
@@ -910,8 +912,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                         child: _SearchExtrasRows(
                                           query: librarySearchResults.filters.searchQuery,
                                           contentPadding: EdgeInsets.only(
-                                            left: mediaQuery.padding.left,
-                                            right: mediaQuery.padding.right,
+                                            left: padding.left,
+                                            right: padding.right,
                                           )
                                               .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth))
                                               .add(const EdgeInsets.symmetric(horizontal: 16))
@@ -940,7 +942,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                 ),
                               SliverPadding(
                                   padding: EdgeInsets.only(
-                                      bottom: MediaQuery.sizeOf(context).height * 0.20 + mediaQuery.padding.bottom))
+                                      bottom: MediaQuery.sizeOf(context).height * 0.20 + padding.bottom))
                             ],
                           );
                         },
@@ -953,8 +955,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                   // itself only while the grid is moving.
                   if (showLetters)
                   Positioned(
-                    top: mediaQuery.padding.top + toolbarHeight + 110,
-                    bottom: mediaQuery.padding.bottom +
+                    top: padding.top + toolbarHeight + 110,
+                    bottom: padding.bottom +
                         (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? 24 : 96),
                     right: lettersRight,
                     child: AlphabetScrubber(
@@ -1072,8 +1074,13 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                       onFocusChange: (value) {
                         if (_searching != value) setState(() => _searching = value);
                       },
-                      // The field draws its own box, the way every field does.
-                      child: SuggestionSearchBar(
+                      // The field draws its own box, the way every field does,
+                      // on a soft shade of its own: its box is see-through,
+                      // and the titles of posters scrolled up under it read
+                      // through its words.
+                      child: SoftScrim(
+                        strength: 0.85,
+                        child: SuggestionSearchBar(
                           autoFocus: widget.isEmptySearchScreen,
                           focusTrigger: widget.fieldFocus,
                           onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
@@ -1091,6 +1098,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                             }
                           },
                         ),
+                      ),
                     ),
                   ),
                   if (!hideExtras)
@@ -1140,17 +1148,19 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                           ),
                         ),
                       ),
-                      SizedBox.square(
-                        dimension: widget.toolbarHeight,
-                        child: _ToolbarCell(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: _toolbarFill(context),
+                      // No casting from a television: no square for it.
+                      if (!ref.watch(argumentsStateProvider.select((value) => value.leanBackMode)))
+                        SizedBox.square(
+                          dimension: widget.toolbarHeight,
+                          child: _ToolbarCell(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: _toolbarFill(context),
+                              ),
+                              child: const CastButton(),
                             ),
-                            child: const CastButton(),
                           ),
                         ),
-                      ),
                     ],
                     // Only where no side bar carries it: on a tablet the
                     // avatar showed twice, in the rail and here.
@@ -1174,8 +1184,13 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                   controller: widget.scrollController,
                   positionBuilder: (state) => AnimatedFadeSize(
                     child: state != ScrollState.top
+                        // A chip's height, in line with the chips: at a
+                        // button's it stood taller than the row and crowded
+                        // the sort chip beside it.
                         ? LookIconButton(
                             role: LookRole.primary,
+                            size: lookChipHeight,
+                            iconSize: 16,
                             tooltip: context.localized.scrollToTop,
                             onTap: () => widget.scrollController.animateTo(0,
                                 duration: const Duration(milliseconds: 500), curve: Curves.easeInOutCubic),

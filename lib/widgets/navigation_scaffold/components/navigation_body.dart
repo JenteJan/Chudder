@@ -7,12 +7,10 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/settings/client_settings_provider.dart';
-import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
-import 'package:chudder/widgets/navigation_scaffold/components/top_navigation_bar.dart';
 import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 
 class NavigationBody extends ConsumerStatefulWidget {
@@ -68,9 +66,6 @@ class _NavigationBodyState extends ConsumerState<NavigationBody> {
           child: widget.child,
         );
 
-    final newTVLayout = AdaptiveLayout.viewSizeOf(context) >= ViewSize.television &&
-        ref.watch(clientSettingsProvider.select((value) => value.useTVExpandedLayout));
-
     return BackIntentDpad(
       // Whatever page is on top: one opened on a tab is on that tab's own
       // navigator, and popping the router this sits in - the root's, above
@@ -80,19 +75,8 @@ class _NavigationBodyState extends ConsumerState<NavigationBody> {
         policy: GlobalFallbackTraversalPolicy(),
         // The side bar is not drawn here any more: one bar is drawn over
         // every page by [PersistentNavigationChrome], which also tells these
-        // pages how wide it is. Only the television's top bar is still Home's.
-        child: switch (AdaptiveLayout.layoutOf(context)) {
-          ViewSize.phone || ViewSize.tablet => paddedChild(),
-          ViewSize.desktop || ViewSize.television => newTVLayout
-              ? TopNavigationBar(
-                  currentIndex: widget.currentIndex,
-                  destinations: widget.destinations,
-                  currentLocation: widget.currentLocation,
-                  child: paddedChild(),
-                  scaffoldKey: widget.drawerKey,
-                )
-              : paddedChild(),
-        },
+        // pages how wide it is.
+        child: paddedChild(),
       ),
     );
   }
@@ -625,6 +609,20 @@ class GlobalFallbackTraversalPolicy extends ReadingOrderTraversalPolicy {
           .where((node) => node.canRequestFocus && _onCurrentRoute(node))
           .firstOrNull;
       if (target != null) {
+        target.requestFocus();
+        return true;
+      }
+    }
+
+    // Down from the artwork play button is the header's row of buttons, play
+    // first: the genre and studio chips stand between the two, and the search
+    // took the chip nearest the button's middle, the last on its line.
+    if (direction == TraversalDirection.down && _isWithin(currentNode, artworkPlayAnchor)) {
+      final target = actionRowAnchor?.traversalDescendants
+          .where((node) => node.canRequestFocus && !node.skipTraversal && _onCurrentRoute(node))
+          .firstOrNull;
+      if (target != null) {
+        _lastVerticalMove = null;
         target.requestFocus();
         return true;
       }

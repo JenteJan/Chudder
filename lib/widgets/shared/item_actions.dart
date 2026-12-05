@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/anchored_popover.dart' show PopoverInitialFocus;
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
@@ -335,7 +336,12 @@ class LookPopupMenuItem<T> extends PopupMenuItem<T> {
 class _LookPopupMenuItemState<T> extends PopupMenuItemState<T, LookPopupMenuItem<T>> {
   @override
   Widget build(BuildContext context) {
-    if (ButtonLookData.of(context).look == ButtonLook.classic) return super.build(context);
+    // Material's own row in classic: marked, so a menu by its control
+    // starts the keys on the chosen entry there too ([AnchoredFocus]).
+    if (ButtonLookData.of(context).look == ButtonLook.classic) {
+      final row = super.build(context);
+      return widget.selected ? PopoverInitialFocus(child: row) : row;
+    }
     // The rows of the look's menu surface: the list rows' padding, inset
     // from the menu's edge, full strength at rest (spotlight's quiet rest
     // colour read as disabled in a menu), stretched to the menu's width so

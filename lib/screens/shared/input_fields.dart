@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 
 /// A whole number to type in, with its unit after it ("30 Seconds"): as wide
 /// as four digits and the unit, in the same weight and height as the value
@@ -23,12 +24,16 @@ class IntInputField extends ConsumerStatefulWidget {
   final String? placeHolder;
   final String? suffix;
   final Function(int? value)? onSubmitted;
+
+  /// Every change as it is typed, null while the field is empty.
+  final ValueChanged<int?>? onChanged;
   const IntInputField({
     this.value,
     this.controller,
     this.suffix,
     this.placeHolder,
     this.onSubmitted,
+    this.onChanged,
     super.key,
   });
 
@@ -95,6 +100,7 @@ class _IntInputFieldState extends ConsumerState<IntInputField> {
         keyboardType: const TextInputType.numberWithOptions(decimal: false, signed: false),
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         textInputAction: TextInputAction.done,
+        onChanged: widget.onChanged == null ? null : (value) => widget.onChanged!(int.tryParse(value)),
         onSubmitted: (value) => onSubmitted?.call(int.tryParse(value)),
         textAlign: TextAlign.end,
         style: style,
@@ -124,8 +130,9 @@ Future<void> openSimpleTextInput(
   TextInputType keyboardType = TextInputType.url,
   String placeHolder = "http://192.168.1.1:8096, 192.168.1.1:8096",
 }) {
-  return showDialog(
+  return showAnchoredDialog(
     context: context,
+    width: 420,
     builder: (context) => _TextInputFieldDialog(
       value: value,
       title: title,

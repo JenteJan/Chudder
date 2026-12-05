@@ -1007,6 +1007,10 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
 
     return BackButtonListener(
       onBackButtonPressed: () async {
+        // A dialog over the player is what back closes: this listener hears
+        // the back before the navigator does, and took the player away from
+        // under the dialog, which stayed up.
+        if (ModalRoute.of(context)?.isCurrent == false) return false;
         closeFullScreen();
         return true;
       },

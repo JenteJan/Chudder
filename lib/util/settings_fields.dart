@@ -1,0 +1,433 @@
+import 'package:flutter/foundation.dart';
+
+import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/util/settings_transfer.dart';
+
+/// Whose a stored setting is.
+enum SettingScope {
+  /// The person's taste: it travels with a settings profile and an export.
+  shared,
+
+  /// This device's own: what its screen, its hardware, its network or the
+  /// room it stands in make right. Never synced, never exported, and kept as
+  /// it is here when settings come in from another device.
+  device,
+
+  /// Shared with the profile's other devices of the same kind - phones with
+  /// phones, televisions with televisions - and each kind keeps its own: how
+  /// a picture fills a television is no answer for a phone.
+  deviceKind,
+}
+
+/// The value a setting is held at where it means nothing. A wrapper, so a
+/// field can be held at null (an orientation lock that is no lock).
+class FixedValue {
+  const FixedValue(this.json);
+
+  /// As it is stored: the JSON the model reads.
+  final Object? json;
+}
+
+/// One stored setting: the key it has in its [section]'s stored JSON, whose
+/// it is, and where it means something.
+class SettingField {
+  const SettingField(this.section, this.key, {this.scope = SettingScope.shared, this.appliesWhere, this.fixed});
+
+  final SettingsSection section;
+  final String key;
+  final SettingScope scope;
+
+  /// Where the setting means something; everywhere when null. Elsewhere its
+  /// row is hidden, the device neither sends nor takes it, and it is held at
+  /// [fixed] when there is one.
+  final bool Function()? appliesWhere;
+
+  final FixedValue? fixed;
+
+  bool get appliesHere => appliesWhere?.call() ?? true;
+
+  /// Whether this device keeps the value to itself: its own setting, or one
+  /// that means nothing here. A television that sent its "no speed boost"
+  /// would switch it off on the phone that follows the same profile.
+  bool get staysHere => scope == SettingScope.device || !appliesHere;
+
+  /// Travels under this device's kind only (see [SettingScope.deviceKind]).
+  bool get perKind => scope == SettingScope.deviceKind && appliesHere;
+}
+
+bool _notTelevision() => !leanBackMode;
+
+/// A phone or a tablet: the screen turns, the app is left for others.
+bool _handheld() =>
+    !kIsWeb &&
+    !leanBackMode &&
+    (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
+bool _androidTelevision() => !kIsWeb && leanBackMode && defaultTargetPlatform == TargetPlatform.android;
+
+bool _notWeb() => !kIsWeb;
+
+/// The app on a computer, a television box running it (`--htpc`) included:
+/// where mpv can be pointed at one sound device or another.
+bool _desktopApp() =>
+    !kIsWeb &&
+    switch (defaultTargetPlatform) {
+      TargetPlatform.windows || TargetPlatform.linux || TargetPlatform.macOS => true,
+      _ => false,
+    };
+
+/// Where a card's preview can start: on a pointer's hover or a remote's
+/// focus. A phone or tablet has only a finger, which opens the card instead,
+/// and the browser has no player for it.
+bool _previewsPlay() => !kIsWeb && !_handheld();
+
+/// A computer, or a browser: where a mouse is the pointer.
+bool _desktopOrWeb() =>
+    !leanBackMode &&
+    (kIsWeb ||
+        switch (defaultTargetPlatform) {
+          TargetPlatform.windows || TargetPlatform.linux || TargetPlatform.macOS => true,
+          _ => false,
+        });
+
+/// DLNA casting from here: from any app but the web one, and not from a
+/// television, which is the screen things are cast to.
+bool _dlnaFromHere() => !kIsWeb && !leanBackMode;
+
+/// What this device can do that is not a setting: the menu items, buttons
+/// and screens that offer it ask here, as a settings row asks its
+/// [SettingField.appliesHere].
+abstract final class DeviceCan {
+  /// Download things to take along: a television stays put.
+  static bool get download => _notTelevision();
+
+  /// Open a page in a browser: a television has none worth sending anyone
+  /// to. Its ratings stay; they are just not links.
+  static bool get openLinks => _notTelevision();
+
+  /// Cast to another screen: a television is the screen.
+  static bool get cast => _notTelevision();
+
+  /// Choose a file: a television has no file browser to choose with.
+  static bool get pickFiles => _notTelevision();
+
+  /// Lock its screen while something plays: a phone or a tablet. Words that
+  /// mention the lock ask here, a television or a computer has none.
+  static bool get lockScreen => _handheld();
+}
+
+/// Every setting that is not simply the person's, everywhere: the one place
+/// that says what settings sync, the export, the values held at load and the
+/// settings pages make of it. A field that is not listed is shared and shown
+/// wherever its page shows it.
+abstract final class SettingFields {
+  // ---- Playback and decoding: what this machine and what it is plugged
+  // into can do. ----
+
+  static const playerBackend = SettingField(SettingsSection.player, 'playerOptions', scope: SettingScope.device);
+  /// mpv's sound device: a computer's own cards and headsets. A phone, a
+  /// tablet or a television plays to what the system picked, and mpv lists
+  /// nothing else there.
+  static const audioDevice = SettingField(
+    SettingsSection.player,
+    'audioDevice',
+    scope: SettingScope.device,
+    appliesWhere: _desktopApp,
+  );
+
+  /// On a phone it is the system's media volume, which turned a desktop
+  /// silent the moment a profile carried it over.
+  static const volume = SettingField(SettingsSection.player, 'internalVolume', scope: SettingScope.device);
+  /// The web player is the browser's, which decodes as it likes.
+  static const hardwareDecoding = SettingField(
+    SettingsSection.player,
+    'hardwareAccel',
+    scope: SettingScope.device,
+    appliesWhere: _notWeb,
+  );
+  static const libass = SettingField(SettingsSection.player, 'useLibass', scope: SettingScope.device);
+  static const debanding = SettingField(SettingsSection.player, 'debanding', scope: SettingScope.device);
+  static const tunneling = SettingField(SettingsSection.player, 'enableTunneling', scope: SettingScope.device);
+  static const passthrough = SettingField(SettingsSection.player, 'audioPassthrough', scope: SettingScope.device);
+  static const passthroughFormats = SettingField(
+    SettingsSection.player,
+    'passthroughFormats',
+    scope: SettingScope.device,
+  );
+  static const matchRefreshRate = SettingField(
+    SettingsSection.player,
+    'matchRefreshRate',
+    scope: SettingScope.device,
+    appliesWhere: _androidTelevision,
+  );
+  static const crossfade = SettingField(SettingsSection.player, 'enableCrossfade', scope: SettingScope.device);
+  static const crossfadeDuration = SettingField(
+    SettingsSection.player,
+    'crossfadeDurationMs',
+    scope: SettingScope.device,
+  );
+  static const volumeLimit = SettingField(SettingsSection.player, 'volumeLimit', scope: SettingScope.device);
+  static const hdrBrightness = SettingField(SettingsSection.player, 'hdrBrightness', scope: SettingScope.device);
+
+  /// mpv's buffer: what the machine has memory for.
+  static const bufferSize = SettingField(SettingsSection.player, 'bufferSize', scope: SettingScope.device);
+
+  /// mpv sets the gain; the browser that plays on the web has no such thing.
+  static const replayGain = SettingField(SettingsSection.player, 'enableReplayGain', appliesWhere: _notWeb);
+  static const replayGainLevel = SettingField(
+    SettingsSection.player,
+    'replayGainVolumeLevel',
+    appliesWhere: _notWeb,
+  );
+
+  /// What the connection at home and away carries is this device's.
+  static const homeQuality = SettingField(SettingsSection.player, 'maxHomeBitrate', scope: SettingScope.device);
+  static const internetQuality = SettingField(SettingsSection.player, 'maxInternetBitrate', scope: SettingScope.device);
+
+  // ---- Phones. ----
+
+  // Not on a television: Google TV has no picture-in-picture to go into, and
+  // the row offered one there.
+  static const pictureInPicture = SettingField(
+    SettingsSection.player,
+    'enablePictureInPicture',
+    scope: SettingScope.device,
+    appliesWhere: _notTelevision,
+  );
+  static const backgroundPlayback = SettingField(
+    SettingsSection.player,
+    'playVideoInBackground',
+    scope: SettingScope.device,
+  );
+  static const orientation = SettingField(
+    SettingsSection.player,
+    'allowedOrientations',
+    scope: SettingScope.device,
+    appliesWhere: _handheld,
+    fixed: FixedValue(null),
+  );
+  static const requireWifi = SettingField(
+    SettingsSection.app,
+    'requireWifi',
+    scope: SettingScope.device,
+    appliesWhere: _notTelevision,
+  );
+
+  // ---- What the screen is like. ----
+
+  static const posterSize = SettingField(SettingsSection.app, 'posterSize', scope: SettingScope.device);
+  /// Pinching or a slider; a remote does neither.
+  static const posterZoom = SettingField(
+    SettingsSection.app,
+    'pinchPosterZoom',
+    scope: SettingScope.device,
+    appliesWhere: _notTelevision,
+  );
+  static const imageCacheSize = SettingField(SettingsSection.app, 'imageCacheSize', scope: SettingScope.device);
+
+  /// How long each kind of picture stays is a question of this device's
+  /// disk, as the cache's size is.
+  static const discoverImageCache = SettingField(
+    SettingsSection.app,
+    'discoverImageCache',
+    scope: SettingScope.device,
+  );
+  static const photoImageCache = SettingField(SettingsSection.app, 'photoImageCache', scope: SettingScope.device);
+  static const chapterImageCache = SettingField(SettingsSection.app, 'chapterImageCache', scope: SettingScope.device);
+
+  /// Posters a library loads at a time: what a page costs is this device's
+  /// memory and connection - all at once suits a desk, not a television box.
+  static const libraryPageSize = SettingField(SettingsSection.app, 'libraryPageSize', scope: SettingScope.device);
+
+  /// Dragging the page with a mouse: a computer's or a browser's, and a
+  /// matter of the mouse on this desk.
+  static const mouseDrag = SettingField(
+    SettingsSection.app,
+    'mouseDragSupport',
+    scope: SettingScope.device,
+    appliesWhere: _desktopOrWeb,
+  );
+  static const ambientBlur = SettingField(SettingsSection.player, 'ambientBlur', scope: SettingScope.device);
+
+  /// A television starts without these for its weak chip; a desktop's
+  /// profile turned them back on there.
+  static const blurPlaceholders = SettingField(SettingsSection.app, 'blurPlaceHolders', scope: SettingScope.device);
+  static const blurEffects = SettingField(SettingsSection.app, 'enableBlurEffects', scope: SettingScope.device);
+  static const backgroundPosters = SettingField(SettingsSection.app, 'backgroundImage', scope: SettingScope.device);
+  static const posterColors = SettingField(SettingsSection.app, 'dynamicPosterColors', scope: SettingScope.device);
+
+  /// Subtitles are read from the sofa or from the desk: their size and
+  /// height go with the screen.
+  static const subtitleSize = SettingField(SettingsSection.subtitles, 'fontSize', scope: SettingScope.device);
+  static const subtitlePosition = SettingField(SettingsSection.subtitles, 'verticalOffset', scope: SettingScope.device);
+
+  // ---- Where this device is, and what it is. ----
+
+  static const downloadFolder = SettingField(SettingsSection.app, 'syncPath', scope: SettingScope.device);
+  static const windowSize = SettingField(SettingsSection.app, 'size', scope: SettingScope.device);
+  static const lastViewedUpdate = SettingField(SettingsSection.app, 'lastViewedUpdate', scope: SettingScope.device);
+  static const forceLeanBack = SettingField(SettingsSection.app, 'forceLeanBackMode', scope: SettingScope.device);
+
+  /// A secret: it stays where it was typed.
+  static const omdbApiKey = SettingField(SettingsSection.app, 'omdbApiKey', scope: SettingScope.device);
+  static const lowMemoryMode = SettingField(SettingsSection.app, 'lowMemoryMode', scope: SettingScope.device);
+
+  /// A television's wait is not a desk's.
+  static const screensaver = SettingField(SettingsSection.app, 'screensaver', scope: SettingScope.device);
+  /// An address this network reaches; only where casting starts.
+  static const castServerUrl = SettingField(
+    SettingsSection.app,
+    'castServerUrl',
+    scope: SettingScope.device,
+    appliesWhere: _dlnaFromHere,
+  );
+  static const systemKeyboard = SettingField(SettingsSection.app, 'useSystemIME', scope: SettingScope.device);
+
+  // ---- Shared, but meaningless on a television. ----
+
+  /// Held down on a touch screen or a key; a remote has neither.
+  static const speedBoost = SettingField(
+    SettingsSection.player,
+    'enableSpeedBoost',
+    appliesWhere: _notTelevision,
+    fixed: FixedValue(false),
+  );
+  static const speedBoostRate = SettingField(SettingsSection.player, 'speedBoostRate', appliesWhere: _notTelevision);
+
+  /// A television fills its screen with no bars to draw under, and filling
+  /// it only cropped the film.
+  /// How the picture fits: contain, cover, stretch.
+  static const videoFit = SettingField(SettingsSection.player, 'videoFit', scope: SettingScope.deviceKind);
+
+  static const fillScreen = SettingField(
+    SettingsSection.player,
+    'fillScreen',
+    appliesWhere: _handheld,
+    fixed: FixedValue(false),
+  );
+  static const playerShortcuts = SettingField(SettingsSection.player, 'hotKeys', appliesWhere: _notTelevision);
+
+  /// A small window over the app for the film while browsing: a television
+  /// shows one thing at a time.
+  static const minimizedVideoAsWindow = SettingField(
+    SettingsSection.player,
+    'minimizedVideoAsWindow',
+    appliesWhere: _notTelevision,
+  );
+  /// Cards that play a preview on hover or focus.
+  static const cardPreviews = SettingField(SettingsSection.home, 'cardPreviews', appliesWhere: _previewsPlay);
+  static const appShortcuts = SettingField(SettingsSection.app, 'shortcuts', appliesWhere: _notTelevision);
+
+  /// Downloading is for taking things along; a television stays put.
+  static const downloads = SettingField(SettingsSection.app, 'askDownloadQuality', appliesWhere: _notTelevision);
+  static const downloadQuality = SettingField(
+    SettingsSection.app,
+    'transcodeDownloadModel',
+    appliesWhere: _notTelevision,
+  );
+  static const musicDownloadQuality = SettingField(
+    SettingsSection.app,
+    'transcodeMusicDownloadModel',
+    appliesWhere: _notTelevision,
+  );
+  static const concurrentDownloads = SettingField(
+    SettingsSection.app,
+    'maxConcurrentDownloads',
+    appliesWhere: _notTelevision,
+  );
+
+  static const all = [
+    playerBackend,
+    audioDevice,
+    volume,
+    hardwareDecoding,
+    libass,
+    debanding,
+    tunneling,
+    passthrough,
+    passthroughFormats,
+    matchRefreshRate,
+    crossfade,
+    crossfadeDuration,
+    volumeLimit,
+    hdrBrightness,
+    bufferSize,
+    replayGain,
+    replayGainLevel,
+    homeQuality,
+    internetQuality,
+    pictureInPicture,
+    backgroundPlayback,
+    orientation,
+    requireWifi,
+    posterSize,
+    posterZoom,
+    imageCacheSize,
+    discoverImageCache,
+    photoImageCache,
+    chapterImageCache,
+    libraryPageSize,
+    mouseDrag,
+    ambientBlur,
+    blurPlaceholders,
+    blurEffects,
+    backgroundPosters,
+    posterColors,
+    subtitleSize,
+    subtitlePosition,
+    downloadFolder,
+    windowSize,
+    lastViewedUpdate,
+    forceLeanBack,
+    omdbApiKey,
+    lowMemoryMode,
+    screensaver,
+    castServerUrl,
+    systemKeyboard,
+    speedBoost,
+    speedBoostRate,
+    fillScreen,
+    videoFit,
+    playerShortcuts,
+    minimizedVideoAsWindow,
+    appShortcuts,
+    cardPreviews,
+    downloads,
+    downloadQuality,
+    musicDownloadQuality,
+    concurrentDownloads,
+  ];
+
+  /// Whole sections that are this device's. SyncPlay's clock correction
+  /// makes up for this device's own lag behind the group.
+  static const deviceSections = {SettingsSection.syncPlay};
+
+  /// The keys of [section] this device keeps to itself.
+  /// [section]'s fields shared per kind of device, keyed as they travel.
+  static Set<String> perKindIn(SettingsSection section) => {
+    for (final field in all)
+      if (field.section == section && field.perKind) field.key,
+  };
+
+  /// [section]'s fields that are every device's own: never in a profile.
+  static Set<String> deviceScopedIn(SettingsSection section) => {
+    for (final field in all)
+      if (field.section == section && field.scope == SettingScope.device) field.key,
+  };
+
+  static Set<String> stayingHere(SettingsSection section) => {
+    for (final field in all)
+      if (field.section == section && field.staysHere) field.key,
+  };
+
+  /// [json] as stored for [section], with every field that means nothing
+  /// here held at its fixed value.
+  static Map<String, dynamic> withFixedValues(SettingsSection section, Map<String, dynamic> json) {
+    final fixed = [
+      for (final field in all)
+        if (field.section == section && field.fixed != null && !field.appliesHere) field,
+    ];
+    if (fixed.isEmpty) return json;
+    return {...json, for (final field in fixed) field.key: field.fixed!.json};
+  }
+}

@@ -9,7 +9,6 @@ import 'package:chudder/screens/seerr/widgets/seerr_poster_card.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/util/focus_provider.dart';
-import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 
 extension SeerrPosterShape on List<SeerrDashboardPosterModel> {
@@ -85,13 +84,9 @@ class SeerrPosterRow extends ConsumerWidget {
       height: metrics.height,
       dominantRatio: metrics.ratio,
       items: posters,
-      onFocused: (index) {
-        if (onFocused != null) {
-          onFocused?.call(posters[index]);
-        } else {
-          context.ensureVisible();
-        }
-      },
+      onFocused: onFocused == null ? null : (index) => onFocused!(posters[index]),
+      // A row told of its selection places the page itself.
+      revealAlignment: onFocused == null ? 0.5 : null,
       itemBuilder: (context, index) {
         final poster = posters[index];
         return SeerrPosterCard(
