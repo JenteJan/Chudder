@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/items/studio_details_provider.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
@@ -70,43 +71,56 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
               seriesCount: details.series.length,
             ),
           ),
-          const SizedBox(height: 24),
-          if (details.movies.isNotEmpty)
-            Padding(
-              padding: padding,
-              child: PosterGrid(
-                name: context.localized.mediaTypeMovie(details.movies.length),
-                posters: details.movies,
-              ),
-            ),
-          if (details.series.isNotEmpty)
-            Padding(
-              padding: padding,
-              child: PosterGrid(
-                name: context.localized.mediaTypeSeries(details.series.length),
-                posters: details.series,
-              ),
-            ),
-          // Last, as everywhere else: these are things to request, not things
-          // you can press play on.
-          if (details.discoverMovies.isNotEmpty)
-            SeerrPosterRow(
-              posters: details.discoverMovies,
-              label: "${context.localized.discover} ${context.localized.mediaTypeMovie(2).toLowerCase()}",
-              contentPadding: padding,
-            ),
-          if (!details.loading && details.isEmpty)
-            Padding(
-              padding: padding.copyWith(top: 32, bottom: 32),
-              child: Text(
-                context.localized.noItemsToShow,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-          const SizedBox(height: 64),
         ],
       ),
+      // The studio's works are built as they scroll in: a big studio built
+      // every poster it has the moment its page opened.
+      slivers: (context, padding) => [
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        if (details.movies.isNotEmpty)
+          SliverPadding(
+            padding: padding,
+            sliver: SliverPosterGrid(
+              name: context.localized.mediaTypeMovie(details.movies.length),
+              posters: details.movies,
+            ),
+          ),
+        if (details.series.isNotEmpty)
+          SliverPadding(
+            padding: padding,
+            sliver: SliverPosterGrid(
+              name: context.localized.mediaTypeSeries(details.series.length),
+              posters: details.series,
+            ),
+          ),
+        SliverToBoxAdapter(
+          child: DetailColumnClip(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Last, as everywhere else: these are things to request, not things
+                // you can press play on.
+                if (details.discoverMovies.isNotEmpty)
+                  SeerrPosterRow(
+                    posters: details.discoverMovies,
+                    label: "${context.localized.discover} ${context.localized.mediaTypeMovie(2).toLowerCase()}",
+                    contentPadding: padding,
+                  ),
+                if (!details.loading && details.isEmpty)
+                  Padding(
+                    padding: padding.copyWith(top: 32, bottom: 32),
+                    child: Text(
+                      context.localized.noItemsToShow,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                const SizedBox(height: 64),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -146,6 +160,7 @@ class _Header extends StatelessWidget {
           // colour turns those into a solid block.
           ? CachedNetworkImage(
               imageUrl: logoUrl!,
+              cacheManager: CustomCacheManager.instance,
               fit: BoxFit.contain,
               errorWidget: (context, url, error) => hidden,
             )

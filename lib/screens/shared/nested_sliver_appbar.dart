@@ -6,6 +6,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/settings_user_icon.dart';
+import 'package:chudder/widgets/shared/sticky_heading.dart';
 
 class NestedSliverAppBar extends ConsumerWidget {
   final BuildContext parent;
@@ -14,7 +15,6 @@ class NestedSliverAppBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final surfaceColor = Theme.of(context).colorScheme.surface;
     // The chrome's own button style, as SyncPlay and Cast beside it wear. It
     // used to copy the filled button's, whose focus turns the content the
     // surface colour, while keeping its own surface fill: focused, the menu
@@ -37,14 +37,7 @@ class NestedSliverAppBar extends ConsumerWidget {
       // (a solid band of the page colour read as a dark lid over the rows).
       flexibleSpace: Builder(
         builder: (context) {
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [surfaceColor.withValues(alpha: 0.55), surfaceColor.withValues(alpha: 0)],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-            ),
+          return ChromeVeil(
             child: Padding(
               padding: MediaQuery.paddingOf(context).copyWith(bottom: 0),
               child: Padding(

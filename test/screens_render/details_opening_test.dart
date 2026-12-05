@@ -192,7 +192,7 @@ _Frame _measure(WidgetTester tester, int ms) {
   final frame = _Frame(ms);
   final scaffold = find.byType(DetailScaffold);
   if (scaffold.evaluate().isEmpty) return frame;
-  final scroll = find.descendant(of: scaffold, matching: find.byType(SingleChildScrollView)).first;
+  final scroll = find.descendant(of: scaffold, matching: find.byType(CustomScrollView)).first;
   final content = find.descendant(of: scroll, matching: find.byType(Stack)).first;
   final origin = tester.renderObject(content) as RenderBox;
 

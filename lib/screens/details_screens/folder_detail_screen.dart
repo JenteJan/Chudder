@@ -8,6 +8,7 @@ import 'package:chudder/models/items/photos_model.dart';
 import 'package:chudder/providers/items/folder_details_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/shared/media/poster_grid.dart';
+import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 
 class FolderDetailScreen extends ConsumerWidget {
@@ -25,11 +26,12 @@ class FolderDetailScreen extends ConsumerWidget {
             title: Text(
           details?.name ?? "",
         )),
-        body: ListView(
-          children: [
-            Padding(
+        body: CustomScrollView(
+          scrollCacheExtent: posterCacheExtent(ref),
+          slivers: [
+            SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: PosterGrid(
+              sliver: SliverPosterGrid(
                 posters: details?.items ?? [],
                 onPressed: (action, item) async {
                   switch (item) {

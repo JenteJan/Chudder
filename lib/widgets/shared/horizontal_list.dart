@@ -187,6 +187,15 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
   final double Function(int index)? itemWidthBuilder;
   final ValueChanged<bool>? onFocusChange;
 
+  /// Where the row comes to rest on the page when the selection arrives in
+  /// it (see [EnsureVisibleHelper.ensureVisible]: on a remote every row rests
+  /// at the same line). Null for a row whose page places it itself.
+  ///
+  /// Once, on arriving: moving along the row does not move it on the page,
+  /// and the rows that asked the page to reveal them on every step started
+  /// a scroll up the whole tree for each press.
+  final double? revealAlignment;
+
   const HorizontalList({
     this.autoFocus = false,
     required this.items,
@@ -207,6 +216,7 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
     this.dominantRatio,
     this.itemWidthBuilder,
     this.onFocusChange,
+    this.revealAlignment = 0.5,
     super.key,
   });
 
@@ -355,11 +365,69 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
           // A row built as the page scrolls it into view does not take the
           // selection from the card the press landed on.
           !pageHasSelection(context)) {
-        final nodesOnSameRow = _nodesInRow(parentNode);
-        final initialNode = _nodeForItemIndex(context, nodesOnSameRow, widget.startIndex ?? 0);
-        initialNode?.requestFocus();
+        _focusItem(widget.startIndex ?? 0);
       }
     });
+  }
+
+  /// How many items the list builds: the row's own, and the "see all" card
+  /// at its end on a remote.
+  int get _itemCount =>
+      widget.onLabelClick != null && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad
+          ? widget.items.length + 1
+          : widget.items.length;
+
+  /// Which item [node] belongs to, or -1 when it is none of this row's.
+  ///
+  /// Read off the item it sits in rather than worked out from where it is
+  /// drawn: that was a walk through the layout and the scroll offset on every
+  /// press, and wrong for a card still sliding into place.
+  static int _indexOfNode(FocusNode node) =>
+      node.context?.findAncestorWidgetOfExactType<_RailItem>()?.index ?? -1;
+
+  /// Gives the selection to item [index], as soon as the list has built it.
+  ///
+  /// A list builds only the items near the screen, so one just scrolled to
+  /// may have no card yet; it has after the next layout.
+  void _focusItem(int index, {bool afterLayout = true, VoidCallback? onFocused}) {
+    final node = _nodesInRow(parentNode).where((n) => _indexOfNode(n) == index).firstOrNull;
+    if (node != null) {
+      node.requestFocus();
+      onFocused?.call();
+      return;
+    }
+    if (!afterLayout) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusItem(index, afterLayout: false, onFocused: onFocused);
+    });
+  }
+
+  /// A press along the row from the last card it has built, towards one it
+  /// has not: brings that card in and selects it.
+  ///
+  /// Pressed quickly, the selection outruns the row's scrolling and reaches
+  /// the last card built while the next is still off screen. The row used to
+  /// jump all the way back to its start for a press to the left, and do
+  /// nothing at all for one to the right. Returns false when there is no
+  /// such card - the row's real end.
+  bool _focusOffscreen(FocusNode from, int step) {
+    final index = _indexOfNode(from);
+    final target = index + step;
+    if (index == -1 || target < 0 || target >= _itemCount || !_scrollController.hasClients) return false;
+    _scrollAnimation?.stop();
+    final offset = _revealOffset(target);
+    if (offset != null) _scrollController.jumpTo(offset);
+    _focusItem(target, onFocused: () => _onItemFocused(target));
+    return true;
+  }
+
+  /// A card of this row has been moved to with the arrows.
+  void _onItemFocused(int index, {int? intervalMillis}) {
+    if (index < widget.items.length) widget.onFocused?.call(index);
+    // Only as far as it takes - see [_revealOffset]. The selection walks
+    // across the cards in view and the row moves once it reaches the last of
+    // them.
+    _revealIndex(index, duration: _durationForInterval(intervalMillis));
   }
 
   /// An item that stacks a picture over a title is a column as tall as the
@@ -573,18 +641,11 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
             focusNode: parentNode,
             traversalPolicy: HorizontalRailFocus(
               parentNode: parentNode,
-              scrollController: _scrollController,
-              firstItemWidth: _firstItemWidth ?? 250,
+              focusOffscreen: _focusOffscreen,
               onFocused: (node, {int? intervalMillis}) {
                 lastFocused = node;
-                final correctIndex = _getCorrectIndexForNode(node);
-                if (correctIndex != -1) {
-                  widget.onFocused?.call(correctIndex);
-                  // Only as far as it takes - see [_revealOffset]. The
-                  // selection walks across the cards in view and the row
-                  // moves once it reaches the last of them.
-                  _revealIndex(correctIndex, duration: _durationForInterval(intervalMillis));
-                }
+                final index = _indexOfNode(node);
+                if (index != -1) _onItemFocused(index, intervalMillis: intervalMillis);
               },
             ),
             onFocusChange: (value) {
@@ -635,9 +696,12 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
                       scrollCacheExtent: ScrollCacheExtent.pixels((_firstItemWidth ?? 250) * 3),
                       itemBuilder: (context, index) {
                         if (index == widget.items.length) {
-                          return PosterPlaceHolder(
-                            onTap: widget.onLabelClick ?? () {},
-                            aspectRatio: widget.dominantRatio ?? AdaptiveLayout.poster(context).ratio,
+                          return _RailItem(
+                            index: index,
+                            child: PosterPlaceHolder(
+                              onTap: widget.onLabelClick ?? () {},
+                              aspectRatio: widget.dominantRatio ?? AdaptiveLayout.poster(context).ratio,
+                            ),
                           );
                         }
                         final child = widget.itemBuilder(context, index);
@@ -656,14 +720,14 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
                         // the cards it already has and they survive the update.
                         return KeyedSubtree(
                           key: child.key ?? ValueKey(index),
-                          child: index == 0 ? Container(key: _firstItemKey, child: child) : child,
+                          child: _RailItem(
+                            index: index,
+                            child: index == 0 ? Container(key: _firstItemKey, child: child) : child,
+                          ),
                         );
                       },
                       separatorBuilder: (context, index) => SizedBox(width: contentPadding),
-                      itemCount:
-                          widget.onLabelClick != null && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad
-                              ? widget.items.length + 1
-                              : widget.items.length,
+                      itemCount: _itemCount,
                     ),
                     // At the ends of the row rather than in a card next to the
                     // title: they point at the content they scroll, and they are
@@ -729,17 +793,15 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
     if (currentNode == null) return;
 
     lastFocused = currentNode;
-    final correctIndex = _getCorrectIndexForNode(currentNode);
-    if (widget.onFocused != null) {
-      if (correctIndex != -1) widget.onFocused!(correctIndex);
-    } else {
-      context.ensureVisible();
-    }
+    final index = _indexOfNode(currentNode);
+    if (index != -1 && index < widget.items.length) widget.onFocused?.call(index);
+    final revealAlignment = widget.revealAlignment;
+    if (revealAlignment != null) context.ensureVisible(alignment: revealAlignment);
     // Into view as well as selected: the card a row remembers is often the one
     // the page opened on, which the row has since been scrolled away from.
     // Only if it is out of view, though - a card that never left the screen
     // is not moved, see [_revealOffset].
-    if (correctIndex != -1) _revealIndex(correctIndex, duration: const Duration(milliseconds: 250));
+    if (index != -1) _revealIndex(index, duration: const Duration(milliseconds: 250));
     currentNode.requestFocus();
   }
 
@@ -812,40 +874,18 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
     if (held == null || nodesOnSameRow.contains(held)) return false;
     return held.context?.findAncestorWidgetOfExactType<PosterWidget>() != null;
   }
+}
 
-  int _getCorrectIndexForNode(FocusNode node) {
-    if (!mounted || _firstItemWidth == null || !_scrollController.hasClients || node.context == null) return -1;
+/// One item of the row, carrying which item it is, so a card's focus node
+/// can tell its index by looking up rather than by measuring.
+class _RailItem extends StatelessWidget {
+  final int index;
+  final Widget child;
 
-    final scrollableContext = _listViewKey.currentContext;
-    if (scrollableContext == null || !scrollableContext.mounted) return -1;
+  const _RailItem({required this.index, required this.child});
 
-    final scrollableBox = scrollableContext.findRenderObject() as RenderBox?;
-    final itemBox = node.context!.findRenderObject() as RenderBox?;
-    if (scrollableBox == null || itemBox == null) return -1;
-
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final itemTopLeft = itemBox.localToGlobal(Offset.zero, ancestor: scrollableBox);
-    final itemTopRight = itemBox.localToGlobal(Offset(itemBox.size.width, 0), ancestor: scrollableBox);
-    final viewportWidth = scrollableBox.size.width;
-    final startPadding = isRtl ? widget.contentPadding.right : widget.contentPadding.left;
-    final leadingInViewport = isRtl ? (viewportWidth - itemTopRight.dx) : itemTopLeft.dx;
-    final offset = leadingInViewport + _scrollController.offset - startPadding;
-
-    if (widget.itemWidthBuilder != null) {
-      double cumulative = 0;
-      for (var i = 0; i < widget.items.length; i++) {
-        final w = widget.itemWidthBuilder!(i);
-        if (offset < cumulative + w + contentPadding / 2) return i;
-        cumulative += w + contentPadding;
-      }
-      return widget.items.length - 1;
-    }
-
-    final totalItemWidth = _firstItemWidth! + contentPadding;
-    final index = ((offset + totalItemWidth / 2) ~/ totalItemWidth).clamp(0, widget.items.length - 1);
-
-    return index;
-  }
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 FocusNode? _firstFullyVisibleNode(
@@ -882,17 +922,6 @@ FocusNode? _firstFullyVisibleNode(
   return isRtl ? nodes.lastOrNull : nodes.firstOrNull;
 }
 
-FocusNode? _nodeForItemIndex(BuildContext context, List<FocusNode> nodes, int index) {
-  if (nodes.isEmpty) return null;
-
-  final maxIndex = nodes.length - 1;
-  final clampedIndex = index.clamp(0, maxIndex);
-  final isRtl = Directionality.of(context) == TextDirection.rtl;
-  final visualIndex = isRtl ? nodes.length - 1 - clampedIndex : clampedIndex;
-
-  return nodes[visualIndex];
-}
-
 List<FocusNode> _nodesInRow(FocusNode parentNode) {
   return parentNode.descendants.where((n) => n.canRequestFocus && isLiveFocusNode(n)).toList()
     ..sort((a, b) => a.rect.center.dx.compareTo(b.rect.center.dx));
@@ -901,16 +930,17 @@ List<FocusNode> _nodesInRow(FocusNode parentNode) {
 class HorizontalRailFocus extends WidgetOrderTraversalPolicy {
   final FocusNode parentNode;
   final void Function(FocusNode node, {int? intervalMillis}) onFocused;
-  final ScrollController scrollController;
-  final double firstItemWidth;
+
+  /// Moves on from [node] by [step] items to one the row has not built yet,
+  /// see [_HorizontalListState._focusOffscreen]; false at the row's end.
+  final bool Function(FocusNode node, int step) focusOffscreen;
   static DateTime? _lastMoveTime;
   static TraversalDirection? _lastDirection;
 
   HorizontalRailFocus({
     required this.parentNode,
     required this.onFocused,
-    required this.scrollController,
-    required this.firstItemWidth,
+    required this.focusOffscreen,
   });
 
   @override
@@ -923,13 +953,9 @@ class HorizontalRailFocus extends WidgetOrderTraversalPolicy {
 
     if (direction == TraversalDirection.left) {
       if (index == 0) {
-        if (direction == towardsSidebar &&
-            scrollController.hasClients &&
-            scrollController.offset > firstItemWidth * 0.5) {
-          if (scrollController.hasClients) scrollController.jumpTo(0);
-          return true;
-        }
-
+        // The first card built is not always the row's first: off its edge
+        // there may be cards still to come, which go before the side bar.
+        if (focusOffscreen(currentNode, isRtl ? 1 : -1)) return true;
         if (direction == towardsSidebar) {
           lastMainFocus = currentNode;
           if (focusNavBar()) return true;
@@ -962,6 +988,8 @@ class HorizontalRailFocus extends WidgetOrderTraversalPolicy {
 
         target.requestFocus();
         onFocused(target, intervalMillis: interval);
+      } else if (focusOffscreen(currentNode, isRtl ? -1 : 1)) {
+        return true;
       } else if (direction == towardsSidebar) {
         lastMainFocus = currentNode;
         if (focusNavBar()) return true;

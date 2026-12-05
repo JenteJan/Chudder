@@ -48,6 +48,9 @@ class _ExpandingTextState extends ConsumerState<ExpandingText> {
       // Only something to select when there is something to do: a short
       // summary used to take the selection on a pad with nothing to press.
       onTap: canExpand && useFlatButton ? toggleState : null,
+      // Room round the words inside the mark, the text staying in line with
+      // the rest of the page.
+      focusOutset: const EdgeInsets.all(8),
       onFocusChange: widget.onFocusChange ??
           (value) {
             if (value) {

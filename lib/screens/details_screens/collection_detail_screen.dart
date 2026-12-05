@@ -121,148 +121,161 @@ class _CollectionDetailScreenState extends ConsumerState<CollectionDetailScreen>
       ),
       onRefresh: () async => await ref.read(providerInstance.notifier).fetch(widget.item),
       backDrops: images,
-      content: (detailsContext, padding) => Padding(
-        padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            OverviewHeader(
-              name: collection.name,
-              image: images,
-              padding: padding,
-              // From the first thing not yet watched, with the rest of the
-              // collection after it in order - a collection plays on the way
-              // a show does, instead of stopping after one film.
-              mainButton: nextToWatch != null
-                  ? MediaPlayButton(
-                      item: nextToWatch,
-                      onPressed: (restart) => _playInOrder(detailsContext, details, restart: restart),
-                      onLongPressed: (restart) =>
-                          _playInOrder(detailsContext, details, restart: restart, askHow: true),
-                    )
-                  : null,
-              // The audio and subtitles of the film the play button starts,
-              // the way a film's own page offers them; a change is offered
-              // to be remembered for the whole collection.
-              mediaStreamHelper: details.nextFull?.streamModel?.audioStreams.isNotEmpty == true
-                  ? MediaStreamHelper(
-                      mediaStream: details.nextFull!.streamModel!,
-                      onItemChanged: (changed) => _chooseStreams(detailsContext, details, changed),
-                    )
-                  : null,
-              centerButtons: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: wrapAlignment,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  // Everything in it mixed, a show's episodes among the
-                  // films - as a show's own page offers for its episodes.
+      content: (detailsContext, padding) => Column(
+        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OverviewHeader(
+            name: collection.name,
+            image: images,
+            padding: padding,
+            // From the first thing not yet watched, with the rest of the
+            // collection after it in order - a collection plays on the way
+            // a show does, instead of stopping after one film.
+            mainButton: nextToWatch != null
+                ? MediaPlayButton(
+                    item: nextToWatch,
+                    onPressed: (restart) => _playInOrder(detailsContext, details, restart: restart),
+                    onLongPressed: (restart) =>
+                        _playInOrder(detailsContext, details, restart: restart, askHow: true),
+                  )
+                : null,
+            // The audio and subtitles of the film the play button starts,
+            // the way a film's own page offers them; a change is offered
+            // to be remembered for the whole collection.
+            mediaStreamHelper: details.nextFull?.streamModel?.audioStreams.isNotEmpty == true
+                ? MediaStreamHelper(
+                    mediaStream: details.nextFull!.streamModel!,
+                    onItemChanged: (changed) => _chooseStreams(detailsContext, details, changed),
+                  )
+                : null,
+            centerButtons: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: wrapAlignment,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                // Everything in it mixed, a show's episodes among the
+                // films - as a show's own page offers for its episodes.
+                SubtleIconButton(
+                  tooltip: detailsContext.localized.collectionShuffle,
+                  icon: IconsaxPlusLinear.shuffle,
+                  onTap: details.children.where((child) => child.playAble).length < 2
+                      ? null
+                      : () async {
+                          await details.children
+                              .where((child) => child.playAble)
+                              .toList()
+                              .playLibraryItems(detailsContext, ref, shuffle: true, origin: _scope(details));
+                          _refetch();
+                        },
+                ),
+                if (canManageCollections(ref) && details.collection != null)
                   SubtleIconButton(
-                    tooltip: detailsContext.localized.collectionShuffle,
-                    icon: IconsaxPlusLinear.shuffle,
-                    onTap: details.children.where((child) => child.playAble).length < 2
-                        ? null
-                        : () async {
-                            await details.children
-                                .where((child) => child.playAble)
-                                .toList()
-                                .playLibraryItems(detailsContext, ref, shuffle: true, origin: _scope(details));
-                            _refetch();
-                          },
+                    tooltip: detailsContext.localized.collectionAddTitles,
+                    icon: IconsaxPlusLinear.add_square,
+                    onTap: () async {
+                      final changed = await showAddTitlesToCollection(
+                        detailsContext,
+                        collection: collection,
+                        members: details.children,
+                      );
+                      if (changed) _refetch();
+                    },
                   ),
-                  if (canManageCollections(ref) && details.collection != null)
-                    SubtleIconButton(
-                      tooltip: detailsContext.localized.collectionAddTitles,
-                      icon: IconsaxPlusLinear.add_square,
-                      onTap: () async {
-                        final changed = await showAddTitlesToCollection(
-                          detailsContext,
-                          collection: collection,
-                          members: details.children,
-                        );
-                        if (changed) _refetch();
-                      },
-                    ),
-                ],
-              ),
-              menuButton: SubtleIconButton(
-                tooltip: detailsContext.localized.moreOptions,
-                icon: IconsaxPlusLinear.more,
-                onTap: () => showItemActionsSheet(
-                  detailsContext,
-                  ref,
-                  collection,
-                  actions: collection.generateActions(detailsContext, ref),
-                  onUserDataChanged: (_) => _refetch(),
-                ),
-              ),
-              // What it is and how far through it you are, in words: "1/4"
-              // on its own read as a code.
-              subTitle: [
-                context.localized.mediaTypeBoxset(1),
-                if (details.children.isNotEmpty)
-                  context.localized.collectionProgress(details.children.length, details.watchedCount),
-              ].join(" · "),
-              productionYear: details.yearSpan,
-              runTime: details.totalRunTime > Duration.zero ? details.totalRunTime : null,
-              genres: collection.overview.genreItems,
-              onGenreClicked: (genre) {
-                LibrarySearchRoute(
-                  genres: {genre.name: true},
-                  types: const {FladderItemType.movie: true, FladderItemType.series: true},
-                ).push(context);
-              },
-              officialRating: collection.overview.parentalRating,
-              communityRating: collection.overview.communityRating,
+              ],
             ),
-            if (collection.overview.summary.isNotEmpty)
-              ExpandingText(
-                text: collection.overview.summary,
-              ).padding(padding),
-            // The contents, grouped by what they are — a collection is
-            // usually all movies, but nothing stops a mixed one.
-            ...details.children.groupedItems.entries.map(
-              (group) => Padding(
-                padding: padding,
-                child: PosterGrid(
-                  name: group.key.label(context.localized, count: group.value.length),
-                  posters: group.value,
-                ),
+            menuButton: SubtleIconButton(
+              tooltip: detailsContext.localized.moreOptions,
+              icon: IconsaxPlusLinear.more,
+              onTap: () => showItemActionsSheet(
+                detailsContext,
+                ref,
+                collection,
+                // Not "show details": this is the page it opens.
+                actions: collection.generateActions(detailsContext, ref, exclude: const {ItemActions.details}),
+                onUserDataChanged: (_) => _refetch(),
               ),
             ),
-            // Cast below the contents — the movies are what you came for.
-            if (details.recurringCast.isNotEmpty)
-              PeopleRow(
-                people: details.recurringCast,
-                contentPadding: padding,
-              ),
-            if (details.related.isNotEmpty)
-              PosterRow(
-                posters: details.related,
-                contentPadding: padding,
-                label: detailsContext.localized.related,
-              ),
-            // Last, as everywhere else: things to request, not press play on.
-            if (details.seerrRecommended.isNotEmpty)
-              SeerrPosterRow(
-                posters: details.seerrRecommended,
-                label: "${detailsContext.localized.discover} ${detailsContext.localized.recommended.toLowerCase()}",
-                contentPadding: padding,
-              ),
-            if (!details.loading && details.children.isEmpty)
-              Padding(
-                padding: padding.copyWith(top: 32, bottom: 32),
-                child: Text(
-                  context.localized.noItemsToShow,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-          ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
-        ),
+            // What it is and how far through it you are, in words: "1/4"
+            // on its own read as a code.
+            subTitle: [
+              context.localized.mediaTypeBoxset(1),
+              if (details.children.isNotEmpty)
+                context.localized.collectionProgress(details.children.length, details.watchedCount),
+            ].join(" · "),
+            productionYear: details.yearSpan,
+            runTime: details.totalRunTime > Duration.zero ? details.totalRunTime : null,
+            genres: collection.overview.genreItems,
+            onGenreClicked: (genre) {
+              LibrarySearchRoute(
+                genres: {genre.name: true},
+                types: const {FladderItemType.movie: true, FladderItemType.series: true},
+              ).push(context);
+            },
+            officialRating: collection.overview.parentalRating,
+            communityRating: collection.overview.communityRating,
+          ),
+          if (collection.overview.summary.isNotEmpty)
+            ExpandingText(
+              text: collection.overview.summary,
+            ).padding(padding),
+        ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
       ),
+      // The contents, grouped by what they are - a collection is usually all
+      // movies, but nothing stops a mixed one. Built as they scroll in: in one
+      // column with the rest, a big collection built every poster it has the
+      // moment it opened.
+      slivers: (detailsContext, padding) => [
+        for (final group in details.children.groupedItems.entries)
+          SliverPadding(
+            padding: padding.copyWith(top: sectionSpacing),
+            sliver: SliverPosterGrid(
+              name: group.key.label(context.localized, count: group.value.length),
+              posters: group.value,
+            ),
+          ),
+        SliverToBoxAdapter(
+          child: DetailColumnClip(
+            child: Padding(
+              padding: EdgeInsets.only(top: sectionSpacing, bottom: 64 + MediaQuery.paddingOf(context).bottom),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Cast below the contents — the movies are what you came for.
+                  if (details.recurringCast.isNotEmpty)
+                    PeopleRow(
+                      people: details.recurringCast,
+                      contentPadding: padding,
+                    ),
+                  if (details.related.isNotEmpty)
+                    PosterRow(
+                      posters: details.related,
+                      contentPadding: padding,
+                      label: detailsContext.localized.related,
+                    ),
+                  // Last, as everywhere else: things to request, not press play on.
+                  if (details.seerrRecommended.isNotEmpty)
+                    SeerrPosterRow(
+                      posters: details.seerrRecommended,
+                      label: "${detailsContext.localized.discover} ${detailsContext.localized.recommended.toLowerCase()}",
+                      contentPadding: padding,
+                    ),
+                  if (!details.loading && details.children.isEmpty)
+                    Padding(
+                      padding: padding.copyWith(top: 32, bottom: 32),
+                      child: Text(
+                        context.localized.noItemsToShow,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

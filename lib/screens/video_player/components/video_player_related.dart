@@ -55,10 +55,16 @@ class PlayerRelatedInline extends ConsumerWidget {
     return PlayerSidePanel(
       embedded: true,
       header: PlayerSidePanelHeader(title: context.localized.related, subtitle: '', showClose: false),
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.paddingOf(context).bottom),
-        children: [
-          PosterGrid(key: const Key('player-related'), posters: related, onPressed: (_, poster) => onOpen(poster)),
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.paddingOf(context).bottom),
+            sliver: SliverPosterGrid(
+              key: const Key('player-related'),
+              posters: related,
+              onPressed: (_, poster) => onOpen(poster),
+            ),
+          ),
         ],
       ),
     );

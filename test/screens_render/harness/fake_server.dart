@@ -41,6 +41,10 @@ class Catalogue {
   Duration? Function(String endpoint, Map<Symbol, dynamic> args)? responseDelay;
 
   final List<BaseItemDto> views = [];
+
+  /// What the collection holds. Four films; a render that needs a collection
+  /// of several rows hands it more.
+  List<String> collectionMembers = const ['movie-0', 'movie-4', 'movie-8', 'movie-12'];
   final List<BaseItemDto> people = [];
 
   List<BaseItemDto> get all => byId.values.toList();
@@ -791,7 +795,7 @@ class ScreenFakeApi implements JellyfinOpenApi {
     var items = parentId == null || parentId.isEmpty
         ? cat.all.where((i) => i.type != BaseItemKind.collectionfolder).toList()
         : parentId == 'boxset-0'
-        ? [cat.get('movie-0'), cat.get('movie-4'), cat.get('movie-8'), cat.get('movie-12')]
+        ? [for (final id in cat.collectionMembers) cat.get(id)]
         : cat.childrenOf(parentId, recursive: recursive);
     final types = a[#includeItemTypes] as List<BaseItemKind>?;
     if (types != null && types.isNotEmpty) items = items.where((i) => types.contains(i.type)).toList();

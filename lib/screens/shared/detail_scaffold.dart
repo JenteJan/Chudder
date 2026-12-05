@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/theme_overwrite.dart';
+import 'package:chudder/widgets/shared/sticky_heading.dart';
 
 /// The smallest the artwork a detail page opens with is allowed to be.
 ///
@@ -81,11 +83,21 @@ double detailArtworkHeight(BuildContext context) {
   return (artworkWidth / (16 / 9)).clamp(detailArtworkMinHeight(context), size.height - 10).toDouble();
 }
 
+/// The colour an image is mostly, from a 64-pixel copy of it.
+///
+/// The palette package reads every pixel it is handed, on the UI thread, and
+/// its `size` does not shrink the decode: a full poster or cover was decoded
+/// once more and a few hundred thousand pixels quantised while a page opened
+/// or a track changed. Sixty-four pixels give the same colour.
 Future<Color?> getDominantColor(ImageProvider imageProvider) async {
+  final small = imageProvider is ResizeImage
+      ? imageProvider
+      : ResizeImage(imageProvider, width: 64, height: 64, policy: ResizeImagePolicy.fit);
   final paletteGenerator = await PaletteGeneratorMaster.fromImageProvider(
-    imageProvider,
+    small,
     size: const Size(16, 16),
     maximumColorCount: 3,
+    generateHarmony: false,
   );
 
   return paletteGenerator.dominantColor?.color ?? paletteGenerator.vibrantColor?.color;
@@ -99,6 +111,12 @@ class DetailScaffold extends ConsumerStatefulWidget {
   final Color? backgroundColor;
   final ImagesData? backDrops;
   final Function(BuildContext context, EdgeInsets padding) content;
+
+  /// What comes after [content], as slivers: the parts of a page long enough
+  /// that only what is near the screen should be built, like a collection's
+  /// posters. Box rows among them that scroll sideways go in a
+  /// [DetailColumnClip], as [content] is.
+  final List<Widget> Function(BuildContext context, EdgeInsets padding)? slivers;
   final Future<void> Function()? onRefresh;
   final bool posterFillsContent;
   final Color? dominantColor;
@@ -109,6 +127,7 @@ class DetailScaffold extends ConsumerStatefulWidget {
     this.actions,
     this.backgroundColor,
     required this.content,
+    this.slivers,
     this.backDrops,
     this.onRefresh,
     this.posterFillsContent = false,
@@ -381,136 +400,170 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                 children: [
                   NotificationListener<ScrollNotification>(
                     onNotification: _onScroll,
-                    child: SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      child: Stack(
-                        children: [
-                          if (offerMetadataFetch)
-                            Positioned(
-                              top: topBarPadding + safeArea.top + 72,
-                              left: sideBarPadding,
-                              right: 0,
-                              child: Center(
-                                child: LookButton(
-                                  role: LookRole.secondary,
-                                  onTap: () async {
-                                    final pageItem = item;
-                                    if (pageItem == null) return;
-                                    await showRefreshPopup(context, pageItem.id, pageItem.name);
-                                    // The server takes a moment; the page reads
-                                    // the item again once it has had it.
-                                    await Future<void>.delayed(const Duration(seconds: 3));
-                                    _reloaded = true;
-                                    if (mounted) await widget.onRefresh?.call();
-                                  },
-                                  icon: const Icon(IconsaxPlusLinear.global_refresh),
-                                  child: Text(context.localized.refreshMetadata),
-                                ),
-                              ),
-                            ),
-                          if (phoneArtwork)
-                            _PhoneArtwork(image: backgroundImage!, height: maxHeight)
-                          else ...[
-                            SizedBox(
-                              height: maxHeight,
-                              width: size.width,
-                              child: FladderImage(
-                                image: backgroundImage,
-                                blurOnly: !widget.posterFillsContent,
-                              ),
-                            ),
-                            if (backgroundImage != null && !widget.posterFillsContent)
-                              SizedBox(
-                                height: maxHeight,
-                                width: size.width,
-                                child: Padding(
-                                  padding: EdgeInsetsDirectional.only(
-                                    start: sideBarPadding / 1.5,
-                                    top: topBarPadding / 1.5,
+                    // The page's scope, round its slivers too: a remote lands in the
+                    // content when the page opens.
+                    child: FocusScope(
+                      autofocus: true,
+                      // The top row's buttons float over the content: a pinned
+                      // heading stops below them, and what focus brings into
+                      // view comes to rest clear of them.
+                      child: ChromeInset(
+                        extent: _scrimSolid(safeArea.top, topBarPadding),
+                        child: CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          scrollCacheExtent: posterCacheExtent(ref),
+                          // Each sliver under the next: the head's artwork runs on past
+                          // the header, and what follows it - a grid of posters - sits
+                          // on that artwork's fade, as it did in one column.
+                          paintOrder: SliverPaintOrder.lastIsTop,
+                          slivers: [
+                            SliverChromeInset(extent: _scrimSolid(safeArea.top, topBarPadding)),
+                            _SliverOverhang(
+                              overhang: size.height,
+                              child: Stack(
+                                // The artwork is laid out beside the content, not
+                                // under it, so a page with slivers after its head
+                                // does not have its head stretched to the artwork's
+                                // height; what reaches past the head is drawn anyway.
+                                clipBehavior: Clip.none,
+                                children: [
+                                  if (offerMetadataFetch)
+                                    Positioned(
+                                      top: topBarPadding + safeArea.top + 72,
+                                      left: sideBarPadding,
+                                      right: 0,
+                                      child: Center(
+                                        child: LookButton(
+                                          role: LookRole.secondary,
+                                          onTap: () async {
+                                            final pageItem = item;
+                                            if (pageItem == null) return;
+                                            await showRefreshPopup(context, pageItem.id, pageItem.name);
+                                            // The server takes a moment; the page reads
+                                            // the item again once it has had it.
+                                            await Future<void>.delayed(const Duration(seconds: 3));
+                                            _reloaded = true;
+                                            if (mounted) await widget.onRefresh?.call();
+                                          },
+                                          icon: const Icon(IconsaxPlusLinear.global_refresh),
+                                          child: Text(context.localized.refreshMetadata),
+                                        ),
+                                      ),
+                                    ),
+                                  Positioned(
+                                    top: 0,
+                                    left: 0,
+                                    right: 0,
+                                    child: phoneArtwork
+                                        ? _PhoneArtwork(image: backgroundImage!, height: maxHeight)
+                                        : Stack(
+                                            children: [
+                                              SizedBox(
+                                                height: maxHeight,
+                                                width: size.width,
+                                                child: FladderImage(
+                                                  image: backgroundImage,
+                                                  blurOnly: !widget.posterFillsContent,
+                                                ),
+                                              ),
+                                              if (backgroundImage != null && !widget.posterFillsContent)
+                                                SizedBox(
+                                                  height: maxHeight,
+                                                  width: size.width,
+                                                  child: Padding(
+                                                    padding: EdgeInsetsDirectional.only(
+                                                      start: sideBarPadding / 1.5,
+                                                      top: topBarPadding / 1.5,
+                                                    ),
+                                                    // Sits at the top of the band. The band is measured
+                                                    // from the picture rather than the other way around
+                                                    // (see [detailArtworkHeight]), so there is nothing
+                                                    // below it worth centring in.
+                                                    child: Align(
+                                                      alignment: Alignment.topCenter,
+                                                      child: RepaintBoundary(
+                                                        child: SizedBox(
+                                                          width: double.infinity,
+                                                          height: backdropHeight,
+                                                          child: DetailBackdropImage(
+                                                            fades: EdgeFades(
+                                                              left: sideBarPadding > 0 && !isRtl ? 0.05 : 0.0,
+                                                              right: sideBarPadding > 0 && isRtl ? 0.05 : 0.0,
+                                                              top: topBarPadding > 0 ? 0.1 : 0.0,
+                                                              bottom: 0.2,
+                                                            ),
+                                                            image: ResizeImage(
+                                                              backgroundImage!.imageProvider,
+                                                              height: maxHeight ~/ 1.5,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              Container(
+                                                width: double.infinity,
+                                                height: maxHeight + 10,
+                                                decoration: BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    begin: Alignment.topCenter,
+                                                    end: Alignment.bottomCenter,
+                                                    colors: widget.posterFillsContent
+                                                        ? [
+                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0),
+                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
+                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 1),
+                                                          ]
+                                                        : [
+                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0),
+                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.10),
+                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
+                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
+                                                            Theme.of(context).colorScheme.surface,
+                                                          ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                   ),
-                                  // Sits at the top of the band. The band is measured
-                                  // from the picture rather than the other way around
-                                  // (see [detailArtworkHeight]), so there is nothing
-                                  // below it worth centring in.
-                                  child: Align(
-                                    alignment: Alignment.topCenter,
-                                    child: RepaintBoundary(
-                                      child: SizedBox(
-                                        width: double.infinity,
-                                        height: backdropHeight,
-                                        child: DetailBackdropImage(
-                                          fades: EdgeFades(
-                                            left: sideBarPadding > 0 && !isRtl ? 0.05 : 0.0,
-                                            right: sideBarPadding > 0 && isRtl ? 0.05 : 0.0,
-                                            top: topBarPadding > 0 ? 0.1 : 0.0,
-                                            bottom: 0.2,
-                                          ),
-                                          image: ResizeImage(
-                                            backgroundImage!.imageProvider,
-                                            height: maxHeight ~/ 1.5,
-                                          ),
+                                  if (widget.backgroundColor case final color?)
+                                    Positioned(
+                                      top: 0,
+                                      left: 0,
+                                      right: 0,
+                                      height: size.height,
+                                      child: ColoredBox(color: color),
+                                    ),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      // A screen at least, on its own; the slivers after it
+                                      // make the rest of the page when there are any.
+                                      minHeight: widget.slivers == null ? size.height : 0,
+                                      maxWidth: size.width,
+                                    ),
+                                    // Clear of the phone's bottom bar, and of the
+                                    // player bar when one is up.
+                                    child: Padding(
+                                      padding: EdgeInsets.only(bottom: widget.slivers == null ? safeArea.bottom : 0),
+                                      child: DetailColumnClip(
+                                        child: widget.content(
+                                          context,
+                                          contentPadding,
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                            Container(
-                              width: double.infinity,
-                              height: maxHeight + 10,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: widget.posterFillsContent
-                                      ? [
-                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0),
-                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
-                                          Theme.of(context).colorScheme.surface.withValues(alpha: 1),
-                                        ]
-                                      : [
-                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0),
-                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.10),
-                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
-                                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
-                                          Theme.of(context).colorScheme.surface,
-                                        ],
-                                ),
+                                ],
                               ),
                             ),
+                            if (widget.slivers case final slivers?) ...[
+                              ...slivers(context, contentPadding),
+                              SliverToBoxAdapter(child: SizedBox(height: safeArea.bottom)),
+                            ],
                           ],
-                          Container(
-                            height: size.height,
-                            width: size.width,
-                            color: widget.backgroundColor,
-                          ),
-                          FocusScope(
-                            autofocus: true,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minHeight: size.height,
-                                maxWidth: size.width,
-                              ),
-                              // Clear of the phone's bottom bar, and of the
-                              // player bar when one is up.
-                              child: Padding(
-                                padding: EdgeInsets.only(bottom: safeArea.bottom),
-                                // Kept off the side bar: the rows that scroll
-                                // sideways - the episodes - ran on under it,
-                                // their artwork behind the bar's icons. The
-                                // artwork band above is not clipped; it is
-                                // meant to run under the bar.
-                                child: _ContentColumnClip(
-                                  start: sideBarPadding > 0 ? sideBarPadding + 6 : 0,
-                                  child: widget.content(
-                                    context,
-                                    contentPadding,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -535,18 +588,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                           duration: const Duration(milliseconds: 200),
                           child: child,
                         ),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Theme.of(context).colorScheme.surface.withValues(alpha: 0.55),
-                                Theme.of(context).colorScheme.surface.withValues(alpha: 0),
-                              ],
-                            ),
-                          ),
-                        ),
+                        child: const ChromeVeil(),
                       ),
                     ),
                   ),
@@ -636,18 +678,19 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
 }
 
 /// Clips a detail page's content to the column beside the side bar, so a row
-/// that scrolls sideways ends at the bar instead of running on under it.
-class _ContentColumnClip extends StatelessWidget {
-  const _ContentColumnClip({required this.start, required this.child});
+/// that scrolls sideways ends at the bar instead of running on under it. The
+/// artwork band above is not clipped; it is meant to run under the bar.
+class DetailColumnClip extends StatelessWidget {
+  const DetailColumnClip({required this.child, super.key});
 
-  final double start;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    if (start <= 0) return child;
+    final sideBar = AdaptiveLayout.of(context).sideBarWidth;
+    if (sideBar <= 0) return child;
     return ClipRect(
-      clipper: _ColumnClipper(start, Directionality.of(context)),
+      clipper: _ColumnClipper(sideBar + 6, Directionality.of(context)),
       child: child,
     );
   }
@@ -783,4 +826,61 @@ class DetailBackdropImage extends StatelessWidget {
         alignment: Alignment.topCenter,
         fadeIn: kImageFadeIn,
       );
+}
+
+/// A detail page's head as a sliver: laid out at its own height, but drawn
+/// for [overhang] further down, where its artwork reaches past the header
+/// into what follows. Without that the artwork's lower half vanished at once
+/// as soon as the header itself had scrolled off the top.
+class _SliverOverhang extends SingleChildRenderObjectWidget {
+  const _SliverOverhang({required this.overhang, required Widget super.child});
+
+  final double overhang;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSliverOverhang(overhang);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSliverOverhang renderObject) {
+    renderObject.overhang = overhang;
+  }
+}
+
+class _RenderSliverOverhang extends RenderSliverSingleBoxAdapter {
+  _RenderSliverOverhang(this._overhang);
+
+  double _overhang;
+  set overhang(double value) {
+    if (value == _overhang) return;
+    _overhang = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final box = child;
+    if (box == null) {
+      geometry = SliverGeometry.zero;
+      return;
+    }
+    box.layout(constraints.asBoxConstraints(), parentUsesSize: true);
+    final extent = switch (constraints.axis) {
+      Axis.vertical => box.size.height,
+      Axis.horizontal => box.size.width,
+    };
+    final paintExtent = calculatePaintOffset(constraints, from: 0, to: extent);
+    geometry = SliverGeometry(
+      scrollExtent: extent,
+      // The overhang is not claimed as painted extent: the viewport would
+      // hand it to the next sliver as overlap, and a sticky header there
+      // moves down out of its way.
+      paintExtent: paintExtent,
+      maxPaintExtent: extent,
+      cacheExtent: calculateCacheOffset(constraints, from: 0, to: extent),
+      hasVisualOverflow: true,
+      // Drawn on while the overhang is on screen, though the head is not.
+      visible: calculatePaintOffset(constraints, from: 0, to: extent + _overhang) > 0,
+    );
+    setChildParentData(box, constraints, geometry!);
+  }
 }

@@ -112,7 +112,7 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
       Colors.black.withValues(alpha: 0.0),
     ];
 
-    final padding = MediaQuery.of(context).padding;
+    final padding = MediaQuery.paddingOf(context);
     final totalItemCount = widget.totalPhotoCount ?? widget.itemCount;
     return FocusScope(
       autofocus: true,

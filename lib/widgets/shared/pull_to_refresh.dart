@@ -228,7 +228,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
         },
         child: widget.onRefresh != null
             ? RefreshIndicator(
-                displacement: widget.displacement ?? 80 + MediaQuery.of(context).viewPadding.top,
+                displacement: widget.displacement ?? 80 + MediaQuery.viewPaddingOf(context).top,
                 key: refreshKey,
                 onRefresh: _onIndicatorRefresh,
                 color: _spinnerColors(context).$1,

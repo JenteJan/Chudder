@@ -7,7 +7,6 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
-import 'package:flutter_sticky_header/flutter_sticky_header.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:intl/intl.dart';
 import 'package:sliver_tools/sliver_tools.dart';
@@ -33,6 +32,8 @@ import 'package:chudder/util/theme_extensions.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/grid_focus_traveler.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/sliver_masonry_guard.dart';
+import 'package:chudder/widgets/shared/sticky_heading.dart';
 
 final libraryViewTypeProvider = StateProvider<LibraryViewTypes>((ref) {
   return LibraryViewTypes.grid;
@@ -193,6 +194,36 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
       ];
     }
 
+    // A masonry cover, the same grouped or not. The cell's own context, to
+    // bring that cell into view when a remote lands on it.
+    Widget masonryCell(ItemBaseModel item) => Builder(
+          builder: (cell) {
+            final isSelected = selectedIds.contains(item.id);
+            return _cell(
+              item,
+              isSelected,
+              slot: cell,
+              () => PosterWidget(
+                key: Key(item.id),
+                poster: item,
+                aspectRatio: item.primaryRatio,
+                selected: isSelected,
+                inlineTitle: true,
+                subTitle: item.subTitle(sortingOptions),
+                excludeActions: excludeActions,
+                otherActions: otherActions(item),
+                onUserDataChanged: (id, newData) => libraryProvider.updateUserData(id, newData),
+                onItemRemoved: (oldItem) => libraryProvider.removeFromPosters([oldItem.id]),
+                onItemUpdated: (newItem) => libraryProvider.updateItem(newItem),
+                onPressed: (action, item) async => onItemPressed(action, key, item, ref, this.context),
+                onFocusChanged: (focused) {
+                  if (focused) cell.ensureVisible();
+                },
+              ),
+            );
+          },
+        );
+
     switch (viewType) {
       case LibraryViewTypes.grid:
         Widget createGrid(List<ItemBaseModel> items) => SliverLayoutBuilder(builder: (context, constraints) {
@@ -254,8 +285,8 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
 
         if (groupByType != GroupBy.none) {
           final groupedItems = groupItemsBy(context, items, groupByType);
-          return MultiSliver(
-              children: groupedItems.entries.map(
+          return SliverMainAxisGroup(
+              slivers: groupedItems.entries.map(
             (element) {
               final name = element.key;
               final group = element.value;
@@ -309,8 +340,8 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
         }
         if (groupByType != GroupBy.none) {
           final groupedItems = groupItemsBy(context, items, groupByType);
-          return MultiSliver(
-              children: groupedItems.entries.map(
+          return SliverMainAxisGroup(
+              slivers: groupedItems.entries.map(
             (element) {
               final name = element.key;
               final group = element.value;
@@ -326,50 +357,29 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
       case LibraryViewTypes.masonry:
         if (groupByType != GroupBy.none) {
           final groupedItems = groupItemsBy(context, items, groupByType);
-          return MultiSliver(
-              children: groupedItems.entries.map(
+          return SliverMainAxisGroup(
+              slivers: groupedItems.entries.map(
             (element) {
               final name = element.key;
               final group = element.value;
               return stickyHeaderBuilder(
                 context,
                 header: name,
-                //MasonryGridView because SliverMasonryGrid breaks scrolling
-                sliver: SliverToBoxAdapter(
-                  child: MasonryGridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
+                // A sliver, so a group builds only the covers near the screen.
+                // It was a shrink-wrapped MasonryGridView, built whole, for
+                // scrolling that broke under sliver_tools' MultiSliver; the
+                // SDK's group passes the grid's scroll corrections on. Guarded,
+                // or the page cannot scroll past a group shorter than a row.
+                sliver: SliverMasonryGuard(
+                  sliver: SliverMasonryGrid.extent(
                     mainAxisSpacing: (8 * decimal) + 8,
                     crossAxisSpacing: (8 * decimal) + 8,
-                    gridDelegate: SliverSimpleGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent:
-                          (MediaQuery.sizeOf(context).width ~/ (lerpDouble(250, 75, posterSizeMultiplier) ?? 1.0))
-                                  .toDouble() *
-                              12,
-                    ),
-                    itemCount: group.length,
-                    itemBuilder: (context, index) {
-                      final item = group[index];
-                      final isSelected = selectedIds.contains(item.id);
-                      return _cell(
-                        item,
-                        isSelected,
-                        () => PosterWidget(
-                          key: Key(item.id),
-                          poster: item,
-                          aspectRatio: item.primaryRatio,
-                          selected: isSelected,
-                          inlineTitle: true,
-                          subTitle: item.subTitle(sortingOptions),
-                          excludeActions: excludeActions,
-                          otherActions: otherActions(item),
-                          onUserDataChanged: (id, newData) => libraryProvider.updateUserData(id, newData),
-                          onItemRemoved: (oldItem) => libraryProvider.removeFromPosters([oldItem.id]),
-                          onItemUpdated: (newItem) => libraryProvider.updateItem(newItem),
-                          onPressed: (action, item) async => onItemPressed(action, key, item, ref, this.context),
-                        ),
-                      );
-                    },
+                    maxCrossAxisExtent:
+                        (MediaQuery.sizeOf(context).width ~/ (lerpDouble(250, 75, posterSizeMultiplier) ?? 1.0))
+                                .toDouble() *
+                            12,
+                    childCount: group.length,
+                    itemBuilder: (context, index) => masonryCell(group[index]),
                   ),
                 ),
               );
@@ -381,40 +391,22 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
             crossAxisSpacing: (8 * decimal) + 8,
             crossAxisCount: posterSize.clamp(2, double.maxFinite).toInt(),
             childCount: items.length,
-            itemBuilder: (context, index) {
-              final item = items[index];
-              final isSelected = selectedIds.contains(item.id);
-              return _cell(
-                item,
-                isSelected,
-                () => PosterWidget(
-                  poster: item,
-                  key: Key(item.id),
-                  aspectRatio: item.primaryRatio,
-                  selected: isSelected,
-                  inlineTitle: true,
-                  excludeActions: excludeActions,
-                  otherActions: otherActions(item),
-                  subTitle: item.subTitle(sortingOptions),
-                  onUserDataChanged: (id, newData) => libraryProvider.updateUserData(id, newData),
-                  onItemRemoved: (oldItem) => libraryProvider.removeFromPosters([oldItem.id]),
-                  onItemUpdated: (newItem) => libraryProvider.updateItem(newItem),
-                  onPressed: (action, item) async => onItemPressed(action, key, item, ref, this.context),
-                ),
-              );
-            },
+            itemBuilder: (context, index) => masonryCell(items[index]),
           );
         }
     }
   }
 
-  SliverStickyHeader stickyHeaderBuilder(
+  Widget stickyHeaderBuilder(
     BuildContext context, {
     required String header,
-    Widget? sliver,
+    required Widget sliver,
   }) {
-    return SliverStickyHeader(
-      header: Container(
+    return SliverStickyHeading(
+      // The pill is its own backing; the bar above the page hides what
+      // scrolls past it.
+      backing: false,
+      heading: Container(
         height: 50,
         alignment: Alignment.centerLeft,
         child: Transform.translate(

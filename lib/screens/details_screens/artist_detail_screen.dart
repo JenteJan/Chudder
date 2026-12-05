@@ -86,7 +86,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(height: MediaQuery.of(context).size.height / 3),
+              SizedBox(height: MediaQuery.sizeOf(context).height / 3),
               // The name and the buttons stand in a fade from the artwork
               // into the page, as every other hero's do: the list below used
               // to start in a hard edge across the picture.

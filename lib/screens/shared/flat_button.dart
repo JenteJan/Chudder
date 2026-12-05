@@ -25,6 +25,11 @@ class FlatButton extends StatefulWidget {
   /// selection. Off for a button that sits inside something else that holds
   /// it, and draws its own.
   final bool focusRing;
+
+  /// How far the ring reaches out past the child, which keeps its place: a
+  /// block of text marked tight round its letters reads as cramped, and
+  /// padding it inside would move it off the line the page's text keeps.
+  final EdgeInsets focusOutset;
   const FlatButton({
     this.child,
     this.onFocusChange,
@@ -41,6 +46,7 @@ class FlatButton extends StatefulWidget {
     this.clipBehavior = Clip.none,
     this.overlays = const [],
     this.focusRing = true,
+    this.focusOutset = EdgeInsets.zero,
     super.key,
   });
 
@@ -108,7 +114,23 @@ class _FlatButtonState extends State<FlatButton> {
     if (!widget.focusRing) return button;
     // Glass marks it with its glow, as its buttons are; the ring otherwise,
     // as the cards (spotlight's lit fill cannot go over a picture).
-    if (look.focusMark == FocusMark.glow) return LookFocusMark(visible: _focused, radius: radius, child: button);
-    return FocusRing(visible: _focused, borderRadius: radius, child: button);
+    Widget marked(Widget child) => look.focusMark == FocusMark.glow
+        ? LookFocusMark(visible: _focused, radius: radius, child: child)
+        : FocusRing(visible: _focused, borderRadius: radius, child: child);
+    final outset = widget.focusOutset;
+    if (outset == EdgeInsets.zero) return marked(button);
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        button,
+        Positioned(
+          left: -outset.left,
+          top: -outset.top,
+          right: -outset.right,
+          bottom: -outset.bottom,
+          child: IgnorePointer(child: marked(const SizedBox.expand())),
+        ),
+      ],
+    );
   }
 }

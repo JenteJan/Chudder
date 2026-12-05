@@ -91,7 +91,7 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
       final boundary = _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null || !boundary.hasSize) return;
 
-      final pixelRatio = MediaQuery.of(context).devicePixelRatio;
+      final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       final renderScale = pixelRatio / widget.downscaleFactor;
 
       unblurredImage = await boundary.toImage(pixelRatio: renderScale);

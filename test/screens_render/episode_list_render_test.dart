@@ -16,6 +16,9 @@ void main() {
     await r.open('/details?id=show-0');
     final toList = find.byTooltip('List');
     await r.tester.ensureVisible(toList.first);
+    // The page is a sliver list: a jump lays it out again on the next frame,
+    // not at once as a single scrolled box did.
+    await r.tester.pump();
     await r.tester.tap(toList.first);
     await r.settle();
     expect(find.byType(EpisodeDetailsList), findsOneWidget);

@@ -57,7 +57,7 @@ class BookViewerReader extends ConsumerWidget {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTapUp: (tapDetails) {
-        double screenWidth = MediaQuery.of(context).size.width;
+        double screenWidth = MediaQuery.sizeOf(context).width;
         double tapPosition = tapDetails.globalPosition.dx;
         double tapPercentage = tapPosition / screenWidth;
         if (tapPercentage < 0.22) {

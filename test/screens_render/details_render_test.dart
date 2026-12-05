@@ -34,7 +34,7 @@ void main() {
         expect(focused?.findAncestorWidgetOfExactType<MusicPlayButton>(), isNotNull,
             reason: '$screen should open with Play selected');
       }
-      if (screen == 'details_movie' || screen == 'details_series') {
+      if (screen == 'details_movie' || screen == 'details_series' || screen == 'details_collection') {
         await r.scroll(r.size.size.height * 0.8);
         await r.capture('${screen}_lower');
       }

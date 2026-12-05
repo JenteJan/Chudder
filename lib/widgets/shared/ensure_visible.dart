@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/sticky_heading.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart' show debugTraceFocusMoves;
 
 /// Where a focused thing comes to rest on a remote: a little above centre.
@@ -18,6 +19,28 @@ import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.d
 /// you are about to move to should already be on screen when you decide to
 /// move to it.
 const double kTvFocusRest = 0.4;
+
+/// Scroll positions on their way somewhere one control has claimed for
+/// itself (see [claimScroll]).
+final Expando<bool> _claimed = Expando<bool>('claimed scroll');
+
+/// Scrolls [position] to [offset] as the one movement it makes now: every
+/// [EnsureVisibleHelper.ensureVisible] on it stands aside until it is there.
+///
+/// For a control whose selection means a place on the page rather than
+/// itself in view - the artwork play button is the top of the page. Each
+/// thing that hears of the selection used to scroll for it as well: the
+/// button, its row and the page each started a glide, each cutting into the
+/// one before, and the page came up in three uneven hops.
+Future<void> claimScroll(
+  ScrollPosition position,
+  double offset, {
+  Duration duration = const Duration(milliseconds: 275),
+  Curve curve = Curves.fastOutSlowIn,
+}) {
+  _claimed[position] = true;
+  return position.animateTo(offset, duration: duration, curve: curve).whenComplete(() => _claimed[position] = null);
+}
 
 extension EnsureVisibleHelper on BuildContext {
   /// Where a focused thing should come to rest, given what this spot would
@@ -36,6 +59,8 @@ extension EnsureVisibleHelper on BuildContext {
   }) {
     final scrollable = Scrollable.maybeOf(this);
     if (scrollable == null) return Future.value();
+    // Somewhere else to be already, for the control that asked first.
+    if (_claimed[scrollable.position] == true) return Future.value();
 
     // An alignment passed in is what this spot wants on a pointer; on a remote
     // every spot wants the same thing.
@@ -57,6 +82,25 @@ extension EnsureVisibleHelper on BuildContext {
         duration: duration,
         curve: curve,
       );
+    }
+    // Under a pinned heading - a poster in a grid that has scrolled up under
+    // its group's name - the part of the view the heading covers is no place
+    // to rest. The viewport keeps a child clear of the slivers pinned before
+    // it (a bar, a page's chrome: see ChromeInset), but not of the heading of
+    // the sliver the child is in: a remote walking up a collection's grid
+    // brought each row to the top edge, most of it behind "Movies".
+    final heading = renderObject == null ? 0.0 : stickyHeadingExtentAbove(renderObject);
+    if (heading > 0 && renderObject != null) {
+      final viewport = RenderAbstractViewport.maybeOf(renderObject);
+      final position = Scrollable.maybeOf(this, axis: Axis.vertical)?.position;
+      if (viewport != null && position != null) {
+        final offset = viewport.getOffsetToReveal(renderObject, resolved).offset - heading * (1 - resolved);
+        return position.animateTo(
+          offset.clamp(position.minScrollExtent, position.maxScrollExtent),
+          duration: duration,
+          curve: curve,
+        );
+      }
     }
     return Scrollable.ensureVisible(
       this,

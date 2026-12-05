@@ -35,7 +35,7 @@ class BottomMenuBar extends ConsumerWidget {
     final alignment =
         AdaptiveLayout.of(context).viewSize <= ViewSize.phone ? MainAxisAlignment.center : MainAxisAlignment.end;
 
-    final bottomViewPadding = MediaQuery.of(context).viewPadding.bottom;
+    final bottomViewPadding = MediaQuery.viewPaddingOf(context).bottom;
 
     final showPlayerBar = playerState == VideoPlayerState.minimized && !useFloatingVideoWindow(context, ref);
 

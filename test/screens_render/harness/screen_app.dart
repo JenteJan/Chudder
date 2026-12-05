@@ -70,7 +70,11 @@ enum ScreenSize {
   phone(Size(412, 915), TargetPlatform.android, InputDevice.touch),
   tablet(Size(800, 1280), TargetPlatform.android, InputDevice.touch),
   desktop(Size(1600, 900), TargetPlatform.windows, InputDevice.pointer),
-  tv(Size(1920, 1080), TargetPlatform.android, InputDevice.dPad);
+  tv(Size(1920, 1080), TargetPlatform.android, InputDevice.dPad),
+
+  /// An ultrawide desktop window, where anything that spans the page shows
+  /// as a bar. Only when asked for, by a test's sizes or SCREENS_RENDER_SIZES.
+  wide(Size(2560, 1080), TargetPlatform.windows, InputDevice.pointer);
 
   const ScreenSize(this.size, this.platform, this.input);
 
@@ -86,6 +90,7 @@ enum ScreenSize {
     ScreenSize.tablet => ViewSize.tablet,
     ScreenSize.desktop => ViewSize.tablet,
     ScreenSize.tv => ViewSize.television,
+    ScreenSize.wide => ViewSize.desktop,
   };
 
   LayoutMode get layoutMode => size.width < 960 && !isTv ? LayoutMode.single : LayoutMode.dual;
@@ -101,7 +106,7 @@ List<ButtonLook> get renderLooks {
 /// The sizes to render at: all, or a comma list in SCREENS_RENDER_SIZES.
 List<ScreenSize> get renderSizes {
   const only = String.fromEnvironment('SCREENS_RENDER_SIZES');
-  if (only.isEmpty) return ScreenSize.values;
+  if (only.isEmpty) return ScreenSize.values.where((size) => size != ScreenSize.wide).toList();
   final names = only.split(',');
   return ScreenSize.values.where((s) => names.contains(s.name)).toList();
 }
@@ -528,7 +533,10 @@ void renderScreen(
 }) {
   for (final look in renderLooks) {
     for (final size in sizes ?? renderSizes) {
-      if (!renderSizes.contains(size)) continue;
+      // The wide window runs when its test names it, unless the sizes were
+      // narrowed on the command line.
+      final asked = sizes != null && size == ScreenSize.wide && const String.fromEnvironment('SCREENS_RENDER_SIZES').isEmpty;
+      if (!asked && !renderSizes.contains(size)) continue;
       testWidgets('$screen ${look.name} ${size.name}', skip: skip, timeout: const Timeout(Duration(minutes: 2)), (
         tester,
       ) async {

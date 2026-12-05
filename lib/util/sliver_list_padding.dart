@@ -22,7 +22,7 @@ class DefaultSliverTopBadding extends StatelessWidget {
         ? const SliverToBoxAdapter()
         : SliverPadding(
             padding:
-                EdgeInsets.only(top: MediaQuery.of(context).padding.top + AdaptiveLayout.of(context).statusBarHeight),
+                EdgeInsets.only(top: MediaQuery.paddingOf(context).top + AdaptiveLayout.of(context).statusBarHeight),
           );
   }
 }

@@ -28,7 +28,7 @@ class LoginUserGrid extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mainAxisExtent = 175.0;
-    final maxCount = (MediaQuery.of(context).size.width / mainAxisExtent).floor().clamp(1, 3);
+    final maxCount = (MediaQuery.sizeOf(context).width / mainAxisExtent).floor().clamp(1, 3);
 
     final crossAxisCount = users.length == 1 ? 1 : maxCount;
 

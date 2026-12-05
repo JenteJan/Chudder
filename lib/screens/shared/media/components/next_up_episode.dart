@@ -72,7 +72,7 @@ onPlay: () => nextEpisode.play(context, ref),
                 children: [
                   ConstrainedBox(
                     constraints: BoxConstraints(
-                        maxHeight: horizontalListHeight(context, ref), maxWidth: MediaQuery.of(context).size.width / 2),
+                        maxHeight: horizontalListHeight(context, ref), maxWidth: MediaQuery.sizeOf(context).width / 2),
                     child: EpisodePoster(
                       episode: nextEpisode,
                       showLabel: false,

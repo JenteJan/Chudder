@@ -58,8 +58,8 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
   final Curve pageAnimCurve = Curves.easeInCubic;
   late final BookViewController viewController = widget.viewController;
 
-  late final double topPadding = MediaQuery.of(context).viewPadding.top;
-  late final double bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+  late final double topPadding = MediaQuery.viewPaddingOf(context).top;
+  late final double bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
 
   bool showControls = true;
   void toggleControls({bool? value}) {
@@ -136,8 +136,8 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
     final previousChapter = details.previousChapter(bookViewerDetails.book);
     final nextChapter = details.nextChapter(bookViewerDetails.book);
 
-    final double leftPadding = MediaQuery.of(context).viewPadding.left;
-    final double rightPadding = MediaQuery.of(context).viewPadding.right;
+    final double leftPadding = MediaQuery.viewPaddingOf(context).left;
+    final double rightPadding = MediaQuery.viewPaddingOf(context).right;
 
     return InputHandler(
       onKeyEvent: (node, event) => _onKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/screens/shared/flat_button.dart';
+import 'package:chudder/widgets/shared/sticky_heading.dart';
 
 class StickyHeaderText extends ConsumerStatefulWidget {
   final String label;
@@ -30,13 +31,16 @@ class StickyHeaderTextState extends ConsumerState<StickyHeaderText> {
           spacing: 6,
           children: [
             Flexible(
-              child: Text(
-                widget.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+              // Pinned over posters, the words carry their own shade.
+              child: HeadingLegibility(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                ),
               ),
             ),
             if (widget.onClick != null)
