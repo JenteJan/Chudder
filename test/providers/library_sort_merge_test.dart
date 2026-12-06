@@ -242,6 +242,39 @@ void main() {
     }
   });
 
+  // The QA case: a Movies and a Shows library opened together, films and
+  // series sorted as one list by release date and by name. The server's
+  // order of the two is its order of everything with the collections left
+  // out: a sort keeps its order on any part of what it sorted.
+  group('Movies and Shows together interleave films and series as the server would', () {
+    for (final option in [SortingOptions.releaseDate, SortingOptions.sortName]) {
+      for (final order in SortingOrder.values) {
+        test('${option.name} ${order.name}', () async {
+          final api = _FakeJellyService((library, option, order) => recorded.order(library, option, order));
+          final result = await _browse(
+            api,
+            libraries: ['Movies', 'Shows'],
+            option: option,
+            order: order,
+            pageSize: 5,
+          );
+          final inBoth = {
+            for (final library in ['Movies', 'Shows']) ...recorded.order(library, option, order).map((item) => item.id),
+          };
+          final server = recorded.order('All', option, order).where((item) => inBoth.contains(item.id)).toList();
+          expect(_names(result.posters), _names(server));
+
+          // Really one list: the series are among the films, not after them.
+          final kinds = result.posters.map((item) => item.type).toList();
+          expect(kinds.toSet(), containsAll([FladderItemType.movie, FladderItemType.series]));
+          final firstSeries = kinds.indexOf(FladderItemType.series);
+          final lastMovie = kinds.lastIndexOf(FladderItemType.movie);
+          expect(firstSeries, lessThan(lastMovie), reason: 'films and series interleave');
+        });
+      }
+    }
+  });
+
   test('a new sort replaces the list rather than adding to it', () async {
     final api = _FakeJellyService((library, option, order) => recorded.order(library, option, order));
     final first = await _browse(
