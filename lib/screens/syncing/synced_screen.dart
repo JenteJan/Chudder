@@ -125,6 +125,12 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
                         ),
                         icon: const Icon(IconsaxPlusLinear.driver),
                       ),
+                    // Files from this device are played from here too.
+                    LookIconButton(
+                      tooltip: context.localized.localFilesTitle,
+                      onTap: () => context.pushRoute(const LocalMediaRoute()),
+                      icon: const Icon(IconsaxPlusLinear.video_square),
+                    ),
                     LookIconButton(
                       tooltip: context.localized.downloadSettings,
                       onTap: () => _showDownloadSettings(context),

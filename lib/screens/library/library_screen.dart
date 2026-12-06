@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -215,6 +216,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                 onTap: () => showRefreshPopup(context, selectedView.id, selectedView.name),
                                 icon: const Icon(IconsaxPlusLinear.refresh),
                                 child: Text(context.localized.scanLibrary),
+                              ),
+                            ],
+                            // Files from this device, played as library items.
+                            if (!kIsWeb) ...[
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 4.0),
+                                child: VerticalDivider(),
+                              ),
+                              LookButton(
+                                role: LookRole.secondary,
+                                onTap: () => context.pushRoute(const LocalMediaRoute()),
+                                icon: const Icon(IconsaxPlusLinear.video_square),
+                                child: Text(context.localized.localFilesTitle),
                               ),
                             ],
                           ],

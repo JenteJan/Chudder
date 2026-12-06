@@ -194,6 +194,7 @@ List<AutoRoute> _browseRoutes() => [
       AutoRoute(page: LiveTvRoute.page, path: 'live-tv'),
       AutoRoute(page: SeerrSearchRoute.page, path: 'seerr-search'),
       AutoRoute(page: SeerrDetailsRoute.page, path: 'seerr/:mediaType/:tmdbId'),
+      AutoRoute(page: LocalMediaRoute.page, path: 'local-files'),
     ];
 
 final List<AutoRoute> detailsRoutes = [

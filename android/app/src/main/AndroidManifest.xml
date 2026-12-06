@@ -25,6 +25,12 @@
          and SSDP for DLNA — and without it they return nothing at all rather
          than failing loudly. Requested at runtime from CastNotifier.discover(). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Local files: reading the videos in a folder the user added. Asked for
+         when a folder is added, never at start. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
 
     <uses-feature
         android:name="android.hardware.touchscreen"
