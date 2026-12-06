@@ -31,6 +31,8 @@ import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/shared/separated_wrap.dart';
 import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
+import 'package:chudder/widgets/shared/scroll_when_short.dart';
 
 /// What the header's row of buttons stands at once the play button and the
 /// stream pickers have arrived - reserved from the first frame so their arrival
@@ -336,10 +338,6 @@ class OverviewHeader extends ConsumerWidget {
     final mainStyle = Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold);
     final subStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 18);
 
-    final fullHeight = (MediaQuery.sizeOf(context).height - (MediaQuery.paddingOf(context).top + 50))
-        .clamp(50, 1250)
-        .toDouble();
-
     final isPhone = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
 
     final crossAlignment = !isPhone ? CrossAxisAlignment.start : CrossAxisAlignment.stretch;
@@ -461,11 +459,11 @@ class OverviewHeader extends ConsumerWidget {
                       // moment a button joins it.
                       if (nameOnArtwork)
                         ExcludeFocus(
-                          child: ConstrainedBox(
+                          child: WindowSized(
                             // Overlaid on the artwork the logo reads as a
                             // caption, not a poster — cap it well below
                             // MediaHeader's own 700px ceiling.
-                            constraints: desktopArtwork
+                            constraints: (context) => desktopArtwork
                                 ? BoxConstraints(
                                     maxWidth: (MediaQuery.sizeOf(context).width * 0.32).clamp(240.0, 440.0),
                                     maxHeight: detailArtworkHeight(context) * 0.32,
@@ -608,40 +606,38 @@ class OverviewHeader extends ConsumerWidget {
             // One row that scrolls sideways rather than wrapping: a film with
             // four genres and two studios took three rows of chips before
             // the play button. Centred on a phone while they fit.
-            LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                clipBehavior: Clip.none,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minWidth: constraints.maxWidth, minHeight: _genreRowHeight),
-                  child: Row(
-                    spacing: 8,
-                    mainAxisAlignment: isPhone ? MainAxisAlignment.center : MainAxisAlignment.start,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      // Once each: a server that lists a genre twice (its own
-                      // and a provider's spelling) drew two "Drama" chips.
-                      ...{for (final genre in genres) genre.name.toLowerCase(): genre}.values
-                          .take(6)
-                          .map(
-                            (genre) => ChipButton(
-                              onPressed: onGenreClicked != null ? () => onGenreClicked!(genre) : null,
-                              label: genre.name.capitalize(),
-                            ),
+            ScrollWhenShort(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: _genreRowHeight),
+                child: Row(
+                  spacing: 8,
+                  mainAxisAlignment: isPhone ? MainAxisAlignment.center : MainAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Once each: a server that lists a genre twice (its own
+                    // and a provider's spelling) drew two "Drama" chips.
+                    ...{for (final genre in genres) genre.name.toLowerCase(): genre}.values
+                        .take(6)
+                        .map(
+                          (genre) => ChipButton(
+                            onPressed: onGenreClicked != null ? () => onGenreClicked!(genre) : null,
+                            label: genre.name.capitalize(),
                           ),
-                      // The studio after the genres, with a mark of its own so it
-                      // is not mistaken for one. It opens the studio's page.
-                      ...studios
-                          .take(3)
-                          .map(
-                            (studio) => ChipButton(
-                              icon: IconsaxPlusLinear.buildings,
-                              onPressed: onStudioClicked != null ? () => onStudioClicked!(studio) : null,
-                              label: studio.name,
-                            ),
+                        ),
+                    // The studio after the genres, with a mark of its own so it
+                    // is not mistaken for one. It opens the studio's page.
+                    ...studios
+                        .take(3)
+                        .map(
+                          (studio) => ChipButton(
+                            icon: IconsaxPlusLinear.buildings,
+                            onPressed: onStudioClicked != null ? () => onStudioClicked!(studio) : null,
+                            label: studio.name,
                           ),
-                    ],
-                  ),
+                        ),
+                  ],
                 ),
               ),
             ),
@@ -767,7 +763,6 @@ class OverviewHeader extends ConsumerWidget {
       return Padding(
         padding: padding ?? EdgeInsets.zero,
         child: _StickyArtworkHeader(
-          artworkHeight: detailArtworkHeight(context),
           crossAxisAlignment: crossAlignment,
           title: titleSection,
           children: infoChildren,
@@ -775,25 +770,30 @@ class OverviewHeader extends ConsumerWidget {
       );
     }
 
-    return Padding(
+    return WindowSized(
       // Starts where the backdrop begins fading out rather than below it: the
       // bottom fifth of the artwork is a fade into the page, and leaving it
       // clear only pushed the logo and the play button down for nothing.
-      padding: EdgeInsets.only(top: offsetForArtwork ? detailArtworkHeight(context) * 0.74 : 0),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minHeight ?? (offsetForArtwork ? 0 : fullHeight)),
-        child: Padding(
-          padding: padding ?? EdgeInsets.zero,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: crossAlignment,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              if (!isPhone) Flexible(child: titleSection) else titleSection,
-              ...infoChildren,
-            ],
-          ),
+      padding: (context) => EdgeInsets.only(top: offsetForArtwork ? detailArtworkHeight(context) * 0.74 : 0),
+      constraints: (context) => BoxConstraints(
+        minHeight: minHeight ??
+            (offsetForArtwork
+                ? 0
+                : (MediaQuery.sizeOf(context).height - (MediaQuery.paddingOf(context).top + 50))
+                    .clamp(50, 1250)
+                    .toDouble()),
+      ),
+      child: Padding(
+        padding: padding ?? EdgeInsets.zero,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.end,
+          crossAxisAlignment: crossAlignment,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            if (!isPhone) Flexible(child: titleSection) else titleSection,
+            ...infoChildren,
+          ],
         ),
       ),
     );
@@ -1114,13 +1114,11 @@ class _MeasureSizeRenderObject extends RenderProxyBox {
 /// cleanly off screen.
 class _StickyArtworkHeader extends StatefulWidget {
   const _StickyArtworkHeader({
-    required this.artworkHeight,
     required this.crossAxisAlignment,
     required this.title,
     required this.children,
   });
 
-  final double artworkHeight;
   final CrossAxisAlignment crossAxisAlignment;
   final Widget title;
   final List<Widget> children;
@@ -1141,15 +1139,19 @@ class _StickyArtworkHeaderState extends State<_StickyArtworkHeader> {
   /// (plus bottom padding) to end at the fold. Zero while everything fits
   /// below the art; capped so a very long info section scrolls instead of
   /// burying the art entirely.
-  double _overflowFor(double infoHeight) {
+  double _overflowFor(double infoHeight, double artworkHeight) {
     final viewport = MediaQuery.sizeOf(context).height;
-    final maxShift = widget.artworkHeight * 0.7;
-    return (widget.artworkHeight + _spacing + infoHeight + _bottomPadding - viewport).clamp(0.0, maxShift);
+    final maxShift = artworkHeight * 0.7;
+    return (artworkHeight + _spacing + infoHeight + _bottomPadding - viewport).clamp(0.0, maxShift);
   }
 
   @override
   Widget build(BuildContext context) {
-    final overflow = _overflowFor(_infoHeight);
+    // Measured here rather than handed in, so that a window being resized
+    // builds this header again and not the whole page round it: the title
+    // and the rows under it come in made, and are left as they were.
+    final artworkHeight = detailArtworkHeight(context);
+    final overflow = _overflowFor(_infoHeight, artworkHeight);
     return Padding(
       padding: const EdgeInsets.only(bottom: _bottomPadding),
       child: Column(
@@ -1158,7 +1160,7 @@ class _StickyArtworkHeaderState extends State<_StickyArtworkHeader> {
         spacing: _spacing,
         children: [
           SizedBox(
-            height: (widget.artworkHeight - overflow).clamp(0.0, double.infinity),
+            height: (artworkHeight - overflow).clamp(0.0, double.infinity),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.end,
               crossAxisAlignment: widget.crossAxisAlignment,
@@ -1172,7 +1174,8 @@ class _StickyArtworkHeaderState extends State<_StickyArtworkHeader> {
               // with no overlap active (the common case), a changed info
               // height changes nothing on screen and a relayout would be
               // wasted work every time the section reflows.
-              final changesLayout = (_overflowFor(size.height) - _overflowFor(_infoHeight)).abs() >= 0.5;
+              final changesLayout =
+                  (_overflowFor(size.height, artworkHeight) - _overflowFor(_infoHeight, artworkHeight)).abs() >= 0.5;
               _infoHeight = size.height;
               if (changesLayout) setState(() {});
             },

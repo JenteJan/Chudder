@@ -60,7 +60,7 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
         children: [
           // Into the backdrop's fade, not below it - and not so far down that
           // the films are a screen away.
-          SizedBox(height: detailArtworkHeight(context) * (isPhone ? 0.6 : 0.42)),
+          DetailArtworkGap(share: isPhone ? 0.6 : 0.42),
           Padding(
             padding: padding,
             child: _Header(

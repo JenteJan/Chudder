@@ -24,6 +24,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/selectable_icon_button.dart';
 import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 
 /// An actor, a director, anyone: who they are at the top and what they were
 /// in underneath.
@@ -84,7 +85,7 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
           children: [
             // Into the backdrop's fade rather than below it, like every other
             // page.
-            SizedBox(height: detailArtworkHeight(context) * (isPhone ? 0.6 : 0.45)),
+            DetailArtworkGap(share: isPhone ? 0.6 : 0.45),
             Padding(
               padding: padding,
               child: _PersonHeader(
@@ -177,9 +178,12 @@ class _PersonHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final portraitSize = isPhone ? 150.0 : (MediaQuery.sizeOf(context).width * 0.16).clamp(160.0, 240.0);
-    final portrait = SizedBox.square(
-      dimension: portraitSize,
+    // Sized below this header rather than in it, so a window being resized
+    // builds the portrait's box again and not the whole header.
+    final portrait = WindowSized(
+      constraints: (context) => BoxConstraints.tight(
+        Size.square(isPhone ? 150.0 : (MediaQuery.sizeOf(context).width * 0.16).clamp(160.0, 240.0)),
+      ),
       child: PersonAvatar(person: Person(id: '', name: name, image: image)),
     );
 

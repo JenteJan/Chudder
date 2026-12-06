@@ -33,6 +33,7 @@ import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/theme_overwrite.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 
 /// The smallest the artwork a detail page opens with is allowed to be.
 ///
@@ -81,6 +82,21 @@ double detailArtworkHeight(BuildContext context) {
   // reserving a whole screen the artwork never fills on wide windows.
   final artworkWidth = size.width - AdaptiveLayout.of(context).sideBarWidth / 1.5;
   return (artworkWidth / (16 / 9)).clamp(detailArtworkMinHeight(context), size.height - 10).toDouble();
+}
+
+/// Room at the top of a detail page's content, [share] of the artwork's
+/// height ([detailArtworkHeight]) - the content starts in the backdrop's fade.
+///
+/// A widget of its own rather than a SizedBox sized in the page's content
+/// builder: there the window's size was read for the whole content, and a
+/// resize built the whole page again on every step.
+class DetailArtworkGap extends StatelessWidget {
+  const DetailArtworkGap({required this.share, super.key});
+
+  final double share;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(height: detailArtworkHeight(context) * share);
 }
 
 /// The colour an image is mostly, from a 64-pixel copy of it.
@@ -321,19 +337,23 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
+    // The page reads the window's size through this selector and through the
+    // small parts below that are sized by it - the artwork, the page's
+    // minimum height - never here. Read here, the whole page was built again
+    // on every step of a window being resized. The margin beside the content
+    // moves in steps of eight pixels, so the content is rebuilt only when it
+    // does - every two hundred pixels of a drag.
+    return MediaSizeSelect<double>(
+      select: (size) => ((size.width / 25) / 8).round() * 8.0,
+      builder: _buildPage,
+    );
+  }
+
+  Widget _buildPage(BuildContext context, double horizontalBasePadding) {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final horizontalBasePadding = size.width / 25;
     final safeArea = MediaQuery.paddingOf(context);
-    final maxHeight = detailArtworkHeight(context);
     final sideBarPadding = AdaptiveLayout.of(context).sideBarWidth;
     final topBarPadding = AdaptiveLayout.of(context).topBarHeight;
-    // What the sharp backdrop actually needs at this width, never more than
-    // the band leaves room for. On anything wider than a phone this is the
-    // band's own height - [detailArtworkHeight] is measured the same way -
-    // so only a phone, where the band has a floor, has room to spare.
-    final backdropRoom = (maxHeight - (20 + topBarPadding)).clamp(0.0, maxHeight);
-    final backdropHeight = ((size.width - sideBarPadding / 1.5) / (16 / 9)).clamp(0.0, backdropRoom);
     // A phone draws its artwork its own way; see [_PhoneArtwork].
     final phoneArtwork =
         AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && backgroundImage != null && !widget.posterFillsContent;
@@ -419,7 +439,6 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                           slivers: [
                             SliverChromeInset(extent: _scrimSolid(safeArea.top, topBarPadding)),
                             _SliverOverhang(
-                              overhang: size.height,
                               child: Stack(
                                 // The artwork is laid out beside the content, not
                                 // under it, so a page with slivers after its head
@@ -454,94 +473,28 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                                     top: 0,
                                     left: 0,
                                     right: 0,
-                                    child: phoneArtwork
-                                        ? _PhoneArtwork(image: backgroundImage!, height: maxHeight)
-                                        : Stack(
-                                            children: [
-                                              SizedBox(
-                                                height: maxHeight,
-                                                width: size.width,
-                                                child: FladderImage(
-                                                  image: backgroundImage,
-                                                  blurOnly: !widget.posterFillsContent,
-                                                ),
-                                              ),
-                                              if (backgroundImage != null && !widget.posterFillsContent)
-                                                SizedBox(
-                                                  height: maxHeight,
-                                                  width: size.width,
-                                                  child: Padding(
-                                                    padding: EdgeInsetsDirectional.only(
-                                                      start: sideBarPadding / 1.5,
-                                                      top: topBarPadding / 1.5,
-                                                    ),
-                                                    // Sits at the top of the band. The band is measured
-                                                    // from the picture rather than the other way around
-                                                    // (see [detailArtworkHeight]), so there is nothing
-                                                    // below it worth centring in.
-                                                    child: Align(
-                                                      alignment: Alignment.topCenter,
-                                                      child: RepaintBoundary(
-                                                        child: SizedBox(
-                                                          width: double.infinity,
-                                                          height: backdropHeight,
-                                                          child: DetailBackdropImage(
-                                                            fades: EdgeFades(
-                                                              left: sideBarPadding > 0 && !isRtl ? 0.05 : 0.0,
-                                                              right: sideBarPadding > 0 && isRtl ? 0.05 : 0.0,
-                                                              top: topBarPadding > 0 ? 0.1 : 0.0,
-                                                              bottom: 0.2,
-                                                            ),
-                                                            image: ResizeImage(
-                                                              backgroundImage!.imageProvider,
-                                                              height: maxHeight ~/ 1.5,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              Container(
-                                                width: double.infinity,
-                                                height: maxHeight + 10,
-                                                decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    begin: Alignment.topCenter,
-                                                    end: Alignment.bottomCenter,
-                                                    colors: widget.posterFillsContent
-                                                        ? [
-                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0),
-                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
-                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 1),
-                                                          ]
-                                                        : [
-                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0),
-                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.10),
-                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
-                                                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
-                                                            Theme.of(context).colorScheme.surface,
-                                                          ],
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                                    child: _DetailArtworkBand(
+                                      image: backgroundImage,
+                                      phoneArtwork: phoneArtwork,
+                                      posterFillsContent: widget.posterFillsContent,
+                                    ),
                                   ),
                                   if (widget.backgroundColor case final color?)
-                                    Positioned(
-                                      top: 0,
-                                      left: 0,
-                                      right: 0,
-                                      height: size.height,
-                                      child: ColoredBox(color: color),
+                                    MediaSizeSelect<double>(
+                                      select: (size) => size.height,
+                                      builder: (context, height) => Positioned(
+                                        top: 0,
+                                        left: 0,
+                                        right: 0,
+                                        height: height,
+                                        child: ColoredBox(color: color),
+                                      ),
                                     ),
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      // A screen at least, on its own; the slivers after it
-                                      // make the rest of the page when there are any.
-                                      minHeight: widget.slivers == null ? size.height : 0,
-                                      maxWidth: size.width,
+                                  WindowSized(
+                                    // A screen at least, on its own; the slivers after it
+                                    // make the rest of the page when there are any.
+                                    constraints: (context) => BoxConstraints(
+                                      minHeight: widget.slivers == null ? MediaQuery.sizeOf(context).height : 0,
                                     ),
                                     // Clear of the phone's bottom bar, and of the
                                     // player bar when one is up.
@@ -677,6 +630,111 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   }
 }
 
+/// The artwork a detail page opens with: the backdrop, its blurred ground and
+/// the fade into the page, sized by the window.
+///
+/// Its own widget so that it is the one part of the page a resize builds
+/// again - the page around it reads no size of its own.
+class _DetailArtworkBand extends StatelessWidget {
+  const _DetailArtworkBand({required this.image, required this.phoneArtwork, required this.posterFillsContent});
+
+  final ImageData? image;
+  final bool phoneArtwork;
+  final bool posterFillsContent;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = this.image;
+    final size = MediaQuery.sizeOf(context);
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final maxHeight = detailArtworkHeight(context);
+    final sideBarPadding = AdaptiveLayout.of(context).sideBarWidth;
+    final topBarPadding = AdaptiveLayout.of(context).topBarHeight;
+    // What the sharp backdrop actually needs at this width, never more than
+    // the band leaves room for. On anything wider than a phone this is the
+    // band's own height - [detailArtworkHeight] is measured the same way -
+    // so only a phone, where the band has a floor, has room to spare.
+    final backdropRoom = (maxHeight - (20 + topBarPadding)).clamp(0.0, maxHeight);
+    final backdropHeight = ((size.width - sideBarPadding / 1.5) / (16 / 9)).clamp(0.0, backdropRoom);
+    return phoneArtwork
+        ? _PhoneArtwork(image: image!, height: maxHeight)
+        : Stack(
+            children: [
+              SizedBox(
+                height: maxHeight,
+                width: size.width,
+                child: FladderImage(
+                  image: image,
+                  blurOnly: !posterFillsContent,
+                ),
+              ),
+              if (image != null && !posterFillsContent)
+                SizedBox(
+                  height: maxHeight,
+                  width: size.width,
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start: sideBarPadding / 1.5,
+                      top: topBarPadding / 1.5,
+                    ),
+                    // Sits at the top of the band. The band is measured
+                    // from the picture rather than the other way around
+                    // (see [detailArtworkHeight]), so there is nothing
+                    // below it worth centring in.
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: RepaintBoundary(
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: backdropHeight,
+                          child: DetailBackdropImage(
+                            fades: EdgeFades(
+                              left: sideBarPadding > 0 && !isRtl ? 0.05 : 0.0,
+                              right: sideBarPadding > 0 && isRtl ? 0.05 : 0.0,
+                              top: topBarPadding > 0 ? 0.1 : 0.0,
+                              bottom: 0.2,
+                            ),
+                            image: ResizeImage(
+                              image.imageProvider,
+                              // In steps (see [decodeBucket]): decoded at every height the
+                              // band passes through, a resize decoded the whole backdrop
+                              // again on every step of it.
+                              height: decodeBucket(maxHeight / 1.5),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Container(
+                width: double.infinity,
+                height: maxHeight + 10,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: posterFillsContent
+                        ? [
+                            Theme.of(context).colorScheme.surface.withValues(alpha: 0),
+                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
+                            Theme.of(context).colorScheme.surface.withValues(alpha: 1),
+                          ]
+                        : [
+                            Theme.of(context).colorScheme.surface.withValues(alpha: 0),
+                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.10),
+                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
+                            Theme.of(context).colorScheme.surface.withValues(alpha: 0.85),
+                            Theme.of(context).colorScheme.surface,
+                          ],
+                  ),
+                ),
+              ),
+            ],
+          );
+  }
+}
+
 /// Clips a detail page's content to the column beside the side bar, so a row
 /// that scrolls sideways ends at the bar instead of running on under it. The
 /// artwork band above is not clipped; it is meant to run under the bar.
@@ -768,7 +826,7 @@ class _PhoneArtwork extends StatelessWidget {
                 // came out soft.
                 image: ResizeImage(
                   image.imageProvider,
-                  height: (height * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 1440),
+                  height: decodeBucket(height * MediaQuery.devicePixelRatioOf(context)).clamp(1, 1440),
                 ),
               ),
             ),
@@ -829,32 +887,20 @@ class DetailBackdropImage extends StatelessWidget {
 }
 
 /// A detail page's head as a sliver: laid out at its own height, but drawn
-/// for [overhang] further down, where its artwork reaches past the header
+/// for a screen further down, where its artwork reaches past the header
 /// into what follows. Without that the artwork's lower half vanished at once
 /// as soon as the header itself had scrolled off the top.
 class _SliverOverhang extends SingleChildRenderObjectWidget {
-  const _SliverOverhang({required this.overhang, required Widget super.child});
-
-  final double overhang;
+  const _SliverOverhang({required Widget super.child});
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderSliverOverhang(overhang);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderSliverOverhang renderObject) {
-    renderObject.overhang = overhang;
-  }
+  RenderObject createRenderObject(BuildContext context) => _RenderSliverOverhang();
 }
 
 class _RenderSliverOverhang extends RenderSliverSingleBoxAdapter {
-  _RenderSliverOverhang(this._overhang);
-
-  double _overhang;
-  set overhang(double value) {
-    if (value == _overhang) return;
-    _overhang = value;
-    markNeedsLayout();
-  }
+  /// A screen's worth: the viewport's own length, taken from the layout
+  /// rather than from the window's size, which the page no longer reads.
+  double get _overhang => constraints.viewportMainAxisExtent;
 
   @override
   void performLayout() {
