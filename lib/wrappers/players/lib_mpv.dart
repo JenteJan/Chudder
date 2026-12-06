@@ -1866,7 +1866,15 @@ class LibMPV extends BasePlayer {
     _clearRefreshRate();
     await _layer?.detach();
     _stopHdr();
-    return _player?.stop();
+    final player = _player;
+    if (player == null) return;
+    try {
+      await player.stop();
+    } catch (_) {
+      // Disposed while it stopped. The dispose stops it too; its "Player is
+      // disposing" was only an error in the log.
+      if (identical(_player, player)) rethrow;
+    }
   }
 
   @override
