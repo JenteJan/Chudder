@@ -624,15 +624,29 @@ class GlobalFallbackTraversalPolicy extends ReadingOrderTraversalPolicy {
     // Down from the artwork play button is the header's row of buttons, play
     // first: the genre and studio chips stand between the two, and the search
     // took the chip nearest the button's middle, the last on its line.
-    if (direction == TraversalDirection.down && _isWithin(currentNode, artworkPlayAnchor)) {
-      final target = actionRowAnchor?.traversalDescendants
-          .where((node) => node.canRequestFocus && !node.skipTraversal && _onCurrentRoute(node))
-          .firstOrNull;
-      if (target != null) {
-        _lastVerticalMove = null;
-        target.requestFocus();
-        return true;
-      }
+    final rowPlay = _isWithin(currentNode, artworkPlayAnchor)
+        ? actionRowAnchor?.traversalDescendants
+            .where((node) => node.canRequestFocus && !node.skipTraversal && _onCurrentRoute(node))
+            .firstOrNull
+        : null;
+    if (direction == TraversalDirection.down && rowPlay != null) {
+      _lastVerticalMove = null;
+      rowPlay.requestFocus();
+      return true;
+    }
+
+    // Along from the artwork play button, away from the side bar, is what
+    // stands beside the row's play button - the version picker on a film with
+    // versions. The two are the same button, and nothing stands on the
+    // artwork one's line: the search took whatever lay nearest further down,
+    // the Related row, past the whole header.
+    final sideways = direction == TraversalDirection.left || direction == TraversalDirection.right;
+    if (sideways && direction != towardsSidebar && rowPlay != null) {
+      final beside = horizontalNeighbour(rowPlay, direction, towardsSidebar: false);
+      final target = beside != null && _isWithin(beside, actionRowAnchor) ? beside : rowPlay;
+      _lastVerticalMove = null;
+      target.requestFocus();
+      return true;
     }
 
     // Nothing on the page is really selected: what has focus is the page's
