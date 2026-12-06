@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/widgets/shared/size_select.dart';
 import 'package:chudder/widgets/shared/adjusted_media_query.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/models/items/audio_model.dart';
@@ -346,7 +347,10 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
         body: widget.nestedChild != null
             ? NotificationListener<ScrollNotification>(
                 onNotification: (notification) {
-                  _barShown.handle(notification, minViewport: MediaQuery.sizeOf(context).height / 2);
+                  // The size now, not subscribed to: read from here with
+                  // sizeOf, one scroll had this whole scaffold built again on
+                  // every step of every window resize after it.
+                  _barShown.handle(notification, minViewport: mediaSizeNow(context).height / 2);
                   return false;
                 },
                 child: NavigationBody(

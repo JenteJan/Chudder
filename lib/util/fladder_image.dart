@@ -173,8 +173,8 @@ class FladderImage extends ConsumerWidget {
           if (!box.isFinite || box.isEmpty) return stack(imageProvider);
           return stack(CoverResizeImage(
             imageProvider,
-            width: _decodeBucket(box.width * pixelRatio),
-            height: _decodeBucket(box.height * pixelRatio),
+            width: decodeBucket(box.width * pixelRatio),
+            height: decodeBucket(box.height * pixelRatio),
           ));
         },
       );
@@ -278,7 +278,21 @@ bool _alreadyDecoded(ImageProvider provider) {
 /// a window being dragged wider - does not decode the picture again at every
 /// size it passes through. Up rather than to the nearest, so the picture is
 /// never decoded smaller than it is drawn.
-int _decodeBucket(double physicalPixels) => ((physicalPixels / 64).ceil() * 64).clamp(64, 1 << 14);
+///
+/// The step grows with the size - 64 pixels up to 512, then an eighth of the
+/// next power of two - so a backdrop sized by the window is decoded again
+/// every few hundred pixels of a resize rather than every 64, for at most a
+/// quarter more pixels than it needs. Every picture whose decode size comes
+/// from a layout goes through here.
+int decodeBucket(double pixels) {
+  if (!pixels.isFinite || pixels <= 64) return 64;
+  var power = 1;
+  while (power < pixels) {
+    power <<= 1;
+  }
+  final step = math.max(64, power >> 3);
+  return ((pixels / step).ceil() * step).clamp(64, 1 << 14);
+}
 
 /// Decodes [imageProvider] only as large as it takes to cover a box of
 /// [width] by [height] pixels, keeping its shape.

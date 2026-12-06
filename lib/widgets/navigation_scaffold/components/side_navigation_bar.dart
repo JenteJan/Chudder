@@ -19,6 +19,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.d
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/settings_user_icon.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_buttons.dart';
+import 'package:chudder/widgets/shared/scroll_when_short.dart';
 import 'package:chudder/widgets/shared/rail_clear_scrim.dart';
 import 'package:chudder/widgets/shared/custom_tooltip.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
@@ -391,41 +392,34 @@ class SideNavigationRailOverlay extends ConsumerWidget {
                                 // list are otherwise fixed height, and a short window
                                 // simply overflowed them.
                                 Expanded(
-                                  child: LayoutBuilder(
-                                    builder: (context, constraints) => SingleChildScrollView(
-                                      controller: _railScrollController,
-                                      // A scroll view claims everything over it by
-                                      // default, and this one spans the whole bar -
-                                      // which is why the expanded bar swallowed
-                                      // clicks and wheels in all the empty space
-                                      // beside its buttons. Deferring to its children
-                                      // leaves that space to the page behind, while
-                                      // the buttons still scroll the rail when the
-                                      // rail has somewhere to go.
-                                      hitTestBehavior: HitTestBehavior.deferToChild,
-                                      child: ConstrainedBox(
-                                        // At least as tall as the rail, so a rail
-                                        // with room to spare still centres its
-                                        // destinations the way it always has.
-                                        constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                                        // No IntrinsicHeight: it lays this subtree
-                                        // out twice on every resize, and toggling
-                                        // full screen is one big resize. The minimum
-                                        // height is enough on its own.
-                                        child: SideNavigationButtons(
-                                          largeBar: true,
-                                          destinations: destinations,
-                                          tooltipPosition: tooltipPosition,
-                                          currentIndex: currentIndex,
-                                          shouldExpand: shouldExpand,
-                                          useNavFocusNode: useNavFocusNode,
-                                          focusNodeFor: focusNodeFor,
-                                          litEntryNode: litEntryNode,
-                                          // The list scrolls now, so it does not need
-                                          // to hide items behind a "more" menu to fit.
-                                          useOverflow: false,
-                                        ),
-                                      ),
+                                  child: ScrollWhenShort(
+                                    controller: _railScrollController,
+                                    // A scroll view claims everything over it by
+                                    // default, and this one spans the whole bar -
+                                    // which is why the expanded bar swallowed
+                                    // clicks and wheels in all the empty space
+                                    // beside its buttons. Deferring to its children
+                                    // leaves that space to the page behind, while
+                                    // the buttons still scroll the rail when the
+                                    // rail has somewhere to go.
+                                    hitTestBehavior: HitTestBehavior.deferToChild,
+                                    // At least as tall as the rail, so a rail with
+                                    // room to spare still centres its destinations
+                                    // the way it always has. No IntrinsicHeight: it
+                                    // lays this subtree out twice on every resize,
+                                    // and toggling full screen is one big resize.
+                                    child: SideNavigationButtons(
+                                      largeBar: true,
+                                      destinations: destinations,
+                                      tooltipPosition: tooltipPosition,
+                                      currentIndex: currentIndex,
+                                      shouldExpand: shouldExpand,
+                                      useNavFocusNode: useNavFocusNode,
+                                      focusNodeFor: focusNodeFor,
+                                      litEntryNode: litEntryNode,
+                                      // The list scrolls now, so it does not need
+                                      // to hide items behind a "more" menu to fit.
+                                      useOverflow: false,
                                     ),
                                   ),
                                 ),

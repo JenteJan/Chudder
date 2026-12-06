@@ -15,6 +15,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_b
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_buttons.dart';
 import 'package:chudder/widgets/shared/custom_tooltip.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/scroll_when_short.dart';
 
 /// The bar a phone slides in, built to the same measurements as the one a
 /// desktop window keeps open beside its pages.
@@ -78,19 +79,14 @@ class NestedNavigationDrawer extends ConsumerWidget {
             // Everything between the chevron and the profile scrolls, so a
             // long library list cannot push the profile off the bottom.
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                    child: SideNavigationButtons(
-                      largeBar: true,
-                      destinations: destinations,
-                      tooltipPosition: isRtl ? TooltipPosition.left : TooltipPosition.right,
-                      currentIndex: currentIndex,
-                      shouldExpand: true,
-                      useOverflow: false,
-                    ),
-                  ),
+              child: ScrollWhenShort(
+                child: SideNavigationButtons(
+                  largeBar: true,
+                  destinations: destinations,
+                  tooltipPosition: isRtl ? TooltipPosition.left : TooltipPosition.right,
+                  currentIndex: currentIndex,
+                  shouldExpand: true,
+                  useOverflow: false,
                 ),
               ),
             ),

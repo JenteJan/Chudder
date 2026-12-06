@@ -81,10 +81,17 @@ class _NavigationBodyState extends ConsumerState<NavigationBody> {
     );
   }
 
-  MediaQueryData semiNestedPadding(BuildContext context, bool hasOverlay) {
-    final paddingOf = MediaQuery.paddingOf(context);
+  MediaQueryData semiNestedPadding(BuildContext parentContext, bool hasOverlay) {
+    // The MediaQuery above the scaffold, listened to by this widget rather
+    // than by the scaffold: read through the scaffold's context, it was the
+    // whole scaffold - the page, its bars - that was built again on every step
+    // of a window resize. Built again here, it is only the MediaQuery round
+    // the page that changes.
+    final outer = parentContext.getElementForInheritedWidgetOfExactType<MediaQuery>()!;
+    final media = (context.dependOnInheritedElement(outer) as MediaQuery).data;
+    final paddingOf = media.padding;
     final isRTL = Directionality.of(context) == TextDirection.rtl;
-    return MediaQuery.of(context).copyWith(
+    return media.copyWith(
       padding: EdgeInsetsDirectional.only(
         start: isRTL
             ? hasOverlay
