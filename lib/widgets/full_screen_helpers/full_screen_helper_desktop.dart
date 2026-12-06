@@ -277,15 +277,28 @@ class FullScreenHelper implements FullScreenWrapper {
 }
 
 /// Any event at all is a reason to look at the window again; what it claims
-/// happened is not used.
+/// happened is not used. All but the ones a drag sends on every step: being
+/// moved never changes whether a window is full screen, minimised or
+/// maximised, and a drag of the edge is read once it ends ("resized", and
+/// the view's size settling - see [_ViewSizeObserver]). Read on every step,
+/// each asked the window three questions while it was being dragged.
 class _WindowEvents with WindowListener {
   @override
-  void onWindowEvent(String eventName) => FullScreenHelper.requestReadBack();
+  void onWindowEvent(String eventName) {
+    if (eventName == 'move' || eventName == 'resize') return;
+    FullScreenHelper.requestReadBack();
+  }
 }
 
 /// The view changing size is the one signal every change of window state
-/// gives, whoever made it.
+/// gives, whoever made it. Read once it has settled: a window being resized
+/// changes size on every frame.
 class _ViewSizeObserver with WidgetsBindingObserver {
+  Timer? _settle;
+
   @override
-  void didChangeMetrics() => FullScreenHelper.requestReadBack();
+  void didChangeMetrics() {
+    _settle?.cancel();
+    _settle = Timer(const Duration(milliseconds: 150), FullScreenHelper.requestReadBack);
+  }
 }

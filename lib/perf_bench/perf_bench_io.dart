@@ -72,7 +72,10 @@ class PerfBench {
     final config = bench.config;
     await windowManager.waitUntilReadyToShow(
       WindowOptions(
-        backgroundColor: Colors.transparent,
+        // As the app's own window: none on Windows (see
+        // setupFladderWindowChrome). A see-through benchmark window resized
+        // and painted differently from the one people use.
+        backgroundColor: Platform.isWindows ? null : Colors.transparent,
         titleBarStyle: TitleBarStyle.hidden,
         skipTaskbar: true,
         title: '$title (benchmark)',

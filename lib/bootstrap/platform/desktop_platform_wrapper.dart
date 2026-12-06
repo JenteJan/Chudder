@@ -84,6 +84,7 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
 
   @override
   void dispose() {
+    _rememberSize?.cancel();
     appInUse.removeListener(_applyStanding);
     TrackpadNavigation.stop();
     windowManager.removeListener(this);
@@ -113,18 +114,31 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
     if (await windowManager.isPreventClose()) await windowManager.destroy();
   }
 
+  /// The size the window is remembered at for the next start, saved once it
+  /// has stopped changing. Saved on every step of a drag, as it was, each
+  /// step asked the window for its size and changed the settings - and with
+  /// them everything that watches them - while the window was being resized.
+  Timer? _rememberSize;
+
   @override
-  void onWindowResize() async {
-    final size = await windowManager.getSize();
-    ref.read(clientSettingsProvider.notifier).setWindowSize(size);
+  void onWindowResize() {
+    _rememberSize?.cancel();
+    _rememberSize = Timer(const Duration(milliseconds: 500), _saveWindowSize);
     super.onWindowResize();
   }
 
   @override
-  void onWindowResized() async {
-    final size = await windowManager.getSize();
-    ref.read(clientSettingsProvider.notifier).setWindowSize(size);
+  void onWindowResized() {
+    _rememberSize?.cancel();
+    unawaited(_saveWindowSize());
     super.onWindowResized();
+  }
+
+  Future<void> _saveWindowSize() async {
+    if (!mounted) return;
+    final size = await windowManager.getSize();
+    if (!mounted) return;
+    ref.read(clientSettingsProvider.notifier).setWindowSize(size);
   }
 
   @override

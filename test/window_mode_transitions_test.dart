@@ -246,11 +246,14 @@ void main() {
     // Win+Up: the window maximises without a word to the app.
     window.maximized = true;
     tester.binding.handleMetricsChanged();
+    // Read once the view's size has settled - not on every frame of a drag.
+    await tester.pump(const Duration(milliseconds: 200));
     await settle(tester);
     expect(mode(), WindowMode.maximized);
 
     window.maximized = false;
     tester.binding.handleMetricsChanged();
+    await tester.pump(const Duration(milliseconds: 200));
     await settle(tester);
     expect(mode(), WindowMode.normal);
   });
