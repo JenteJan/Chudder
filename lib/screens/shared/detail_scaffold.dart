@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -70,7 +72,7 @@ double detailArtworkHeight(BuildContext context) {
     // Not the backdrop's own shape: a whole 16:9 picture across a phone is a
     // strip, and between the buttons over its top and the logo over its foot
     // there was about a finger's width of it left to see. Cut in at the sides
-    // instead - see [_PhoneArtwork] - and never so tall that the play button
+    // instead - see [_TallArtwork] - and never so tall that the play button
     // goes below the fold.
     final floor = detailArtworkMinHeight(context);
     final ceiling = (size.height * 0.4).clamp(floor, size.height - 10).toDouble();
@@ -83,6 +85,28 @@ double detailArtworkHeight(BuildContext context) {
   final artworkWidth = size.width - AdaptiveLayout.of(context).sideBarWidth / 1.5;
   return (artworkWidth / (16 / 9)).clamp(detailArtworkMinHeight(context), size.height - 10).toDouble();
 }
+
+/// Whether a window of [size] is portrait-shaped, for a detail page's
+/// artwork: taller than it is wide by a margin, and no wider than a single
+/// column.
+///
+/// By the window's shape, not by the kind of device: a whole 16:9 backdrop
+/// across a phone held upright is a strip with a lot of page under it, and
+/// the same is true of a desktop window dragged tall and narrow. There the
+/// backdrop is cut in at the sides to a tall box instead
+/// ([detailTallArtworkHeight]).
+///
+/// Not the poster, which is the shape of such a window: real posters carry
+/// their title, a tagline and a block of credits, and drawn behind the page
+/// those landed under its own title, facts and buttons. Backdrops nearly
+/// never have words on them, and a logo, where the server has one, is the
+/// header's own.
+bool detailTallArtwork(Size size) => size.width <= 960 && size.width < size.height * 0.8;
+
+/// How tall a portrait window's artwork is drawn: a poster's shape across the
+/// window's width, but never more than most of the window, so a tablet held
+/// upright still has page under it.
+double detailTallArtworkHeight(Size size) => math.min(size.width * 1.5, size.height * 0.8);
 
 /// Room at the top of a detail page's content, [share] of the artwork's
 /// height ([detailArtworkHeight]) - the content starts in the backdrop's fade.
@@ -351,7 +375,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
     final safeArea = MediaQuery.paddingOf(context);
     final sideBarPadding = AdaptiveLayout.of(context).sideBarWidth;
     final topBarPadding = AdaptiveLayout.of(context).topBarHeight;
-    // A phone draws its artwork its own way; see [_PhoneArtwork].
+    // A phone draws its artwork its own way; see [_TallArtwork].
     final phoneArtwork =
         AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && backgroundImage != null && !widget.posterFillsContent;
     // A film or show the server has no artwork for at all - a replaced file
@@ -644,6 +668,29 @@ class _DetailArtworkBand extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final maxHeight = detailArtworkHeight(context);
+    if (image != null && !posterFillsContent && detailTallArtwork(size)) {
+      final height = detailTallArtworkHeight(size);
+      final ratio = MediaQuery.devicePixelRatioOf(context);
+      return _TallArtwork(
+        image: image,
+        height: height,
+        // Down past the facts under the title, to about the play button.
+        ambientHeight: height * 1.3,
+        // The title starts in the band's lower part on every layout - a
+        // phone's a quarter from its foot, a wider window's standing on it -
+        // and the picture runs on behind it and everything under it.
+        wordsFrom: maxHeight * 0.6,
+        // Cut in at the sides, so the decode is the tall box's height across
+        // the picture's own width. In steps, so a resize does not decode it
+        // again on every one, and never past the picture's own size: a 1080p
+        // backdrop, as the server sends it, is decoded as it is.
+        picture: CoverResizeImage(
+          image.imageProvider,
+          width: decodeBucket(size.width * ratio),
+          height: decodeBucket(height * ratio).clamp(1, 1440),
+        ),
+      );
+    }
     final sideBarPadding = AdaptiveLayout.of(context).sideBarWidth;
     final topBarPadding = AdaptiveLayout.of(context).topBarHeight;
     // What the sharp backdrop actually needs at this width, never more than
@@ -653,7 +700,18 @@ class _DetailArtworkBand extends StatelessWidget {
     final backdropRoom = (maxHeight - (20 + topBarPadding)).clamp(0.0, maxHeight);
     final backdropHeight = ((size.width - sideBarPadding / 1.5) / (16 / 9)).clamp(0.0, backdropRoom);
     return phoneArtwork
-        ? _PhoneArtwork(image: image!, height: maxHeight)
+        ? _TallArtwork(
+            image: image!,
+            height: maxHeight,
+            ambientHeight: maxHeight * 2,
+            // Decoded for the screen it is on: the wider layout's third-off
+            // decode is a picture that is mostly blurred and scaled down
+            // anyway, and on a phone at its full width it came out soft.
+            picture: ResizeImage(
+              image.imageProvider,
+              height: decodeBucket(maxHeight * MediaQuery.devicePixelRatioOf(context)).clamp(1, 1440),
+            ),
+          )
         : Stack(
             children: [
               SizedBox(
@@ -770,8 +828,10 @@ class _ColumnClipper extends CustomClipper<Rect> {
   bool shouldReclip(_ColumnClipper old) => old.start != start || old.direction != direction;
 }
 
-/// A phone's detail artwork: the backdrop across the whole width, cut in at
-/// the sides, over a blur of itself that runs on down behind the header.
+/// A detail page's artwork in a tall window: the picture across the whole
+/// width from the window's top edge, cut in at the sides, over a blur of
+/// itself that runs on down behind the header: a phone's band, or the tall
+/// box of a portrait window (see [detailTallArtwork]).
 ///
 /// The wider layout's recipe did not survive being shrunk. Its backdrop was a
 /// 16:9 strip, scaled down again inside the band, faded at three edges and
@@ -783,21 +843,38 @@ class _ColumnClipper extends CustomClipper<Rect> {
 /// fades into a blurred copy of itself rather than into the page. The words
 /// get their own backing - a veil over the blur where they stand - instead of
 /// one gradient over everything, the picture included.
-class _PhoneArtwork extends StatelessWidget {
-  const _PhoneArtwork({required this.image, required this.height});
+class _TallArtwork extends StatelessWidget {
+  const _TallArtwork({
+    required this.image,
+    required this.picture,
+    required this.height,
+    required this.ambientHeight,
+    this.wordsFrom,
+  });
 
+  /// The picture, for its blurred copy.
   final ImageData image;
 
-  /// The sharp picture's height; the blur carries on below it.
-  final double height;
+  /// The sharp picture, decoded at the size it is drawn.
+  final ImageProvider picture;
 
-  /// How far below the picture the blur carries on, as a share of its height:
-  /// down past the logo and the facts, to about where the play button is.
-  static const double _ambientReach = 1.0;
+  /// The sharp picture's height; the blur carries on below it, down to
+  /// [ambientHeight].
+  final double height;
+  final double ambientHeight;
+
+  /// Where the title starts, for a picture that runs on behind it and the
+  /// words under it: the page's colour comes in over the picture from a
+  /// little above here, so they stay readable on a bright picture.
+  final double? wordsFrom;
 
   @override
   Widget build(BuildContext context) {
-    final ambientHeight = height * (1 + _ambientReach);
+    final wordsFrom = this.wordsFrom;
+    final theme = Theme.of(context);
+    final surface = theme.colorScheme.surface;
+    // As [AmbientVeil]: dark text wants more of the page behind it.
+    final shade = theme.brightness == Brightness.light ? 0.7 : 0.55;
     return SizedBox(
       height: ambientHeight,
       width: double.infinity,
@@ -811,20 +888,40 @@ class _PhoneArtwork extends StatelessWidget {
             right: 0,
             height: height,
             child: RepaintBoundary(
-              child: DetailBackdropImage(
-                fades: const EdgeFades(bottom: 0.3),
-                // Cover-fit across the width, so the sides go and the middle
-                // stays. Decoded for the screen it is on: the wider layout's
-                // third-off decode is a picture that is mostly blurred and
-                // scaled down anyway, and on a phone at its full width it
-                // came out soft.
-                image: ResizeImage(
-                  image.imageProvider,
-                  height: decodeBucket(height * MediaQuery.devicePixelRatioOf(context)).clamp(1, 1440),
+              // Cover-fit across the width, so the sides go and the middle
+              // stays.
+              child: DetailBackdropImage(fades: const EdgeFades(bottom: 0.3), image: picture),
+            ),
+          ),
+          if (wordsFrom != null && wordsFrom < height)
+            // Over the blur below the picture too, not only the picture: it
+            // ends where the blur has gone and the page's own colour is all
+            // there is under it, so it ends on nothing. Stopped at the
+            // picture's foot it left a line across a light page.
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    // Eased in over the band above the words, so the shade
+                    // has no edge of its own on the picture.
+                    stops: [
+                      ((wordsFrom - height * 0.25) / ambientHeight).clamp(0.0, 1.0),
+                      ((wordsFrom - height * 0.1) / ambientHeight).clamp(0.0, 1.0),
+                      (wordsFrom / ambientHeight).clamp(0.0, 1.0),
+                      height / ambientHeight,
+                    ],
+                    colors: [
+                      surface.withValues(alpha: 0),
+                      surface.withValues(alpha: shade * 0.35),
+                      surface.withValues(alpha: shade * 0.75),
+                      surface.withValues(alpha: shade),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
           // Only as much as the status bar needs to stand out against a
           // bright sky - the page's one top shade (see [ChromeVeil]); the
           // buttons carry their own panes.

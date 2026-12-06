@@ -8,6 +8,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter_test/flutter_test.dart' show addTearDown;
+
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/image_provider.dart';
 
@@ -15,8 +17,21 @@ final Directory _artDir = Directory('${Directory.systemTemp.path}/chudder_screen
 
 enum ArtShape { poster, backdrop, square, thumb, logo }
 
+/// Real pictures standing in for the painted ones, by id and shape - see
+/// [useRealArt].
+final Map<(String, ArtShape), String> _realArt = {};
+
+/// Answers [id]'s picture of [shape] with the file at [path] (one of the
+/// Blender films in fixtures/blender) for the rest of the running test. A
+/// backdrop's id is the item's with its index: `movie-0-0`.
+void useRealArt(String id, ArtShape shape, String path) {
+  if (_realArt.isEmpty) addTearDown(_realArt.clear);
+  _realArt[(id, shape)] = File(path).absolute.path;
+}
+
 /// A file for [id]'s picture of [shape], painted on first use.
 String artFile(String id, ArtShape shape) {
+  if (_realArt[(id, shape)] case final path?) return path;
   final file = File('${_artDir.path}/${id.replaceAll(RegExp(r'[^\w-]+'), '_')}_${shape.name}.png');
   if (!file.existsSync()) {
     final (w, h) = switch (shape) {
