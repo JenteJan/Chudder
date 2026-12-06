@@ -13,8 +13,8 @@ class SubtitlePositionCalculator {
   /// Space kept between the controls and a subtitle they pushed up.
   static const double controlsGap = 8;
 
-  /// How long a subtitle takes to move up for the controls or back down: in
-  /// step with their fade, rather than a jump the moment they are called.
+  /// How long a subtitle takes to move back down as the controls fade away
+  /// (see [SubtitleLift]); up, it moves at once.
   static const Duration liftDuration = Duration(milliseconds: 250);
 
   /// The easing of that move.

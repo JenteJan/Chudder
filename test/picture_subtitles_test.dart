@@ -150,9 +150,9 @@ void main() {
     expect(render.placedRects().single.top, closeTo(800 - 90, 1e-6));
   });
 
-  // Up with the controls and back down with them, as the app's text moves,
-  // rather than a jump the moment they are called.
-  testWidgets('the controls lift the line in step with them', (tester) async {
+  // Up with the controls at once, back down with their fade, as the app's
+  // text moves.
+  testWidgets('the controls lift the line at once and let it down gently', (tester) async {
     final controlsUp = ValueNotifier(false);
     addTearDown(controlsUp.dispose);
     final render = await pump(tester, controlsUp: controlsUp);
@@ -160,16 +160,18 @@ void main() {
 
     controlsUp.value = true;
     await tester.pump();
-    await tester.pump(SubtitlePositionCalculator.liftDuration ~/ 2);
-    final halfway = render.placedRects().single.bottom;
-    expect(halfway, lessThan(rest - 1));
-    await tester.pumpAndSettle();
     final lifted = render.placedRects().single.bottom;
-    expect(lifted, lessThan(halfway));
     // Before they are measured the controls are taken as a sixth of the screen.
     expect(lifted, closeTo(900 - 900 * 0.15 - SubtitlePositionCalculator.controlsGap, 1));
 
     controlsUp.value = false;
+    await tester.pump();
+    // Early in the move: the line rests 50 px up, so it is down before the
+    // controls' reach has shrunk to that.
+    await tester.pump(SubtitlePositionCalculator.liftDuration ~/ 10);
+    final halfway = render.placedRects().single.bottom;
+    expect(halfway, greaterThan(lifted + 1));
+    expect(halfway, lessThan(rest - 1));
     await tester.pumpAndSettle();
     expect(render.placedRects().single.bottom, closeTo(rest, 1e-6));
   });

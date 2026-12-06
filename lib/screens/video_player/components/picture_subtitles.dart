@@ -11,6 +11,7 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/video_player/components/subtitle_lift.dart';
 import 'package:chudder/screens/video_player/components/video_picture_area.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
 
@@ -115,11 +116,10 @@ class _PictureSubtitlesState extends ConsumerState<PictureSubtitles> {
     final controls = widget.showOverlay ? (_menuHeight ?? MediaQuery.sizeOf(context).height * 0.15) : 0.0;
     final keepClear =
         controls <= 0 ? 0.0 : math.max(0.0, controls + SubtitlePositionCalculator.controlsGap - padding.bottom);
-    // Up with the controls and back down with them, as the app's text moves.
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: keepClear),
-      duration: SubtitlePositionCalculator.liftDuration,
-      curve: SubtitlePositionCalculator.liftCurve,
+    // Up with the controls at once, back down with their fade, as the app's
+    // text moves.
+    return SubtitleLift(
+      lift: keepClear,
       builder: (context, keepClear, _) => LayoutBuilder(
         builder: (context, constraints) => PgsSubtitleView(
           timeline: timeline,

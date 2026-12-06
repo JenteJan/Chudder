@@ -62,7 +62,7 @@ void main() {
 
     double bottomOf(WidgetTester tester) => tester.getBottomLeft(find.text('A line at the bottom').last).dy;
 
-    testWidgets('moves up with the controls and back down, in step rather than at once', (tester) async {
+    testWidgets('moves up with the controls at once, and back down with their fade', (tester) async {
       tester.view.physicalSize = const Size(1280, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -71,21 +71,31 @@ void main() {
       await tester.pumpAndSettle();
       final rest = bottomOf(tester);
 
+      // Up in the frame the controls come in: a line that stood low for a
+      // moment and then jumped is what the controls used to do.
       await tester.pumpWidget(host(300));
-      await tester.pump();
-      expect(bottomOf(tester), closeTo(rest, 1), reason: 'the move starts where the line was');
+      final lifted = bottomOf(tester);
+      expect(lifted, lessThanOrEqualTo(720 - 300 - SubtitlePositionCalculator.controlsGap + 1));
+      await tester.pumpAndSettle();
+      expect(bottomOf(tester), lifted, reason: 'nothing more to move');
+
+      // Down in step with their fade, not dropped at once.
+      await tester.pumpWidget(host(0));
+      expect(bottomOf(tester), closeTo(lifted, 1), reason: 'the move down starts where the line was');
       await tester.pump(SubtitlePositionCalculator.liftDuration ~/ 2);
       final halfway = bottomOf(tester);
+      expect(halfway, greaterThan(lifted + 1));
       expect(halfway, lessThan(rest - 1));
       await tester.pumpAndSettle();
-      final lifted = bottomOf(tester);
-      expect(lifted, lessThan(halfway));
-      // Clear of the controls' top, by the gap.
-      expect(lifted, lessThanOrEqualTo(720 - 300 - SubtitlePositionCalculator.controlsGap + 1));
-
-      await tester.pumpWidget(host(0));
-      await tester.pumpAndSettle();
       expect(bottomOf(tester), closeTo(rest, 0.5));
+
+      // Called back on the way down: up again at once.
+      await tester.pumpWidget(host(300));
+      await tester.pump(SubtitlePositionCalculator.liftDuration ~/ 2);
+      await tester.pumpWidget(host(0));
+      await tester.pump(SubtitlePositionCalculator.liftDuration ~/ 3);
+      await tester.pumpWidget(host(300));
+      expect(bottomOf(tester), closeTo(lifted, 0.5));
     });
   });
 }

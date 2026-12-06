@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/screens/video_player/components/subtitle_lift.dart';
 import 'package:chudder/util/color_extensions.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
 
@@ -245,14 +246,11 @@ class SubtitleText extends ConsumerWidget {
           return Visibility(
             visible: text.isEmpty ? false : true,
             child: IgnorePointer(
-              // Up with the controls and back down with them, rather than a
-              // jump the moment they are called. Only the move animates: the
-              // lines are laid out once, and a new line simply takes the
-              // place the move has reached.
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: lift),
-                duration: SubtitlePositionCalculator.liftDuration,
-                curve: SubtitlePositionCalculator.liftCurve,
+              // Up with the controls at once, back down with their fade. Only
+              // the move animates: the lines are laid out once, and a new
+              // line simply takes the place the move has reached.
+              child: SubtitleLift(
+                lift: lift,
                 builder: (context, lift, child) => Transform.translate(offset: Offset(0, -lift), child: child),
                 child: Stack(
                   alignment: Alignment.bottomCenter,
