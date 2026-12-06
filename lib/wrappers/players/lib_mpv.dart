@@ -248,6 +248,11 @@ Future<String?> subtitleTrackIdByTitle(Future<String> Function(String name) prop
   return (ahead: ahead, back: back);
 }
 
+/// Whether mpv's `demuxer-cache-state` ([state], as mpv writes it out) says
+/// the read-ahead has reached the end of the file.
+@visibleForTesting
+bool demuxerCacheReachedEnd(String? state) => state != null && RegExp(r'"eof"\s*:\s*true').hasMatch(state);
+
 /// What a load that has not come in after a while does next.
 enum LoadRetry { giveUp, keepWaiting, reopen }
 
@@ -795,6 +800,8 @@ class LibMPV extends BasePlayer {
     _fadeTimer = null;
     _crossfadeGeneration++;
     _cancelPlayerStreams();
+    // A context that is kept for the next player gets its options back.
+    unawaited(dropPreopenedNext().catchError((_) {}));
     // Disposing stops it; a stop asked for beside the dispose raced it and
     // could fail with "Player is disposing", which nobody heard.
     final player = _player;
@@ -1046,6 +1053,7 @@ class LibMPV extends BasePlayer {
     // timing its file has.
     await setSubtitleDelay(Duration.zero);
     _firstLoadAttempt = DateTime.now();
+    _tracksAfterStep = null;
     _audioPick++;
     _subtitlePick++;
     _loggedTrackLists = false;
@@ -1075,7 +1083,10 @@ class LibMPV extends BasePlayer {
     await _applyAudioOutput();
     await _prepareVideoSurface();
     await _applyStartTracks();
-    await _player?.open(mpv.Media(url, start: mediaStart), play: play);
+    if (!await _playPreopenedNext(url, mediaStart, play)) {
+      await dropPreopenedNext();
+      await _player?.open(mpv.Media(url, start: mediaStart), play: play);
+    }
 
     _retryTimer?.cancel();
     _retryTimer = null;
@@ -1316,6 +1327,12 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> seek(Duration position) async {
     _seekTarget = position;
+    // Back into the film, away from its end: the next item is not about to
+    // come, and the film gets its full read-ahead back.
+    final duration = _player?.state.duration ?? Duration.zero;
+    if (_nextUrl != null && duration - position > nextPreopenWindow + const Duration(seconds: 30)) {
+      await dropPreopenedNext();
+    }
     await _player?.seek(position);
     if (_musicPaused) _watchPausedBuffering();
     _watchSeekStall(position);
@@ -1486,6 +1503,7 @@ class LibMPV extends BasePlayer {
   // positional lookup would miss and leave mpv on its own default pick. Wait (capped) for [index].
   // media_kit's web player never lists a file's tracks, so there it would only ever time out.
   Future<void> _awaitTrack(int index, int Function(mpv.Tracks) count) async {
+    await _tracksAfterStep;
     final player = _player;
     if (player == null || index < 0 || count(player.state.tracks) > index + 2) return;
     if (player.platform is! mpv.NativePlayer) return;
@@ -1726,6 +1744,172 @@ class LibMPV extends BasePlayer {
   /// What the file playing now was opened on.
   MpvStartTracks _openedOn = MpvStartTracks.auto;
 
+  /// The next item's stream, asked to be opened ahead by [preopenNext].
+  String? _nextUrl;
+
+  /// Whether [_nextUrl] is in mpv's playlist, after the film playing.
+  bool _nextAppended = false;
+  bool _appendingNext = false;
+  Timer? _nextWatch;
+
+  /// mpv's `cache-secs` before the next item was appended.
+  String? _cacheSecsBefore;
+
+  /// How long before the end of a film the next item is opened ahead (the
+  /// app asks for it then, or once the next-up card shows).
+  static const nextPreopenWindow = Duration(minutes: 2);
+
+  /// How much of the next item mpv reads ahead of its turn.
+  static const _preopenSeconds = 20;
+
+  /// The next item's stream, when it is opened ahead and waiting in mpv's
+  /// playlist.
+  String? get preopenedNextUrl => _nextAppended ? _nextUrl : null;
+
+  /// The step between a film and the next one opened ahead: the film is
+  /// paused, not stopped - a stop empties mpv's playlist, and the next item
+  /// with it. [loadVideo] of that item takes the step.
+  Future<void> pauseForNext() async {
+    _musicPaused = true;
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    unawaited(_audioSession?.setActive(false));
+    _seekStallPoll?.cancel();
+    await _player?.pause();
+  }
+
+  /// Opens [url] - the next item's stream - ahead of its turn, so the switch
+  /// to it is a step to the next entry of mpv's playlist instead of an open
+  /// from scratch: no connection, no header to read, no first megabytes to
+  /// wait for. Measured on a server 250 ms away, the first frame of the next
+  /// episode came 45-70 ms after the switch instead of 450 ms (mkv) to a
+  /// second (mp4 with its index at the end).
+  ///
+  /// It is appended once the film's own read-ahead has reached its end - mpv
+  /// opens a playlist's next entry ahead only then (prefetch-playlist) - so
+  /// the film playing keeps all of its read-ahead. From there mpv reads
+  /// [_preopenSeconds] of the next item and no more: if nobody goes on to
+  /// it, that is all that was fetched. Playback no longer runs on into the
+  /// entry by itself (keep-open=always): the app goes on to the next item as
+  /// it always did, and [loadVideo] of the same URL takes the step.
+  Future<void> preopenNext(String url) async {
+    if (_player?.platform is! mpv.NativePlayer) return;
+    if (_nextUrl == url) return;
+    await dropPreopenedNext();
+    _nextUrl = url;
+    _nextWatch = Timer.periodic(const Duration(seconds: 1), (_) => _appendNextOnceRead());
+  }
+
+  Future<void> _appendNextOnceRead() async {
+    final url = _nextUrl;
+    final player = _player;
+    if (url == null || player == null || _nextAppended || _appendingNext) return;
+    final native = player.platform as dynamic;
+    _appendingNext = true;
+    try {
+      if (!demuxerCacheReachedEnd(await _property('demuxer-cache-state'))) return;
+      // The film before this one, still in the playlist from the last step.
+      // Taken out only now: right at the step it could go while the film it
+      // stepped to was still loading, from under media_kit's start position.
+      for (var i = 0; i < 4 && player.state.playlist.index > 0; i++) {
+        await player.remove(0);
+      }
+      // At its end already, or a playlist this did not make: not here.
+      if (await _property('eof-reached') == 'yes' || player.state.playlist.medias.length != 1) {
+        _nextWatch?.cancel();
+        return;
+      }
+      _nextWatch?.cancel();
+      _cacheSecsBefore = await _property('cache-secs');
+      await native.setProperty('cache-secs', '$_preopenSeconds');
+      await native.setProperty('keep-open', 'always');
+      if (_nextUrl != url || !identical(player, _player)) {
+        await _restoreAfterNext(native);
+        return;
+      }
+      await player.add(mpv.Media(url));
+      _nextAppended = true;
+      _log.info('Next item opened ahead');
+    } catch (e) {
+      log('next item not opened ahead: $e');
+    } finally {
+      _appendingNext = false;
+    }
+  }
+
+  /// Takes the step to the next item opened ahead, when [url] is it; false
+  /// when it is not, and the file is to be opened the usual way.
+  Future<bool> _playPreopenedNext(String url, Duration? start, bool play) async {
+    final player = _player;
+    // A load that opens paused (a group's) waits for its own start.
+    if (!_nextAppended || _nextUrl != url || !play || player == null) return false;
+    final playlist = player.state.playlist;
+    if (playlist.medias.length != 2 || playlist.index != 0) return false;
+    final native = player.platform as dynamic;
+    try {
+      // The entry goes again with where it is to start, known only now; mpv
+      // finds what it opened ahead by the URL, which is the same.
+      await player.remove(1);
+      await player.add(mpv.Media(url, start: start));
+      await native.setProperty('cache-secs', _cacheSecsBefore ?? '$_defaultCacheSecs');
+      // An open starts media_kit's track list over; a step does not, and the
+      // picks after the load would read the last film's list. They wait for
+      // the next one to come in - or, when it is the same as the last and
+      // mpv says nothing, a moment.
+      _tracksAfterStep = player.stream.tracks.first
+          .timeout(const Duration(milliseconds: 1500), onTimeout: () => player.state.tracks)
+          .then<void>((_) {}, onError: (Object _) {});
+      await player.next();
+      await native.setProperty('keep-open', 'yes');
+      _log.info('Next item: stepped to the one opened ahead');
+      return true;
+    } catch (e) {
+      log('next item opened ahead could not be played: $e');
+      try {
+        await _restoreAfterNext(native);
+      } catch (_) {}
+      return false;
+    } finally {
+      _nextWatch?.cancel();
+      _nextUrl = null;
+      _nextAppended = false;
+      _cacheSecsBefore = null;
+    }
+  }
+
+  /// Set by a step to the next item opened ahead, until mpv has listed its
+  /// tracks; see [_playPreopenedNext].
+  Future<void>? _tracksAfterStep;
+
+  /// mpv's own `cache-secs` (a thousand hours).
+  static const _defaultCacheSecs = 3600000;
+
+  /// Lets go of the next item opened ahead, if there is one: its playlist
+  /// entry goes, and the film playing gets its read-ahead and its stop at the
+  /// end back.
+  Future<void> dropPreopenedNext() async {
+    _nextWatch?.cancel();
+    _nextWatch = null;
+    final appended = _nextAppended;
+    _nextUrl = null;
+    _nextAppended = false;
+    final player = _player;
+    if (!appended || player == null) return;
+    try {
+      final playlist = player.state.playlist;
+      if (playlist.medias.length > 1 && playlist.index == 0) await player.remove(1);
+      await _restoreAfterNext(player.platform as dynamic);
+    } catch (e) {
+      log('next item opened ahead not let go: $e');
+    }
+  }
+
+  Future<void> _restoreAfterNext(dynamic native) async {
+    await native.setProperty('keep-open', 'yes');
+    await native.setProperty('cache-secs', _cacheSecsBefore ?? '$_defaultCacheSecs');
+    _cacheSecsBefore = null;
+  }
+
   /// Set before the file is opened, as options: mpv opens the file on them.
   /// Nothing plays at that point - the item before was stopped - so they
   /// switch nothing. `aid` and `sid` keep their value from file to file, so
@@ -1965,6 +2149,7 @@ class LibMPV extends BasePlayer {
   Future<void> stop() async {
     unawaited(_audioSession?.setActive(false));
     _seekStallPoll?.cancel();
+    await dropPreopenedNext();
     _clearRefreshRate();
     await _layer?.detach();
     _stopHdr();

@@ -1545,8 +1545,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// player left running with no UI attached to it cannot be stopped by any
   /// other means — the session keeps the app alive, so it cannot even be
   /// killed.
-  Future<void> _silence() async {
-    await _player?.stop();
+  ///
+  /// [keepNextOpen]: the file is only paused when what comes next is the item
+  /// mpv opened ahead (see [LibMPV.preopenNext]): a stop would throw that away.
+  Future<void> _silence({String? keepNextOpen}) async {
+    final player = _player;
+    if (keepNextOpen != null && player is LibMPV && player.preopenedNextUrl == keepNextOpen) {
+      await player.pauseForNext();
+    } else {
+      await player?.stop();
+    }
     unawaited(_applyWakelock(false));
     smtc?.setPlaybackStatus(PlaybackStatus.stopped);
     smtc?.clearMetadata();
@@ -1643,19 +1651,27 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// closed, and leave all presentation state alone for the incoming load.
   ///
   /// [finished] reports the old item at its end rather than where it was
-  /// left, which is what has the server mark it played.
-  Future<void> stopForItemSwitch({bool finished = false}) async {
+  /// left, which is what has the server mark it played. [nextUrl] is the
+  /// stream of the item that comes next, when known.
+  Future<void> stopForItemSwitch({bool finished = false, String? nextUrl}) async {
     final playbackModel = ref.read(playBackModel);
     _lastLoadPosition = null;
     final position = _player?.lastState.position ?? ref.read(mediaPlaybackProvider).lastPosition;
     final totalDuration = _player?.lastState.duration;
     _betweenItems = true;
-    await _silence();
+    await _silence(keepNextOpen: nextUrl);
     if (playbackModel != null && !remoteReportsProgress) {
       _noteStopped(playbackModel, position, totalDuration, finished: finished);
       final end = totalDuration ?? playbackModel.item.overview.runTime;
       unawaited(playbackModel.playbackStopped(finished && end != null ? end : position, totalDuration, ref));
     }
+  }
+
+  /// Has mpv open the next item's stream [url] ahead of its turn, where mpv
+  /// plays here (see [LibMPV.preopenNext]); nothing while casting.
+  Future<void> preopenNext(String url) async {
+    final player = _player;
+    if (player is LibMPV && !isCasting) await player.preopenNext(url);
   }
 
   @override

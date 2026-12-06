@@ -23,6 +23,7 @@ import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/items/trick_play_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/local_playback_model.dart';
+import 'package:chudder/models/playback/next_item_prepare.dart';
 import 'package:chudder/models/playback/offline_playback_model.dart';
 import 'package:chudder/models/playback/playback_options_dialogue.dart';
 import 'package:chudder/models/playback/playback_queue_source.dart';
@@ -261,6 +262,10 @@ final playbackModelHelper = Provider<PlaybackModelHelper>((ref) {
 /// of every episode of the show.
 final Map<String, ({DateTime at, List<ItemBaseModel> queue})> _queueCache = {};
 
+/// The next item's playback, set up near the end of the one playing. See
+/// [PlaybackModelHelper.prepareNext].
+PreparedNextItem<PlaybackModel>? _preparedNext;
+
 /// The full item a model was built ahead of, still on its way. See
 /// [PlaybackModelHelper.completeWithFullItem].
 final Expando<Future<ItemBaseModel?>> _pendingFullItem = Expando('pendingFullItem');
@@ -329,6 +334,60 @@ class PlaybackModelHelper {
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+  }
+
+  /// Sets up the playback of the item after [current] ahead of its turn, so
+  /// going on to it does not first wait on the server: the full item, the
+  /// playback info, skip markers and trickplay are asked for now, and a
+  /// direct play's stream is opened ahead by mpv (see [LibMPV.preopenNext]).
+  /// Called near the end of [current] (see [nextItemIsDue]); a second call
+  /// for the same next item does nothing.
+  ///
+  /// Not in a group, whose next item is the server's to name and load; not
+  /// offline or for a file on the device, which go their own ways; and a
+  /// transcode's stream is not opened ahead - that would set the server
+  /// converting a film nobody may watch.
+  void prepareNext(PlaybackModel current) {
+    if (ref.read(isSyncPlayActiveProvider) || ref.read(offlineStateProvider)) return;
+    if (current is! DirectPlaybackModel && current is! TranscodePlaybackModel) return;
+    final next = current.nextVideo;
+    if (next == null) return;
+    final key = _nextKey(current, next);
+    if (_preparedNext?.key == key) return;
+    log('Playback: setting up ${next.name} ahead');
+    final model = createPlaybackModel(null, next, oldModel: current);
+    model.ignore();
+    _preparedNext = PreparedNextItem(key: key, model: model);
+    unawaited(model.then((prepared) => _preopenNext(key, prepared)).catchError((Object e) {
+      log('Playback: setting up the next item failed: $e');
+    }));
+  }
+
+  NextItemKey _nextKey(PlaybackModel current, ItemBaseModel next) => (
+        currentId: current.item.id,
+        nextId: next.id,
+        audio: current.mediaStreams?.defaultAudioStreamIndex,
+        subtitle: current.mediaStreams?.defaultSubStreamIndex,
+      );
+
+  Future<void> _preopenNext(NextItemKey key, PlaybackModel? prepared) async {
+    if (prepared is! DirectPlaybackModel || _preparedNext?.key != key) return;
+    final current = ref.read(playBackModel);
+    if (current == null || _nextKey(current, prepared.item) != key) return;
+    // Without going on by itself, the end of a film is where people stop.
+    if (ref.read(videoPlayerSettingsProvider).nextVideoType == AutoNextType.off) return;
+    final url = prepared.media?.url;
+    if (url == null || url.isEmpty) return;
+    await ref.read(videoPlayerProvider).preopenNext(url);
+  }
+
+  /// The next item set up for going on from [current] to [next], if there is
+  /// one. It stays where it is: the item playing still ticks on towards its
+  /// end while the next one loads, and would only set it up a second time.
+  Future<PlaybackModel?>? _takePreparedNext(PlaybackModel? current, ItemBaseModel next) {
+    final prepared = _preparedNext;
+    if (prepared == null || current == null) return null;
+    return prepared.takeFor(_nextKey(current, next));
   }
 
   /// [finishedCurrent] is for going on from the next-up card: whoever takes
@@ -434,7 +493,10 @@ class PlaybackModelHelper {
     ref.read(videoPlayerProvider).pause();
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: true));
     final currentModel = ref.read(playBackModel);
-    final newModel = (await createPlaybackModel(
+    final prepared = await _takePreparedNext(currentModel, newItem)?.catchError((Object _) => null);
+    if (prepared != null) log('Playback: going on to ${newItem.name}, set up ahead');
+    final newModel = prepared ??
+        (await createPlaybackModel(
           null,
           newItem,
           oldModel: currentModel,

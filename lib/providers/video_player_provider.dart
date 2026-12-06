@@ -8,6 +8,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/next_item_prepare.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
@@ -258,9 +259,26 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       updatePosition(value.position);
       updateDuration(value.duration);
       _noteEndOfFile(value.completed);
+      _prepareNextNearTheEnd(value.position, value.duration);
     });
 
     subscriptions.add(subscription);
+  }
+
+  /// Sets the next item up near the end of this one, so going on to it is
+  /// quick (see [PlaybackModelHelper.prepareNext]). Not in a group, whose
+  /// next item the server names, nor while casting, nor for music, which has
+  /// its own queue.
+  void _prepareNextNearTheEnd(Duration position, Duration duration) {
+    final model = ref.read(playBackModel);
+    if (model == null || model.isAudioPlayback) return;
+    final due = nextItemIsDue(
+      position: position,
+      duration: duration,
+      creditsStart: model.mediaSegments?.outro?.start,
+    );
+    if (!due || _isSyncPlayActive || state.isCasting || model.nextVideo == null) return;
+    ref.read(playbackModelHelper).prepareNext(model);
   }
 
   bool _atEndOfFile = false;
@@ -682,7 +700,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       if (_isSyncPlayActive) {
         await state.stop();
       } else {
-        await state.stopForItemSwitch(finished: previousFinished);
+        await state.stopForItemSwitch(finished: previousFinished, nextUrl: model.media?.url);
       }
       _playbackLog.info('load: previous item stopped after ${loadTimer.elapsedMilliseconds}ms');
       ref.read(playbackRateProvider.notifier).state = 1.0;
