@@ -15,6 +15,7 @@ import 'package:chudder/models/views_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -71,6 +72,36 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
 
   late final JellyService api = ref.read(jellyApiProvider);
 
+  HomeSnapshotStore get _snapshot => ref.read(homeSnapshotProvider);
+
+  /// Whether the server has listed the libraries this session.
+  bool _answered = false;
+
+  /// Last session's libraries and their Latest rows, until the server has
+  /// answered for this one's - see [DashboardNotifier.refresh], which reads
+  /// the snapshot and hands this its part. [made] shares the models of things
+  /// that are in more than one row.
+  void applySnapshot(HomeSnapshot snapshot, Map<String, ItemBaseModel> made) {
+    // Not over the server's answer; over a failed one, yes.
+    if (_answered || snapshot.views.isEmpty) return;
+    final byId = <String, ViewModel>{};
+    for (final id in snapshot.views) {
+      final dto = snapshot.items[id];
+      if (dto == null) continue;
+      byId[id] = ViewModel.fromBodyDto(dto, ref).copyWith(
+        recentlyAdded: snapshot.models(snapshot.latest[id] ?? const [], made, ref),
+      );
+    }
+    state = state.copyWith(
+      views: [for (final id in snapshot.views) ?byId[id]],
+      dashboardViews: [for (final id in snapshot.dashboardViews) ?byId[id]],
+      // As the server's answer would: what waits for the Latest rows does
+      // not wait for the server's.
+      loaded: true,
+      fromSnapshot: true,
+    );
+  }
+
   /// The Latest endpoint returns a mix for TV libraries: a multi-episode drop
   /// groups into its series or season, but a single new episode comes back as
   /// that episode. A "recently added" row on a shows library should show
@@ -112,6 +143,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         for (final model in response.body?.items ?? <ItemBaseModel>[]) {
           bySeriesId[model.id] = model;
         }
+        _snapshot.remember(response.body?.sources);
       } catch (_) {
         // Hydration failing shouldn't empty the row — fall through to
         // whatever entries resolved.
@@ -212,6 +244,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
               library.id: (library.type, _guarded(_fetchLatest(library, showAllCollections))),
       };
       final response = await api.usersUserIdViewsGet();
+      _snapshot.remember(response.body?.items);
       final createdViews = response.body?.items?.map((e) => ViewModel.fromBodyDto(e, ref)).where((element) {
         return showAllCollections ? true : enableCollectionTypes.contains(element.collectionType);
       }).toList();
@@ -253,9 +286,14 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
           views: _applyLibraryOrdering(newList),
           dashboardViews: _dashboardViewsOf(newList),
           loading: false,
-          loaded: true);
+          loaded: true,
+          fromSnapshot: false);
+      _answered = true;
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
-      if (createdViews != null) _rememberDashboardLibraries(state.dashboardViews);
+      if (createdViews != null) {
+        _rememberDashboardLibraries(state.dashboardViews);
+        _snapshot.scheduleWrite();
+      }
       return state;
     } catch (e) {
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
@@ -312,6 +350,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         ItemFields.genres,
       ],
     );
+    _snapshot.remember(recents.body);
     var recentModels = recents.body?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();
     if (e.type == CollectionType.tvshows && recentModels != null) {
       recentModels = await _collapseEpisodesToSeries(recentModels);
@@ -335,6 +374,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
   }
 
   void clear() {
+    _answered = false;
     state = ViewsModel();
   }
 }

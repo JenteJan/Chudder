@@ -196,6 +196,13 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
   /// a scroll up the whole tree for each press.
   final double? revealAlignment;
 
+  /// Which thing item [index] is, the same for the same thing whatever the
+  /// list it is in. With it the row keeps its cards by what they show rather
+  /// than where they sit: a refresh that moves a thing along the row moves
+  /// its card - and the selection on it - with it, and one that drops the
+  /// selected thing hands the selection to the thing beside it, in this row.
+  final Object Function(int index)? itemId;
+
   const HorizontalList({
     this.autoFocus = false,
     required this.items,
@@ -217,6 +224,7 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
     this.itemWidthBuilder,
     this.onFocusChange,
     this.revealAlignment = 0.5,
+    this.itemId,
     super.key,
   });
 
@@ -227,7 +235,6 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
 class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProviderStateMixin {
   final FocusNode parentNode = FocusNode();
   FocusNode? lastFocused;
-  final GlobalKey _firstItemKey = GlobalKey();
   final GlobalKey _listViewKey = GlobalKey();
   final ScrollController _scrollController = ScrollController();
   final contentPadding = horizontalListItemGap;
@@ -328,6 +335,96 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
         if (mounted) _scrollToPosition(widget.startIndex!, duration: const Duration(milliseconds: 250));
       });
     }
+    if (!identical(oldWidget.items, widget.items)) _keepSelection(oldWidget);
+  }
+
+  /// Where each thing is in the row now, by [HorizontalList.itemId].
+  Map<Object, int>? _indexById;
+  List<Object?>? _indexedItems;
+
+  Map<Object, int> get _indexes {
+    final itemId = widget.itemId;
+    if (itemId == null) return const {};
+    if (_indexById == null || !identical(_indexedItems, widget.items)) {
+      _indexedItems = widget.items;
+      _indexById = {for (var index = widget.items.length - 1; index >= 0; index--) itemId(index): index};
+    }
+    return _indexById!;
+  }
+
+  /// The selection stays on the thing it was on when the row is handed new
+  /// things - last session's row replaced by this one's, a refresh moving
+  /// what was watched last to the front.
+  ///
+  /// The card itself is kept (see the list's [_ItemKey]s), so a thing that is
+  /// still here keeps the selection by itself, wherever it went; it is only
+  /// brought back into view. A thing that has gone hands it to the nearest of
+  /// its old neighbours that is still here - before its card goes, so the
+  /// selection never passes through another row on the way, which would have
+  /// scrolled the page there.
+  void _keepSelection(HorizontalList oldWidget) {
+    final oldId = oldWidget.itemId;
+    if (widget.itemId == null || oldId == null) return;
+    final held = FocusManager.instance.primaryFocus;
+    if (held == null || !parentNode.hasFocus || held == parentNode) return;
+    final oldIndex = _indexOfNode(held);
+    if (oldIndex < 0 || oldIndex >= oldWidget.items.length) return;
+    final indexes = _indexes;
+
+    final stays = indexes[oldId(oldIndex)];
+    if (stays != null) {
+      if (stays != oldIndex) _afterLayout(() => _revealIndex(stays, duration: const Duration(milliseconds: 250)));
+      return;
+    }
+    if (widget.items.isEmpty) return;
+
+    final nodes = _nodesInRow(parentNode);
+    for (var distance = 1; distance < oldWidget.items.length; distance++) {
+      for (final neighbour in [oldIndex + distance, oldIndex - distance]) {
+        if (neighbour < 0 || neighbour >= oldWidget.items.length) continue;
+        final target = indexes[oldId(neighbour)];
+        if (target == null) continue;
+        final node = nodes.where((n) => _indexOfNode(n) == neighbour).firstOrNull;
+        if (node != null) {
+          node.requestFocus();
+          _afterLayout(() => _revealIndex(target, duration: const Duration(milliseconds: 250)));
+        } else {
+          // Not built: the row holds the selection until its card is.
+          parentNode.requestFocus();
+          _afterLayout(() => _focusItem(target, onFocused: () => _onItemFocused(target)));
+        }
+        return;
+      }
+    }
+    // None of its neighbours is left either: the same place in the new row.
+    final target = oldIndex.clamp(0, widget.items.length - 1);
+    parentNode.requestFocus();
+    _afterLayout(() => _focusItem(target, onFocused: () => _onItemFocused(target)));
+  }
+
+  void _afterLayout(VoidCallback action) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) action();
+      });
+
+  /// The first item's card, once it is laid out.
+  RenderBox? _firstItemBox() {
+    final list = _listViewKey.currentContext;
+    if (list == null) return null;
+    RenderBox? found;
+    void visit(Element element) {
+      if (found != null) return;
+      final widget = element.widget;
+      if (widget is _RailItem) {
+        // Not into the cards: an item's own subtree is never another item.
+        final box = element.renderObject;
+        if (widget.index == 0 && box is RenderBox && box.hasSize) found = box;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    (list as Element).visitChildElements(visit);
+    return found;
   }
 
   @override
@@ -345,9 +442,8 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
   void _measureFirstItem() {
     if (_firstItemWidth != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final itemContext = _firstItemKey.currentContext;
-      if (itemContext != null) {
-        final box = itemContext.findRenderObject() as RenderBox;
+      final box = mounted ? _firstItemBox() : null;
+      if (box != null) {
         _firstItemWidth = box.size.width;
         _measureArtwork(box);
         // Where the row begins, so it is placed rather than moved: animating
@@ -694,6 +790,10 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
                       // hard used to arrive at posters that had not started
                       // loading until they were already in view.
                       scrollCacheExtent: ScrollCacheExtent.pixels((_firstItemWidth ?? 250) * 3),
+                      // The cards found again by what they show; see
+                      // [HorizontalList.itemId].
+                      findItemIndexCallback:
+                          widget.itemId == null ? null : (key) => key is _ItemKey ? _indexes[key.id] : null,
                       itemBuilder: (context, index) {
                         if (index == widget.items.length) {
                           return _RailItem(
@@ -718,12 +818,15 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
                         // nodes, so anything the row was holding, the selection
                         // included, went with them. Keyed here, the list moves
                         // the cards it already has and they survive the update.
+                        //
+                        // Found again by that key when a refresh moves them, too
+                        // (see [HorizontalList.itemId]): a list keeps a child
+                        // by its key only when it is told where that key has
+                        // gone, and otherwise matches the children by place.
+                        final itemId = widget.itemId;
                         return KeyedSubtree(
-                          key: child.key ?? ValueKey(index),
-                          child: _RailItem(
-                            index: index,
-                            child: index == 0 ? Container(key: _firstItemKey, child: child) : child,
-                          ),
+                          key: itemId != null ? _ItemKey(itemId(index)) : child.key ?? ValueKey(index),
+                          child: _RailItem(index: index, child: child),
                         );
                       },
                       separatorBuilder: (context, index) => SizedBox(width: contentPadding),
@@ -874,6 +977,19 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
     if (held == null || nodesOnSameRow.contains(held)) return false;
     return held.context?.findAncestorWidgetOfExactType<PosterWidget>() != null;
   }
+}
+
+/// A card's key in its row: which thing it shows; see [HorizontalList.itemId].
+class _ItemKey extends LocalKey {
+  const _ItemKey(this.id);
+
+  final Object id;
+
+  @override
+  bool operator ==(Object other) => other is _ItemKey && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(_ItemKey, id);
 }
 
 /// One item of the row, carrying which item it is, so a card's focus node

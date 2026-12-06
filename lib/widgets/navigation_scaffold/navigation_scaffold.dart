@@ -113,7 +113,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
       // own.
       if (widget.activeTab == HomeTabs.dashboard &&
           !ref.read(musicDashboardModeProvider) &&
-          !ref.read(dashboardProvider).hasContinueRows) {
+          !(ref.read(dashboardProvider).hasContinueRows && !ref.read(dashboardProvider).fromSnapshot)) {
         ref.read(dashboardProvider.notifier).refresh().ignore();
       }
       context.router.addListener(() {

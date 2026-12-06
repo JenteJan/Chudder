@@ -47,10 +47,17 @@ class ServerQueryResult {
   final List<ItemBaseModel> items;
   final int? totalRecordCount;
   final int? startIndex;
+
+  /// What the server sent for [items], for the few callers that keep it -
+  /// Home's snapshot of its rows, see home_snapshot_provider.dart. Only held as long
+  /// as the response is, and empty where the items did not come from the
+  /// server.
+  final List<BaseItemDto> sources;
   ServerQueryResult({
     required this.items,
     this.totalRecordCount,
     this.startIndex,
+    this.sources = const [],
   });
 
   factory ServerQueryResult.fromBaseQuery(
@@ -66,6 +73,7 @@ class ServerQueryResult {
           [],
       totalRecordCount: baseQuery.totalRecordCount,
       startIndex: baseQuery.startIndex,
+      sources: baseQuery.items ?? const [],
     );
   }
 

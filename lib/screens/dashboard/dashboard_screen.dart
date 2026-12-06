@@ -80,7 +80,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     // below for why this page must not reload itself on the way back.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (ref.read(dashboardProvider).hasContinueRows) return;
+      final home = ref.read(dashboardProvider);
+      // Last session's rows are there to be refreshed, not instead of it.
+      if (home.hasContinueRows && !home.fromSnapshot) return;
       _refreshHome();
     });
   }

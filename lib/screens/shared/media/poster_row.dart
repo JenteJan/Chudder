@@ -108,6 +108,9 @@ class PosterRow extends ConsumerWidget {
       onLabelClick: onLabelClick,
       dominantRatio: metrics.ratio,
       items: posters,
+      // A card and its selection go with the thing it shows when a refresh
+      // reorders the row.
+      itemId: (index) => posters[index].id,
       onFocused: onFocused == null ? null : (index) => onFocused!(posters[index]),
       // A row told of its selection places the page itself.
       revealAlignment: onFocused == null ? 0.5 : null,

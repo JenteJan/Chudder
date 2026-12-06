@@ -15,6 +15,7 @@ import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/live_tv_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
@@ -176,6 +177,21 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
   late final JellyService api = ref.read(jellyApiProvider);
 
+  HomeSnapshotStore get _snapshot => ref.read(homeSnapshotProvider);
+
+  /// Whether this account's snapshot has been asked for; see [_restoreSnapshot].
+  bool _snapshotAsked = false;
+
+  /// Whether the banner's own things are last session's, to be dealt again
+  /// even where a deal is kept for the session.
+  bool _bannerFromSnapshot = false;
+
+  /// Whether the rows to carry on with have been answered for this session -
+  /// by the server, or by the downloads offline. A failed answer leaves the
+  /// snapshot welcome: a server that cannot be reached is no reason for an
+  /// empty page.
+  bool _continueAnswered = false;
+
   /// The refresh under way, if there is one; see [refresh].
   Future<void>? _refreshing;
 
@@ -192,6 +208,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   Future<void> refresh() {
     final running = _refreshing;
     if (running != null) return running;
+    _restoreSnapshot();
     final run = _refresh();
     _refreshing = run;
     run.then<void>((_) {}, onError: (_) {}).whenComplete(() {
@@ -216,6 +233,59 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     await information;
     await views;
     await rows;
+  }
+
+  /// Puts last session's rows up while the server is asked for this one's:
+  /// once per account, and only where nothing fresher has landed by the time
+  /// the file is read. Not awaited by anything - a slow disk only means the
+  /// page waits for the server, as it did before there was a snapshot.
+  ///
+  /// Not while offline: the page is then made of the downloads, and server
+  /// rows standing in for them would pass for ones that can be opened.
+  void _restoreSnapshot() {
+    if (_snapshotAsked) return;
+    _snapshotAsked = true;
+    if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
+    final generation = _generation;
+    _snapshot.restore().then((snapshot) {
+      if (snapshot == null || !mounted || generation != _generation) return;
+      if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
+      // The libraries and their Latest rows, and the rows above them, in the
+      // same frame: the page is drawn once, whole.
+      final made = <String, ItemBaseModel>{};
+      ref.read(viewsProvider.notifier).applySnapshot(snapshot, made);
+      _applySnapshot(snapshot, made);
+    });
+  }
+
+  void _applySnapshot(HomeSnapshot snapshot, Map<String, ItemBaseModel> made) {
+    List<ItemBaseModel> row(String name) => snapshot.models(snapshot.home[name] ?? const [], made, ref);
+    var next = state;
+    if (!_continueAnswered) {
+      next = next.copyWith(
+        resumeVideo: row('resumeVideo'),
+        resumeAudio: row('resumeAudio'),
+        resumeBooks: row('resumeBooks'),
+        nextUp: row('nextUp'),
+        continueWatching: row('continueWatching'),
+        // Counts as the top of the page having had its answer: nothing under
+        // it waits for the server - see [HomeModel.continueLoaded].
+        continueLoaded: true,
+        fromSnapshot: true,
+      );
+    }
+    final bannerSource = HomeCarouselSettings.values.asNameMap()[snapshot.bannerSource];
+    if (state.bannerSource == null && bannerSource != null) {
+      _bannerFromSnapshot = true;
+      next = next.copyWith(bannerItems: row('banner'), bannerSource: bannerSource);
+    }
+    if (state.genres.isEmpty && state.suggestions.isEmpty) {
+      next = next.copyWith(
+        genres: snapshot.genres.map((row) => row.toModel(snapshot, made, ref)).nonNulls.toList(),
+        suggestions: snapshot.suggestions.map((row) => row.toModel(snapshot, made, ref)).nonNulls.toList(),
+      );
+    }
+    state = next;
   }
 
   static Future<void> _ignoreFailure(Future<Object?> request) async {
@@ -314,6 +384,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
             enableTotalRecordCount: false,
             limit: limit,
           );
+          _snapshot.remember(response.body?.items);
           return response.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();
         }());
 
@@ -399,6 +470,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     final resumeAudio = (wantsAudio ? audioResult?.value : null) ?? const <ItemBaseModel>[];
     final resumeBooks = (wantsBooks ? booksResult?.value : null) ?? const <ItemBaseModel>[];
     final next = nextUpResult.value.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [];
+    _snapshot.remember(nextUpResult.value.body?.items);
 
     final resumed = [
       ...resumeVideo,
@@ -427,7 +499,10 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       nextUp: next,
       continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes, showsPlayedAt: showsPlayedAt),
       continueLoaded: true,
+      fromSnapshot: false,
     );
+    _continueAnswered = true;
+    _snapshot.scheduleWrite();
   }
 
   /// The live TV row: the channels, each with what is on it now.
@@ -475,7 +550,11 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       resumeBooks: books.where(started).toList(),
       nextUp: next,
       continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes),
+      // Not last session's rows any more, nor the server's: see
+      // [HomeSnapshotStore], which writes none of this.
+      fromSnapshot: false,
     );
+    _continueAnswered = true;
   }
 
   /// Rows to browse once there is nothing left to carry on with: a row per
@@ -526,6 +605,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       genres: genres,
       suggestions: suggestions,
     );
+    _snapshot.scheduleWrite();
   }
 
   /// The libraries the browse rows are drawn from, in order: films and shows.
@@ -614,6 +694,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
         );
         final posters = items.body?.items ?? [];
         if (posters.isEmpty) return null;
+        _snapshot.remember(items.body?.sources);
         return RecommendedModel(name: Other(genre.name ?? ""), posters: posters);
       }).toList();
 
@@ -645,6 +726,9 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
             ItemFields.primaryimageaspectratio,
           ],
         );
+        for (final entry in response.body ?? const <RecommendationDto>[]) {
+          _snapshot.remember(entry.items);
+        }
         rows.addAll(
           (response.body ?? [])
               .map((entry) => RecommendedModel.fromBaseDto(entry, ref))
@@ -664,7 +748,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// reading.
   Future<void> fetchBannerItems(HomeCarouselSettings source, {bool force = false}) async {
     if (source != HomeCarouselSettings.random && source != HomeCarouselSettings.favourites) return;
-    if (!force && state.bannerSource == source && state.bannerItems.isNotEmpty) return;
+    // Last session's deal is shown until this one's is in, not kept for it.
+    if (!force && !_bannerFromSnapshot && state.bannerSource == source && state.bannerItems.isNotEmpty) return;
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
     try {
       final response = await api.itemsGet(
@@ -684,7 +769,10 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
         enableTotalRecordCount: false,
       );
       if (!mounted) return;
+      _bannerFromSnapshot = false;
+      _snapshot.remember(response.body?.sources);
       state = state.copyWith(bannerItems: response.body?.items ?? const [], bannerSource: source);
+      _snapshot.scheduleWrite();
     } catch (_) {
       // An empty banner is not shown; the rows under it are the page. They
       // wait for the banner's answer (see [DashboardScreen]), and this is it.
@@ -702,6 +790,11 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     _rowsBuiltFor = null;
     state = HomeModel();
     _browseLoaded = false;
+    // The next account's snapshot, not this one's, on its first refresh.
+    _snapshotAsked = false;
+    _continueAnswered = false;
+    _bannerFromSnapshot = false;
+    _snapshot.reset();
   }
 }
 

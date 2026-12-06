@@ -34,6 +34,16 @@ class DashboardRows extends StatelessWidget {
       // shifted every row below it and had Flutter tear those down and build
       // them again. Every card in them went too, and with the cards went the
       // selection, which is what a pad felt as the selection jumping a row.
+      // And found again by it: a list matches its children by place unless
+      // it is told where a key went, so a row arriving above the others -
+      // Live TV under Continue, a library's Latest row - still rebuilt every
+      // row under it, the selected card with them.
+      findItemIndexCallback: (key) {
+        for (var index = 0; index < rows.length; index++) {
+          if ((rows[index].key ?? ValueKey(index)) == key) return index;
+        }
+        return null;
+      },
       itemBuilder: (context, index) => KeyedSubtree(
         key: rows[index].key ?? ValueKey(index),
         child: FocusProvider(

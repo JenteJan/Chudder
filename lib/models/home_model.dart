@@ -2,6 +2,7 @@
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
 
 class HomeModel {
   final bool loading;
@@ -36,6 +37,11 @@ class HomeModel {
   /// this, so the page fills in from the top rather than from the bottom up.
   final bool continueLoaded;
 
+  /// Whether the rows are the ones kept from the last session (see
+  /// [HomeSnapshotStore]) and the server has not answered for them yet. They
+  /// are shown at once on a launch, and replaced when it does.
+  final bool fromSnapshot;
+
   HomeModel({
     this.loading = false,
     this.resumeVideo = const [],
@@ -49,6 +55,7 @@ class HomeModel {
     this.bannerItems = const [],
     this.bannerSource,
     this.continueLoaded = false,
+    this.fromSnapshot = false,
   });
 
   /// Whether anything to carry on with has been loaded - what the dashboard
@@ -69,6 +76,7 @@ class HomeModel {
     List<ItemBaseModel>? bannerItems,
     HomeCarouselSettings? bannerSource,
     bool? continueLoaded,
+    bool? fromSnapshot,
   }) {
     return HomeModel(
       loading: loading ?? this.loading,
@@ -83,6 +91,7 @@ class HomeModel {
       bannerItems: bannerItems ?? this.bannerItems,
       bannerSource: bannerSource ?? this.bannerSource,
       continueLoaded: continueLoaded ?? this.continueLoaded,
+      fromSnapshot: fromSnapshot ?? this.fromSnapshot,
     );
   }
 }
