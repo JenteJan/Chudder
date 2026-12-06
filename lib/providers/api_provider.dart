@@ -19,6 +19,7 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/local_network_permission.dart';
+import 'package:chudder/util/optional_resource.dart';
 import 'package:chudder/util/recyclable_http_client.dart';
 part 'api_provider.g.dart';
 
@@ -547,6 +548,9 @@ class JellyResponse implements Interceptor {
   @override
   FutureOr<Response<BodyType>> intercept<BodyType>(Chain<BodyType> chain) async {
     final Response<BodyType> response = await chain.proceed(chain.request);
+
+    // A track without lyrics, a video without trickplay: nothing went wrong.
+    if (isAbsentOptionalResource(response.statusCode, chain.request.url)) return response;
 
     if (!response.isSuccessful) {
       log('x- ${response.base.statusCode} - ${response.base.reasonPhrase} - ${response.error} - ${response.base.request?.method} ${response.base.request?.url.toString()}');
