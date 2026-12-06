@@ -18,6 +18,41 @@ class SystemMemory {
   /// (didHaveMemoryPressure) is there to go by.
   static bool get supported => (Platform.isWindows || Platform.isLinux || Platform.isAndroid);
 
+  /// How much memory the machine has in all, or null where it cannot be
+  /// read: everywhere [read] works, and on a Mac, an iPhone and an iPad,
+  /// which say their total but not what is free. What is sized by the
+  /// machine (mpv's read-ahead, the image cache) took the largest size there,
+  /// 150 MB of film ahead on a 3 GB iPad.
+  static int? machineTotal() {
+    if (Platform.isMacOS || Platform.isIOS) {
+      try {
+        return _appleTotal();
+      } catch (_) {
+        return null;
+      }
+    }
+    return read()?.totalBytes;
+  }
+
+  static int? _appleTotal() {
+    final name = 'hw.memsize'.toNativeUtf8();
+    final value = calloc<Uint64>();
+    final size = calloc<Size>()..value = sizeOf<Uint64>();
+    try {
+      final status = _sysctlbyname(name, value.cast(), size, nullptr, 0);
+      if (status != 0 || value.value <= 0) return null;
+      return value.value;
+    } finally {
+      calloc.free(name);
+      calloc.free(value);
+      calloc.free(size);
+    }
+  }
+
+  static final _sysctlbyname = DynamicLibrary.process().lookupFunction<
+      Int32 Function(Pointer<Utf8>, Pointer<Void>, Pointer<Size>, Pointer<Void>, Size),
+      int Function(Pointer<Utf8>, Pointer<Void>, Pointer<Size>, Pointer<Void>, int)>('sysctlbyname');
+
   /// The machine's memory now, or null where it cannot be read.
   static SystemMemory? read() {
     if (!supported) return null;

@@ -6,13 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/video_player/components/picture_subtitles.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
 
 /// The subtitles over the picture. The player draws them - except while
 /// they are moved in time on a player that cannot move them itself; then
 /// the app draws the same lines from the subtitle file, later or earlier.
+/// A Blu-ray PGS track the app always draws itself ([PictureSubtitles]).
 class SubtitleLayer extends ConsumerWidget {
   const SubtitleLayer({
     required this.playerSubtitles,
@@ -30,6 +33,8 @@ class SubtitleLayer extends ConsumerWidget {
     // While a line is timed by ear the subtitles would lead the tap.
     final tapping = ref.watch(subtitleTimingProvider.select((t) => t.match?.picked != null));
     if (tapping) return const SizedBox.shrink();
+    final picture = ref.watch(pgsSubtitlesProvider.select((pgs) => pgs.active));
+    if (picture) return PictureSubtitles(showOverlay: showOverlay, controlsKey: controlsKey);
     final cues = ref.watch(subtitleTimingProvider.select((t) => t.cues != null));
     if (cues) return _AppSubtitles(showOverlay: showOverlay, controlsKey: controlsKey);
     return playerSubtitles ?? const SizedBox.shrink();
@@ -99,7 +104,9 @@ class _AppSubtitlesState extends ConsumerState<_AppSubtitles> with SingleTickerP
   @override
   Widget build(BuildContext context) {
     _measure();
-    if (_text.isEmpty) return const SizedBox.shrink();
+    // The whole area even with no line on: the controls are measured against
+    // its bottom, and an empty box in its corner measured them as nothing.
+    if (_text.isEmpty) return const SizedBox.expand();
     final SubtitleSettingsModel settings = ref.watch(subtitleSettingsProvider);
     return SubtitleText(
       subModel: settings,

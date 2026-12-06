@@ -79,12 +79,9 @@ dependencies:
   audio_service: ^0.18.18
   audio_service_mpris: ^0.2.0
   audio_session: ^0.2.4 # Audio focus, so playing pauses other apps' audio on Android.
-  fvp: ^0.40.0
   pip: ^0.0.3
   video_player: ^2.10.0
   flutter_chrome_cast: ^2.0.0 # Chromecast sender via the native Google Cast SDK. Android/iOS only.
-
-  image: ^4.5.4 # For saving screenshots.
 
   # UI Components
   dynamic_color: ^1.8.1

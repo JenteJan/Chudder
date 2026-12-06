@@ -1,0 +1,153 @@
+import 'package:flutter/foundation.dart';
+
+import 'package:chudder/models/settings/arguments_model.dart';
+
+/// Codecs mpv hands to MediaCodec (media_kit's `hwdec-codecs`): a file in
+/// any other decodes in software whatever is asked, so its software decoding
+/// is no sign that the hardware path failed.
+const hardwareDecodedCodecs = {'h264', 'hevc', 'mpeg4', 'mpeg2video', 'vp8', 'vp9', 'av1'};
+
+/// How mpv's picture reaches the screen on this device: one decision for
+/// televisions, phones and tablets alike, made where the player is set up.
+@immutable
+class VideoOutputPlan {
+  const VideoOutputPlan({
+    this.layer = false,
+    this.textureVo,
+    this.hwdec,
+    this.layerVo = 'gpu',
+    this.hwdecFallback,
+  });
+
+  /// Anything but Android: media_kit's own choices, no layer.
+  static const plain = VideoOutputPlan();
+
+  /// Works the plan out for this device. [layerActive] is whether the app is
+  /// see-through now (AndroidVideoSurface.active), so a layer under it shows;
+  /// [layerFollowsMoves] whether that layer can follow a picture that moves
+  /// (AndroidVideoSurface.followsMoves).
+  factory VideoOutputPlan.of({
+    required bool android,
+    required bool television,
+    required bool hardwareAccel,
+    required bool layerActive,
+    bool layerFollowsMoves = true,
+  }) {
+    if (!android) return plain;
+    if (television) {
+      // The decoder draws straight into the picture: the default copies every
+      // frame back out of it and through mpv's renderer, which stuttered on a
+      // Chromecast HD at 1080p. Without hardware decoding there is nothing to
+      // draw straight from, and so no layer either.
+      if (!hardwareAccel) return plain;
+      return VideoOutputPlan(
+        layer: layerActive,
+        textureVo: 'mediacodec_embed',
+        hwdec: 'mediacodec',
+        layerVo: 'mediacodec_embed',
+      );
+    }
+    // A phone or a tablet keeps mpv's renderer - subtitles, libass, dithering
+    // - in the texture and in the layer alike, and decodes without a copy:
+    // `mediacodec` with vo=gpu is mpv's AImageReader path, where the decoded
+    // frame is sampled where it lies. media_kit's `auto-safe` settled on
+    // `mediacodec-copy` on a Pixel 8 (every frame copied out through a
+    // ByteBuffer; ~20 of 24 fps full screen). Unmeasured until a Pixel run.
+    // Hardware decoding off asks for nothing: media_kit then sets `no`.
+    //
+    // The layer goes wherever the picture does - the mini player, the pull
+    // down, the flights between them, picture-in-picture - so only where it
+    // can be moved with them, frame by frame.
+    return VideoOutputPlan(
+      layer: layerActive && layerFollowsMoves,
+      hwdec: hardwareAccel ? 'mediacodec' : null,
+      hwdecFallback: hardwareAccel ? 'auto-safe' : null,
+    );
+  }
+
+  /// This device, as the app runs now.
+  factory VideoOutputPlan.here({
+    required bool hardwareAccel,
+    required bool layerActive,
+    bool layerFollowsMoves = true,
+  }) => VideoOutputPlan.of(
+    android: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
+    television: leanBackMode,
+    hardwareAccel: hardwareAccel,
+    layerActive: layerActive,
+    layerFollowsMoves: layerFollowsMoves,
+  );
+
+  /// Whether the picture is in its own layer under the app (see
+  /// AndroidVideoSurface) for the whole session, wherever it is shown:
+  /// television, phone and tablet alike. Otherwise it is in the texture.
+  final bool layer;
+
+  /// The output for media_kit's texture; null for its default (`gpu`).
+  final String? textureVo;
+
+  /// The hardware decoder asked for; null for media_kit's default
+  /// (`auto-safe`, or `no` with hardware decoding off).
+  final String? hwdec;
+
+  /// The output mpv draws into the layer with.
+  final String layerVo;
+
+  /// What a file goes back to when [hwdec] did not take (see
+  /// [needsHwdecFallback]); null where there is nothing to go back to.
+  final String? hwdecFallback;
+
+  /// Whether mpv draws the picture itself - subtitles, libass, dithering -
+  /// rather than the decoder handing frames straight to the screen.
+  bool get mpvDraws => textureVo != 'mediacodec_embed';
+
+  /// Whether the texture is made at all: not when the picture is in the layer.
+  bool get usesTexture => !layer;
+
+  /// The output mpv draws with: into the layer or into the texture.
+  String get vo => layer ? layerVo : textureVo ?? 'gpu';
+
+  @override
+  bool operator ==(Object other) =>
+      other is VideoOutputPlan &&
+      other.layer == layer &&
+      other.textureVo == textureVo &&
+      other.hwdec == hwdec &&
+      other.layerVo == layerVo &&
+      other.hwdecFallback == hwdecFallback;
+
+  @override
+  int get hashCode => Object.hash(layer, textureVo, hwdec, layerVo, hwdecFallback);
+
+  @override
+  String toString() =>
+      'VideoOutputPlan(layer: $layer, textureVo: $textureVo, hwdec: $hwdec, layerVo: $layerVo, fallback: $hwdecFallback)';
+}
+
+/// Whether a file asked to decode with [requested] has to go back to
+/// [fallback]: mpv reports software decoding ([current] `no`) for a codec the
+/// hardware takes, while drawing with the output the plan is for ([vo] is
+/// [expectedVo]). An explicit `mediacodec` that does not take - no AImageReader
+/// interop on this device, a decoder that will not open - falls to software
+/// in mpv, not to the copy path, and software 4K HEVC on a phone stutters.
+///
+/// Only the decoder's own report is used. A wrong picture (green, black) from
+/// a decoder that did open cannot be told from here: mpv has no property for
+/// it, and reading frames back to check them is the very copy this avoids.
+bool needsHwdecFallback({
+  required String? requested,
+  required String? fallback,
+  required String current,
+  required String codec,
+  required String vo,
+  required String expectedVo,
+}) {
+  if (requested == null || fallback == null || requested == fallback) return false;
+  // While media_kit has no surface yet the output is `null`, and with it no
+  // interop: the decoder opens in software and is opened again with the
+  // surface. Nothing to judge until then.
+  if (vo != expectedVo) return false;
+  if (!hardwareDecodedCodecs.contains(codec.toLowerCase())) return false;
+  // Empty: no decoder (no video track, or the output is off), nothing to judge.
+  return current == 'no';
+}

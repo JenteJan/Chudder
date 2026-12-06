@@ -180,7 +180,7 @@ enum ArtworkDevice {
       };
 
   static int get _televisionCap {
-    final total = SystemMemory.supported ? SystemMemory.read()?.totalBytes : null;
+    final total = SystemMemory.machineTotal();
     if (total == null || total <= 0) return 128 << 20;
     return (total ~/ 32).clamp(32 << 20, 128 << 20);
   }

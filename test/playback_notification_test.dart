@@ -83,4 +83,20 @@ void main() {
       expect(phone.sim.lastState.position.inSeconds, closeTo(322, 2), reason: '10 s back');
     });
   });
+
+  // Stopped for the next item and the next item never came (its load failed,
+  // or was left): the player still reports buffering, and that put the
+  // session back on playing at position 0 - for hours, with the screen held
+  // awake and Android's screensaver and sleep kept away.
+  test('stopped between items, a late buffering report does not make it play again', () {
+    playing((async, phone, controls) {
+      expect(controls.playbackState.value.playing, isTrue);
+      controls.stopForItemSwitch();
+      async.elapse(const Duration(milliseconds: 100));
+      expect(controls.playbackState.value.playing, isFalse);
+      phone.sim.stall(const Duration(seconds: 2));
+      async.elapse(const Duration(seconds: 6));
+      expect(controls.playbackState.value.playing, isFalse, reason: 'the session says it plays');
+    });
+  });
 }

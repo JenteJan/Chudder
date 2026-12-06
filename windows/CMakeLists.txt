@@ -109,7 +109,7 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
 
 # Ship the Visual C++ runtime beside the executable.
 #
-# chudder.exe and mdk.dll import MSVCP140.dll, VCRUNTIME140.dll and
+# chudder.exe and the plugins' DLLs import MSVCP140.dll, VCRUNTIME140.dll and
 # VCRUNTIME140_1.dll, and Windows does not carry those out of the box - they
 # arrive with Visual Studio or with whatever other application happened to
 # install the redistributable. A development machine always has them, so the

@@ -92,14 +92,32 @@ class MovieDetails extends _$MovieDetails {
 
       final response = await itemRequest;
       if (response.body == null) return null;
-      MovieModel newState = (response.bodyOrThrow as MovieModel).copyWith(
+      final fetched = response.bodyOrThrow as MovieModel;
+      MovieModel newState = fetched.copyWith(
         related: state?.related ?? const [],
         seerrRelated: state?.seerrRelated ?? const [],
         seerrRecommended: state?.seerrRecommended ?? const [],
+        // The tracks picked on this page stay picked. The page fetches the
+        // film again when the player closes, and the server's own default
+        // (a German subtitle, on a film with a German default track) went
+        // back over the English picked before playing: on the chip, and for
+        // Resume.
+        mediaStreams: fetched.mediaStreams.keepingPickOf(state?.id == fetched.id ? state?.mediaStreams : null),
       );
 
+      // What the film's collection remembers, before the tracks are shown
+      // where that is quick: shown first and applied after, the subtitle
+      // chip changed under the reader a moment after the page had settled.
+      var collectionLanguagesLate = false;
+      newState = await _withCollectionLanguages(newState).timeout(
+        const Duration(milliseconds: 1500),
+        onTimeout: () {
+          collectionLanguagesLate = true;
+          return newState;
+        },
+      );
       state = newState;
-      unawaited(_applyCollectionLanguages(newState));
+      if (collectionLanguagesLate) unawaited(_applyCollectionLanguages(newState));
 
       final specialFeatures = await specialFeaturesRequest;
       final related = await relatedRequest;
@@ -149,17 +167,26 @@ class MovieDetails extends _$MovieDetails {
     }
   }
 
-  /// The languages remembered for the film's collection, which the player
-  /// picks for it played on its own too, once the collection is known.
-  Future<void> _applyCollectionLanguages(MovieModel film) async {
+  /// [film] with the languages remembered for its collection, which the
+  /// player picks for it played on its own too.
+  Future<MovieModel> _withCollectionLanguages(MovieModel film) async {
     // No lookup when no collection remembers anything.
     final remembered = ref.read(languagePreferencesProvider).remembered.values;
-    if (!remembered.any((choice) => choice.kind == LanguageScopeKind.collection)) return;
+    if (!remembered.any((choice) => choice.kind == LanguageScopeKind.collection)) return film;
     final collection = await ref.read(filmCollectionsProvider).collectionOf(film).catchError((Object _) => null);
+    if (collection == null) return film;
+    final streams = applyOriginLanguages(ref, film.mediaStreams, originId: collection.id);
+    return identical(streams, film.mediaStreams) ? film : film.copyWith(mediaStreams: streams);
+  }
+
+  /// The same, for a lookup that took too long to wait for: applied to the
+  /// page's film once the collection is known.
+  Future<void> _applyCollectionLanguages(MovieModel film) async {
+    final applied = await _withCollectionLanguages(film);
     final current = state;
-    if (collection == null || current == null || current.id != film.id) return;
-    final streams = applyOriginLanguages(ref, current.mediaStreams, originId: collection.id);
-    if (!identical(streams, current.mediaStreams)) state = current.copyWith(mediaStreams: streams);
+    if (identical(applied, film) || current == null || current.id != film.id) return;
+    if (current.mediaStreams.pickedByHand) return;
+    state = current.copyWith(mediaStreams: applied.mediaStreams);
   }
 
   /// Tracks picked on the page: kept over what the collection remembers.

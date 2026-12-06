@@ -13,6 +13,7 @@ import 'package:chudder/models/subtitles/subtitle_cues.dart';
 import 'package:chudder/models/subtitles/subtitle_line_match.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -26,7 +27,8 @@ enum SubtitleTimingMode {
   player,
 
   /// The app draws them, from the subtitle file, moved - for players that
-  /// cannot (the web player, MDK, the Android player).
+  /// cannot (the web player, the Android player). And a Blu-ray PGS
+  /// track, which the app draws for every player anyway.
   app,
 
   /// A picture subtitle on a player that cannot move it.
@@ -154,7 +156,10 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
     ref.listen(playBackModel.select((p) => p == null ? null : '${p.item.id}|${p.mediaStreams?.defaultSubStreamIndex}'),
         (previous, next) {
       if (previous == next || state.trackKey == next) return;
-      if (state.moved && mode == SubtitleTimingMode.player) {
+      // Asked of the player, not the mode: the mode is already the new
+      // track's, and a PGS track the app draws would leave mpv's delay on
+      // for the text track after it.
+      if (state.moved && ref.read(videoPlayerProvider).supportsSubtitleDelay) {
         unawaited(ref.read(videoPlayerProvider).setSubtitleDelay(Duration.zero));
       }
       state = SubtitleTiming(open: state.open && next != null, pinned: state.pinned, trackKey: next);
@@ -181,6 +186,7 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
     if (player.isCasting) return SubtitleTimingMode.casting;
     final current = _current;
     if (current == null) return SubtitleTimingMode.none;
+    if (ref.read(pgsSubtitlesProvider).active) return SubtitleTimingMode.app;
     if (player.supportsSubtitleDelay) return SubtitleTimingMode.player;
     if (!_hasText(current)) return SubtitleTimingMode.picture;
     return SubtitleTimingMode.app;
@@ -236,6 +242,8 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
   /// The app takes over drawing the subtitles while they are moved, and
   /// hands them back to the player when they are not.
   Future<void> _drawInApp(bool moved) async {
+    // A PGS track is drawn by the app already; it reads the delay as it is.
+    if (ref.read(pgsSubtitlesProvider).active) return;
     final current = _current;
     final player = ref.read(videoPlayerProvider);
     if (!moved) {
@@ -473,8 +481,10 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
     }
   }
 
+  /// Marks a fix under way, for the bar - when it is up - to hold still. It
+  /// does not bring the bar up: the fix says how it goes in a notice.
   void setBusy(String? message) {
-    state = state.copyWith(busy: () => message, open: message != null ? true : null);
+    state = state.copyWith(busy: () => message);
     _scheduleHide();
   }
 

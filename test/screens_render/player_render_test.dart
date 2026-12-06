@@ -3,8 +3,12 @@
 // phone held upright also a film on its own (the list under the picture is
 // what is like it) and a film with a queue behind it.
 
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,9 +21,13 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/details_screens/movie_detail_screen.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
 import 'package:chudder/screens/video_player/components/video_player_related.dart';
 import 'package:chudder/screens/video_player/video_player.dart';
+import 'package:chudder/screens/video_player/video_player_controls.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/syncplay/syncplay_button.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
@@ -83,7 +91,36 @@ Future<void> _openPlayer(ScreenRender r, String path, List<Override> overrides) 
   expect(find.byType(VideoPlayer), findsOneWidget);
 }
 
+final _refProvider = Provider<Ref>((ref) => ref);
+
 void main() {
+  // A television opens the player page before the film is loaded: artwork
+  // and a spinner, no controls over nothing, and the page must not close
+  // itself as an empty player while the load takes its time.
+  renderScreen('player_opening', sizes: [ScreenSize.tv], (r) async {
+    await r.open('/details?id=movie-0');
+    final film = ItemBaseModel.fromBaseDto(r.cat.get('movie-0'), r.container.read(_refProvider));
+    r.container.read(playerOpeningProvider.notifier).state = film;
+    r.router.navigatorKey.currentState!.push(VideoPlayerRoute());
+    await r.settle(rounds: 16);
+    expect(find.byType(VideoPlayer), findsOneWidget);
+    expect(find.byType(LookSpinner), findsOneWidget, reason: 'nothing says it is loading');
+    expect(find.byType(DesktopControls), findsNothing, reason: 'controls over a film that is not there');
+    await r.capture('player_opening');
+
+    await r.tester.pump(const Duration(seconds: 3));
+    expect(find.byType(VideoPlayer), findsOneWidget, reason: 'it closed itself while loading');
+
+    // The film fails to come: the opening ends, and the page goes.
+    r.container.read(playerOpeningProvider.notifier).state = null;
+    r.container
+        .read(mediaPlaybackProvider.notifier)
+        .update((state) => state.copyWith(state: VideoPlayerState.disposed));
+    await r.tester.pump(const Duration(seconds: 2));
+    await r.settle(rounds: 8);
+    expect(find.byType(VideoPlayer), findsNothing, reason: 'an empty player left up');
+  });
+
   renderScreen('player_full', (r) async {
     await r.open('/details?id=ep-0-2-3', overrides: [..._playing(r, VideoPlayerState.fullScreen)]);
     r.container.read(isVideoPlayerRouteOpenProvider.notifier).state = true;
@@ -135,6 +172,31 @@ void main() {
     await _openPlayer(r, '/details?id=movie-0', _playingFilm(r, queued: 4));
     expect(find.byType(PlayerQueueInline), findsOneWidget);
     await r.capture('player_portrait_queue');
+  });
+
+  // A side panel over the player on a television: the controls it covers are
+  // not drawn through its see-through pane (the SyncPlay button showed under
+  // the panel's own header buttons); those beside it still are.
+  renderScreen('player_side_panel', sizes: [ScreenSize.tv], (r) async {
+    await _openPlayer(r, '/details?id=movie-0', _playingFilm(r, queued: 4));
+    final queue = r.container.read(playBackModel)!.queue;
+    unawaited(showFullScreenItemQueue(r.tester.element(find.byType(DesktopControls)), items: queue));
+    await r.settle(rounds: 16);
+    await r.capture('player_side_panel');
+    // The panel's own cut, not the clips inside the controls.
+    final cut = find.descendant(
+      of: find.byType(UncoveredByPlayerPanel),
+      matching: find.byWidgetPredicate((widget) => widget is ClipRect && widget.clipper is UncoveredClipper),
+    );
+    final clip = r.tester.renderObject<RenderClipRect>(cut.first);
+    final drawn = clip.clipper!.getClip(clip.size);
+    expect(drawn.contains(r.tester.getCenter(find.byType(SyncPlayButton).first)), isFalse,
+        reason: 'the SyncPlay button under the panel is drawn through it');
+    expect(drawn.contains(r.tester.getCenter(find.byTooltip('Subtitles').first)), isTrue,
+        reason: 'the controls beside the panel stay');
+    r.router.navigatorKey.currentState!.pop();
+    await r.settle(rounds: 8);
+    expect(cut, findsNothing, reason: 'the controls are whole again once it closes');
   });
 
   // A remote cannot drag a window, so the television keeps the bar instead.

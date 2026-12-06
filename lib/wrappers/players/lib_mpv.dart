@@ -21,17 +21,23 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/system_memory.dart';
 import 'package:chudder/wrappers/players/android_video_surface.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
+import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/mpv_properties.dart'
     if (dart.library.html) 'package:chudder/stubs/web/mpv_properties_web.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
+import 'package:chudder/wrappers/players/seek_stall_judge.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/video_output_plan.dart';
+import 'package:chudder/wrappers/players/mpv_layer_output.dart';
+import 'package:chudder/wrappers/players/video_hole.dart';
 
 // Lands in cast_log.txt, where the subtitle picker's choices can be read
 // back after a session.
@@ -92,22 +98,137 @@ bool get passthroughSupported =>
     (defaultTargetPlatform != TargetPlatform.android || const bool.fromEnvironment('CHUDDER_LIBMPV')) &&
     defaultTargetPlatform != TargetPlatform.iOS;
 
-/// Whether Android hands decoded frames straight to the screen, skipping
-/// mpv's renderer: on televisions, where boxes are weak and the copy cost
-/// stutter. mpv then draws nothing on the picture itself, so bitmap subtitles
-/// and libass are not drawn there.
-bool get zeroCopyVideo => !kIsWeb && defaultTargetPlatform == TargetPlatform.android && leanBackMode;
+/// The subtitle settings as mpv's options, for the text mpv draws when
+/// libass is on: text tracks (SRT, WebVTT) that mpv turns into its own plain
+/// style. A styled ASS track keeps its author's look; a plain one is drawn
+/// by the app (see [isPlainAssHeader]).
+///
+/// mpv measures in pixels of a 720-line window and grows them with the
+/// window's height; the app draws [SubtitleSettingsModel.fontSize] at a
+/// 1080-line one, so lengths are two thirds. The outline is half the stroke
+/// the app draws (that one straddles the letter's edge), and the shadow sits
+/// where the app's falls. A background box takes the outline's place, as it
+/// does in libass.
+///
+/// With [fontsDir] - the folder of the app's own subtitle font, where mpv can
+/// read it - the letters are the app's Open Sans. libass sizes a font by its
+/// whole height, top of the tallest letter to the foot of the lowest, where
+/// Flutter sizes it by the em; for Open Sans that height is 1.44 em, so the
+/// size is that much larger for the letters to come out the same.
+///
+/// The text's foot is put where the app puts it for one line: the position
+/// setting is where the middle of the app's text sits, so the margin is that
+/// less half a line, and the app's 16 px from the edge.
+///
+/// What still differs: the app grows its text with the square root of the
+/// window's area and never past 1080p's size, mpv with the height only and
+/// without a ceiling, so on a big monitor in a window mpv's text is larger;
+/// libass grows several lines upwards from the foot where the app centres
+/// them on the position; libass's shadow is a hard copy where the app's is
+/// blurred, and its box has square corners; and the app lifts its text over
+/// the player's controls, which mpv does not know about.
+Map<String, String> mpvTextSubtitleStyle(SubtitleSettingsModel style, {String? fontsDir}) {
+  const scale = 720 / 1080;
+  String color(Color color) =>
+      '#${[color.a, color.r, color.g, color.b].map((c) => (c * 255).round().toRadixString(16).padLeft(2, '0')).join()}'
+          .toUpperCase();
+  final box = style.backGroundColor.a > 0.01;
+  final ownFont = fontsDir != null;
+  // The app's text, one line of it at 1.4 lines' height, centred on the
+  // position, inside 16 px from the edges of a 1080-line window.
+  const inset = 16.0;
+  final foot = inset + (1080 - 2 * inset) * style.verticalOffset - style.fontSize * 1.4 / 2;
+  return {
+    'sub-font-size': (style.fontSize * (ownFont ? _openSansAssHeight : 1)).times(scale),
+    'sub-bold': style.fontWeight.value >= 600 ? 'yes' : 'no',
+    'sub-color': color(style.color),
+    'sub-border-style': box ? 'opaque-box' : 'outline-and-shadow',
+    'sub-border-color': color(box ? style.backGroundColor : style.outlineColor),
+    'sub-border-size': (box ? style.fontSize / 6 : style.outlineSize * style.fontSize / 60).times(scale),
+    'sub-shadow-offset': (style.shadow > 0.01 ? style.fontSize / 40 : 0.0).times(scale),
+    'sub-back-color': color(Colors.black.withValues(alpha: style.shadow.clamp(0.0, 1.0))),
+    // Sized and placed against the window, as the app's text is, not the
+    // picture: into the black bars when there are some.
+    'sub-scale-with-window': 'yes',
+    'sub-use-margins': 'yes',
+    'sub-margin-y': math.max(0.0, foot).times(scale),
+    'sub-margin-x': (inset + 16).times(scale),
+    // A picture subtitle (PGS) moves by this; text sits on its margin, which
+    // is always above where this would put it.
+    'sub-pos': '${SubtitlePositionCalculator.mpvSubtitlePosition(style.verticalOffset)}',
+    if (ownFont) ...{
+      'sub-fonts-dir': fontsDir,
+      'sub-font': 'Open Sans',
+    },
+  };
+}
+
+/// Open Sans's whole height (Windows ascent plus descent) in ems: what libass
+/// sizes a font by. See [mpvTextSubtitleStyle].
+const _openSansAssHeight = (2302 + 651) / 2048;
+
+extension on double {
+  String times(double factor) => (this * factor).toStringAsFixed(1);
+}
+
+/// Whether passing [format] through takes the sound device for mpv alone:
+/// TrueHD and DTS-HD MA on Windows (WASAPI exclusive), every format on
+/// macOS. Nothing else plays sound while it does.
+bool passthroughTakesDevice(String format) => switch (defaultTargetPlatform) {
+      TargetPlatform.windows => format == 'truehd' || format == 'dts-hd',
+      TargetPlatform.macOS => true,
+      _ => false,
+    };
+
+/// Whether mpv draws the picture with [settings]: not where a television
+/// hands the decoded frames straight to the screen (vo=mediacodec_embed,
+/// below), and there debanding and libass, which work on mpv's drawing,
+/// change nothing.
+bool mpvDrawsPicture(VideoPlayerSettingsModel settings) =>
+    VideoOutputPlan.here(hardwareAccel: settings.hardwareAccel, layerActive: false).mpvDraws;
+
+/// Whether libass draws the subtitles with [settings]. Where mpv does not
+/// draw the picture the setting is hidden, but a stored "on" would still
+/// hand styled ASS to a libass nobody sees, and the track vanished; there
+/// the app's own subtitle drawing takes it instead.
+bool libassDraws(VideoPlayerSettingsModel settings) =>
+    !kIsWeb && settings.useLibass && mpvDrawsPicture(settings);
+
+/// What a load that has not come in after a while does next.
+enum LoadRetry { giveUp, keepWaiting, reopen }
+
+/// The next step for a load still waiting: give up once [pastCap] (a minute
+/// of tries), wait on while mpv has the file open ([idleActive] `no`: a
+/// transcode the server is slow to start, which an open from scratch put
+/// back at the start of that wait every five seconds, so it never started),
+/// else open it again - mpv has nothing open, the open failed.
+@visibleForTesting
+LoadRetry nextLoadRetry({required bool pastCap, required String? idleActive}) {
+  if (pastCap) return LoadRetry.giveUp;
+  if (idleActive == 'no') return LoadRetry.keepWaiting;
+  return LoadRetry.reopen;
+}
 
 class LibMPV extends BasePlayer {
+  /// [mayUseLayer]: the film player, whose picture may go to the layer under
+  /// the app (see AndroidVideoSurface). There is one layer: the photo
+  /// viewer's clips and the music queue keep to the texture.
+  LibMPV({this.mayUseLayer = false});
+
+  final bool mayUseLayer;
+
   mpv.Player? _player;
   VideoController? _controller;
 
-  /// The picture goes to a surface under the app (see AndroidVideoSurface)
-  /// instead of a texture through [_controller], which is then not made.
-  bool _underApp = false;
+  /// How the picture reaches the screen, worked out at [init].
+  VideoOutputPlan _plan = VideoOutputPlan.plain;
 
-  /// The surface mpv draws into while [_underApp], 0 while there is none.
-  int _surfaceWid = 0;
+  /// The file went back to [VideoOutputPlan.hwdecFallback] (see [_checkHwdec]).
+  bool _hwdecFellBack = false;
+  Timer? _hwdecCheck;
+
+  /// mpv in the layer under the app, while the plan has one ([_plan.layer]).
+  MpvLayerOutput? _layer;
 
   /// What [setVideoOutputEnabled] last asked for.
   bool _videoOutputWanted = true;
@@ -116,7 +237,10 @@ class LibMPV extends BasePlayer {
   final ValueNotifier<Size?> _videoSize = ValueNotifier(null);
 
   @override
-  bool get pictureUnderApp => _underApp;
+  ValueListenable<Size?> get shownVideoSize => _videoSize;
+
+  @override
+  bool get pictureInLayer => _plan.layer;
   String _currentSubtitleCodec = '';
 
   /// With libass on, whether the app draws the current ASS track anyway (see
@@ -135,8 +259,6 @@ class LibMPV extends BasePlayer {
   final StreamController<PlayerState> _stateController = StreamController.broadcast();
   @override
   Stream<PlayerState> get stateStream => _stateController.stream;
-
-  StreamSubscription<bool>? _onCompleted;
 
   bool _replayGainFallbackLogged = false;
   VideoPlayerSettingsModel _settings = VideoPlayerSettingsModel();
@@ -165,6 +287,11 @@ class LibMPV extends BasePlayer {
   /// Play and pause at once, without the fade.
   bool instantTransport = false;
 
+  bool get _fadesTransport => _settings.enablePlayPauseFade && !instantTransport;
+
+  /// Whether the file starts over at its end (the photo viewer's repeat).
+  bool _loopFile = false;
+
   Future<void> setupAudioSession() async {
     _audioSession = await AudioSession.instance;
     await _audioSession?.configure(const AudioSessionConfiguration.music());
@@ -178,6 +305,18 @@ class LibMPV extends BasePlayer {
   static bool _sameContext(VideoPlayerSettingsModel a, VideoPlayerSettingsModel b) =>
       a.bufferSize == b.bufferSize && a.useLibass == b.useLibass && a.hardwareAccel == b.hardwareAccel;
 
+  /// Whether a context made with [was] and drawing by [wasPlan] can play the
+  /// next file, now that the settings are [now] and the screen asks for
+  /// [nowPlan]: not once the picture goes somewhere else.
+  @visibleForTesting
+  static bool keepsContext(
+    VideoPlayerSettingsModel was,
+    VideoOutputPlan wasPlan,
+    VideoPlayerSettingsModel now,
+    VideoOutputPlan nowPlan,
+  ) =>
+      _sameContext(was, now) && wasPlan == nowPlan;
+
   /// The settings as they are now, for the next file. The player is set up
   /// once and reused, so a setting changed since - passthrough, its formats -
   /// would otherwise only count after a restart. What the mpv context itself
@@ -189,7 +328,17 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> init(VideoPlayerSettingsModel settings) async {
     final existing = _player;
-    if (existing != null && _sameContext(settings, _settings)) {
+    // Asked again each time: the layer under the app comes and goes with its
+    // setting, which remakes the screen while the app runs on. A context kept
+    // from before drew for the screen as it was: into a layer that, under a
+    // screen no longer see-through, came out over the app - the picture over
+    // its controls - with no texture made for the app to show.
+    final plan = VideoOutputPlan.here(
+      hardwareAccel: settings.hardwareAccel,
+      layerActive: mayUseLayer && await AndroidVideoSurface.active(),
+      layerFollowsMoves: await AndroidVideoSurface.followsMoves(),
+    );
+    if (existing != null && keepsContext(_settings, _plan, settings, plan)) {
       // The same context, cleared. A new mpv context per play - a fresh
       // texture, hardware decoding negotiated again, the property round
       // trips below - was a black gap in front of every item; stopping the
@@ -198,8 +347,6 @@ class LibMPV extends BasePlayer {
       _fadeTimer?.cancel();
       _fadeTimer = null;
       _crossfadeGeneration++;
-      _onCompleted?.cancel();
-      _onCompleted = null;
       _retryTimer?.cancel();
       _retryTimer = null;
       _loadCompleter = null;
@@ -209,6 +356,7 @@ class LibMPV extends BasePlayer {
       await _applyPictureSettings();
       await _applyBitmapSubtitleRendering('');
       await _applyPlainAssRendering('', _subtitlePick);
+      await _applyTextSubtitleLook();
       return;
     }
 
@@ -217,32 +365,21 @@ class LibMPV extends BasePlayer {
 
     mpv.MediaKit.ensureInitialized();
 
-    _player = mpv.Player(
-      configuration: mpv.PlayerConfiguration(
-        title: "uk.jentejan.chudder",
-        libassAndroidFont: libassFallbackFont,
-        libass: !kIsWeb && settings.useLibass,
-        bufferSize: settings.bufferSize * 1024 * 1024, // MPV uses buffer size in bytes
-        // Warnings are needed for the broken-timestamp fallback in [_onMpvLog].
-        logLevel: mpv.MPVLogLevel.warn,
-      ),
-    );
+    _player = _newPlayer();
 
-    _underApp = zeroCopyVideo && settings.hardwareAccel && await AndroidVideoSurface.active();
-    if (_player != null && !_underApp) {
-      _controller = VideoController(
-        _player!,
-        configuration: VideoControllerConfiguration(
-          enableHardwareAcceleration: settings.hardwareAccel,
-          // On a television the decoder draws straight into the picture
-          // Flutter shows. The default copies every frame back out of the
-          // decoder and through mpv's renderer, which stuttered on a
-          // Chromecast HD at 1080p.
-          vo: zeroCopyVideo && settings.hardwareAccel ? 'mediacodec_embed' : null,
-          hwdec: zeroCopyVideo && settings.hardwareAccel ? 'mediacodec' : null,
-        ),
-      );
-    }
+    _plan = plan;
+    // None when the picture goes to the layer: a texture kept from a context
+    // before would belong to an mpv that is gone.
+    _controller = _player != null && _plan.usesTexture
+        ? VideoController(
+            _player!,
+            configuration: VideoControllerConfiguration(
+              enableHardwareAcceleration: settings.hardwareAccel,
+              vo: _plan.textureVo,
+              hwdec: _plan.hwdec,
+            ),
+          )
+        : null;
     if (_player != null) {
       _hdrOutput = false;
       _hdrContent = false;
@@ -251,94 +388,87 @@ class LibMPV extends BasePlayer {
       WindowsHdr.display.removeListener(_updateHdr);
       WindowsHdr.display.addListener(_updateHdr);
       _setupPlayerStreams(_player!);
-      _playerStreamSubs.add(_player!.stream.log.listen(_onMpvLog));
-      _playerStreamSubs.add(_player!.stream.videoParams.listen(_onVideoParams));
     }
+
+    if (_player != null) await _configurePlayer(_player!);
 
     if (_player?.platform is mpv.NativePlayer) {
       final nativePlayer = _player!.platform as dynamic;
-      // mpv stops at 130% unless told otherwise; the volume boost goes to 200.
-      await nativePlayer.setProperty('volume-max', '${VideoPlayerSettingsModel.boostedVolumeMax.round()}');
-      await nativePlayer.setProperty('force-seekable', 'yes');
-      await nativePlayer.setProperty('gapless-audio', 'yes');
-      await nativePlayer.setProperty('cache', 'yes');
-      // 150 MB ahead, where the machine can spare it: on a 1.4 GB television
-      // box that much of a remux, on top of the app, is what sends it into
-      // swap. A fortieth of the memory, no less than the buffer setting.
-      await nativePlayer.setProperty('demuxer-max-bytes', '${_demuxerMegabytes(settings)}M');
-      await nativePlayer.setProperty('network-timeout', '60');
-      await nativePlayer.setProperty('stream-buffer-size', '4M');
-      await nativePlayer.setProperty('prefetch-playlist', 'yes');
-
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        await nativePlayer.setProperty('ao', 'audiotrack');
-        await _trustSystemCertificates(nativePlayer);
+      if (_plan.hwdecFallback != null) {
+        await nativePlayer.observeProperty('hwdec-current', (String _) async => _scheduleHwdecCheck());
       }
 
       setupAudioSession();
     }
 
-    if (_underApp && _player?.platform is mpv.NativePlayer) {
+    if (_plan.layer && _player?.platform is mpv.NativePlayer) {
       final nativePlayer = _player!.platform as dynamic;
       // Nothing to draw into until the surface is there.
-      await nativePlayer.setProperty('hwdec', 'mediacodec');
+      await nativePlayer.setProperty('hwdec', _plan.hwdec);
       await nativePlayer.setProperty('vo', 'null');
       await nativePlayer.setProperty('vid', 'no');
-      await _attachSurface();
+      _layer = MpvLayerOutput(
+        setProperty: (name, value) async => await nativePlayer.setProperty(name, value),
+        vo: _plan.layerVo,
+        onRestarted: () async {
+          final position = _player?.state.position;
+          if (position != null && _player?.state.duration != Duration.zero) await _player?.seek(position);
+        },
+      )..videoWanted = _videoOutputWanted;
+      await _layer!.attach();
     }
 
     await _applyReplayGainSettings();
     await _applyPictureSettings();
+    await _applyTextSubtitleLook();
+  }
+
+  /// A new mpv context as the settings ask for it: the film player's, and
+  /// the one a music crossfade fades in, which takes over from it.
+  mpv.Player _newPlayer() => mpv.Player(
+        configuration: mpv.PlayerConfiguration(
+          title: "uk.jentejan.chudder",
+          libassAndroidFont: libassFallbackFont,
+          libassAndroidFontName: libassFallbackFontName,
+          libass: libassDraws(_settings),
+          bufferSize: _settings.bufferSize * 1024 * 1024, // MPV uses buffer size in bytes
+          // Warnings are needed for the broken-timestamp fallback in [_onMpvLog].
+          logLevel: mpv.MPVLogLevel.warn,
+        ),
+      );
+
+  /// What every mpv context here is given before it opens anything. The
+  /// player a crossfade fades in becomes the player, and had none of this:
+  /// no cache or read-ahead, the volume boost cut off at 130%, and on
+  /// Android no certificates for an https server.
+  Future<void> _configurePlayer(mpv.Player player) async {
+    await player.setPlaylistMode(_loopFile ? mpv.PlaylistMode.single : mpv.PlaylistMode.none);
+    if (player.platform is! mpv.NativePlayer) return;
+    final nativePlayer = player.platform as dynamic;
+    // mpv stops at 130% unless told otherwise; the volume boost goes to 200.
+    await nativePlayer.setProperty('volume-max', '${VideoPlayerSettingsModel.boostedVolumeMax.round()}');
+    await nativePlayer.setProperty('force-seekable', 'yes');
+    await nativePlayer.setProperty('gapless-audio', 'yes');
+    await nativePlayer.setProperty('cache', 'yes');
+    // 150 MB ahead, where the machine can spare it: on a 1.4 GB television
+    // box that much of a remux, on top of the app, is what sends it into
+    // swap. A fortieth of the memory, no less than the buffer setting.
+    await nativePlayer.setProperty('demuxer-max-bytes', '${_demuxerMegabytes(_settings)}M');
+    await nativePlayer.setProperty('network-timeout', '60');
+    await nativePlayer.setProperty('stream-buffer-size', '4M');
+    await nativePlayer.setProperty('prefetch-playlist', 'yes');
+
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await nativePlayer.setProperty('ao', 'audiotrack');
+      await _trustSystemCertificates(nativePlayer);
+    }
   }
 
   static int _demuxerMegabytes(VideoPlayerSettingsModel settings) {
-    final total = SystemMemory.supported ? SystemMemory.read()?.totalBytes : null;
+    final total = SystemMemory.machineTotal();
     if (total == null || total <= 0) return 150;
     // Never below the buffer setting, which may itself be set above 150.
     return math.max(settings.bufferSize, math.min((total >> 20) ~/ 40, 150));
-  }
-
-  /// The surface under the app, for as long as something plays: let go of
-  /// at [stop], it is one layer fewer over every page after.
-  Future<void> _attachSurface() async {
-    if (!_underApp || AndroidVideoSurface.attachedTo(this)) return;
-    await AndroidVideoSurface.attach(
-      owner: this,
-      onCreated: _onSurfaceCreated,
-      onChanged: (width, height) async {
-        if (_surfaceWid == 0) return;
-        await (_player?.platform as dynamic)?.setProperty('android-surface-size', '${width}x$height');
-      },
-      onDestroyed: _onSurfaceDestroyed,
-    );
-  }
-
-  /// The order is media_kit's: the size, then the surface, then the output,
-  /// and the video track again - without it the decoder never opens.
-  Future<void> _onSurfaceCreated(int wid, int width, int height) async {
-    final platform = _player?.platform;
-    if (platform is! mpv.NativePlayer || wid == 0) return;
-    final native = platform as dynamic;
-    _surfaceWid = wid;
-    await native.setProperty('vo', 'null');
-    await native.setProperty('android-surface-size', '${width}x$height');
-    await native.setProperty('wid', '$wid');
-    await native.setProperty('vo', 'mediacodec_embed');
-    await native.setProperty('vid', _videoOutputWanted ? 'auto' : 'no');
-    // The output came back: the picture resumes from where the sound is.
-    final position = _player?.state.position;
-    if (position != null && _player?.state.duration != Duration.zero) await _player?.seek(position);
-  }
-
-  /// Off the surface before it goes: a decoder left drawing into it errors.
-  Future<void> _onSurfaceDestroyed() async {
-    final platform = _player?.platform;
-    _surfaceWid = 0;
-    if (platform is! mpv.NativePlayer) return;
-    final native = platform as dynamic;
-    await native.setProperty('vo', 'null');
-    await native.setProperty('vid', 'no');
-    await native.setProperty('wid', '0');
   }
 
   /// Dithering, and debanding when the user has it on.
@@ -376,6 +506,35 @@ class LibMPV extends BasePlayer {
     await (_player!.platform as dynamic).setProperty('deband', enabled ? 'yes' : 'no');
   }
 
+  @override
+  Future<void> setAudioOutput(String? name) async {
+    _settings = _settings.copyWith(audioDevice: name);
+    await _applyAudioOutput();
+  }
+
+  /// mpv lists the sound devices when it starts and again as one comes or
+  /// goes: the list is kept for the settings, and the chosen device used
+  /// whenever it is among them.
+  void _onAudioDevices(List<mpv.AudioDevice> devices) {
+    AudioOutputs.listed.value = audioOutputChoices(devices);
+    unawaited(_applyAudioOutput());
+  }
+
+  /// Points [target] (the playing mpv by default) at the chosen device, or
+  /// at "automatic" while that one is away. mpv given a device that is gone
+  /// plays nothing, so the fallback is ours; the choice stays stored.
+  Future<void> _applyAudioOutput([mpv.Player? target]) async {
+    final player = target ?? _player;
+    if (player == null || !SettingFields.audioDevice.appliesHere) return;
+    final wanted = audioOutputToUse(_settings.audioDevice, AudioOutputs.listed.value);
+    if (player.state.audioDevice.name == wanted) return;
+    try {
+      await player.setAudioDevice(mpv.AudioDevice(wanted, ''));
+    } catch (error) {
+      _log.warning('audio output $wanted not set: $error');
+    }
+  }
+
   /// Whether the window and the video output are in HDR (Windows, on an
   /// engine with HDR support; see [WindowsHdr]).
   bool _hdrOutput = false;
@@ -401,6 +560,10 @@ class LibMPV extends BasePlayer {
     final gamma = params.gamma;
     if (gamma == null || gamma.isEmpty) return;
     _hdrContent = gamma == 'pq' || gamma == 'hlg';
+    if (_layerHdr) {
+      unawaited(_updateLayerHdr(gamma));
+      return;
+    }
     _updateHdr();
   }
 
@@ -446,11 +609,7 @@ class LibMPV extends BasePlayer {
     }
     try {
       await native.setProperty('audio-spdif', formats.join(','));
-      final exclusive = switch (defaultTargetPlatform) {
-        TargetPlatform.windows => formats.any((format) => format == 'truehd' || format == 'dts-hd'),
-        TargetPlatform.macOS => formats.isNotEmpty,
-        _ => false,
-      };
+      final exclusive = formats.any(passthroughTakesDevice);
       if (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS) {
         await native.setProperty('audio-exclusive', exclusive ? 'yes' : 'no');
       }
@@ -461,24 +620,31 @@ class LibMPV extends BasePlayer {
 
   /// On a television, the screen at the film's own refresh rate: a 24 fps
   /// film on a 60 Hz screen broke its 2-3 pulldown on a Chromecast HD - one
-  /// frame in ten held a refresh too long, one in ten too short.
+  /// frame in ten held a refresh too long, one in ten too short. On a phone
+  /// with the picture in its layer, the film's rate goes to the layer as a
+  /// hint instead (AndroidVideoSurface.setFrameRate): a 90 or 120 Hz panel
+  /// then runs at a rate the film divides into, with no black moment.
   Future<void> _matchRefreshRate() async {
-    if (kIsWeb || !leanBackMode || defaultTargetPlatform != TargetPlatform.android) return;
-    if (!_settings.matchRefreshRate) return;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final displayMode = leanBackMode && _settings.matchRefreshRate;
+    final layer = _plan.layer && !leanBackMode;
+    if (!displayMode && !layer) return;
     final platform = _player?.platform;
     if (platform is! mpv.NativePlayer) return;
     try {
       final fps = double.tryParse(await (platform as dynamic).getProperty('container-fps') as String);
       if (fps == null || fps <= 0) return;
-      await _displayMode.invokeMethod<bool>('match', fps);
+      if (displayMode) await _displayMode.invokeMethod<bool>('match', fps);
+      if (layer) await AndroidVideoSurface.setFrameRate(fps);
     } catch (error) {
       log('LibMPV: no refresh rate match: $error');
     }
   }
 
   void _clearRefreshRate() {
-    if (kIsWeb || !leanBackMode || defaultTargetPlatform != TargetPlatform.android) return;
-    unawaited(_displayMode.invokeMethod<bool>('clear').catchError((_) => false));
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (leanBackMode) unawaited(_displayMode.invokeMethod<bool>('clear').catchError((_) => false));
+    if (_plan.layer && !leanBackMode) unawaited(AndroidVideoSurface.setFrameRate(0));
   }
 
   /// HDR goes on or off to match the file and the display: also when the
@@ -494,7 +660,30 @@ class LibMPV extends BasePlayer {
     }).catchError((Object error) => log('LibMPV: HDR switch failed: $error'));
   }
 
+  /// In the video's own layer on Android the picture reaches the TV in HDR
+  /// by itself - the layer carries the stream's colour space - when the
+  /// screen takes the film's format. Nothing to switch: only the badge to
+  /// light. (Through the app's texture it never does: that is SDR.)
+  Future<void> _updateLayerHdr(String gamma) async {
+    var onScreen = false;
+    if (_hdrContent) {
+      try {
+        final types = await _displayMode.invokeListMethod<String>('hdrTypes') ?? const [];
+        onScreen = gamma == 'hlg' ? types.contains('hlg') : types.any((type) => type != 'hlg');
+      } catch (error) {
+        log('LibMPV: could not ask the screen for its HDR formats: $error');
+      }
+    }
+    WindowsHdr.active.value = onScreen;
+  }
+
+  /// Whether the decoder hands the picture to the screen in the layer, which
+  /// carries the stream's colour space (a television's mediacodec_embed):
+  /// HDR reaches the screen by itself. mpv drawing a phone's layer is SDR.
+  bool get _layerHdr => _plan.layer && !_plan.mpvDraws;
+
   void _stopHdr() {
+    if (_layerHdr) WindowsHdr.active.value = false;
     _hdrContent = false;
     if (_hdrWanted) _updateHdr();
   }
@@ -540,20 +729,19 @@ class LibMPV extends BasePlayer {
   Future<void> dispose() async {
     unawaited(_audioSession?.setActive(false));
     _clearRefreshRate();
-    if (_underApp) {
-      unawaited(AndroidVideoSurface.detach(this));
-      _surfaceWid = 0;
-      _underApp = false;
-    }
+    final layer = _layer;
+    _layer = null;
+    if (layer != null) unawaited(layer.detach());
     WindowsHdr.paperWhiteNits.removeListener(_onPaperWhite);
     WindowsHdr.display.removeListener(_updateHdr);
     _stopHdr();
+    _hwdecCheck?.cancel();
+    _hwdecFellBack = false;
+    _seekStallPoll?.cancel();
     _fadeTimer?.cancel();
     _fadeTimer = null;
     _crossfadeGeneration++;
     _cancelPlayerStreams();
-    _onCompleted?.cancel();
-    _onCompleted = null;
     _player?.stop();
     _player?.dispose();
     _player = null;
@@ -593,6 +781,11 @@ class LibMPV extends BasePlayer {
       player.stream.rate.listen((value) => setState(lastState.update(rate: value))),
       player.stream.buffer.listen((value) => setState(lastState.update(buffer: value))),
       player.stream.completed.listen((value) => setState(lastState.update(completed: value))),
+      // Here with the rest, so the player a crossfade hands over to keeps
+      // them: they were dropped with the first player's streams.
+      player.stream.log.listen(_onMpvLog),
+      player.stream.audioDevices.listen(_onAudioDevices),
+      player.stream.videoParams.listen(_onVideoParams),
     ]);
   }
 
@@ -612,26 +805,14 @@ class LibMPV extends BasePlayer {
     const stepMs = 16;
     final steps = math.max(1, _settings.crossfadeDurationMs ~/ stepMs);
 
-    final incomingPlayer = mpv.Player(
-      configuration: mpv.PlayerConfiguration(
-        title: "uk.jentejan.chudder",
-        libassAndroidFont: libassFallbackFont,
-        libass: !kIsWeb && _settings.useLibass,
-        bufferSize: _settings.bufferSize * 1024 * 1024,
-      ),
-    );
-
+    final incomingPlayer = _newPlayer();
+    await _configurePlayer(incomingPlayer);
     if (incomingPlayer.platform is mpv.NativePlayer) {
-      final native = incomingPlayer.platform as dynamic;
-      await native.setProperty('force-seekable', 'yes');
-      await native.setProperty('gapless-audio', 'weak');
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        await native.setProperty('ao', 'audiotrack');
-      }
-      await native.setProperty('start', '${startPosition.inMilliseconds / 1000}');
+      await (incomingPlayer.platform as dynamic).setProperty('start', '${startPosition.inMilliseconds / 1000}');
     }
 
     await _applyReplayGainSettings(trackGainDb: replayGainDb, targetPlayer: incomingPlayer);
+    await _applyAudioOutput(incomingPlayer);
     _fadeTimer?.cancel();
     _fadeTimer = null;
     await incomingPlayer.setVolume(0.0);
@@ -646,6 +827,8 @@ class LibMPV extends BasePlayer {
         aborted = true;
         break;
       }
+      // Paused part-way: the new track takes over at once, paused below.
+      if (_musicPaused) break;
       final progress = i / steps;
       await oldPlayer.setVolume(fromVolume * (1.0 - progress));
       await incomingPlayer.setVolume(_preferredVolume * progress);
@@ -669,6 +852,16 @@ class LibMPV extends BasePlayer {
 
     oldPlayer.stop();
     oldPlayer.dispose();
+
+    if (_musicPaused) {
+      // The pause faded out the track that was going; the one coming in
+      // played on, while everything above it said paused.
+      _fadeTimer?.cancel();
+      _fadeTimer = null;
+      await incomingPlayer.pause();
+      // Where a pause leaves the volume, for play to pick up from.
+      await incomingPlayer.setVolume(_fadesTransport ? 0.0 : _preferredVolume);
+    }
 
     setState(lastState.update(
       playing: incomingPlayer.state.playing,
@@ -710,12 +903,59 @@ class LibMPV extends BasePlayer {
     await (_player!.platform as dynamic).setProperty('correct-pts', enabled ? 'yes' : 'no');
   }
 
+  /// Judged a moment after the decoder last changed, not at once: opening a
+  /// file, a new surface and a seek each open it again, and on the way it
+  /// passes through software while the output has no surface yet.
+  void _scheduleHwdecCheck() {
+    _hwdecCheck?.cancel();
+    _hwdecCheck = Timer(const Duration(milliseconds: 1500), () => unawaited(_checkHwdec()));
+  }
+
+  /// Back to [VideoOutputPlan.hwdecFallback] for this file when the decoder
+  /// the plan asked for did not take (see [needsHwdecFallback]). The next file
+  /// asks again ([_restoreHwdec]).
+  Future<void> _checkHwdec() async {
+    final fallback = _plan.hwdecFallback;
+    final platform = _player?.platform;
+    if (_hwdecFellBack || fallback == null || platform is! mpv.NativePlayer) return;
+    final native = platform as dynamic;
+    try {
+      final current = await native.getProperty('hwdec-current') as String;
+      final codec = await native.getProperty('current-tracks/video/codec') as String;
+      final vo = await native.getProperty('current-vo') as String;
+      if (!needsHwdecFallback(
+        requested: _plan.hwdec,
+        fallback: fallback,
+        current: current,
+        codec: codec,
+        vo: vo,
+        expectedVo: _plan.vo,
+      )) {
+        return;
+      }
+      _hwdecFellBack = true;
+      _log.info('hwdec ${_plan.hwdec} did not take for $codec (decoding: $current); $fallback for this file');
+      await native.setProperty('hwdec', fallback);
+    } catch (error) {
+      log('LibMPV: hwdec check failed: $error');
+    }
+  }
+
+  Future<void> _restoreHwdec() async {
+    _hwdecCheck?.cancel();
+    final requested = _plan.hwdec;
+    if (!_hwdecFellBack || requested == null || _player?.platform is! mpv.NativePlayer) return;
+    _hwdecFellBack = false;
+    await (_player!.platform as dynamic).setProperty('hwdec', requested);
+  }
+
   @override
   Future<void> setVideoOutputEnabled(bool enabled) async {
     if (_player?.platform is! mpv.NativePlayer) return;
     _videoOutputWanted = enabled;
+    _layer?.videoWanted = enabled;
     // No surface, no picture, whatever is asked: it comes back with one.
-    if (_underApp && _surfaceWid == 0) return;
+    if (_layer != null && !_layer!.hasSurface) return;
     await (_player!.platform as dynamic).setProperty('vid', enabled ? 'auto' : 'no');
   }
 
@@ -731,6 +971,8 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
     _loadCompleter = Completer<void>();
+    // The last film's size is not this one's.
+    _videoSize.value = null;
     // What is reported as playing is the last thing asked for, and a file
     // opened paused is asked not to play. Without this a group's load - which
     // opens paused and waits for the group - went on reading as playing from
@@ -738,6 +980,7 @@ class LibMPV extends BasePlayer {
     // as one it had already carried out.
     _musicPaused = !play;
     _seekTarget = null;
+    _seekStallPoll?.cancel();
     // A new file starts at the volume the user set. A pause fades mpv's own
     // volume down to nothing before it pauses, and only a play() fades it
     // back up - but the next file opens playing without one, so after any
@@ -754,6 +997,7 @@ class LibMPV extends BasePlayer {
     _subtitlePick++;
     _loggedTrackLists = false;
 
+    await _restoreHwdec();
     _invalidTimestampWarnings = 0;
     _invalidTimestampWindowStart = null;
     if (_fixedFrameRateTiming) {
@@ -770,8 +1014,12 @@ class LibMPV extends BasePlayer {
     await setStartPosition(startPosition);
     final mediaStart = kIsWeb ? null : startPosition;
 
-    await _attachSurface();
+    // The surface under the app, while the picture goes there: for as long
+    // as something plays, let go of at [stop] - it is one layer fewer over
+    // every page after.
+    await _layer?.attach();
     await _applyPassthrough();
+    await _applyAudioOutput();
     await _prepareVideoSurface();
     await _player?.open(mpv.Media(url, start: mediaStart), play: play);
 
@@ -787,15 +1035,19 @@ class LibMPV extends BasePlayer {
         // threw away where it had started, after the backup seek was spent:
         // a resume that began at the right place jumped back to 0:00.
         if (loading?.isCompleted != false || !identical(loading, _loadCompleter)) return;
-        if (DateTime.now().isAfter(_firstLoadAttempt.add(_maxRetryDuration))) {
-          log("Max retry duration reached, stopping retries.");
-          _retryTimer?.cancel();
-          _retryTimer = null;
-        } else {
-          log("Retrying to load video $url");
-          await setStartPosition(startPosition);
-          await _player?.open(mpv.Media(url, start: mediaStart), play: play);
-          _retryTimer?.reset();
+        final pastCap = DateTime.now().isAfter(_firstLoadAttempt.add(_maxRetryDuration));
+        switch (nextLoadRetry(pastCap: pastCap, idleActive: pastCap ? null : await _property('idle-active'))) {
+          case LoadRetry.giveUp:
+            log("Max retry duration reached, stopping retries.");
+            _retryTimer?.cancel();
+            _retryTimer = null;
+          case LoadRetry.keepWaiting:
+            _retryTimer?.reset();
+          case LoadRetry.reopen:
+            log("Retrying to load video $url");
+            await setStartPosition(startPosition);
+            await _player?.open(mpv.Media(url, start: mediaStart), play: play);
+            _retryTimer?.reset();
         }
       },
     );
@@ -942,7 +1194,7 @@ class LibMPV extends BasePlayer {
 
     _fadeTimer?.cancel();
 
-    if (!_settings.enablePlayPauseFade || instantTransport) {
+    if (!_fadesTransport) {
       if (fadingIn) {
         player.play();
       } else {
@@ -1012,6 +1264,67 @@ class LibMPV extends BasePlayer {
     _seekTarget = position;
     await _player?.seek(position);
     if (_musicPaused) _watchPausedBuffering();
+    _watchSeekStall(position);
+  }
+
+  Timer? _seekStallPoll;
+
+  /// Re-opens the video decoder when a seek gets stuck with the film in hand
+  /// (see [SeekStallJudge]), once for each seek, at the seek's own position.
+  ///
+  /// On a television a few quick seeks back left MediaCodec holding all of
+  /// its output buffers: the player sat loading with seconds read ahead,
+  /// pause and play did nothing, and only leaving the player got out. Taking
+  /// the video track off and putting it back makes mpv build a new decoder.
+  /// The sound and the file stay as they are.
+  void _watchSeekStall(Duration target) {
+    _seekStallPoll?.cancel();
+    final player = _player;
+    if (player == null || player.platform is! mpv.NativePlayer) return;
+    final native = player.platform as dynamic;
+    final judge = SeekStallJudge();
+    final clock = Stopwatch()..start();
+    var asking = false;
+    _seekStallPoll = Timer.periodic(const Duration(seconds: 1), (timer) async {
+      // Long enough for a slow network to have sent a stretch and a stuck
+      // decoder to have shown itself; a seek still waiting then is the
+      // network's, which the player's own buffering shows.
+      if (!identical(_player, player) || clock.elapsed > const Duration(seconds: 30)) {
+        timer.cancel();
+        return;
+      }
+      if (asking) return;
+      asking = true;
+      try {
+        final seconds = double.tryParse(await native.getProperty('time-pos') as String);
+        final cached = double.tryParse(await native.getProperty('demuxer-cache-duration') as String) ?? 0;
+        final verdict = judge.observe(SeekSample(
+          at: clock.elapsed,
+          seeking: await native.getProperty('seeking') as String == 'yes',
+          paused: await native.getProperty('pause') as String == 'yes',
+          position: seconds == null ? null : Duration(milliseconds: (seconds * 1000).round()),
+          cached: Duration(milliseconds: (cached * 1000).round()),
+        ));
+        if (!timer.isActive) return;
+        if (verdict == SeekStallVerdict.wait) return;
+        timer.cancel();
+        if (verdict == SeekStallVerdict.stalled) await _reopenVideoDecoder(native, target);
+      } catch (_) {
+        // Not answered this round; asked again on the next.
+      } finally {
+        asking = false;
+      }
+    });
+  }
+
+  Future<void> _reopenVideoDecoder(dynamic native, Duration target) async {
+    // With no picture wanted, or no surface to put one on, there is no
+    // decoder to be stuck: [setVideoOutputEnabled] brings it back later.
+    if (!_videoOutputWanted || (_layer != null && !_layer!.hasSurface)) return;
+    _log.warning('seek to ${target.inMilliseconds}ms stuck with the film in hand; re-opening the video decoder');
+    await native.setProperty('vid', 'no');
+    await native.setProperty('vid', 'auto');
+    await _player?.seek(target);
   }
 
   /// Where the last seek was sent, until the next file.
@@ -1127,9 +1440,10 @@ class LibMPV extends BasePlayer {
         .timeout(const Duration(seconds: 5), onTimeout: () => player.state.tracks);
   }
 
-  /// The id of the track mpv has selected for [property] (`aid`, `sid`), or
-  /// null when it cannot be asked.
-  Future<String?> _currentTrack(String property) async {
+  /// What mpv says [property] is (`aid` for the selected audio track,
+  /// `idle-active`), or null when it cannot be asked: on the web, or with no
+  /// player.
+  Future<String?> _property(String property) async {
     final player = _player;
     if (player == null || player.platform is! mpv.NativePlayer) return null;
     try {
@@ -1171,7 +1485,7 @@ class LibMPV extends BasePlayer {
       // Not when mpv is on it already, as it is for any file with one
       // audio track: choosing it again rebuilds the audio output, which on
       // a phone is half a second at the front of every start.
-      if (audioTrack != null && await _currentTrack('aid') != audioTrack.id) {
+      if (audioTrack != null && await _property('aid') != audioTrack.id) {
         await _player?.setAudioTrack(audioTrack);
       }
     }
@@ -1365,7 +1679,7 @@ class LibMPV extends BasePlayer {
   /// without libass; it is switched on for them and off again for text, which
   /// would otherwise be drawn twice.
   Future<void> _applyBitmapSubtitleRendering(String codec) async {
-    if (_settings.useLibass) return;
+    if (libassDraws(_settings)) return;
     final platform = _player?.platform;
     if (platform is! mpv.NativePlayer) return;
     final bitmap = isBitmapSubtitleCodec(codec);
@@ -1386,7 +1700,7 @@ class LibMPV extends BasePlayer {
   /// The header is read from mpv once the track is in; a file loaded from the
   /// server can take a moment to arrive.
   Future<void> _applyPlainAssRendering(String codec, int pick) async {
-    if (!_settings.useLibass) return;
+    if (!libassDraws(_settings)) return;
     final platform = _player?.platform;
     if (platform is! mpv.NativePlayer) return;
     final lower = codec.toLowerCase();
@@ -1424,7 +1738,7 @@ class LibMPV extends BasePlayer {
   /// the bottom, while mpv counts `sub-pos` down from the top with 100 at the
   /// bottom edge, so the same fraction lands both in the same place.
   Future<void> _applyPictureSubtitleLook({int? subPos}) async {
-    if (_settings.useLibass) return;
+    if (libassDraws(_settings)) return;
     final platform = _player?.platform;
     if (platform is! mpv.NativePlayer) return;
     final position = subPos ?? SubtitlePositionCalculator.mpvSubtitlePosition(_subtitleSettings.verticalOffset);
@@ -1451,6 +1765,25 @@ class LibMPV extends BasePlayer {
   void applySubtitleSettings(SubtitleSettingsModel settings) {
     _subtitleSettings = settings;
     if (_pictureSubtitle) unawaited(_applyPictureSubtitleLook());
+    unawaited(_applyTextSubtitleLook());
+  }
+
+  /// With libass on, mpv draws text subtitles itself and the app's look
+  /// never reached them; it is handed over as mpv's own options (see
+  /// [mpvTextSubtitleStyle]). A styled ASS track keeps its own look, as mpv
+  /// leaves those alone.
+  Future<void> _applyTextSubtitleLook([mpv.Player? target]) async {
+    if (!libassDraws(_settings)) return;
+    final platform = (target ?? _player)?.platform;
+    if (platform is! mpv.NativePlayer) return;
+    try {
+      final style = mpvTextSubtitleStyle(_subtitleSettings, fontsDir: bundledSubtitleFontsDir());
+      for (final MapEntry(:key, :value) in style.entries) {
+        await setMpvProperty(platform, key, value);
+      }
+    } catch (e) {
+      log('subtitle look could not be handed to mpv: $e');
+    }
   }
 
   @override
@@ -1471,8 +1804,9 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> stop() async {
     unawaited(_audioSession?.setActive(false));
+    _seekStallPoll?.cancel();
     _clearRefreshRate();
-    if (_underApp) await AndroidVideoSurface.detach(this);
+    await _layer?.detach();
     _stopHdr();
     return _player?.stop();
   }
@@ -1487,32 +1821,34 @@ class LibMPV extends BasePlayer {
     Key key,
     BoxFit fit, {
     FilterQuality filterQuality = FilterQuality.low,
-  }) =>
-      _underApp
-          ? VideoHole(key: key, videoSize: _videoSize, fit: fit)
-          : _controller == null
-          ? null
-          : Video(
-              key: key,
-              controller: _controller!,
-              wakelock: false,
-              // What a video does when the app leaves the screen is decided
-              // in MediaControlsWrapper. Left on, this paused the player
-              // underneath everything that keeps track of it.
-              pauseUponEnteringBackgroundMode: false,
-              fill: Colors.transparent,
-              fit: fit,
-              filterQuality: filterQuality,
-              subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
-              controls: NoVideoControls,
-            );
+  }) {
+    if (_plan.layer) return VideoHole(key: key, videoSize: _videoSize, fit: fit);
+    return _textureVideo(fit, filterQuality, key: key);
+  }
+
+  Widget? _textureVideo(BoxFit fit, FilterQuality filterQuality, {Key? key}) => _controller == null
+      ? null
+      : Video(
+          key: key,
+          controller: _controller!,
+          wakelock: false,
+          // What a video does when the app leaves the screen is decided
+          // in MediaControlsWrapper. Left on, this paused the player
+          // underneath everything that keeps track of it.
+          pauseUponEnteringBackgroundMode: false,
+          fill: Colors.transparent,
+          fit: fit,
+          filterQuality: filterQuality,
+          subtitleViewConfiguration: const SubtitleViewConfiguration(visible: false),
+          controls: NoVideoControls,
+        );
 
   @override
   Widget? subtitles(
     bool showOverlay, {
     GlobalKey? controlsKey,
   }) =>
-      _player != null && (_controller != null || _underApp)
+      _player != null && (_controller != null || _plan.layer)
           ? _VideoSubtitles(
               player: _player!,
               showOverlay: showOverlay,
@@ -1538,15 +1874,10 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> loop(bool loop) async {
-    if (loop && _onCompleted == null) {
-      _onCompleted = _player?.stream.completed.listen((completed) {
-        if (completed) {
-          _player?.play();
-        }
-      });
-    } else {
-      _onCompleted?.cancel();
-    }
+    // mpv's own loop-file: the listener that played again on completion
+    // was cancelled but never cleared, so repeat could not come back on.
+    _loopFile = loop;
+    await _player?.setPlaylistMode(loop ? mpv.PlaylistMode.single : mpv.PlaylistMode.none);
   }
 }
 
@@ -1640,7 +1971,7 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
     // the frame it sits, and where it sits cannot be read back - lifted for
     // the controls, it jumped far higher than they reached.
     if (!isLibassEnabled && isBitmapSubtitleCodec(widget.currentSubtitleCodec)) {
-      return const SizedBox.shrink();
+      return const SizedBox.expand();
     }
 
     if (isLibassEnabled) {
@@ -1650,15 +1981,18 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
           defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.macOS;
       if (isDesktop) {
-        return const SizedBox.shrink();
+        return const SizedBox.expand();
       }
       final currentSubCodec = widget.currentSubtitleCodec.toLowerCase();
       final bool isAssSubtitle = currentSubCodec.contains('ass') || currentSubCodec.contains('ssa');
       if (isAssSubtitle || text.isEmpty) {
-        return const SizedBox.shrink();
+        return const SizedBox.expand();
       }
     } else if (text.isEmpty) {
-      return const SizedBox.shrink();
+      // The whole area even with no line on: the controls are measured
+      // against its bottom, and an empty box in its corner measured them as
+      // nothing - each next line came in low and jumped up over them.
+      return const SizedBox.expand();
     }
 
     return SubtitleText(

@@ -161,8 +161,8 @@ class VideoStream {
     );
   }
 
-  static VideoStream? fromPlayBackInfo(PlaybackInfoResponse info, Ref ref) {
-    final mediaSource = info.mediaSources?.first;
+  static VideoStream? fromPlayBackInfo(PlaybackInfoResponse info, Ref ref, {String? mediaSourceId}) {
+    final mediaSource = info.mediaSources.sourceFor(mediaSourceId);
     var playType = PlaybackType.directStream;
 
     String? playbackUrl;
@@ -197,11 +197,11 @@ class VideoStream {
     if (playbackUrl == null) return null;
 
     return VideoStream(
-      id: info.mediaSources?.first.id ?? "",
+      id: mediaSource.id ?? "",
       playbackUrl: playbackUrl,
       playbackType: playType,
       playSessionId: info.playSessionId ?? "",
-      mediaStreamsModel: MediaStreamsModel.fromMediaStreamsList(info.mediaSources, ref),
+      mediaStreamsModel: MediaStreamsModel.fromMediaStreamsList(info.mediaSources, ref, mediaSourceId: mediaSource.id),
     );
   }
 }

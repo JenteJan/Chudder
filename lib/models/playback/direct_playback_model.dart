@@ -14,7 +14,6 @@ import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/util/bitrate_helper.dart';
-import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
 class DirectPlaybackModel extends PlaybackModel {
@@ -60,61 +59,21 @@ class DirectPlaybackModel extends PlaybackModel {
 
   @override
   Future<PlaybackModel?> playbackStarted(Duration position, Ref ref) async {
-    await ref.read(jellyApiProvider).sessionsPlayingPost(
-          body: PlaybackStartInfo(
-            canSeek: true,
-            itemId: item.id,
-            mediaSourceId: item.id,
-            playSessionId: playbackInfo?.playSessionId,
-            subtitleStreamIndex: item.streamModel?.defaultSubStreamIndex,
-            audioStreamIndex: item.streamModel?.defaultAudioStreamIndex,
-            volumeLevel: 100,
-            playbackStartTimeTicks: position.toRuntimeTicks,
-            playMethod: PlayMethod.directplay,
-            isMuted: false,
-            isPaused: false,
-            repeatMode: RepeatMode.repeatall,
-          ),
-        );
+    await ref.read(jellyApiProvider).sessionsPlayingPost(body: startReport(position, PlayMethod.directplay));
     return null;
   }
 
   @override
   Future<PlaybackModel?> playbackStopped(Duration position, Duration? totalDuration, Ref ref) async {
-    final stopPosition = resolvedStopPosition(position, totalDuration);
-
-    await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(
-          body: PlaybackStopInfo(
-            itemId: item.id,
-            mediaSourceId: item.id,
-            playSessionId: playbackInfo?.playSessionId,
-            positionTicks: stopPosition.toRuntimeTicks,
-          ),
-        );
-
+    await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(body: stopReport(position, totalDuration));
     return null;
   }
 
   @override
   Future<PlaybackModel?> updatePlaybackPosition(Duration position, bool isPlaying, Ref ref) async {
-    final api = ref.read(jellyApiProvider);
-    await api.sessionsPlayingProgressPost(
-      body: PlaybackProgressInfo(
-        canSeek: true,
-        itemId: item.id,
-        mediaSourceId: item.id,
-        playSessionId: playbackInfo?.playSessionId,
-        subtitleStreamIndex: item.streamModel?.defaultSubStreamIndex,
-        audioStreamIndex: item.streamModel?.defaultAudioStreamIndex,
-        volumeLevel: 100,
-        playMethod: PlayMethod.directplay,
-        isPaused: !isPlaying,
-        isMuted: false,
-        positionTicks: position.toRuntimeTicks,
-        repeatMode: RepeatMode.repeatall,
-      ),
-    );
-
+    await ref.read(jellyApiProvider).sessionsPlayingProgressPost(
+          body: progressReport(position, isPlaying, PlayMethod.directplay),
+        );
     return null;
   }
 

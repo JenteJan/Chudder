@@ -4,14 +4,16 @@ import 'package:chudder/util/subtitle_position_calculator.dart';
 
 void main() {
   group('mpvSubtitlePosition', () {
-    test('the default offset puts a picture subtitle where the text sits', () {
-      // 0.10 of the frame up from the bottom, which mpv counts from the top.
-      expect(SubtitlePositionCalculator.mpvSubtitlePosition(0.10), 90);
+    test('at the default offset a picture subtitle stays where the disc put it', () {
+      // It was moved a tenth of the frame up from there, and sat high.
+      expect(SubtitlePositionCalculator.mpvSubtitlePosition(0.10), 100);
     });
 
-    test('the bottom edge and half way up', () {
+    test('moving the setting moves the picture by as much', () {
+      expect(SubtitlePositionCalculator.mpvSubtitlePosition(0.30), 80);
+      expect(SubtitlePositionCalculator.mpvSubtitlePosition(0.6), 50);
+      // Below the default: it cannot go past the bottom of the frame.
       expect(SubtitlePositionCalculator.mpvSubtitlePosition(0), 100);
-      expect(SubtitlePositionCalculator.mpvSubtitlePosition(0.5), 50);
     });
 
     test('an offset past the frame is held at its top', () {

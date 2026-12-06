@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
+import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/models/subtitles/release_info.dart';
 import 'package:chudder/models/subtitles/subtitle_match.dart';
 
@@ -52,8 +53,7 @@ class SubtitleItem {
     dto.BaseItemDto? series,
     String? mediaSourceId,
   }) {
-    final sources = item.mediaSources ?? const [];
-    final source = sources.firstWhereOrNull((s) => s.id == mediaSourceId) ?? sources.firstOrNull;
+    final source = item.mediaSources.sourceFor(mediaSourceId);
     final isEpisode = item.type == dto.BaseItemKind.episode;
     String? id(Map<String, dynamic>? ids, String key) {
       final value = ids?.entries.firstWhereOrNull((e) => e.key.toLowerCase() == key)?.value?.toString();

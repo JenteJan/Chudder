@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -34,6 +35,9 @@ class _QualityOptions extends ConsumerWidget {
     final picker = ModalRoute.of(context);
 
     return ListView(
+      // Every row built, not only those in sight: the chosen one is where
+      // a remote's selection starts, however far down the list it is.
+      scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
       shrinkWrap: true,
       padding: const EdgeInsets.symmetric(vertical: 8),
       children: [

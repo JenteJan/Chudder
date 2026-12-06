@@ -29,6 +29,11 @@ final playBackModel = StateProvider<PlaybackModel?>((ref) => null);
 
 final isVideoPlayerRouteOpenProvider = StateProvider<bool>((ref) => false);
 
+/// What the player page was opened for before it could be loaded: on a
+/// television the page comes up at once, its artwork and a spinner standing
+/// in for a loading card over the page the film was picked from.
+final playerOpeningProvider = StateProvider<ItemBaseModel?>((ref) => null);
+
 /// Whether the full-screen player's picture is on its way - growing out of a
 /// minimized surface or shrinking back into one. The surfaces sit above the
 /// player's route, so the one the picture is heading for keeps its place but
@@ -1209,9 +1214,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final segment = segments.atPosition(position);
     if (segment == null) return null;
 
-    // A segment's range includes its end, so the one just skipped still counts
-    // as the segment at the position landed on. Offering it again would seek
-    // to where we already are, and the button would never reach play/pause.
+    // Nearly at its end, which is where a skip lands - a seek can come to rest
+    // a little short of where it was sent. Offering it again would seek to
+    // where we already are, and the button would never reach play/pause.
     //
     // Judged by what is left to skip rather than by remembering the skip, so
     // seeking back into an intro offers it again.

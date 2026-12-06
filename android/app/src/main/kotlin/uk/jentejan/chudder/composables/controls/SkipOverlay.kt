@@ -42,7 +42,6 @@ import uk.jentejan.chudder.objects.PlayerSettingsObject
 import uk.jentejan.chudder.objects.Translate
 import uk.jentejan.chudder.utility.defaultSelected
 import uk.jentejan.chudder.utility.leanBackEnabled
-import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun BoxScope.SegmentSkipOverlay(
@@ -63,7 +62,9 @@ internal fun BoxScope.SegmentSkipOverlay(
 
     if (segments.isEmpty() || player == null) return
 
-    val activeSegment = segments.firstOrNull { it.start <= position && it.end >= position }
+    // Up to, not including, the end: a skip lands on the end, and with it
+    // counted in, the segment just skipped was still the active one there.
+    val activeSegment = segments.firstOrNull { it.start <= position && position < it.end }
 
     val segmentType = activeSegment?.type?.toSegment
     val skip = skipMap[segmentType]
@@ -71,7 +72,7 @@ internal fun BoxScope.SegmentSkipOverlay(
 
     fun skipSegment(segment: MediaSegment, segmentId: String) {
         VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.USER)
-        VideoPlayerObject.implementation.player?.seekTo(segment.end + 250.milliseconds.inWholeMilliseconds)
+        VideoPlayerObject.implementation.player?.seekTo(segment.end)
         skippedSegments.add(segmentId)
     }
 

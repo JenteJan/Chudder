@@ -475,4 +475,49 @@ void main() {
       expect(preferences.getString(key), '[{"id":"shows","type":"tvshows"},{"id":"books","type":"books"}]');
     });
   });
+
+  // Jellyfin 12 says nothing over a socket about what was just played, so a
+  // film stopped a moment ago kept its old place until the next fetch.
+  test('a film just stopped moves to the front of Continue watching at once', () async {
+    final done = refresh();
+    await settle();
+    api.answer('views', _libraries([('films', CollectionType.movies), ('shows', CollectionType.tvshows)]));
+    api.answer('me', _FakeService.ok(const UserDto(id: 'user', name: 'someone')));
+    await settle();
+    api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+    BaseItemDto item(String id, BaseItemKind kind, DateTime played) => BaseItemDto(
+          id: id,
+          name: id,
+          type: kind,
+          seriesId: kind == BaseItemKind.episode ? 'show' : null,
+          userData: UserItemDataDto(lastPlayedDate: played, playbackPositionTicks: 1000, playedPercentage: 20),
+        );
+    api.answer(
+      'resume-Video',
+      _FakeService.ok(BaseItemDtoQueryResult(items: [
+        item('episode', BaseItemKind.episode, DateTime.utc(2026, 12, 3)),
+        item('film', BaseItemKind.movie, DateTime.utc(2026, 12, 1)),
+      ])),
+    );
+    for (final name in ['resume-Audio', 'resume-Book', 'nextup']) {
+      api.answer(name, _emptyItems);
+    }
+    await done;
+    List<String> row() => container.read(dashboardProvider).continueWatching.map((item) => item.id).toList();
+    expect(row(), ['episode', 'film']);
+
+    final film = container.read(dashboardProvider).continueWatching.last;
+    container.read(userDataUpdatesProvider.notifier).note(
+          'film',
+          film.userData.copyWith(lastPlayed: DateTime.now().toUtc(), progress: 60),
+        );
+    expect(row(), ['film', 'episode'], reason: 'the film just stopped waits for the next fetch');
+
+    // Played to its end, it leaves the row.
+    container.read(userDataUpdatesProvider.notifier).note(
+          'film',
+          film.userData.copyWith(lastPlayed: DateTime.now().toUtc(), progress: 0, played: true),
+        );
+    expect(row(), ['episode']);
+  });
 }

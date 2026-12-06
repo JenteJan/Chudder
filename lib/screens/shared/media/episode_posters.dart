@@ -20,7 +20,6 @@ import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
-import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
@@ -93,7 +92,14 @@ class EpisodePosters extends ConsumerStatefulWidget {
   final EdgeInsets contentPadding;
   final EpisodeModel? selectedEpisode;
   final Function(VoidCallback action, EpisodeModel episodeModel)? onEpisodeTap;
+
+  /// Whether a press on the picked episode plays it (see [onEpisodeTap]):
+  /// then it wears the play glyph, so the second press is no surprise.
+  final bool currentTapPlays;
   final Function(EpisodeModel selected)? onFocused;
+
+  /// See [HorizontalList.revealAlignment].
+  final double revealAlignment;
 
   /// Which season the row is narrowed to, null being all of them. Only read
   /// when [onSeasonChanged] is given; without one the row keeps its own.
@@ -117,8 +123,10 @@ class EpisodePosters extends ConsumerStatefulWidget {
     required this.episodes,
     this.seasons = const [],
     this.onEpisodeTap,
+    this.currentTapPlays = false,
     this.selectedEpisode,
     this.onFocused,
+    this.revealAlignment = 0.5,
     this.selectedSeason,
     this.onSeasonChanged,
     this.leadingTitleActions = const [],
@@ -220,11 +228,7 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
           onFocused: (index) {
             widget.onFocused?.call(episodes[index]);
           },
-          onFocusChange: (value) {
-            if (value) {
-              context.ensureVisible();
-            }
-          },
+          revealAlignment: widget.revealAlignment,
           titleActions: [
             if (widget.leadingTitleActions.isNotEmpty) ...[
               const SizedBox(width: 16),
@@ -270,6 +274,7 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
               onPlay: () => widget.playEpisode(episode),
               actions: episode.generateActions(context, ref),
               isCurrentEpisode: widget.selectedEpisode?.id == episode.id,
+              tapPlays: widget.currentTapPlays && widget.selectedEpisode?.id == episode.id,
             );
           },
         ),
@@ -338,6 +343,10 @@ class EpisodePoster extends ConsumerStatefulWidget {
   final bool isCurrentEpisode;
   final Object? heroTag;
 
+  /// A press on the still plays it (the picked episode on a show's page):
+  /// the play glyph sits on it at all times, not only under the mouse.
+  final bool tapPlays;
+
   const EpisodePoster({
     super.key,
     required this.episode,
@@ -350,6 +359,7 @@ class EpisodePoster extends ConsumerStatefulWidget {
     this.onFocusChanged,
     this.isCurrentEpisode = false,
     this.heroTag,
+    this.tapPlays = false,
   });
 
   @override
@@ -390,6 +400,7 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
     final syncedDetails = ref.watch(syncedItemProvider(episode));
     final inputDevice = AdaptiveLayout.inputDeviceOf(context);
     final canPlay = onPlay != null && episodeAvailable;
+    final tapPlays = widget.tapPlays && episodeAvailable;
     // Only the still lifts on a pad, from its foot, so the label under it
     // stays on the row's line instead of shifting with the card.
     return AspectRatio(
@@ -495,7 +506,14 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                       ],
                     ),
                   ),
-                  if (canPlay && inputDevice == InputDevice.touch)
+                  if (tapPlays)
+                    ExcludeFocus(
+                      child: Align(
+                        alignment: Alignment.center,
+                        child: CardHoverPlay(tooltip: context.localized.play(episode.name), onPressed: onTap),
+                      ),
+                    ),
+                  if (canPlay && !tapPlays && inputDevice == InputDevice.touch)
                     Align(
                       alignment: Alignment.bottomLeft,
                       child: Padding(
@@ -518,7 +536,7 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                     ),
                 ],
                 focusedOverlays: [
-                  if (canPlay && inputDevice == InputDevice.pointer)
+                  if (canPlay && !tapPlays && inputDevice == InputDevice.pointer)
                     ExcludeFocus(
                       child: Align(
                         alignment: Alignment.center,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
 
@@ -20,6 +21,7 @@ import 'package:chudder/src/application_menu.g.dart';
 import 'package:chudder/util/macos_window_helpers.dart';
 import 'package:chudder/util/trackpad_navigation.dart';
 import 'package:chudder/util/window_helper.dart';
+import 'package:chudder/wrappers/media_control_wrapper.dart';
 
 class DesktopAppWrapper extends BaseAppWrapper {
   const DesktopAppWrapper({super.key, required super.builder});
@@ -32,7 +34,16 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
   @override
   Future<void> platformInit() async {
     if (defaultTargetPlatform == TargetPlatform.windows) {
-      await SMTCWindows.initialize();
+      // The media keys and the taskbar's media controls come through it, and
+      // nothing else does: when it cannot start (its library missing or
+      // refused), the window still has to come up, without them. It threw
+      // out of here and the rest of the window's setup never ran.
+      try {
+        await SMTCWindows.initialize();
+      } catch (error, stack) {
+        log('Windows media controls unavailable: $error', stackTrace: stack);
+        MediaControlsWrapper.useSystemMediaSession = false;
+      }
       // Behind a game, Chudder steps aside: a lower priority, and efficiency
       // mode while nothing plays, so the game gets the cores and the boost.
       appInUse.addListener(_applyStanding);

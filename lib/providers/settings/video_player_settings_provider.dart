@@ -10,10 +10,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:volume_controller/volume_controller.dart';
 
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 
 final videoPlayerSettingsProvider =
@@ -30,9 +32,19 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   final Ref ref;
 
+  /// Whether the volume control is the device's own volume: on a phone or a
+  /// tablet. A television's is not to be had - a box on HDMI is a full-volume
+  /// device, Android holds it at the top and the TV's remote sets the
+  /// loudness - so every step down was put straight back, and the control
+  /// went no further than between 95 and 100. There the player's own volume
+  /// moves instead.
+  bool get usesSystemVolume =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS) && !ref.read(argumentsStateProvider).leanBackMode;
+
   void _initVolumeSync() async {
+    VideoPlayerSettingsModel.systemVolumeIsTheKnob = usesSystemVolume;
     // Initialize volume from system volume on mobile/supported platforms
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    if (usesSystemVolume) {
       VolumeController.instance.showSystemUI = false;
       final initialVolume = await VolumeController.instance.getVolume();
       state = state.copyWith(internalVolume: initialVolume * 100);
@@ -49,7 +61,12 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
         // newer ones, each was written back as though it were news, and the
         // volume went on hopping between a few levels with nobody touching it.
         final newVolume = volume * 100;
+        // Boosted past 100 from Chudder's slider, the system sits at its top
+        // and reports just that: the boost stays. A key that turns the
+        // system down ends it, and the player goes back to plain full.
+        if (state.internalVolume > 100 && newVolume >= 99.9) return;
         if ((state.internalVolume - newVolume).abs() > 0.1) {
+          if (state.internalVolume > 100) ref.read(videoPlayerProvider).setVolume(100);
           state = state.copyWith(internalVolume: newVolume);
         }
       });
@@ -58,7 +75,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   @override
   void dispose() {
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    if (usesSystemVolume) {
       VolumeController.instance.removeListener();
     }
     super.dispose();
@@ -84,7 +101,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   void setUseLibass(bool? value) => state = state.copyWith(useLibass: value ?? false);
   void setSubtitleDelayStep(int milliseconds) => state = state.copyWith(subtitleDelayStepMs: milliseconds);
   void setMediaTunneling(bool? value) => state = state.copyWith(enableTunneling: value ?? false);
-  void setBufferSize(int? value) => state = state.copyWith(bufferSize: value ?? 32);
+  void setBufferSize(int value) => state = state.copyWith(bufferSize: value);
   void setFitType(BoxFit? value) => state = state.copyWith(videoFit: value ?? BoxFit.contain);
   void setScreensaver(Screensaver? value) => state = state.copyWith(screensaver: value ?? Screensaver.black);
   void setMinimizedVideoAsWindow(bool? value) => state = state.copyWith(minimizedVideoAsWindow: value ?? true);
@@ -100,7 +117,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   }
 
   /// Where the volume tops out right now: the limit set, but only while mpv
-  /// is the player - MDK and a cast device stop at 100. Every slider, wheel,
+  /// is the player - the native player and a cast device stop at 100. Every slider, wheel,
   /// key and unmute goes through this.
   double get maxVolume {
     final player = ref.read(videoPlayerProvider);
@@ -156,7 +173,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   /// After a cast: the volume shown is the phone's own again.
   Future<void> noteSystemVolume() async {
-    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
+    if (!usesSystemVolume) return;
     try {
       noteVolume(await VolumeController.instance.getVolume() * 100);
     } catch (_) {}
@@ -176,13 +193,15 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     // While casting, volume goes to the remote device only — don't also move
     // the phone's system volume (it's quantized and reports back, making the
     // slider jump between a few levels — #8).
-    if (!kIsWeb && !player.isCasting && (Platform.isAndroid || Platform.isIOS)) {
+    if (!player.isCasting && usesSystemVolume) {
       // Local playback and system volume both drove loudness before, so the
       // slider and the phone's hardware buttons visibly fought each other.
       // The player now stays at full volume and the OS is the only knob.
-      player.setVolume(100);
+      // Past 100 - only Chudder's slider goes there - the system is at its
+      // top and the player amplifies the rest.
+      player.setVolume(value > 100 ? value : 100);
       VolumeController.instance.showSystemUI = false;
-      VolumeController.instance.setVolume(value / 100);
+      VolumeController.instance.setVolume(value.clamp(0, 100) / 100);
       log("Setting system volume to $value");
     } else {
       player.setVolume(value);
@@ -254,7 +273,6 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   void setEnableDoubleTapSeek(bool value) => state = state.copyWith(enableDoubleTapSeek: value);
 
-  void setEnableAdvancedVideoOptions(bool value) => state = state.copyWith(enableAdvancedVideoOptions: value);
 
   void setEnableEdgeGestures(bool value) => state = state.copyWith(enableEdgeGestures: value);
 
@@ -289,6 +307,14 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   void setDebanding(bool value) {
     state = state.copyWith(debanding: value);
     ref.read(videoPlayerProvider).setDebanding(value);
+  }
+
+  /// The sound device by mpv's [name], "automatic" for none; the playing
+  /// film moves to it at once.
+  void setAudioOutput(String? name) {
+    final chosen = name == automaticAudioOutput ? null : name;
+    state = state.copyWith(audioDevice: chosen);
+    ref.read(videoPlayerProvider).setAudioOutput(chosen);
   }
 
   void setRecommendNextItem(bool value) => state = state.copyWith(recommendNextItem: value);

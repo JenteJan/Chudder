@@ -6,3 +6,5 @@ import 'package:media_kit/media_kit.dart' as mpv;
 Future<String> getMpvProperty(mpv.NativePlayer platform, String name) async => '';
 
 Future<void> setMpvProperty(mpv.NativePlayer platform, String name, String value) async {}
+
+String? bundledSubtitleFontsDir() => null;

@@ -56,7 +56,11 @@ abstract class MediaSegment with _$MediaSegment {
 
   factory MediaSegment.fromJson(Map<String, dynamic> json) => _$MediaSegmentFromJson(json);
 
-  bool inRange(Duration position) => (position.compareTo(start) >= 0 && position.compareTo(end) <= 0);
+  /// From its start up to, not including, its end: a skip lands on the end,
+  /// and with the end counted in, the segment just skipped was still the one
+  /// at the position landed on - an auto-skip set to always skip seeked to
+  /// the same place again on every rebuild until playback moved on.
+  bool inRange(Duration position) => position >= start && position < end;
 
   /// Identifies this segment within the item being played, for remembering
   /// that it has already been skipped.

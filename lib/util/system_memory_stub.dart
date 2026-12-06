@@ -10,4 +10,6 @@ class SystemMemory {
   static bool get supported => false;
 
   static SystemMemory? read() => null;
+
+  static int? machineTotal() => null;
 }

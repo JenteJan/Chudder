@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/minimized_video_surfaces.dart';
+import 'package:chudder/screens/video_player/components/video_picture_area.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
+import 'package:chudder/wrappers/players/video_hole.dart';
 
 /// The player's picture, and the way it gets there.
 ///
@@ -25,6 +27,9 @@ import 'package:chudder/screens/video_player/video_player_route.dart';
 /// it out" so that the landing is exact: the flight ends on the very pixels
 /// the settled picture occupies. [child] is therefore built with [textureFit],
 /// which fills whatever rect it is given.
+///
+/// A picture in the layer under the app ([inLayer]) flies the same way: its
+/// hole is laid out here like the texture, and the layer follows it.
 class FlyingVideo extends ConsumerStatefulWidget {
   const FlyingVideo({
     required this.videoSize,
@@ -32,8 +37,13 @@ class FlyingVideo extends ConsumerStatefulWidget {
     required this.padding,
     required this.child,
     this.band,
+    this.inLayer = false,
     super.key,
   });
+
+  /// Whether [child] is a hole over the layer under the app (see VideoHole):
+  /// its fade is then handed to it rather than painted over it.
+  final bool inLayer;
 
   /// The part of the area the picture lands in, when not all of it: the band
   /// across the top of a phone held upright (see [portraitVideoRect]).
@@ -89,7 +99,15 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
   VideoPlayerRoute? _route;
 
   /// Held from the start: [dispose] has to clear it, and `ref` is gone by then.
-  late final StateController<bool> _inFlight = ref.read(videoPictureInFlightProvider.notifier);
+  /// Read in [initState], not lazily: a picture outside a player route never
+  /// published, and the first read came in [dispose], where it throws.
+  late final StateController<bool> _inFlight;
+
+  @override
+  void initState() {
+    super.initState();
+    _inFlight = ref.read(videoPictureInFlightProvider.notifier);
+  }
 
   @override
   void didChangeDependencies() {
@@ -121,7 +139,11 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
     super.dispose();
   }
 
-  void _onStatus(AnimationStatus status) => _publish(status != AnimationStatus.completed);
+  /// Landed at either end. Shrunk back into a minimized surface, the route
+  /// leaves the screen in the frame its animation ends; the surface has to
+  /// show its own picture in that same frame, not in the next one when
+  /// [dispose] gets round to it - for one frame there was no picture at all.
+  void _onStatus(AnimationStatus status) => _publish(status.isAnimating);
 
   void _publish(bool flying) {
     if (!mounted) return;
@@ -150,7 +172,12 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
           curve: _curve,
           onEnd: () => _bandMove = Duration.zero,
           // Built once, out here: only the box around it changes per frame.
-          child: widget.child,
+          // Marked as the picture, for subtitles placed on it.
+          child: VideoPictureArea(
+            videoSize: widget.videoSize,
+            fit: FlyingVideo.textureFit(widget.fit),
+            child: widget.child,
+          ),
           builder: (context, moving, child) => AnimatedBuilder(
             animation: animation,
             child: child,
@@ -164,8 +191,9 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
                 children: [
                   Positioned.fromRect(
                     rect: frame.rect,
-                    child: Opacity(
+                    child: PictureOpacity(
                       opacity: frame.opacity,
+                      inLayer: widget.inLayer,
                       child: DecoratedBox(
                         decoration: BoxDecoration(borderRadius: radius, boxShadow: frame.shadow),
                         child: ClipRRect(

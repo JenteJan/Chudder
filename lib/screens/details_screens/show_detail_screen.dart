@@ -611,7 +611,10 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                     // Naming the episode is what tells you the page has moved;
                     // the show's own title stays put above it.
                     subTitle: selectedEpisode?.detailedName(detailsContext.localized) ?? seasonLine,
-                    onTitleClicked: focused ? () => _selectEpisode(null) : null,
+                    // The show's name or logo picks the episode you left off
+                    // at - what the page shows before anything is picked, and
+                    // the way back to it.
+                    onTitleClicked: details.nextUp == null ? null : () => _selectEpisode(details.nextUp),
                     originalTitle: details.originalTitle.isEmpty ? null : details.originalTitle,
                     productionYear: focused
                         ? (selectedEpisode.dateAired != null
@@ -766,7 +769,6 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                         onViewTypeChanged: (value) => setState(() => episodeView = value),
                         onSeasonChanged: _selectSeason,
                         onEpisodeSelected: _selectEpisode,
-                        onEpisodeFocused: (_) => context.ensureVisible(alignment: 0.8),
                         onPlayEpisode: (episode) async {
                           await episode.play(context, ref);
                           _refresh();
@@ -940,7 +942,6 @@ class _EpisodeSection extends StatelessWidget {
   final ValueChanged<EpisodeDetailsViewType> onViewTypeChanged;
   final ValueChanged<int?> onSeasonChanged;
   final ValueChanged<EpisodeModel> onEpisodeSelected;
-  final ValueChanged<EpisodeModel> onEpisodeFocused;
   final ValueChanged<EpisodeModel> onPlayEpisode;
 
   const _EpisodeSection({
@@ -955,9 +956,19 @@ class _EpisodeSection extends StatelessWidget {
     required this.onViewTypeChanged,
     required this.onSeasonChanged,
     required this.onEpisodeSelected,
-    required this.onEpisodeFocused,
     required this.onPlayEpisode,
   });
+
+  /// The first press on an episode picks it - the page above shows it, its
+  /// play button plays it - and a press on the one already picked plays it:
+  /// on a remote it took going all the way up to the play button, and back.
+  void _tapEpisode(EpisodeModel episode) {
+    if (episode.id == selectedEpisode?.id && episode.status == EpisodeStatus.available) {
+      onPlayEpisode(episode);
+    } else {
+      onEpisodeSelected(episode);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -987,8 +998,10 @@ class _EpisodeSection extends StatelessWidget {
         titleActionsPosition: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? null : VerticalDirection.up,
         label: label,
         trailingTitleActions: [viewSwitch],
-        onFocused: onEpisodeFocused,
-        onEpisodeTap: (_, episode) => onEpisodeSelected(episode),
+        // Low on the page, under the episode's own summary.
+        revealAlignment: 0.8,
+        onEpisodeTap: (_, episode) => _tapEpisode(episode),
+        currentTapPlays: true,
         playEpisode: onPlayEpisode,
         episodes: allEpisodes,
       );
@@ -1015,7 +1028,7 @@ class _EpisodeSection extends StatelessWidget {
           episodes: seasonEpisodes,
           padding: padding,
           selectedEpisode: selectedEpisode,
-          onEpisodeTap: onEpisodeSelected,
+          onEpisodeTap: _tapEpisode,
         ),
       ],
     );

@@ -1,0 +1,197 @@
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart' as mpv;
+import 'package:path/path.dart' as p;
+
+import 'package:chudder/models/local_media/local_media_entry.dart';
+import 'package:chudder/models/local_media/local_media_scanner.dart';
+import 'package:chudder/models/playback/local_playback_model.dart';
+
+void main() {
+  group('scanning a folder', () {
+    late Directory root;
+
+    setUp(() => root = Directory.systemTemp.createTempSync('local_media_scan'));
+    tearDown(() => root.deleteSync(recursive: true));
+
+    void touch(String relative) => File(p.join(root.path, relative))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('x');
+
+    test('finds videos at any depth, with their own subtitles', () async {
+      touch('Films/Sintel (2010)/Sintel.2010.1080p.mkv');
+      touch('Films/Sintel (2010)/Sintel.2010.1080p.en.srt');
+      touch('Films/Sintel (2010)/Sintel.2010.1080p.nl.forced.srt');
+      touch('Films/Sintel (2010)/notes.txt');
+      touch('Shows/Pioneer One/Season 1/Pioneer.One.S01E01.mp4');
+      touch('Shows/Pioneer One/Season 1/Pioneer.One.S01E01.eng.ass');
+      touch('Shows/Pioneer One/Season 1/Pioneer.One.S01E02.mp4');
+
+      final videos = await scanLocalFolder(root.path);
+      expect(videos.map((v) => p.basename(v.path)), [
+        'Sintel.2010.1080p.mkv',
+        'Pioneer.One.S01E01.mp4',
+        'Pioneer.One.S01E02.mp4',
+      ]);
+
+      final sintel = videos.first.subtitles;
+      expect(sintel, hasLength(2));
+      expect(sintel.map((s) => s.language), containsAll(['eng', 'dut']));
+      expect(sintel.firstWhere((s) => s.language == 'dut').forced, isTrue);
+
+      expect(videos[1].subtitles.single.language, 'eng');
+      // Another episode's subtitles are not this one's.
+      expect(videos[2].subtitles, isEmpty);
+    });
+
+    test('a lone film takes the subtitles in its Subs folder, whatever their names', () async {
+      touch('Big Buck Bunny/Big.Buck.Bunny.2008.mkv');
+      touch('Big Buck Bunny/Subs/2_English.srt');
+      touch('Big Buck Bunny/Subs/3_Dutch.srt');
+
+      final videos = await scanLocalFolder(root.path);
+      expect(videos.single.subtitles.map((s) => s.language), containsAll(['eng', 'dut']));
+    });
+
+    test('samples, trailers, extras and hidden folders are left out', () async {
+      touch('Film/Film.2020.mkv');
+      touch('Film/Film.2020.sample.mkv');
+      touch('Film/sample-film.mkv');
+      touch('Film/Sample/film.mkv');
+      touch('Film/Trailers/trailer.mp4');
+      touch('Film/Extras/making-of.mkv');
+      touch('.hidden/other.mkv');
+
+      final videos = await scanLocalFolder(root.path);
+      expect(videos.map((v) => p.basename(v.path)), ['Film.2020.mkv']);
+    });
+
+    test('a folder that is not there is empty, not an error', () async {
+      expect(await scanLocalFolder(p.join(root.path, 'gone')), isEmpty);
+    });
+  });
+
+  group('sidecar names', () {
+    test('a subtitle belongs to the video whose name it starts with', () {
+      final subs = findSidecarSubtitles('/m/Film.mkv', [
+        '/m/Film.srt',
+        '/m/Film.en.srt',
+        '/m/Film_fr.srt',
+        '/m/Film 2.srt',
+        '/m/Filmography.srt',
+        '/m/Other.srt',
+      ]);
+      expect(subs.map((s) => s.fileName), unorderedEquals(['Film.srt', 'Film.en.srt', 'Film_fr.srt', 'Film 2.srt']));
+    });
+
+    test('language words are read in English and Dutch, codes in two and three letters', () {
+      expect(subtitleLanguageCode('en'), 'eng');
+      expect(subtitleLanguageCode('eng'), 'eng');
+      expect(subtitleLanguageCode('English'), 'eng');
+      expect(subtitleLanguageCode('nl'), 'dut');
+      expect(subtitleLanguageCode('Nederlands'), 'dut');
+      expect(subtitleLanguageCode('1080p'), isNull);
+    });
+
+    test('hearing-impaired copies are marked', () {
+      final subs = findSidecarSubtitles('/m/Film.mkv', ['/m/Film.en.sdh.srt', '/m/Film.en.hi.srt']);
+      expect(subs.every((s) => s.hearingImpaired), isTrue);
+    });
+
+    test('file types are told by extension', () {
+      expect(isLocalVideoFile('/a/B.MKV'), isTrue);
+      expect(isLocalVideoFile('/a/b.srt'), isFalse);
+      expect(isLocalSubtitleFile('/a/b.ASS'), isTrue);
+    });
+  });
+
+  group('stored entries', () {
+    test('an entry round-trips through storage', () {
+      final entry = LocalMediaEntry(
+        path: r'C:\Films\Sintel.2010.mkv',
+        addedAt: DateTime.utc(2026, 12, 4, 10),
+        folder: r'C:\Films',
+        size: 1234,
+        subtitles: const [LocalSubtitle(path: r'C:\Films\Sintel.2010.en.srt', language: 'eng', forced: true)],
+        matches: const {
+          'user-a': LocalMediaMatch(source: LocalMatchSource.remote, name: 'Sintel', year: 2010, pinned: true),
+        },
+        resume: LocalResume(
+          position: const Duration(minutes: 3),
+          duration: const Duration(minutes: 15),
+          lastPlayed: DateTime.utc(2026, 12, 4, 11),
+        ),
+      );
+      final back = LocalMediaEntry.fromJson(entry.toJson())!;
+      expect(back.toJson(), entry.toJson());
+      expect(back.id, entry.id);
+      expect(back.matchFor('user-a')?.name, 'Sintel');
+      expect(back.matchFor('user-b'), isNull);
+    });
+
+    test('ids are stable per path and ignore case', () {
+      expect(localMediaIdFor(r'C:\Films\A.mkv'), localMediaIdFor(r'c:\films\a.mkv'));
+      expect(localMediaIdFor(r'C:\Films\A.mkv'), isNot(localMediaIdFor(r'C:\Films\B.mkv')));
+      expect(isLocalMediaId(localMediaIdFor('/x.mkv')), isTrue);
+      expect(isLocalMediaId('0123456789abcdef'), isFalse);
+    });
+  });
+
+  group('what mpv read', () {
+    test('pseudo tracks and already-offered sidecars are not listed twice', () {
+      final streams = localStreamsFromTracks(
+        fileName: 'Film.mkv',
+        audio: [
+          mpv.AudioTrack.auto(),
+          mpv.AudioTrack.no(),
+          const mpv.AudioTrack('1', 'Main', 'eng', codec: 'eac3', audiochannels: 6),
+          const mpv.AudioTrack('2', 'Commentary', 'eng', codec: 'aac', audiochannels: 2),
+        ],
+        subtitles: [
+          mpv.SubtitleTrack.auto(),
+          mpv.SubtitleTrack.no(),
+          const mpv.SubtitleTrack('1', 'English', 'eng', codec: 'subrip'),
+          const mpv.SubtitleTrack('2', 'Film.en.srt', 'eng', codec: 'subrip'),
+        ],
+        videoSize: const Size(1920, 1080),
+        selectedAudioId: '2',
+        sidecars: const [LocalSubtitle(path: '/m/Film.en.srt', language: 'eng')],
+      );
+      expect(streams.audioStreams, hasLength(2));
+      expect(streams.audioStreams.first.displayTitle, contains('5.1'));
+      expect(streams.defaultAudioStreamIndex, 1);
+      expect(streams.subStreams.map((s) => s.title), ['English']);
+      expect(streams.subStreams.single.index, localEmbeddedSubtitleIndexBase);
+      expect(streams.videoStreams.single.height, 1080);
+    });
+
+    test('sidecar subtitles are external streams pointing at the file', () {
+      final streams = sidecarSubtitleStreams(const [
+        LocalSubtitle(path: '/m/Film.en.srt', language: 'eng'),
+        LocalSubtitle(path: '/m/Film.nl.ass', language: 'dut'),
+      ]);
+      expect(streams.map((s) => s.url), ['/m/Film.en.srt', '/m/Film.nl.ass']);
+      expect(streams.every((s) => s.isExternal), isTrue);
+      expect(streams.map((s) => s.index), [localSidecarIndexBase, localSidecarIndexBase + 1]);
+    });
+  });
+
+  group('episode order', () {
+    LocalMediaEntry episode(String path) => LocalMediaEntry(path: path, addedAt: DateTime(2026));
+
+    test('a show\'s files play on in season and episode order, other shows apart', () {
+      final entries = [
+        episode('/tv/Show.S01E03.mkv'),
+        episode('/tv/Show.S02E01.mkv'),
+        episode('/tv/Show.S01E01.mkv'),
+        episode('/tv/Other.S01E02.mkv'),
+        episode('/films/Film.2010.mkv'),
+      ];
+      final queue = localEpisodeQueue(entries.first, entries, null);
+      expect(queue.map((e) => p.basename(e.path)), ['Show.S01E01.mkv', 'Show.S01E03.mkv', 'Show.S02E01.mkv']);
+      expect(localEpisodeQueue(entries.last, entries, null), [entries.last]);
+    });
+  });
+}

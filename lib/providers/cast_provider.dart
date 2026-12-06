@@ -13,8 +13,10 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:logging/logging.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/profiles/airplay_profile.dart';
 import 'package:chudder/profiles/chromecast_profile.dart';
@@ -31,6 +33,7 @@ import 'package:chudder/screens/video_player/components/cast_still.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/map_bool_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
@@ -902,6 +905,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// the TV playing, and coming back shows its controls again.
   Future<void> restoreSession() async {
     if (state.status != CastConnectionStatus.idle) return;
+    // A television does not cast: no Cast SDK started, nothing looked for.
+    if (!DeviceCan.cast) return;
     if (ref.read(videoPlayerProvider).isCasting || ref.read(playBackModel) != null) return;
     if (!_useJellyfinReceiver) return;
     final context = _buildJellyfinContext();
@@ -1089,9 +1094,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         _ => null,
       },
       // Without mediaSourceId the server ignores the track indexes entirely.
-      mediaSourceId: current?.mediaStreams?.currentVersionStream?.id ?? item?.id,
+      mediaSourceId: current?.mediaSourceId,
       audioStreamIndex: current?.mediaStreams?.defaultAudioStreamIndex,
-      subtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
+      subtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
       subtitleAppearance: receiverSubtitleAppearance(ref.read(subtitleSettingsProvider)),
       image: _currentItemImage(),
     );
@@ -1130,14 +1135,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
               maxStreamingBitrate: cappedBitrate ?? chromecastMaxBitrate,
               deviceProfile: chromecastProfile,
               // Without mediaSourceId the server ignores the track indexes.
-              mediaSourceId: current.mediaStreams?.currentVersionStream?.id ?? current.item.id,
+              mediaSourceId: current.mediaSourceId,
               audioStreamIndex: audioStreamIndex,
               subtitleStreamIndex: hasSubtitle ? subtitleStreamIndex : null,
               // The default receiver can't render a separate track, so burn it in.
               alwaysBurnInSubtitleWhenTranscoding: hasSubtitle,
             ),
           );
-      final mediaSource = response.body?.mediaSources?.firstOrNull;
+      final mediaSource = response.body?.mediaSources.sourceFor(current.mediaSourceId);
       final transcodingUrl = mediaSource?.transcodingUrl;
       if (transcodingUrl == null) {
         _log.warning('No transcoding URL returned for Chromecast');
@@ -1173,7 +1178,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
               maxStreamingBitrate: airplayMaxBitrate,
               deviceProfile: airplayProfile,
               // Track selection needs the mediaSourceId or the server ignores it.
-              mediaSourceId: current.mediaStreams?.currentVersionStream?.id ?? current.item.id,
+              mediaSourceId: current.mediaSourceId,
               audioStreamIndex: audioStreamIndex,
               // -1 is "off" and has to reach the server as -1. Sending no
               // index at all asks Jellyfin to choose a subtitle by the user's
@@ -1183,7 +1188,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
               alwaysBurnInSubtitleWhenTranscoding: hasSubtitle,
             ),
           );
-      final mediaSource = response.body?.mediaSources?.firstOrNull;
+      final mediaSource = response.body?.mediaSources.sourceFor(current.mediaSourceId);
       final transcodingUrl = mediaSource?.transcodingUrl;
       if (transcodingUrl == null) {
         _log.warning('No transcoding URL returned for AirPlay');
@@ -1248,7 +1253,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   Future<String?> _dlnaSubtitleSidecarUrl(int subtitleStreamIndex, Duration startOffset) async {
     final current = ref.read(playBackModel);
     if (current == null || !_isTextSubtitle(current, subtitleStreamIndex)) return null;
-    final mediaSourceId = current.mediaStreams?.currentVersionStream?.id ?? current.item.id;
+    final mediaSourceId = current.mediaSourceId;
     final startTicks = startOffset.inMicroseconds * 10;
     return buildServerUrl(
       ref,
@@ -1317,7 +1322,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
                       : dlnaMaxBitrate),
               deviceProfile: dlnaProfile,
               // Without mediaSourceId the server ignores the track indexes.
-              mediaSourceId: current.mediaStreams?.currentVersionStream?.id ?? current.item.id,
+              mediaSourceId: current.mediaSourceId,
               audioStreamIndex: audioStreamIndex,
               // A sidecar subtitle is fetched separately by the TV — telling
               // the server about it here would force a transcode for nothing.
@@ -1329,7 +1334,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
               alwaysBurnInSubtitleWhenTranscoding: burnInSubtitle,
             ),
           );
-      final mediaSource = response.body?.mediaSources?.firstOrNull;
+      final mediaSource = response.body?.mediaSources.sourceFor(current.mediaSourceId);
       if (mediaSource == null) {
         _log.warning('No media source returned for DLNA');
         return null;

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
@@ -99,7 +100,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
   void _guardEmptyPlayer() {
     final model = ref.read(playBackModel);
     final playerState = ref.read(mediaPlaybackProvider).state;
-    final switching = ref.read(syncPlayStartPlaybackInProgressProvider);
+    final switching = ref.read(syncPlayStartPlaybackInProgressProvider) || ref.read(playerOpeningProvider) != null;
     final empty = model == null && playerState == VideoPlayerState.disposed && !switching;
     if (!empty) {
       _emptyCloseTimer?.cancel();
@@ -111,7 +112,8 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
       if (!mounted) return;
       final stillEmpty = ref.read(playBackModel) == null &&
           ref.read(mediaPlaybackProvider).state == VideoPlayerState.disposed &&
-          !ref.read(syncPlayStartPlaybackInProgressProvider);
+          !ref.read(syncPlayStartPlaybackInProgressProvider) &&
+          ref.read(playerOpeningProvider) == null;
       if (stillEmpty && Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
@@ -245,6 +247,10 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     // leave, external stop) — listeners fire outside build, and the guard
     // itself debounces transient empty states during reloads.
     ref.listen(playBackModel, (_, _) => _guardEmptyPlayer());
+    ref.listen(playerOpeningProvider, (_, _) => _guardEmptyPlayer());
+    // Opened ahead of its film: nothing on the page knows what to show yet.
+    final waiting = ref.watch(playerOpeningProvider.select((item) => item != null)) &&
+        ref.watch(playBackModel.select((model) => model == null));
     ref.listen(mediaPlaybackProvider.select((s) => s.state), (_, _) => _guardEmptyPlayer());
 
     final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillsScreen));
@@ -294,8 +300,12 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     );
 
     // The picture's own shape, so the flight can end on exactly the rect the
-    // fit puts it in - the same shape the floating window takes.
-    final videoSize = ref.watch(playBackModel.select((value) {
+    // fit puts it in - the same shape the floating window takes. The server's
+    // word for it only until the player shows the picture: the two differ on
+    // a film whose stream says 16:9 around a wider picture, or whose pixels
+    // are not square, and the server's shape laid out with the fill the
+    // picture uses cropped or stretched it whatever the fit said.
+    final serverSize = ref.watch(playBackModel.select((value) {
       final video = value?.mediaStreams?.videoStreams.firstOrNull;
       if (video == null || video.width <= 0 || video.height <= 0) return null;
       return Size(video.width.toDouble(), video.height.toDouble());
@@ -304,21 +314,32 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     final split = portraitSplitFor(context, ref);
     // What a pull moves: the upright video, or the cast remote held upright.
     final pullable = split || castPullable(context, ref);
-    final fit = playerFit(
-      portrait: portrait,
-      fillScreen: fillScreen,
-      saved: videoFit,
-      widerThanBand: split && videoSize != null && videoSize.width / videoSize.height > portraitBandMinAspect + 0.01,
-    );
 
-    final player = FlyingVideo(
-      videoSize: videoSize,
-      fit: fit,
-      band: split ? (area) => portraitVideoRect(area, padding, videoSize) : null,
-      padding: fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
-      child: playerController.videoWidget(const Key("VideoPlayer"), FlyingVideo.textureFit(fit)) ??
-          const SizedBox.shrink(),
-    );
+    Widget picture(Size? videoSize) {
+      final fit = playerFit(
+        portrait: portrait,
+        fillScreen: fillScreen,
+        saved: videoFit,
+        widerThanBand: split && videoSize != null && videoSize.width / videoSize.height > portraitBandMinAspect + 0.01,
+      );
+      return FlyingVideo(
+        videoSize: videoSize,
+        fit: fit,
+        band: split ? (area) => portraitVideoRect(area, padding, videoSize) : null,
+        padding: fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
+        inLayer: playerController.pictureInLayer,
+        child: playerController.videoWidget(const Key("VideoPlayer"), FlyingVideo.textureFit(fit)) ??
+            const SizedBox.shrink(),
+      );
+    }
+
+    final shownSize = playerController.shownVideoSize;
+    final player = shownSize == null
+        ? picture(serverSize)
+        : ValueListenableBuilder<Size?>(
+            valueListenable: shownSize,
+            builder: (context, size, _) => picture(size ?? serverSize),
+          );
 
     return PopScope(
       // Runs at the very START of the pop, unlike deactivate (which fires
@@ -373,12 +394,14 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                           // to show yet: joining a group that is playing was a black
                           // screen for as long as the file took to open.
                           const Positioned.fill(child: _LoadingBackdrop()),
+                          const Positioned.fill(child: _OpeningSpinner()),
                           // Only once the picture has landed: it is a second copy of
                           // the texture with a blur over it, and it would be paid for
-                          // under a flight that covers it anyway.
+                          // under a flight that covers it anyway. Not with a layer:
+                          // the picture there is not in the texture to be copied.
                           if (!kIsWeb &&
                               _settled &&
-                              !playerController.pictureUnderApp &&
+                              !playerController.pictureInLayer &&
                               ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
                             AmbientBlur(
                               child: playerController.videoWidget(
@@ -387,33 +410,34 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                                   ) ??
                                   const SizedBox.shrink(),
                             ),
-                          switch (currentPlaybackModel) {
-                            // Live TV's guide and its dialogs are over the
-                            // picture too: nothing opened from them frosts.
-                            TvPlaybackModel _ => LookPanelBlur(
-                                blur: false,
-                                child: VideoPlayerGuideWrapper(
-                                  key: const Key("VideoPlayerGuideWrapper"),
-                                  child: player,
+                          if (!waiting)
+                            switch (currentPlaybackModel) {
+                              // Live TV's guide and its dialogs are over the
+                              // picture too: nothing opened from them frosts.
+                              TvPlaybackModel _ => LookPanelBlur(
+                                  blur: false,
+                                  child: VideoPlayerGuideWrapper(
+                                    key: const Key("VideoPlayerGuideWrapper"),
+                                    child: player,
+                                  ),
                                 ),
-                              ),
-                            _ => VideoPlayerNextWrapper(
-                                video: player,
-                                controls: _WithThePicture(
-                                  reveal: _controls,
-                                  settled: _settled,
-                                  child: const PlayerControlsTheme(child: DesktopControls()),
+                              _ => VideoPlayerNextWrapper(
+                                  video: player,
+                                  controls: _WithThePicture(
+                                    reveal: _controls,
+                                    settled: _settled,
+                                    child: const PlayerControlsTheme(child: DesktopControls()),
+                                  ),
+                                  overlays: [
+                                    if (errorPlaying)
+                                      _WithThePicture(
+                                        reveal: _controls,
+                                        settled: _settled,
+                                        child: const _VideoErrorWidget(),
+                                      ),
+                                  ],
                                 ),
-                                overlays: [
-                                  if (errorPlaying)
-                                    _WithThePicture(
-                                      reveal: _controls,
-                                      settled: _settled,
-                                      child: const _VideoErrorWidget(),
-                                    ),
-                                ],
-                              ),
-                          }
+                            }
                         ]),
                       ),
                     ),
@@ -441,11 +465,9 @@ class _PullBackdrop extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pull = split ? ref.watch(portraitPullProvider) : 0.0;
     // Thins quickly, so the page the player goes back to shows through as it
-    // comes down; dimmed still, so the player stays the thing in front.
+    // comes down; dimmed still, so the player stays the thing in front. A
+    // picture in the layer under the app clears its own hole through this.
     final alpha = (1 - pull / (portraitPullToMinimize * 1.5)).clamp(0.35, 1.0);
-    // The picture under the app shows only where the app draws nothing; the
-    // black around it is the screen's own.
-    if (ref.watch(videoPlayerProvider).pictureUnderApp) return const SizedBox.expand();
     return ColoredBox(color: Colors.black.withValues(alpha: alpha));
   }
 }
@@ -529,11 +551,14 @@ class _LoadingBackdrop extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final loading = ref.watch(syncPlayStartPlaybackInProgressProvider);
+    final opening = ref.watch(playerOpeningProvider);
+    final loading = ref.watch(syncPlayStartPlaybackInProgressProvider) || opening != null;
     final image = ref.watch(playBackModel.select((model) {
-      final images = model?.item.images;
-      return images?.backDrop?.firstOrNull ?? images?.primary;
-    }));
+          final images = model?.item.images;
+          return images?.backDrop?.firstOrNull ?? images?.primary;
+        })) ??
+        opening?.images?.backDrop?.firstOrNull ??
+        opening?.images?.primary;
     // The artwork only while a load is showing it: at rest it was a whole
     // backdrop decoded under the picture at opacity 0 for the length of the film.
     return IgnorePointer(
@@ -546,5 +571,19 @@ class _LoadingBackdrop extends ConsumerWidget {
             : FladderImage(image: image, fit: BoxFit.cover, decodeToLayout: true),
       ),
     );
+  }
+}
+
+/// The spinner over a player page opened ahead of its film, until the film
+/// is there for the controls to show its own.
+class _OpeningSpinner extends ConsumerWidget {
+  const _OpeningSpinner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final waiting = ref.watch(playerOpeningProvider.select((item) => item != null)) &&
+        ref.watch(playBackModel.select((model) => model == null));
+    if (!waiting) return const SizedBox.shrink();
+    return const IgnorePointer(child: Center(child: LookSpinner(size: 48)));
   }
 }

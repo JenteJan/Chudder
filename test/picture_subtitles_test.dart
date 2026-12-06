@@ -1,0 +1,150 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pgs_subtitles/pgs_subtitles.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:chudder/models/settings/subtitle_settings_model.dart';
+import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
+import 'package:chudder/screens/video_player/components/flying_video.dart';
+import 'package:chudder/screens/video_player/components/picture_subtitles.dart';
+import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
+import 'package:chudder/screens/video_player/components/video_picture_area.dart';
+
+/// A disc's line: 600x60 at (660, 960) on a 1920x1080 canvas - in what is
+/// the bottom black bar of a 2.39:1 film.
+PgsTimeline _timeline() {
+  const width = 600, height = 60;
+  final pixels = Uint8List(width * height)..fillRange(0, width * height, 1);
+  final palette = PgsPalette.empty(0).withEntries(0, {1: 0xFFFFFFFF});
+  final builder = PgsTimelineBuilder()
+    ..add(Duration.zero, 1920, 1080, [
+      PgsObjectPlacement(
+        objectId: 0,
+        windowId: 0,
+        x: 660,
+        y: 960,
+        width: width,
+        height: height,
+        cropX: 0,
+        cropY: 0,
+        objectWidth: width,
+        objectHeight: height,
+        rle: encodePgsRle(pixels, width, height),
+        palette: palette,
+      ),
+    ]);
+  return builder.build();
+}
+
+class _Drawing extends PgsSubtitlesNotifier {
+  _Drawing(super.ref, PgsTimeline timeline) {
+    state = PgsSubtitles(itemId: 'film', key: 'film|pgs', timeline: timeline);
+  }
+}
+
+class _Offset extends SubtitleSettingsNotifier {
+  _Offset(super.ref, double offset) {
+    state = SubtitleSettingsModel(verticalOffset: offset);
+  }
+}
+
+void main() {
+  setUp(VideoPictureAreas.reset);
+
+  /// The player's picture - a cropped 1920x800 encode - as the player lays it
+  /// out, and the subtitle layer over the whole screen, 1600x900.
+  Future<RenderPgsSubtitles> pump(
+    WidgetTester tester, {
+    EdgeInsets padding = EdgeInsets.zero,
+    double offset = SubtitlePositionDefaults.offset,
+  }) async {
+    tester.view.physicalSize = const Size(1600, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final timeline = _timeline();
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          pgsSubtitlesProvider.overrideWith((ref) => _Drawing(ref, timeline)),
+          if (offset != SubtitlePositionDefaults.offset)
+            subtitleSettingsProvider.overrideWith((ref) => _Offset(ref, offset)),
+        ],
+        child: MaterialApp(
+          home: Stack(
+            children: [
+              Positioned.fill(
+                child: FlyingVideo(
+                  videoSize: const Size(1920, 800),
+                  fit: BoxFit.contain,
+                  padding: padding,
+                  child: const ColoredBox(color: Colors.black),
+                ),
+              ),
+              const Positioned.fill(child: SubtitleLayer(playerSubtitles: null, showOverlay: false)),
+            ],
+          ),
+        ),
+      ),
+    );
+    // The picture is decoded off the UI thread and made an image, which
+    // takes real time; each pump runs what came back.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(find.byType(PictureSubtitles), findsOneWidget);
+    return tester.renderObject<RenderPgsSubtitles>(find.byType(PgsSubtitleView));
+  }
+
+  Matcher closeToRect(Rect expected) => predicate<Rect>(
+    (rect) =>
+        (rect.left - expected.left).abs() < 1e-6 &&
+        (rect.top - expected.top).abs() < 1e-6 &&
+        (rect.right - expected.right).abs() < 1e-6 &&
+        (rect.bottom - expected.bottom).abs() < 1e-6,
+    'is $expected',
+  );
+
+  testWidgets('a line in the bar of a cropped film is drawn below the picture, where the disc put it', (tester) async {
+    final render = await pump(tester);
+    // The 1920x800 picture fits 1600x666.67, letterboxed from y 116.67. The
+    // 1920x1080 canvas it was cut from lies over it at the same scale,
+    // 1600x900 from y 0, so the line at y 960 of the canvas is at 800.
+    final rect = render.placedRects().single;
+    expect(rect, closeToRect(const Rect.fromLTWH(550, 800, 500, 50)));
+    final picture = VideoPictureAreas.rectIn(render)!;
+    expect(picture, closeToRect(const Rect.fromLTRB(0, 116.66666666666667, 1600, 783.3333333333334)));
+    expect(rect.top, greaterThan(picture.bottom));
+    expect(render.images.single.image.width, 600);
+  });
+
+  testWidgets('follows the picture where the player puts it, not the screen', (tester) async {
+    // Kept clear of the sides: the picture is 1400 wide from x 100.
+    final render = await pump(tester, padding: const EdgeInsets.symmetric(horizontal: 100));
+    final scale = 1400 / 1920;
+    final canvasTop = 450 - 1080 * scale / 2;
+    expect(
+      render.placedRects().single,
+      closeToRect(Rect.fromLTWH(100 + 660 * scale, canvasTop + 960 * scale, 600 * scale, 60 * scale)),
+    );
+  });
+
+  testWidgets('the position setting moves the line only away from its default', (tester) async {
+    final render = await pump(tester, offset: SubtitlePositionDefaults.offset + 0.1);
+    // A tenth of the screen up.
+    expect(render.placedRects().single.top, closeTo(800 - 90, 1e-6));
+  });
+}
+
+abstract final class SubtitlePositionDefaults {
+  static const offset = 0.10;
+}

@@ -8,6 +8,10 @@ import 'package:audio_session/audio_session.dart';
 import 'package:collection/collection.dart';
 import 'package:logging/logging.dart';
 
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
+import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/channel_model.dart';
@@ -43,8 +47,6 @@ import 'package:chudder/wrappers/windows_thumbnail_controls.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
-import 'package:chudder/wrappers/players/lib_mdk.dart'
-    if (dart.library.html) 'package:chudder/stubs/web/lib_mdk_web.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 import 'package:chudder/wrappers/players/native_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -65,12 +67,31 @@ final _log = Logger('MediaControls');
 /// the persistent cast diagnostics log.
 final castLog = Logger('Cast.wrapper');
 
+/// The position a start report gives: the player's own ([live]) once it has
+/// one, else where this playback was loaded at ([loadedAt]), else null for
+/// the caller to fill in.
+///
+/// Right after a load the player can still read 0, or a moment past 0: the
+/// start position lands by a seek on some paths (the Android surface coming
+/// back, the backup seek after a load that ignored its start), and a start
+/// reported from before that seek put a half-watched film back at the
+/// beginning on every other screen. So for a new playback, a live position
+/// well short of the load position is the seek still on its way.
+@visibleForTesting
+Duration? startReportPosition({required Duration live, Duration? loadedAt, required bool newPlayback}) {
+  const seekSlack = Duration(seconds: 2);
+  if (newPlayback && loadedAt != null && live < loadedAt - seekSlack) return loadedAt;
+  if (live > Duration.zero) return live;
+  return loadedAt;
+}
+
 class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver implements VideoPlayerControlsCallback {
   MediaControlsWrapper({required this.ref});
 
   /// Off for runs with nothing behind them: the Windows media session would
-  /// take the media keys from whatever the person at the PC is playing.
-  @visibleForTesting
+  /// take the media keys from whatever the person at the PC is playing. Off
+  /// too when Windows' media controls could not be set up at start, when
+  /// making a session would only fail again.
   static bool useSystemMediaSession = true;
 
   BasePlayer? _player;
@@ -97,7 +118,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   PlayerOptions? get backend => switch (_player) {
         LibMPV _ => PlayerOptions.libMPV,
-        LibMDK _ => PlayerOptions.libMDK,
+        _ => null,
+      };
+
+  /// The player when it is libmpv, for what it read from the open file: a
+  /// local file has no server to describe its tracks (see LocalPlaybackModel).
+  LibMPV? get libMpv => switch (_player) {
+        LibMPV player => player,
         _ => null,
       };
 
@@ -115,7 +142,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Widget? videoWidget(Key key, BoxFit fit, {FilterQuality filterQuality = FilterQuality.low}) =>
       _player?.videoWidget(key, fit, filterQuality: filterQuality);
 
-  bool get pictureUnderApp => _player?.pictureUnderApp ?? false;
+  /// See [BasePlayer.pictureInLayer].
+  bool get pictureInLayer => _player?.pictureInLayer ?? false;
+
+  /// See [BasePlayer.shownVideoSize].
+  ValueListenable<Size?>? get shownVideoSize => _player?.shownVideoSize;
 
   final Ref ref;
 
@@ -152,6 +183,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   bool initializedWrapper = false;
   bool _isStopped = false;
+
+  /// Stopped for the next item, which has not started loading. What the old
+  /// player still reports then - buffering, mostly - is not playback: taken
+  /// for it, the session stood on playing at 0 and held the screen awake for
+  /// as long as the next item never came.
+  bool _betweenItems = false;
   bool _isNewPlayback = false;
 
   /// The position the current playback was last (re)loaded at — the freshest
@@ -210,8 +247,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     final player = canReusePlayer && existing != null
         ? existing
         : switch (ref.read(videoPlayerSettingsProvider).wantedPlayer) {
-            PlayerOptions.libMDK => LibMDK(),
-            PlayerOptions.libMPV => LibMPV(),
+            PlayerOptions.libMPV => LibMPV(mayUseLayer: true),
             PlayerOptions.nativePlayer => NativePlayer(),
           };
 
@@ -546,6 +582,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   }
 
   Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play) async {
+    _betweenItems = false;
     _lastLoadPosition = startPosition;
     try {
       if (_player is NativePlayer) {
@@ -561,7 +598,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       if (activePlayer is DlnaPlayer) {
         activePlayer.updateTrackSelection(
           audioStreamIndex: _audioOverrideFor(model),
-          subtitleStreamIndex: model.mediaStreams?.defaultSubStreamIndex,
+          subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
         );
       }
       // Same for the default Chromecast receiver and AirPlay: both bake the
@@ -571,12 +608,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       if (activePlayer is CastPlayer) {
         activePlayer.syncTrackSelection(
           audioStreamIndex: _audioOverrideFor(model),
-          subtitleStreamIndex: model.mediaStreams?.defaultSubStreamIndex,
+          subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
         );
       } else if (activePlayer is AirPlayVideoPlayer) {
         activePlayer.syncTrackSelection(
           audioStreamIndex: model.mediaStreams?.defaultAudioStreamIndex,
-          subtitleStreamIndex: model.mediaStreams?.defaultSubStreamIndex,
+          subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
         );
       }
       if (activePlayer is JellyfinReceiverPlayer) pointReceiverAt(activePlayer, model);
@@ -614,9 +651,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         serverId: ref.read(userProvider)?.credentials.serverId,
         audio: model.isAudioPlayback,
       ),
-      mediaSourceId: model.mediaStreams?.currentVersionStream?.id ?? model.item.id,
+      mediaSourceId: model.mediaSourceId,
       audioStreamIndex: model.mediaStreams?.defaultAudioStreamIndex,
-      subtitleStreamIndex: model.mediaStreams?.defaultSubStreamIndex,
+      subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
       image: (model.item.images?.backDrop?.firstOrNull ?? model.item.images?.primary)?.imageProvider,
       upcoming: castUpcomingFor(ref, model),
     );
@@ -1033,7 +1070,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
 
     subscriptions.add(_player!.stateStream.listen((value) {
-      final keepForegroundAlive = value.playing || value.buffering || _audioQueueTransitioning;
+      final keepForegroundAlive = !_betweenItems && (value.playing || value.buffering || _audioQueueTransitioning);
 
       if (_isStopped) return;
 
@@ -1281,7 +1318,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// had to be moved back at the next resume.
   void _setGroupTransport() {
     final player = _player;
-    if (player is LibMPV) player.instantTransport = ref.read(isSyncPlayActiveProvider);
+    // Nor on a television: the fade is a volume step every 16 ms through a
+    // platform call, and on a slow box the picture ran on well past the press
+    // before it stopped. A remote's pause is expected to land as it is pressed.
+    if (player is LibMPV) {
+      player.instantTransport = ref.read(isSyncPlayActiveProvider) || ref.read(argumentsStateProvider).leanBackMode;
+    }
   }
 
   /// Bumped by every pause. A play waits for the audio focus before it touches
@@ -1329,6 +1371,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (playBackItem is AudioModel) {
       _isStopped = false;
     }
+    _betweenItems = false;
     unawaited(_applyWakelock(_shouldKeepScreenOn(true)));
     final pauses = _pauses;
     await _takeAudioFocus();
@@ -1337,15 +1380,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _setGroupTransport();
     await _player?.play();
 
-    // Report the freshest position we know: the live player position
-    // (pause→resume), else the position this playback was loaded at (the
-    // player may still read 0 right after a load), else the model's
-    // startDuration() — a userData snapshot that goes stale after e.g. a cast
-    // handback, where the receiver progressed the item long past it.
-    final livePosition = _player?.lastState.position ?? Duration.zero;
-    final currentPosition = livePosition > Duration.zero
-        ? livePosition
-        : _lastLoadPosition ?? await ref.read(playBackModel.select((value) => value?.startDuration()));
+    // Report the freshest position we know - see [startReportPosition] - else
+    // the model's startDuration(): a userData snapshot that goes stale after
+    // e.g. a cast handback, where the receiver progressed the item long past
+    // it.
+    final currentPosition = startReportPosition(
+          live: _player?.lastState.position ?? Duration.zero,
+          loadedAt: _lastLoadPosition,
+          newPlayback: _isNewPlayback,
+        ) ??
+        await ref.read(playBackModel.select((value) => value?.startDuration()));
     if (_isNewPlayback || !playbackState.value.playing) {
       _isNewPlayback = false;
       if (!remoteReportsProgress) {
@@ -1526,7 +1570,31 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// The stop report of the item that was just left, if it is still on its way.
   Future<void>? _pendingStopReport;
 
+  /// Tells the rows at once what the stop report is about to tell the server:
+  /// played just now, and how far, or to the end.
+  void _noteStopped(PlaybackModel model, Duration position, Duration? totalDuration, {bool finished = false}) {
+    try {
+      final end = totalDuration ?? model.item.overview.runTime;
+      final at = finished && end != null ? end : model.resolvedStopPosition(position, totalDuration);
+      // The server's own rule: past nine tenths is watched.
+      final done = end != null && end > Duration.zero && at.inMilliseconds >= end.inMilliseconds * 0.9;
+      final before = model.item.userData;
+      ref.read(userDataUpdatesProvider.notifier).note(
+            model.item.id,
+            before.copyWith(
+              lastPlayed: DateTime.now().toUtc(),
+              played: done || before.played,
+              progress: done || end == null || end <= Duration.zero ? 0 : at.inMilliseconds / end.inMilliseconds * 100,
+              playbackPositionTicks: done ? 0 : at.inMicroseconds * 10,
+            ),
+          );
+    } catch (e) {
+      log('Could not note the stop locally: $e');
+    }
+  }
+
   Future<void> _reportStopped(PlaybackModel model, Duration position, Duration? totalDuration) async {
+    if (!remoteReportsProgress) _noteStopped(model, position, totalDuration);
     try {
       await Future.delayed(const Duration(seconds: 1));
       if (remoteReportsProgress) return;
@@ -1544,19 +1612,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (pending != null) await pending;
   }
 
-  /// The start report, and the progress post that gives it a position. Not
-  /// waited for by the caller: the player is already running, and the route
-  /// used to stay behind a spinner for two round trips of telemetry.
+  /// The start report, which carries the position itself. Not waited for by
+  /// the caller: the player is already running, and the route used to stay
+  /// behind a spinner for two round trips of telemetry.
   Future<void> _reportStarted(PlaybackModel model, Duration? position) async {
     try {
       await _pendingStopReport;
       await model.playbackStarted(position ?? Duration.zero, ref);
-      // The start post carries no positionTicks, so follow with a progress
-      // post - otherwise the server shows the session at 0/stale until the
-      // first >10s movement report (~10s later).
-      if (position != null && position > Duration.zero) {
-        await _updatePositionWithRetry(model, position, true);
-      }
     } catch (e) {
       log('Failed to report playback started: $e');
     }
@@ -1576,8 +1638,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _lastLoadPosition = null;
     final position = _player?.lastState.position ?? ref.read(mediaPlaybackProvider).lastPosition;
     final totalDuration = _player?.lastState.duration;
+    _betweenItems = true;
     await _silence();
     if (playbackModel != null && !remoteReportsProgress) {
+      _noteStopped(playbackModel, position, totalDuration, finished: finished);
       final end = totalDuration ?? playbackModel.item.overview.runTime;
       unawaited(playbackModel.playbackStopped(finished && end != null ? end : position, totalDuration, ref));
     }
@@ -1757,8 +1821,21 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async =>
       await _player?.setAudioTrack(model, playbackModel) ?? -1;
 
-  Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async =>
-      await _player?.setSubtitleTrack(model, playbackModel) ?? -1;
+  /// A Blu-ray PGS track is drawn by the app for every player (see
+  /// [PgsSubtitlesNotifier]): the player itself is given no subtitle then,
+  /// while the choice made stays the track.
+  Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
+    final player = _player;
+    if (player == null) return -1;
+    final wanted = model ?? playbackModel.defaultSubStream;
+    final pgs = ref.read(pgsSubtitlesProvider.notifier);
+    final appDraws = !isCasting && player.subtitlesInApp ? pgs.take(playbackModel, wanted) : pgs.release();
+    if (appDraws) {
+      await player.setSubtitleTrack(SubStreamModel.no(), playbackModel);
+      return wanted!.index;
+    }
+    return await player.setSubtitleTrack(model, playbackModel);
+  }
 
   /// Whether the subtitles' timing can be moved while playing (not while
   /// casting: the remote device draws them).
@@ -1768,6 +1845,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   Future<void> setDebanding(bool enabled) async => _player?.setDebanding(enabled);
 
+  Future<void> setAudioOutput(String? name) async => _player?.setAudioOutput(name);
+
   void forgetLoadedSubtitles() => _player?.forgetLoadedSubtitles();
 
   /// Turns the player's own drawing of the chosen subtitle off (and on
@@ -1776,17 +1855,23 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Future<void> setNativeSubtitlesHidden(bool hidden) async {
     final playback = ref.read(playBackModel);
     if (playback == null) return;
-    await _player?.setSubtitleTrack(
-      hidden ? SubStreamModel.no() : playback.mediaStreams?.currentSubStream,
-      playback,
-    );
+    if (hidden) {
+      await _player?.setSubtitleTrack(SubStreamModel.no(), playback);
+    } else {
+      // Through the same choice as any other pick: a track the app draws
+      // stays off in the player.
+      await setSubtitleTrack(playback.mediaStreams?.currentSubStream, playback);
+    }
   }
 
   Future<void> setVolume(double volume) async {
     // Do not pin local playback to full volume while casting: the remote
     // device is what "volume" means there, not this phone's system volume.
-    if (!kIsWeb && !isCasting && (Platform.isAndroid || Platform.isIOS)) {
-      _player?.setVolume(100);
+    // Nor on a television, whose own volume is out of reach: the player's
+    // is the one there is (see usesSystemVolume).
+    if (!isCasting && ref.read(videoPlayerSettingsProvider.notifier).usesSystemVolume) {
+      // At full, or past it when boosted from Chudder's own slider.
+      _player?.setVolume(volume > 100 ? volume : 100);
       return;
     }
     // Nothing to send to a cast device whose volume is fixed.

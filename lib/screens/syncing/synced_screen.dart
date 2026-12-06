@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide ConnectionState;
 
 import 'package:auto_route/auto_route.dart';
 import 'package:background_downloader/background_downloader.dart';
+import 'package:drift_db_viewer/drift_db_viewer.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -27,6 +28,7 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// The Downloads tab.
 ///
@@ -111,10 +113,16 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
                       ),
                     ),
                     const SizedBox(width: 4),
+                    // Debug builds only. kDebugMode is a constant, so a release
+                    // build drops the viewer and drift_db_viewer with it.
                     if (kDebugMode)
                       LookIconButton(
                         tooltip: "View database",
-                        onTap: () => ref.read(syncProvider.notifier).viewDatabase(context),
+                        onTap: () => Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute(
+                            builder: (context) => DriftDbViewer(ref.read(syncProvider.notifier).debugDatabase),
+                          ),
+                        ),
                         icon: const Icon(IconsaxPlusLinear.driver),
                       ),
                     LookIconButton(
@@ -295,7 +303,7 @@ String _filterLabel(BuildContext context, _LibraryFilter filter) => switch (filt
     };
 
 Future<void> _showDownloadSettings(BuildContext context) {
-  return showDialog(
+  return showTvDialog(
     context: context,
     builder: (context) => LookDialog(
       child: ConstrainedBox(

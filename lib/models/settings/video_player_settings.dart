@@ -10,6 +10,7 @@ import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 
 part 'video_player_settings.freezed.dart';
 part 'video_player_settings.g.dart';
@@ -76,10 +77,11 @@ enum VideoHotKeys {
 abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   const VideoPlayerSettingsModel._();
 
-  /// [fillScreen] as it applies here: a television has no bars to draw under,
-  /// and filling its screen only cropped the film - from a value a phone's
-  /// settings profile could bring along.
-  bool get fillsScreen => fillScreen && !leanBackMode;
+  /// [fillScreen] as it applies here: on a phone or a tablet. A computer's
+  /// window and a television have no bars to draw under, and filling them
+  /// only cropped the film - from a value a phone's settings profile could
+  /// bring along.
+  bool get fillsScreen => fillScreen && SettingFields.fillScreen.appliesHere;
 
   static bool get crossfadeSupportedOnCurrentPlatform {
     if (kIsWeb) return true;
@@ -99,8 +101,11 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     // authored ASS styling can turn it on.
     @Default(false) bool useLibass,
     @Default(false) bool enableTunneling,
+    /// mpv's own buffer, in megabytes (see LibMPV).
     @Default(32) int bufferSize,
-    PlayerOptions? playerOptions,
+    // MDK is gone: a stored "libMDK" reads as no choice, the platform's
+    // default player.
+    @JsonKey(unknownEnumValue: JsonKey.nullForUndefinedEnumValue) PlayerOptions? playerOptions,
     @Default(100) double internalVolume,
     /// How far the volume goes, 100 to [boostedVolumeMax]: past 100 the
     /// player amplifies, where it can (mpv on a desktop).
@@ -112,6 +117,8 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(true) bool recommendNextItem,
     @Default(Bitrate.original) Bitrate maxHomeBitrate,
     @Default(Bitrate.original) Bitrate maxInternetBitrate,
+    /// The sound device mpv plays on, by mpv's name for it; none is
+    /// "automatic" (see [audioOutputToUse]).
     String? audioDevice,
     @Default(defaultSegmentSkipValues) Map<MediaSegmentType, SegmentSkip> segmentSkipSettings,
     @Default({}) Map<VideoHotKeys, KeyCombination> hotKeys,
@@ -119,7 +126,6 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(false) bool enableSpeedBoost,
     @Default(2.0) double speedBoostRate,
     @Default(true) bool enableDoubleTapSeek,
-    @Default(false) bool enableAdvancedVideoOptions,
     /// Where an HDR film's paper white is drawn: as mastered, or brighter for
     /// a bright room. Only used while the picture is in HDR.
     @Default(HdrBrightness.asMastered) HdrBrightness hdrBrightness,
@@ -159,26 +165,39 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   /// The furthest [volumeLimit] goes.
   static const double boostedVolumeMax = 200;
 
-  /// Only mpv on a desktop amplifies: a phone's volume is the system's, and
-  /// a browser's media element stops at 100%.
-  static bool get volumeBoostSupported =>
-      !kIsWeb &&
-      {TargetPlatform.windows, TargetPlatform.macOS, TargetPlatform.linux}.contains(defaultTargetPlatform);
+  /// mpv amplifies wherever it plays - a desktop, a phone, a television. Only
+  /// a browser's media element stops at 100%. On a phone the system volume
+  /// still covers the first 100; past it is the player's own boost, reached
+  /// only from Chudder's slider (see [volume]).
+  static bool get volumeBoostSupported => !kIsWeb;
 
   /// Where the volume tops out: every slider, wheel and key goes up to this.
   double get maxVolume => volumeBoostSupported ? volumeLimit.clamp(100.0, boostedVolumeMax) : 100;
 
-  /// [maxVolume] for the player that is playing: only mpv amplifies, so MDK
-  /// stops at 100, and so does a cast device, whose volume is its own 0-100.
+  /// [maxVolume] for the player that is playing: only mpv amplifies, so the
+  /// native player stops at 100, and so does a cast device, whose volume is
+  /// its own 0-100.
   /// Without a player yet ([backend] null) it is the one that will start.
   double maxVolumeFor({required bool casting, PlayerOptions? backend}) =>
       casting || (backend ?? wantedPlayer) != PlayerOptions.libMPV ? 100 : maxVolume;
 
+  /// Whether the player plays at full and the device's own volume is the
+  /// knob - a phone. Set by the settings notifier, which knows a television
+  /// from a phone; until then, every Android and iOS device is taken for one.
+  static bool? systemVolumeIsTheKnob;
+
+  /// The player's own level. A phone's is held at full under its system
+  /// volume. A television's is the volume, there being no other: taken for a
+  /// phone, every step down was worked out from 100 and the volume never got
+  /// below 95, and each film started at 100 again.
+  ///
+  /// Boosted past 100 on a phone, the player carries the part past it: the
+  /// system volume is at its top by then.
   double get volume {
-    if ({TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform)) {
-      return 100;
-    }
-    return internalVolume;
+    final pinned =
+        systemVolumeIsTheKnob ?? {TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform);
+    if (!pinned) return internalVolume;
+    return internalVolume > 100 ? internalVolume : 100;
   }
 
   factory VideoPlayerSettingsModel.fromJson(Map<String, dynamic> json) => _$VideoPlayerSettingsModelFromJson(json);
@@ -236,28 +255,24 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
 }
 
 enum PlayerOptions {
-  libMDK,
   libMPV,
   nativePlayer;
 
   const PlayerOptions();
 
-  // A television can use the app's own player too, with the controls a remote
-  // steers on every other screen.
-  static Iterable<PlayerOptions> get available => leanBackMode
-      ? {PlayerOptions.nativePlayer, PlayerOptions.libMPV}
-      : kIsWeb
-          ? {PlayerOptions.libMPV}
-          : switch (defaultTargetPlatform) {
-              TargetPlatform.android => PlayerOptions.values,
-              _ => {PlayerOptions.libMDK, PlayerOptions.libMPV},
-            };
+  // The native player only on a television, where it hands HDR and surround
+  // on as the set expects; the app's own player first, there as everywhere.
+  // On a phone it showed no picture at all, and the app's player does all
+  // it did there. A phone that had it chosen gets the app's player.
+  static Iterable<PlayerOptions> get available =>
+      leanBackMode ? {PlayerOptions.libMPV, PlayerOptions.nativePlayer} : {PlayerOptions.libMPV};
 
   static PlayerOptions get platformDefaults {
-    // The native player on a television: it hands frames straight to the
-    // screen, where the app's player copies each one through Flutter, which
-    // stuttered on a Chromecast HD. It also passes HDR and surround through.
-    if (leanBackMode) return PlayerOptions.nativePlayer;
+    // The app's own player on a television too, now that it hands its
+    // frames straight to the screen as the native one does, passes HDR and
+    // surround through and sets the screen to the film's rate. The native
+    // player stays selectable, but has none of the player's menu: no
+    // quality, no fit, no episodes, no queue, no details.
     if (kIsWeb) return PlayerOptions.libMPV;
     return switch (defaultTargetPlatform) {
       _ => PlayerOptions.libMPV,
@@ -265,7 +280,6 @@ enum PlayerOptions {
   }
 
   String label(BuildContext context) => switch (this) {
-        PlayerOptions.libMDK => "MDK",
         PlayerOptions.libMPV => "MPV",
         PlayerOptions.nativePlayer => "Native",
       };

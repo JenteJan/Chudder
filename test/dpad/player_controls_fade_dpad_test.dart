@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +20,9 @@ import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
+import 'package:chudder/models/subtitles/subtitle_cues.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
@@ -51,8 +55,39 @@ EpisodeModel _episode(int episode) => EpisodeModel(
   canDelete: null,
 );
 
+/// The player's notifier, counting the pauses asked of it.
+class _CountingPlayer extends VideoPlayerNotifier {
+  _CountingPlayer(super.ref);
+
+  static int pauses = 0;
+  static int plays = 0;
+  static final seeks = <Duration>[];
+
+  @override
+  Future<void> userSeek(Duration position) async {
+    seeks.add(position);
+    ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
+  }
+
+  @override
+  Future<void> userPlay() async {
+    plays++;
+    ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(playing: true));
+  }
+
+  @override
+  Future<void> userPlayOrPause() async =>
+      ref.read(mediaPlaybackProvider).playing ? userPause() : userPlay();
+
+  @override
+  Future<void> userPause() async {
+    pauses++;
+    ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(playing: false));
+  }
+}
+
 /// The full player on a television, playing the middle of three episodes.
-Future<void> _pumpPlayer(WidgetTester tester) async {
+Future<void> _pumpPlayer(WidgetTester tester, {Override? player}) async {
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -68,7 +103,7 @@ Future<void> _pumpPlayer(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        ...playerFakes,
+        ...(player == null ? playerFakes : [userProvider.overrideWith(AdminUser.new), player]),
         sharedPreferencesProvider.overrideWithValue(preferences),
         pipStateProvider.overrideWith((ref) => Stream.value(false)),
         playBackModel.overrideWith((ref) => playing),
@@ -142,6 +177,124 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  testWidgets('controls timed out, OK: the film pauses and the controls come, on play', (tester) async {
+    _CountingPlayer.pauses = 0;
+    await _pumpPlayer(tester, player: videoPlayerProvider.overrideWith(_CountingPlayer.new));
+
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(PlayerPlayButton), findsNothing, reason: 'the controls did not time out');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(_CountingPlayer.pauses, 1, reason: 'one OK did not pause the film');
+    expect(find.byType(PlayerPlayButton), findsOneWidget, reason: 'one OK did not bring the controls');
+    final play = tester.getRect(find.byType(PlayerPlayButton));
+    expect(play.contains(FocusManager.instance.primaryFocus!.rect.center), isTrue,
+        reason: 'the selection is not on play, where the next OK carries on');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('selection left on another control, timed out, OK: still one pause, and on play', (tester) async {
+    _CountingPlayer.pauses = 0;
+    _CountingPlayer.plays = 0;
+    await _pumpPlayer(tester, player: videoPlayerProvider.overrideWith(_CountingPlayer.new));
+    // Walk off play/pause, the way watching with the remote leaves it.
+    for (final key in [LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight]) {
+      await tester.sendKeyEvent(key);
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    final play = tester.getRect(find.byType(PlayerPlayButton));
+    expect(play.contains(FocusManager.instance.primaryFocus!.rect.center), isFalse, reason: 'still on play');
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(PlayerPlayButton), findsNothing, reason: 'the controls did not time out');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(_CountingPlayer.pauses, 1, reason: 'OK did not pause');
+    expect(_CountingPlayer.plays, 0, reason: 'OK paused and then played again');
+    final now = tester.getRect(find.byType(PlayerPlayButton));
+    expect(now.contains(FocusManager.instance.primaryFocus!.rect.center), isTrue,
+        reason: 'the selection went back to where it was, not to play');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the selection lost altogether, as after the next film started: a press brings it back', (tester) async {
+    await _pumpPlayer(tester);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.byType(PlayerPlayButton), findsOneWidget, reason: 'the remote is dead: no controls');
+    final primary = FocusManager.instance.primaryFocus;
+    expect(primary, isNot(isA<FocusScopeNode>()), reason: 'nothing on the controls has the selection');
+    expect(primary?.context, isNotNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a digit jump, then Back: back where it was, and the film stays open', (tester) async {
+    _CountingPlayer.seeks.clear();
+    await _pumpPlayer(tester, player: videoPlayerProvider.overrideWith(_CountingPlayer.new));
+    final before = tester.element(find.byType(PlayerPlayButton));
+    final container = ProviderScope.containerOf(before);
+    final from = container.read(mediaPlaybackProvider).position;
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit9);
+    await tester.pump(const Duration(milliseconds: 32));
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(_CountingPlayer.seeks, hasLength(1), reason: 'OK on the scrubber did not jump');
+    expect(_CountingPlayer.seeks.single, isNot(from));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(_CountingPlayer.seeks.last, from, reason: 'Back did not undo the jump');
+    expect(find.byType(PlayerPlayButton), findsOneWidget, reason: 'Back closed the film instead');
+
+    // Later, Back is Back again.
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('controls timed out, a digit: the jump waits on the scrubber, where OK makes it', (tester) async {
+    await _pumpPlayer(tester);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(VideoProgressBar), findsNothing, reason: 'the controls did not time out');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit9);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.widget<VideoProgressBar>(find.byType(VideoProgressBar)).scrubbing, isTrue,
+        reason: 'the digit did not park the scrubber');
+    final bar = tester.getRect(find.byType(VideoProgressBar));
+    expect(bar.contains(FocusManager.instance.primaryFocus!.rect.center), isTrue,
+        reason: 'the selection is not on the scrubber, so OK would not make the jump');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('controls timed out and back: the selection is where it was', (tester) async {
     await _pumpPlayer(tester);
 
@@ -199,6 +352,83 @@ void main() {
     }
     expect(find.byType(PlayerPlayButton), findsNothing, reason: 'held up for good by the focus on the volume');
     // As the other test leaves: the player's timers run out with it gone.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  // The subtitles stood at their usual place for a moment each time the
+  // controls came back, then jumped up over them.
+  testWidgets('controls coming back: the subtitle is above them from the first frame', (tester) async {
+    await _pumpPlayer(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+    final timing = container.read(subtitleTimingProvider.notifier);
+    // ignore: invalid_use_of_protected_member
+    timing.state = timing.state.copyWith(
+      cues: () => SubtitleCueList(const [SubtitleCue(Duration.zero, Duration(hours: 1), 'A line of dialogue')]),
+    );
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    double bottom() => tester.getRect(find.text('A line of dialogue').first).bottom;
+    final up = bottom();
+
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(PlayerPlayButton), findsNothing, reason: 'the controls did not time out');
+    final down = bottom();
+    expect(down, greaterThan(up), reason: 'the subtitle did not come down with the controls away');
+
+    for (var round = 0; round < 3; round++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      final first = bottom();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(first, bottom(), reason: 'round $round: the subtitle moved after the controls came: $first then ${bottom()}');
+      expect(first, up, reason: 'round $round: not where it stood above the controls before');
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  // Measured while no line was showing, the controls' height came out as
+  // nothing, and each new line under the controls showed low for a frame and
+  // then jumped up.
+  testWidgets('a new line with the controls up: above them from its first frame', (tester) async {
+    await _pumpPlayer(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+    final timing = container.read(subtitleTimingProvider.notifier);
+    void cues(List<SubtitleCue> list) {
+      // ignore: invalid_use_of_protected_member
+      timing.state = timing.state.copyWith(cues: () => SubtitleCueList(list));
+    }
+
+    double bottom() => tester.getRect(find.text('A line of dialogue').first).bottom;
+    cues(const [SubtitleCue(Duration.zero, Duration(hours: 1), 'A line of dialogue')]);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    final up = bottom();
+
+    for (var round = 0; round < 3; round++) {
+      // A pause between lines, then the next one.
+      cues(const [SubtitleCue(Duration(hours: 5), Duration(hours: 6), 'later')]);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('A line of dialogue'), findsNothing);
+      cues(const [SubtitleCue(Duration.zero, Duration(hours: 1), 'A line of dialogue')]);
+      // The frame the line is first drawn in.
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(bottom(), up, reason: 'round $round: the new line came in low, under the controls');
+    }
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
   });

@@ -7,13 +7,13 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
-import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
@@ -53,6 +53,7 @@ SubtitleFileRef subtitleFileRefOf(PlaybackModel playback, SubStreamModel sub) {
     forced: name.contains('.forced.') || sub.displayTitle.toLowerCase().contains('forced'),
     hearingImpaired: RegExp(r'\.(sdh|hi|cc)\.').hasMatch(name),
     isExternal: sub.isExternal,
+    label: sub.displayTitle,
   );
 }
 
@@ -63,30 +64,42 @@ bool mightFixSubtitle(WidgetRef ref, SubStreamModel sub) {
   final user = ref.read(userProvider);
   final bazarr = user?.bazarrCredentials?.isConfigured ?? false;
   final text = subtitleTextFormatOf(sub.codec) != null;
-  return (text && canManageSubtitles(user)) || (bazarr && sub.isExternal);
+  // A text subtitle is always the app's to fix: for everyone where this
+  // account may change the server's files, as a copy on this device where
+  // not.
+  return text || (bazarr && sub.isExternal);
 }
 
 /// Puts [fix] into the file behind [sub] for everyone, then plays the
 /// fixed subtitle: the new file when the fix made one, the same file read
-/// again when it was rewritten in place. Resolves with whether it worked;
-/// what went wrong is shown to the viewer.
+/// again when it was rewritten in place. Resolves with whether it worked.
+///
+/// It runs on the app's [container], not on a widget's ref: the menu it is
+/// picked from closes straight away, and Bazarr listening to a film's audio
+/// takes minutes - the menu's ref, used after, threw. How it goes is shown
+/// in a small notice at the top, the film left in view.
 Future<bool> applySubtitleFixInPlayer(
-  WidgetRef ref,
+  ProviderContainer container,
   AppLocalizations localized,
   SubStreamModel sub,
   SubtitleFix fix,
 ) async {
-  final playback = ref.read(playBackModel);
+  final playback = container.read(playBackModel);
   if (playback == null) return false;
-  final timing = ref.read(subtitleTimingProvider.notifier);
-  final service = ref.read(subtitleFixServiceProvider);
+  final timing = container.read(subtitleTimingProvider.notifier);
+  final service = container.read(subtitleFixServiceProvider);
 
-  void phase(SubtitleFixPhase phase) => timing.setBusy(switch (phase) {
+  String label(SubtitleFixPhase phase) => switch (phase) {
         SubtitleFixPhase.syncing => localized.subtitleFixSyncing,
         SubtitleFixPhase.translating => localized.subtitleFixTranslating,
         SubtitleFixPhase.adding => localized.subtitleFinderPhaseAdding,
         SubtitleFixPhase.working => localized.subtitleFixWorking,
-      });
+      };
+  final notice = FladderSnack.progress(label(SubtitleFixPhase.working));
+  void phase(SubtitleFixPhase phase) {
+    notice.message = label(phase);
+    timing.setBusy(label(phase));
+  }
 
   try {
     phase(SubtitleFixPhase.working);
@@ -96,43 +109,45 @@ Future<bool> applySubtitleFixInPlayer(
     }
     final result = await service.apply(plan, fix, onPhase: phase);
 
-    final current = ref.read(playBackModel);
+    final current = container.read(playBackModel);
     if (current != null) {
-      await ref.read(playbackModelHelper).refreshSubtitleStreams(
+      await container.read(playbackModelHelper).refreshSubtitleStreams(
             current,
             attempts: 3,
             retryDelay: const Duration(milliseconds: 1200),
           );
     }
     String name(String? path) => path == null ? '' : path.substring(path.lastIndexOf(RegExp(r'[\\/]')) + 1);
-    final listed = ref.read(playBackModel)?.subStreams ?? const <SubStreamModel>[];
+    final listed = container.read(playBackModel)?.subStreams ?? const <SubStreamModel>[];
     final target = listed.firstWhereOrNull((s) => result.path != null && s.fileName == name(result.path)) ??
         listed.firstWhereOrNull((s) => s.path == sub.path);
     // The player keeps the files it has read by name and number; the fixed
     // one can have both of the old one's (rewritten in place, or given the
     // old number once that was removed), so it has to be read anew.
-    ref.read(videoPlayerProvider).forgetLoadedSubtitles();
+    container.read(videoPlayerProvider).forgetLoadedSubtitles();
     timing.fileChanged();
     if (target != null) {
-      if (ref.read(playBackModel)?.mediaStreams?.defaultSubStreamIndex == target.index) {
-        await selectSubtitleInPlayer(ref, SubStreamModel.no());
+      if (container.read(playBackModel)?.mediaStreams?.defaultSubStreamIndex == target.index) {
+        await selectSubtitleIn(container, SubStreamModel.no());
       }
-      await selectSubtitleInPlayer(ref, target);
+      await selectSubtitleIn(container, target);
       // The timing is in the file now - only once the fixed file is on, or
       // the old one plays unmoved in between.
       if (fix is ShiftFix) await timing.baked();
     }
     timing.setBusy(null);
-    markSubtitlesChanged(ref.read(subtitleChangeProvider.notifier), playback.item.id, playback.item.parentId);
-    FladderSnack.show(result.oldKept
-        ? localized.subtitleFixDoneOldKept
-        : plan.leavesCopy(fix)
-            ? localized.subtitleFixDoneCopy
-            : localized.subtitleFixDone);
+    markSubtitlesChanged(container.read(subtitleChangeProvider.notifier), playback.item.id, playback.item.parentId);
+    notice.done(result.local && !result.inPlace
+        ? localized.subtitleFixDoneLocal
+        : result.oldKept
+            ? localized.subtitleFixDoneOldKept
+            : plan.leavesCopy(fix)
+                ? localized.subtitleFixDoneCopy
+                : localized.subtitleFixDone);
     return true;
   } catch (error) {
     timing.setBusy(null);
-    FladderSnack.show(localized.subtitleFixFailed('$error'), duration: const Duration(seconds: 8));
+    notice.done(localized.subtitleFixFailed('$error'), duration: const Duration(seconds: 8));
     return false;
   }
 }
@@ -148,8 +163,9 @@ Future<FrameRateFix?> askFrameRate(BuildContext context, {double? videoRate}) {
 
   String label(double rate) => rate == rate.roundToDouble() ? rate.toStringAsFixed(0) : '$rate';
 
-  return showTvDialog<FrameRateFix>(
+  return showAnchoredDialog<FrameRateFix>(
     context: context,
+    width: 440,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => LookAlertDialog(
         icon: const Icon(IconsaxPlusLinear.timer_1),
@@ -505,7 +521,12 @@ class _TimingPanel extends ConsumerWidget {
                             role: LookRole.secondary,
                             height: 36,
                             tooltip: context.localized.subtitleTimingKeepHint,
-                            onTap: () => applySubtitleFixInPlayer(ref, context.localized, sub, ShiftFix(timing.delay)),
+                            onTap: () => applySubtitleFixInPlayer(
+                              ProviderScope.containerOf(context, listen: false),
+                              context.localized,
+                              sub,
+                              ShiftFix(timing.delay),
+                            ),
                             icon: const Icon(IconsaxPlusLinear.tick_circle, size: 18),
                             child: Text(context.localized.subtitleTimingKeep),
                           ),
@@ -514,7 +535,12 @@ class _TimingPanel extends ConsumerWidget {
                             role: LookRole.secondary,
                             height: 36,
                             tooltip: context.localized.subtitleFixSyncHint,
-                            onTap: () => applySubtitleFixInPlayer(ref, context.localized, sub, const SyncToAudioFix()),
+                            onTap: () => applySubtitleFixInPlayer(
+                              ProviderScope.containerOf(context, listen: false),
+                              context.localized,
+                              sub,
+                              const SyncToAudioFix(),
+                            ),
                             icon: const Icon(IconsaxPlusLinear.sound, size: 18),
                             child: Text(context.localized.subtitleFixSync),
                           ),

@@ -1,28 +1,34 @@
-import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 
 import 'package:logging/logging.dart';
 
 final _log = Logger('VideoSurface');
 
-/// The picture in an Android SurfaceView under the app, rather than in a
-/// texture the app draws (VideoSurfaceHost on the Android side).
+/// The picture in a layer of its own under the app, rather than in a texture
+/// the app draws (VideoSurfaceHost on the Android side).
 ///
 /// Through the texture, Flutter picks each frame up on its own next frame:
 /// its timing is lost - a 24 fps film on a Chromecast HD broke its 2-3
 /// pulldown every other frame, where ExoPlayer's SurfaceView did not once -
-/// and so is its colour space, so HDR played as SDR. A SurfaceView is a layer
-/// the system composes straight to the screen.
+/// and so is its colour space, so HDR played as SDR. A layer is composed by
+/// the system straight to the screen.
 ///
 /// The app is see-through for it, from the start after the setting is
-/// switched on; where the picture goes, the app draws a hole ([VideoHole]).
+/// switched on. mpv draws into the layer for the whole session, and wherever
+/// the app shows the picture - full screen, the floating window, the mini
+/// player, picture-in-picture, the flights between them - it draws a hole
+/// (VideoHole) and the layer is moved under it, frame by frame.
 class AndroidVideoSurface {
   AndroidVideoSurface._();
 
   static const _channel = MethodChannel('uk.jentejan.chudder/video_surface');
+
+  /// Where the layer can be had at all: Android, a television, a phone or a
+  /// tablet. Its setting is shown nowhere else.
+  static bool get available => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static bool? _active;
 
@@ -31,6 +37,19 @@ class AndroidVideoSurface {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
     return _active ??= await _channel.invokeMethod<bool>('active').catchError((_) => false) ?? false;
   }
+
+  static bool? _followsMoves;
+
+  /// Whether the layer can be moved and scaled with the picture as it goes
+  /// (Android 10 and up). Before that only a television, whose picture never
+  /// moves, has one.
+  static Future<bool> followsMoves() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    return _followsMoves ??= await _channel.invokeMethod<bool>('followsMoves').catchError((_) => false) ?? false;
+  }
+
+  /// [followsMoves] as last heard, for what is decided during a frame.
+  static bool get movesWithPicture => _followsMoves ?? false;
 
   /// Whether it is asked for from the next start.
   static Future<bool> enabled() async {
@@ -44,12 +63,26 @@ class AndroidVideoSurface {
     await _channel.invokeMethod<bool>('setEnabled', enabled);
   }
 
+  /// Makes the screen again, so a changed [setEnabled] is in effect now; the
+  /// app runs on, on the page it was on. Not while a picture is attached.
+  static Future<void> reopen() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android || _owner != null) return;
+    // The new screen is see-through when the setting says so; it is not
+    // there yet to be asked.
+    _active = await enabled();
+    await _channel.invokeMethod<bool>('reopen');
+  }
+
   static _Owner? _owner;
 
+  /// Whether mpv has a picture in the layer now: a hole over nothing shows
+  /// whatever is under the app, so holes are black until then.
+  static final ValueNotifier<bool> drawing = ValueNotifier(false);
+
   /// Puts the surface under the app for [owner], which hears when it is
-  /// there ([onCreated] with the handle mpv takes as `wid`, and its size) and
-  /// when it is going ([onDestroyed], which must take mpv off it before it
-  /// returns).
+  /// there ([onCreated] with the handle mpv takes as `wid`, and its size),
+  /// when the size it draws at changes ([onChanged]) and when it is going
+  /// ([onDestroyed], which must take mpv off it before it returns).
   static Future<void> attach({
     required Object owner,
     required Future<void> Function(int wid, int width, int height) onCreated,
@@ -57,12 +90,18 @@ class AndroidVideoSurface {
     required Future<void> Function() onDestroyed,
   }) async {
     _owner = _Owner(owner, onCreated, onChanged, onDestroyed);
+    _placed = null;
+    _hidden = false;
     _channel.setMethodCallHandler(_handle);
-    await _channel.invokeMethod<bool>('attach');
+    final follows = await _channel.invokeMethod<bool>('attach');
+    if (follows != null) _followsMoves = follows;
   }
 
   /// Whether [owner] has the surface now.
   static bool attachedTo(Object owner) => identical(_owner?.owner, owner);
+
+  /// Whether anyone has the surface now.
+  static bool get attached => _owner != null;
 
   static Future<void> detach(Object owner) async {
     final current = _owner;
@@ -75,7 +114,9 @@ class AndroidVideoSurface {
       _log.warning('detach: $error');
     }
     _owner = null;
-    _lastRect = null;
+    drawing.value = false;
+    _placed = null;
+    _confirmed = null;
     await _channel.invokeMethod<bool>('detach');
   }
 
@@ -99,19 +140,78 @@ class AndroidVideoSurface {
     return true;
   }
 
-  static Rect? _lastRect;
+  static ({Rect rect, Size buffer})? _placed;
+  static Rect? _confirmed;
+  static bool _hidden = false;
 
-  /// Where the picture goes, in physical pixels of the screen.
-  static void layout(Rect rect) {
-    if (_owner == null || rect == _lastRect) return;
-    _lastRect = rect;
-    unawaited(_channel.invokeMethod<bool>('layout', [
-      rect.left.round(),
-      rect.top.round(),
-      rect.width.round(),
-      rect.height.round(),
-    ]).catchError((_) => false));
+  /// Puts the picture at [rect], in physical pixels of the window, drawn at
+  /// [buffer] (see layerBufferSize). Sent only when it has changed; nothing
+  /// while no one has the surface.
+  static void place(Rect rect, Size buffer) {
+    if (_owner == null) return;
+    final placement = (rect: rect, buffer: buffer);
+    if (placement == _placed && !_hidden) return;
+    _placed = placement;
+    _hidden = false;
+    _channel
+        .invokeMethod<bool>('layout', [
+          rect.left.round(),
+          rect.top.round(),
+          rect.width.round(),
+          rect.height.round(),
+          buffer.width.round(),
+          buffer.height.round(),
+        ])
+        .then((_) {
+          if (_placed?.rect == rect) _confirmed = rect;
+        })
+        .catchError((_) {});
   }
+
+  /// Whether the surface has said it is at [rect].
+  static bool isAt(Rect rect) => _confirmed == rect;
+
+  /// No picture on screen anywhere: the layer out of sight until there is.
+  static void hide() {
+    if (_owner == null || _hidden) return;
+    _hidden = true;
+    _channel.invokeMethod<bool>('hide').catchError((_) => false);
+  }
+
+  /// The film's frame rate for the surface, 0 for none: kept for every
+  /// surface made from now on (see VideoSurfaceHost.applyFrameRate).
+  static Future<void> setFrameRate(double fps) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    await _channel.invokeMethod<bool>('frameRate', fps).catchError((_) => false);
+  }
+
+  @visibleForTesting
+  static void debugReset() {
+    _owner = null;
+    _active = null;
+    _followsMoves = null;
+    _placed = null;
+    _confirmed = null;
+    _hidden = false;
+    drawing.value = false;
+  }
+}
+
+/// The size mpv draws the layer's picture at: a picture of [video]'s shape
+/// as large as it can be on a [display] turned on its side - the size the
+/// full-screen player shows it at - in even pixels. The layer is scaled from
+/// it to wherever the picture is, so this changes only with the film's shape,
+/// never as the picture moves or shrinks: mpv draws on undisturbed.
+Size layerBufferSize(Size? video, Size display) {
+  final landscape = Size(
+    display.longestSide.roundToDouble(),
+    display.shortestSide.roundToDouble(),
+  );
+  if (landscape.isEmpty) return const Size(2, 2);
+  if (video == null || video.isEmpty) return landscape;
+  final scale = math.min(landscape.width / video.width, landscape.height / video.height);
+  double even(double value) => math.max(2.0, (value / 2).round() * 2.0);
+  return Size(even(video.width * scale), even(video.height * scale));
 }
 
 class _Owner {
@@ -120,87 +220,4 @@ class _Owner {
   final Future<void> Function(int wid, int width, int height) onCreated;
   final Future<void> Function(int width, int height) onChanged;
   final Future<void> Function() onDestroyed;
-}
-
-/// Where the picture is: nothing drawn here, so the surface under the app
-/// shows through, and the surface moved to the part of this box [fit] puts a
-/// picture of [videoSize] in.
-///
-/// The surface's own content is stretched to the surface, so the surface is
-/// given the picture's shape rather than the box's.
-class VideoHole extends StatefulWidget {
-  const VideoHole({required this.videoSize, required this.fit, super.key});
-
-  final ValueListenable<Size?> videoSize;
-  final BoxFit fit;
-
-  @override
-  State<VideoHole> createState() => _VideoHoleState();
-}
-
-class _VideoHoleState extends State<VideoHole> {
-  @override
-  void initState() {
-    super.initState();
-    widget.videoSize.addListener(_schedule);
-  }
-
-  @override
-  void didUpdateWidget(VideoHole oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.videoSize, widget.videoSize)) {
-      oldWidget.videoSize.removeListener(_schedule);
-      widget.videoSize.addListener(_schedule);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.videoSize.removeListener(_schedule);
-    super.dispose();
-  }
-
-  bool _scheduled = false;
-
-  void _schedule() {
-    if (_scheduled) return;
-    _scheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scheduled = false;
-      _place();
-    });
-    WidgetsBinding.instance.scheduleFrame();
-  }
-
-  void _place() {
-    if (!mounted) return;
-    final box = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize || !box.attached) return;
-    final ratio = View.of(context).devicePixelRatio;
-    // Fitted in the box's own space, then taken through every transform above
-    // it: a television scales the whole app up (MediaQueryScaler), and the
-    // box's own size knows nothing of that.
-    final area = Offset.zero & box.size;
-    final video = widget.videoSize.value;
-    var local = area;
-    if (video != null && !video.isEmpty) {
-      final fitted = applyBoxFit(widget.fit, video, area.size);
-      local = Alignment.center.inscribe(fitted.destination, area);
-    }
-    final rect = MatrixUtils.transformRect(box.getTransformTo(null), local);
-    AndroidVideoSurface.layout(Rect.fromLTRB(
-      rect.left * ratio,
-      rect.top * ratio,
-      rect.right * ratio,
-      rect.bottom * ratio,
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Every frame this is laid out in may have moved it - a flight, a pull,
-    // the window into the mini player - so it is measured after each.
-    _schedule();
-    return const SizedBox.expand();
-  }
 }

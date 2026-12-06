@@ -19,6 +19,7 @@ List<ItemBaseModel> combineContinueRow(
   List<ItemBaseModel> nextUp,
   List<ItemBaseModel> resume, {
   ContinueEpisodes episodes = ContinueEpisodes.last,
+  Map<String, DateTime> showsPlayedAt = const {},
 }) {
   // A show's half-watched episodes, newest first as Resume sends them.
   final unfinished = <String, List<EpisodeModel>>{};
@@ -60,7 +61,7 @@ List<ItemBaseModel> combineContinueRow(
       .where((item) => !taken.contains(item.id) && (item is! EpisodeModel || item.parentId == null || kept.contains(item.id)))
       .toList();
 
-  final played = {..._playedAt(next), ..._playedAt(rest)};
+  final played = {..._playedAt(next, showsPlayedAt), ..._playedAt(rest, showsPlayedAt)};
   return [...next, ...rest]..sort((a, b) => (played[b.id] ?? DateTime(0)).compareTo(played[a.id] ?? DateTime(0)));
 }
 
@@ -77,16 +78,18 @@ int _order(EpisodeModel a, EpisodeModel b) =>
 /// less, which leaves it exactly where the server put it and still lets the
 /// other list slot in around it.
 ///
-/// One with nothing dated above it is at the head of its list: the show
-/// watched most recently of all, whose last episode was finished. It goes to
-/// the front. It used to borrow the date of the item below it instead, which
-/// is older by definition, and the episode that follows the one just watched
-/// sat under a film paused days before.
-Map<String, DateTime> _playedAt(List<ItemBaseModel> items) {
+/// Best of all, an episode never started takes the moment its show was last
+/// watched ([showsPlayedAt]: when the episode before it was finished). Only
+/// without that does it borrow from above, and one with nothing dated above it
+/// is at the head of its list and goes to the front - which put every show at
+/// the top of Next up ahead of a film watched since, as Next up does not come
+/// in the order the shows were watched.
+Map<String, DateTime> _playedAt(List<ItemBaseModel> items, Map<String, DateTime> showsPlayedAt) {
   final dates = <String, DateTime>{};
   var above = DateTime(9999);
   for (final item in items) {
-    above = item.userData.lastPlayed ?? above.subtract(const Duration(microseconds: 1));
+    final show = item is EpisodeModel ? showsPlayedAt[item.parentId] : null;
+    above = item.userData.lastPlayed ?? show ?? above.subtract(const Duration(microseconds: 1));
     dates[item.id] = above;
   }
   return dates;

@@ -1,6 +1,6 @@
-// The maximum volume setting: 100 to 200 where mpv can amplify (a desktop),
-// always 100 where it cannot (a phone's volume is the system's, MDK does not
-// amplify, a cast device's volume is its own 0-100).
+// The maximum volume setting: 100 to 200 wherever mpv plays (a desktop, a
+// phone, a television), always 100 where it cannot amplify (the native player, a browser, a
+// cast device whose volume is its own 0-100).
 
 import 'package:flutter/foundation.dart';
 
@@ -51,19 +51,31 @@ void main() {
     expect(VideoPlayerSettingsModel(volumeLimit: 20).maxVolume, 100);
   });
 
-  test('a phone stays at 100', () {
+  test('a phone and a television go as far as the setting too', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    expect(VideoPlayerSettingsModel(volumeLimit: 180).maxVolume, 100);
+    expect(VideoPlayerSettingsModel(volumeLimit: 180).maxVolume, 180);
+  });
+
+  // A phone: its system volume is the first 100, and the player stays at
+  // full under it. Past 100 - from Chudder's slider - the player carries the
+  // boost with the system at its top.
+  test('on a phone the player is at full under the system volume, and carries a boost past it', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    VideoPlayerSettingsModel.systemVolumeIsTheKnob = true;
+    addTearDown(() => VideoPlayerSettingsModel.systemVolumeIsTheKnob = null);
+    expect(VideoPlayerSettingsModel(internalVolume: 40).volume, 100);
+    expect(VideoPlayerSettingsModel(internalVolume: 100).volume, 100);
+    expect(VideoPlayerSettingsModel(internalVolume: 150, volumeLimit: 200).volume, 150);
   });
 
   test('only mpv playing here goes past 100', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     final settings = VideoPlayerSettingsModel(volumeLimit: 150);
     expect(settings.maxVolumeFor(casting: false, backend: PlayerOptions.libMPV), 150);
-    expect(settings.maxVolumeFor(casting: false, backend: PlayerOptions.libMDK), 100);
+    expect(settings.maxVolumeFor(casting: false, backend: PlayerOptions.nativePlayer), 100);
     expect(settings.maxVolumeFor(casting: true, backend: PlayerOptions.libMPV), 100);
-    expect(VideoPlayerSettingsModel(volumeLimit: 150, playerOptions: PlayerOptions.libMDK).maxVolumeFor(casting: false),
-        100,
+    expect(VideoPlayerSettingsModel(volumeLimit: 150).maxVolumeFor(casting: false),
+        150,
         reason: 'no player yet: the one that will start');
   });
 
@@ -94,8 +106,8 @@ void main() {
       expect(container.read(videoPlayerSettingsProvider).internalVolume, 150);
     });
 
-    test('MDK: 100, by key and by slider', () {
-      player.wrapper.playing = PlayerOptions.libMDK;
+    test('the native player: 100, by key and by slider', () {
+      player.wrapper.playing = PlayerOptions.nativePlayer;
       expect(volume.maxVolume, 100);
       volume.steppedVolume(5);
       expect(container.read(videoPlayerSettingsProvider).internalVolume, 100);
@@ -112,5 +124,32 @@ void main() {
       expect(container.read(videoPlayerSettingsProvider).internalVolume, 100);
       expect(player.wrapper.sent.last, 100);
     });
+  });
+
+  // A television: the box is a full-volume device on HDMI, so the player's
+  // own volume is the only one. Taken for a phone's (held at 100 under the
+  // system volume), every step down started from 100: 95 was as low as it got.
+  test('on a television the volume keys step down from where it is, and a new film keeps it', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    late _Player player;
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(preferences),
+      videoPlayerProvider.overrideWith((ref) => player = _Player(ref)),
+    ]);
+    addTearDown(container.dispose);
+    addTearDown(() => VideoPlayerSettingsModel.systemVolumeIsTheKnob = null);
+    final settings = container.read(videoPlayerSettingsProvider.notifier);
+    container.read(videoPlayerProvider);
+    // The test host is no phone, as a television is not.
+    expect(settings.usesSystemVolume, isFalse);
+    settings.setVolume(100);
+    for (var i = 0; i < 4; i++) {
+      settings.steppedVolume(-5);
+    }
+    expect(container.read(videoPlayerSettingsProvider).internalVolume, 80);
+    expect(container.read(videoPlayerSettingsProvider).volume, 80, reason: 'what a new film starts at');
+    expect(player.wrapper.sent.last, 80);
   });
 }

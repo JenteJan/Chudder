@@ -5,11 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
+import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/video_properties.dart';
+
+export 'package:chudder/models/items/media_source_choice.dart';
 
 class MediaStreamsModel {
   final int? versionStreamIndex;
@@ -112,13 +116,20 @@ class MediaStreamsModel {
     );
   }
 
+  /// The versions in [mediaSource], with the one called [mediaSourceId] as
+  /// the current version and its default tracks as the defaults. Without an
+  /// id, or with one the list does not hold, that is the first version.
   static MediaStreamsModel fromMediaStreamsList(
     List<dto.MediaSourceInfo>? mediaSource,
-    Ref ref,
-  ) {
+    Ref ref, {
+    String? mediaSourceId,
+  }) {
+    final chosen = mediaSource.sourceFor(mediaSourceId);
+    final chosenIndex = chosen == null ? -1 : mediaSource!.indexOf(chosen);
     return MediaStreamsModel(
-        defaultAudioStreamIndex: mediaSource?.firstOrNull?.defaultAudioStreamIndex,
-        defaultSubStreamIndex: mediaSource?.firstOrNull?.defaultSubtitleStreamIndex,
+        versionStreamIndex: chosenIndex > 0 ? chosenIndex : null,
+        defaultAudioStreamIndex: chosen?.defaultAudioStreamIndex,
+        defaultSubStreamIndex: chosen?.defaultSubtitleStreamIndex,
         versionStreams: mediaSource?.mapIndexed(
               (index, element) {
                 final streams = element.mediaStreams ?? [];
@@ -140,12 +151,17 @@ class MediaStreamsModel {
                           (e) => AudioStreamModel.fromMediaStream(e),
                         )
                         .sortByExternal(),
-                    subStreams: streams
-                        .where((element) => element.type == dto.MediaStreamType.subtitle)
-                        .map(
-                          (sub) => SubStreamModel.fromMediaStream(sub, ref),
-                        )
-                        .sortByExternal());
+                    subStreams: [
+                      ...streams
+                          .where((element) => element.type == dto.MediaStreamType.subtitle)
+                          .map(
+                            (sub) => SubStreamModel.fromMediaStream(sub, ref),
+                          )
+                          .sortByExternal(),
+                      // Files kept on this device for this video, after the
+                      // server's own.
+                      ...ref.read(localSubtitlesProvider.notifier).forSource(element.id).map((s) => s.toStream()),
+                    ]);
               },
             ).toList() ??
             []);
@@ -218,6 +234,25 @@ class MediaStreamsModel {
           ? currentVersionStreams.elementAtOrNull(versionStreamIndex)?.defaultSubStreamIndex
           : defaultSubStreamIndex ?? this.defaultSubStreamIndex,
       versionStreams: versionStreams ?? this.versionStreams,
+    );
+  }
+
+  /// These tracks with the ones picked by hand in [earlier] - the same item,
+  /// read again - wherever this copy still has them. Unchanged when nothing
+  /// was picked by hand.
+  MediaStreamsModel keepingPickOf(MediaStreamsModel? earlier) {
+    if (earlier == null || !earlier.pickedByHand) return this;
+    var kept = this;
+    final version = earlier.versionStreamIndex;
+    if (version != null && version != versionStreamIndex && version < versionStreams.length) {
+      kept = kept.copyWith(versionStreamIndex: version);
+    }
+    final audio = earlier.defaultAudioStreamIndex;
+    final sub = earlier.defaultSubStreamIndex;
+    return kept.copyWith(
+      defaultAudioStreamIndex: audio == -1 || kept.audioStreams.any((stream) => stream.index == audio) ? audio : null,
+      defaultSubStreamIndex: sub == -1 || kept.subStreams.any((stream) => stream.index == sub) ? sub : null,
+      pickedByHand: true,
     );
   }
 

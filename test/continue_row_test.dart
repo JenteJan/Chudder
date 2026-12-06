@@ -63,6 +63,24 @@ void main() {
   final resume = <ItemBaseModel>[film, midway];
 
   group('combineContinueRow', () {
+    test('shows waiting on their next episode go where they were watched, not ahead of a later film', () {
+      // Three shows whose next episode was never started head Next up, in the
+      // server's order; the episodes before them were finished days ago. A
+      // film was paused since.
+      final shows = [for (final name in ['a', 'b', 'c']) _episode('show-$name-next', 'show-$name')];
+      final film = _movie('film', lastPlayed: DateTime(2026, 12, 3));
+      final row = combineContinueRow(
+        shows,
+        [film],
+        showsPlayedAt: {
+          'show-a': DateTime(2026, 11, 30),
+          'show-b': DateTime(2026, 12, 1),
+          'show-c': DateTime(2026, 11, 20),
+        },
+      );
+      expect(_ids(row), ['film', 'show-b-next', 'show-a-next', 'show-c-next']);
+    });
+
     test('the episode after the one just finished leads the row', () {
       // Finished show-x e1 tonight: Next Up offers e2, never started, so it
       // carries no date. A film was paused two days ago.

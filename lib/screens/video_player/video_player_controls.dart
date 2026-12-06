@@ -18,15 +18,18 @@ import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/seek_undo_provider.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/screens/video_player/components/cast_remote_layout.dart';
 import 'package:chudder/screens/video_player/components/cast_still.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/util/bitrate_helper.dart';
+import 'package:chudder/util/digit_keys.dart';
 import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/screens/video_player/components/player_option_labels.dart';
 import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/screens/video_player/components/scrub_ramp.dart';
@@ -45,6 +48,7 @@ import 'package:chudder/screens/video_player/components/video_player_volume_indi
 import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 import 'package:chudder/widgets/shared/fade_and_drop.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -136,6 +140,48 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// The controls, as somewhere focus can be sent.
   final FocusScopeNode _controlsScope = FocusScopeNode(debugLabel: 'playerControls');
 
+  /// The input the last build saw, for the keyboard handler below.
+  InputDevice? _input;
+
+  /// Seeks to [target] from the bar or a walked scrubber, keeping the way
+  /// back: a toast with Undo, Ctrl+Z at a keyboard, Back on a remote. A run
+  /// of jumps shares the one toast and the one way back - see [SeekUndo].
+  void _jumpTo(Duration target) => ref.read(seekUndoProvider).seek(target, context: context);
+
+  /// Back to where the last run of jumps began. Whether there was one.
+  bool _undoJump() {
+    if (!mounted || !ref.read(seekUndoProvider).undo()) return false;
+    timer.reset();
+    return true;
+  }
+
+  /// Keys taken by [_onRawKey] on the way down, whose release is taken too.
+  final Set<PhysicalKeyboardKey> _rawTaken = {};
+
+  /// A remote's presses while the controls are down, or while the selection
+  /// is somewhere outside the player, taken before the focus tree sees them.
+  ///
+  /// Left to the focus tree, a press went to whatever held the selection: a
+  /// control kept focused under the faded controls took OK for itself - so
+  /// one OK paused only when the selection had been left on pause - and
+  /// after the next film started by itself the selection was on a card that
+  /// was gone, where no press reached the player at all.
+  bool _onRawKey(KeyEvent event) {
+    if (event is KeyUpEvent) return _rawTaken.remove(event.physicalKey);
+    if (!mounted || _input != InputDevice.dPad) return false;
+    if (!_routeIsCurrent || KeyGuard.holdingFocus || _container.read(nextUpVisibleProvider)) return false;
+    final primary = FocusManager.instance.primaryFocus;
+    final inPlayer = primary != null &&
+        (primary == _playerFocus || primary == _controlsScope || _controlsScope.descendants.contains(primary));
+    final digit = event is KeyDownEvent && digitOfKey(event.logicalKey) != null;
+    if (showOverlay && inPlayer) return false;
+    if (!digit && !_isRemoteKey(event)) return false;
+    if (!inPlayer && _playerFocus.canRequestFocus) _playerFocus.requestFocus();
+    if (_handleRemoteKey(InputDevice.dPad, event) == KeyEventResult.ignored) return false;
+    _rawTaken.add(event.physicalKey);
+    return true;
+  }
+
   /// Play/pause, which is where a remote should find itself when the controls
   /// first come up - it is the one control anybody is looking for.
   final FocusNode _playPauseFocus = FocusNode(debugLabel: 'playPause');
@@ -193,6 +239,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   void initState() {
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
+    HardwareKeyboard.instance.addHandler(_onRawKey);
     _controlsVisible = _container.read(playerControlsVisibleProvider.notifier);
     timer.reset();
     _lastSelectedSubtitleIndex = null;
@@ -223,6 +270,12 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onRawKey);
+    // A way back into a player that is gone is no way back. Deferred like the
+    // write below: taking the toast down touches the overlay, mid-unmount.
+    // Read now - the container itself may be gone by then.
+    final seekUndo = _container.read(seekUndoProvider);
+    Future(seekUndo.clear);
     // Nothing is on top of the player any more.
     //
     // Deferred: dispose can run inside a build - unmounting happens while the
@@ -273,6 +326,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     // it saying "pointer" for the whole session and a remote picked up
     // afterwards was never recognised as one.
     final inputDevice = AdaptiveLayout.inputDeviceOf(context);
+    _input = inputDevice;
     // Nothing plays under the controls while casting: they are the screen, a
     // remote, rather than an overlay that fades over a picture.
     final casting = player.isCasting;
@@ -293,6 +347,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         onKeyEvent: (node, event) {
           final remote = _handleRemoteKey(inputDevice, event);
           if (remote != KeyEventResult.ignored) return remote;
+          // Ctrl+Z, or Cmd+Z on a Mac: the usual undo, for the last jump.
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.keyZ &&
+              (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed) &&
+              _undoJump()) {
+            return KeyEventResult.handled;
+          }
           if (isDesktop && speedBoostEnabled && event.logicalKey == LogicalKeyboardKey.space) {
             return _handleSpacebarEvent(event);
           }
@@ -314,6 +375,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               _cancelScrub();
               return;
             }
+            if (_input == InputDevice.dPad && _undoJump()) return;
             // The subtitle timing open over the picture goes first.
             if (ref.read(subtitleTimingProvider.notifier).back()) return;
             leavePlayer(context);
@@ -374,12 +436,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                             fadeInDuration: fadeInDuration,
                             visible: showOverlay,
                             onDropping: _rememberControlFocus,
-                            child: Column(
-                              children: [
-                                topButtons(context),
-                                const Spacer(),
-                                bottomButtons(context),
-                              ],
+                            child: UncoveredByPlayerPanel(
+                              child: Column(
+                                children: [
+                                  topButtons(context),
+                                  const Spacer(),
+                                  bottomButtons(context),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -772,7 +836,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                       child: _EdgeProgress(
                         expanded: false,
                         segments: mediaSegments,
-                        onSeek: (position) => ref.read(videoPlayerProvider.notifier).userSeek(position),
+                        onSeek: _jumpTo,
                       ),
                     ),
                 ],
@@ -955,7 +1019,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                       buffer: playback.buffer,
                       buffering: playback.buffering,
                       timerReset: () => timer.reset(),
-                      onPositionChanged: (position) => ref.read(videoPlayerProvider.notifier).userSeek(position),
+                      onPositionChanged: _jumpTo,
                     );
                   }),
                 ),
@@ -1584,7 +1648,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                         buffer: mediaPlayback.buffer,
                         buffering: mediaPlayback.buffering,
                         timerReset: () => timer.reset(),
-                        onPositionChanged: (position) => ref.read(videoPlayerProvider.notifier).userSeek(position),
+                        onPositionChanged: _jumpTo,
                       ),
                     ),
                   ),
@@ -1745,7 +1809,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     final mediaPlayback = ref.read(mediaPlaybackProvider);
     resetTimer();
     final newPosition = (mediaPlayback.position.inSeconds + seconds).clamp(0, mediaPlayback.duration.inSeconds);
-    ref.read(videoPlayerProvider.notifier).userSeek(Duration(seconds: newPosition));
+    // A skip never offers an undo of its own, but one inside a run of jumps
+    // carries the run on.
+    ref.read(seekUndoProvider).seek(Duration(seconds: newPosition), context: context, opensUndo: false);
   }
 
   void stepBack(WidgetRef ref) {
@@ -1828,9 +1894,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       _cancelScrub();
       return KeyEventResult.handled;
     }
+    // Back straight after a jump takes it back, as the toast says.
+    if (event is KeyDownEvent && _isBackKey(event) && _undoJump()) return KeyEventResult.handled;
 
     // A digit on a remote that has them jumps to a tenth of the film.
-    if (event is KeyDownEvent && _digitOf(event.logicalKey) != null) {
+    if (event is KeyDownEvent && digitOfKey(event.logicalKey) != null) {
       return _scrubToTenth(event, ref.read(mediaPlaybackProvider));
     }
 
@@ -1853,9 +1921,16 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       return KeyEventResult.handled;
     }
 
+    // OK on a playing film pauses it as it brings the controls, the way a
+    // television's own players do - one press, not one to wake them and
+    // another to pause - and the next OK, on play, carries on.
     if (!showOverlay) {
+      final ok = event is KeyDownEvent &&
+          (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter);
+      final pausing = ok && ref.read(mediaPlaybackProvider).playing;
+      if (pausing) _onKey(VideoHotKeys.playPause);
       toggleOverlay(value: true);
-      _focusControls();
+      _focusControls(onPlayPause: pausing);
       return KeyEventResult.handled;
     }
 
@@ -1906,7 +1981,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     _scrubRamp.reset();
     final target = _scrubTarget;
     if (!mounted || target == null) return;
-    ref.read(videoPlayerProvider.notifier).userSeek(target);
+    _jumpTo(target);
     setState(() => _scrubTarget = null);
   }
 
@@ -1923,51 +1998,32 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// the end. Walked to like a hold - shown, and sought on OK - so a wrong
   /// digit can be corrected before it takes.
   KeyEventResult _scrubToTenth(KeyEvent event, MediaPlaybackModel playback) {
-    final tenth = _digitOf(event.logicalKey);
+    final tenth = digitOfKey(event.logicalKey);
     if (tenth == null || playback.duration <= Duration.zero) return KeyEventResult.ignored;
-    if (!showOverlay) toggleOverlay(value: true);
-    if (!_scrubberFocus.hasFocus && _scrubberFocus.canRequestFocus) _scrubberFocus.requestFocus();
+    // Onto the scrubber, where OK is what seeks. With the controls out of the
+    // tree a moment ago it is not there yet to be asked: a frame later. Asked
+    // at once, the request fell through, the selection stayed on the picture
+    // and OK went to play/pause - the jump was never made.
+    final wasHidden = !showOverlay;
+    if (wasHidden) toggleOverlay(value: true);
+    void focusScrubber() {
+      if (!_scrubberFocus.hasFocus && _scrubberFocus.canRequestFocus && _scrubberFocus.context != null) {
+        _scrubberFocus.requestFocus();
+      }
+    }
+
+    focusScrubber();
+    if (!_scrubberFocus.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrubTarget != null) focusScrubber();
+      });
+    }
     _scrubRamp.reset();
     _scrubTo(playback.duration * tenth ~/ 10, playback);
     return KeyEventResult.handled;
   }
 
-  static int? _digitOf(LogicalKeyboardKey key) {
-    const digits = [
-      LogicalKeyboardKey.digit0,
-      LogicalKeyboardKey.digit1,
-      LogicalKeyboardKey.digit2,
-      LogicalKeyboardKey.digit3,
-      LogicalKeyboardKey.digit4,
-      LogicalKeyboardKey.digit5,
-      LogicalKeyboardKey.digit6,
-      LogicalKeyboardKey.digit7,
-      LogicalKeyboardKey.digit8,
-      LogicalKeyboardKey.digit9,
-    ];
-    const numpad = [
-      LogicalKeyboardKey.numpad0,
-      LogicalKeyboardKey.numpad1,
-      LogicalKeyboardKey.numpad2,
-      LogicalKeyboardKey.numpad3,
-      LogicalKeyboardKey.numpad4,
-      LogicalKeyboardKey.numpad5,
-      LogicalKeyboardKey.numpad6,
-      LogicalKeyboardKey.numpad7,
-      LogicalKeyboardKey.numpad8,
-      LogicalKeyboardKey.numpad9,
-    ];
-    final index = digits.indexOf(key);
-    if (index != -1) return index;
-    final pad = numpad.indexOf(key);
-    return pad != -1 ? pad : null;
-  }
-
-  static bool _isBackKey(KeyEvent event) =>
-      event is KeyDownEvent &&
-      (event.logicalKey == LogicalKeyboardKey.goBack ||
-          event.logicalKey == LogicalKeyboardKey.escape ||
-          event.logicalKey == LogicalKeyboardKey.backspace);
+  static bool _isBackKey(KeyEvent event) => event is KeyDownEvent && isBackKey(event.logicalKey);
 
   /// The control that currently has focus takes one axis for itself.
   ///
@@ -2013,9 +2069,16 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   bool get _routeIsCurrent => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
 
   /// Puts focus on a control once the controls are on screen.
-  void _focusControls() {
+  /// With [onPlayPause], on play/pause whatever had focus before.
+  void _focusControls({bool onPlayPause = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !showOverlay || !_routeIsCurrent || KeyGuard.holdingFocus) return;
+
+      if (onPlayPause && _playPauseFocus.canRequestFocus && _playPauseFocus.context != null) {
+        _rememberedFocusSpot = null;
+        _playPauseFocus.requestFocus();
+        return;
+      }
 
       // Back where you were if that is still possible; play/pause the first
       // time, since that is the control anybody is looking for; and only
@@ -2361,7 +2424,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     // Volume on either side: the other side was the screen's brightness,
     // which the player no longer sets - the phone's own does that.
     _vDragSide = 'volume';
-    _vDragStartValue = ({TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform))
+    _vDragStartValue = ref.read(videoPlayerSettingsProvider.notifier).usesSystemVolume
         ? (await VolumeController.instance.getVolume())
         : settings.volume / 100;
     _vDragLastValue = _vDragStartValue;

@@ -1,0 +1,371 @@
+// The settings that came back (buffer size, library page size, the image
+// cache per kind, mouse drag) by remote, and what a television leaves out:
+// casting, the floating window, poster zoom, the cast address, file pickers,
+// links and downloads - all still there on a desktop. And what fits only
+// some devices: a computer's sound device, previews where a card can be
+// hovered or focused.
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart' as mpv;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/models/account_model.dart';
+import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/models/syncing/sync_settings_model.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/screens/settings/client_sections/client_settings_advanced.dart';
+import 'package:chudder/screens/settings/client_sections/client_settings_continue.dart';
+import 'package:chudder/screens/settings/client_sections/client_settings_image_cache.dart';
+import 'package:chudder/screens/settings/client_sections/client_settings_visual.dart';
+import 'package:chudder/screens/settings/client_settings_page.dart';
+import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'package:chudder/screens/settings/settings_list_tile.dart';
+import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
+import 'package:chudder/screens/shared/file_picker.dart';
+import 'package:chudder/screens/shared/media/external_links_row.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/external_links.dart';
+import 'package:chudder/wrappers/players/audio_output.dart';
+import 'package:chudder/wrappers/players/lib_mpv.dart';
+
+import 'dpad_fakes.dart';
+import 'dpad_walk.dart';
+
+final _english = lookupAppLocalizations(const Locale('en'));
+
+final _windows = TargetPlatformVariant.only(TargetPlatform.windows);
+
+/// A user the server lets download.
+class _Downloader extends AdminUser {
+  @override
+  AccountModel? build() => super.build()!.copyWith(
+    policy: const UserPolicy(
+      isAdministrator: true,
+      enableContentDownloading: true,
+      authenticationProviderId: '',
+      passwordResetProviderId: '',
+    ),
+  );
+}
+
+class _NoSync extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
+  _NoSync() : super(SyncSettingsModel());
+
+  @override
+  String? get savePath => null;
+
+  @override
+  Future<int> get directorySize async => 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<List<Override>> _overrides() async {
+  SharedPreferences.setMockInitialValues({});
+  return [
+    // The fakes' player, with a user of our own.
+    ...playerFakes.skip(1),
+    userProvider.overrideWith(_Downloader.new),
+    syncProvider.overrideWith((ref) => _NoSync()),
+    sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+  ];
+}
+
+late WidgetRef _ref;
+
+/// [build]'s rows in a list; with a mouse in hand when [pointer].
+Future<void> _rows(
+  WidgetTester tester,
+  List<Widget> Function(BuildContext, WidgetRef) build, {
+  bool pointer = false,
+}) async {
+  await pumpDpad(
+    tester,
+    overrides: await _overrides(),
+    child: Builder(
+      builder: (context) => AdaptiveLayout(
+        data: pointer
+            ? dpadLayout(tvSize).copyWith(inputDevice: InputDevice.pointer, isDesktop: true)
+            : dpadLayout(tvSize),
+        child: Material(
+          child: Consumer(
+            builder: (context, ref, _) {
+              _ref = ref;
+              return ListView(children: build(context, ref));
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Every text and group heading on the page, scrolled through from top to
+/// bottom: a long list builds only what is near the screen.
+Future<Set<String>> _everything(WidgetTester tester) async {
+  final scrollable = find.byType(Scrollable).first;
+  final position = tester.state<ScrollableState>(scrollable).position;
+  position.jumpTo(0);
+  await tester.pumpAndSettle();
+  final seen = <String>{};
+  while (true) {
+    for (final widget in tester.widgetList(find.byType(Text))) {
+      final data = (widget as Text).data;
+      if (data != null) seen.add(data);
+    }
+    for (final widget in tester.widgetList(find.byType(SettingsLabelDivider))) {
+      seen.add((widget as SettingsLabelDivider).label);
+    }
+    if (position.pixels >= position.maxScrollExtent) return seen;
+    position.jumpTo((position.pixels + 400).clamp(0, position.maxScrollExtent));
+    await tester.pumpAndSettle();
+  }
+}
+
+/// The player settings; on mpv unless [mpv] is false, as switching a
+/// television to it would start mpv, which a test cannot.
+Future<ProviderContainer> _playerSettings(WidgetTester tester, {bool mpv = true}) async {
+  await pumpDpad(tester, overrides: await _overrides(), child: const PlayerSettingsPage());
+  final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+  if (mpv) {
+    container.read(videoPlayerSettingsProvider.notifier).state = container
+        .read(videoPlayerSettingsProvider)
+        .copyWith(playerOptions: PlayerOptions.libMPV);
+  }
+  await tester.pumpAndSettle();
+  return container;
+}
+
+/// Opens [label]'s choices by remote.
+Future<void> _open(WidgetTester tester, String label) async {
+  final row = find.widgetWithText(SettingsListTile, label).first;
+  await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+  focusNodeIn(row).requestFocus();
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+}
+
+/// Picks [choice] from the open choices by remote.
+Future<void> _pick(WidgetTester tester, String choice) async {
+  Focus.of(tester.element(find.text(choice).last)).requestFocus();
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+}
+
+/// The settings are saved a second after the last change.
+Future<void> _saved(WidgetTester tester) => tester.pump(const Duration(seconds: 2));
+
+void main() {
+  tearDown(() => leanBackMode = false);
+
+  group('the settings that came back', () {
+    testWidgets('mpv\'s buffer size is a drop-down of sizes', (tester) async {
+      await _playerSettings(tester);
+      final row = find.widgetWithText(SettingsListTileEnum, _english.settingsPlayerBufferSizeTitle);
+      await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+      expect(find.descendant(of: row, matching: find.text('32 MB')), findsOneWidget);
+      await _open(tester, _english.settingsPlayerBufferSizeTitle);
+      for (final size in ['16 MB', '64 MB', '128 MB', '256 MB']) {
+        expect(find.text(size), findsOneWidget, reason: size);
+      }
+      // Seen, not chosen: a new buffer sets up mpv again, which a test cannot.
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(
+        within: find.ancestor(of: find.text('256 MB'), matching: find.byType(ListView)).first,
+      );
+    }, variant: _windows);
+
+    testWidgets('the library page size goes up to all at once', (tester) async {
+      await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref, TextEditingController()));
+      await _open(tester, _english.libraryPageSizeTitle);
+      await _pick(tester, _english.libraryPageSizeAll);
+      expect(_ref.read(clientSettingsProvider).libraryPageSize, 0);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(SettingsListTileEnum, _english.libraryPageSizeTitle),
+          matching: find.text(_english.libraryPageSizeAll),
+        ),
+        findsOneWidget,
+      );
+      await _saved(tester);
+    });
+
+    testWidgets('each kind of picture has its own drop-down', (tester) async {
+      await _rows(tester, buildClientSettingsImageCache);
+      for (final label in [_english.imageCacheDiscover, _english.imageCachePhotos, _english.imageCacheChapters]) {
+        expect(find.widgetWithText(SettingsListTileEnum, label), findsOneWidget, reason: label);
+      }
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(within: find.byType(ListView).first);
+      // Seen, not chosen: choosing sets the real cache's clean-up going.
+      await _open(tester, _english.imageCacheChapters);
+      for (final policy in [
+        _english.imageCachePolicyKeep,
+        _english.imageCachePolicyDay,
+        _english.imageCachePolicySession,
+      ]) {
+        expect(find.text(policy), findsWidgets, reason: policy);
+      }
+    });
+
+    testWidgets('mouse drag with a mouse on a computer', (tester) async {
+      await _rows(tester, buildClientSettingsControls, pointer: true);
+      await tester.tap(find.widgetWithText(SettingsListTile, _english.mouseDragSupport));
+      await tester.pumpAndSettle();
+      expect(_ref.read(clientSettingsProvider).mouseDragSupport, isTrue);
+      await _saved(tester);
+    }, variant: _windows);
+
+    testWidgets('no mouse drag by remote', (tester) async {
+      await _rows(tester, buildClientSettingsControls);
+      expect(find.text(_english.mouseDragSupport), findsNothing);
+    }, variant: _windows);
+
+    testWidgets('no mouse drag on a television, even with a mouse', (tester) async {
+      leanBackMode = true;
+      await _rows(tester, buildClientSettingsControls, pointer: true);
+      expect(find.text(_english.mouseDragSupport), findsNothing);
+    }, variant: _windows);
+  });
+
+  group('fitting the device', () {
+    testWidgets('a computer picks its sound device from mpv\'s list, by remote', (tester) async {
+      AudioOutputs.listed.value = audioOutputChoices(const [
+        mpv.AudioDevice('wasapi/{speakers}', 'Speakers'),
+        mpv.AudioDevice('wasapi/{headset}', 'Headset'),
+      ]);
+      addTearDown(() => AudioOutputs.listed.value = const []);
+      final container = await _playerSettings(tester);
+      final row = find.widgetWithText(SettingsListTileEnum, _english.audioOutputTitle);
+      await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+      expect(find.descendant(of: row, matching: find.text(_english.audioOutputAutomatic)), findsOneWidget);
+      await _open(tester, _english.audioOutputTitle);
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(
+        within: find.ancestor(of: find.text('Headset'), matching: find.byType(ListView)).first,
+      );
+      await _pick(tester, 'Headset');
+      expect(container.read(videoPlayerSettingsProvider).audioDevice, 'wasapi/{headset}');
+
+      // Unplugged: still what is set, named as it was.
+      AudioOutputs.listed.value = audioOutputChoices(const [mpv.AudioDevice('wasapi/{speakers}', 'Speakers')]);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: row, matching: find.text('wasapi/{headset}')), findsOneWidget);
+      expect(container.read(videoPlayerSettingsProvider).audioDevice, 'wasapi/{headset}');
+    }, variant: _windows);
+
+    testWidgets('no sound device choice on a phone', (tester) async {
+      await _playerSettings(tester, mpv: false);
+      expect((await _everything(tester)).contains(_english.audioOutputTitle), isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+      testWidgets('card previews on ${platform.name}', (tester) async {
+        await _rows(tester, buildClientSettingsContinue);
+        expect(
+          find.text(_english.settingsCardPreviewsTitle),
+          platform == TargetPlatform.windows ? findsOneWidget : findsNothing,
+        );
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+  });
+
+  group('a television leaves out what it cannot use', () {
+    testWidgets('player settings on a desktop: all of it', (tester) async {
+      await _playerSettings(tester);
+      final seen = await _everything(tester);
+      expect(
+        seen,
+        containsAll([
+          'Casting',
+          'Minimize video to a floating window',
+          _english.playerSettingsDebandingTitle,
+          _english.settingsPlayerNativeLibassAccelTitle,
+          _english.playerSettingsReplayGainTitle,
+          _english.settingsPlayerVideoHWAccelTitle,
+          _english.settingsPlayerBufferSizeTitle,
+        ]),
+      );
+    }, variant: _windows);
+
+    testWidgets('player settings on a television: no casting, no floating window', (tester) async {
+      leanBackMode = true;
+      await _playerSettings(tester, mpv: false);
+      final seen = await _everything(tester);
+      expect(seen, isNot(contains('Casting')));
+      expect(seen, isNot(contains('Minimize video to a floating window')));
+    });
+
+    test('mpv\'s debanding and libass, only where mpv draws the picture', () {
+      final settings = VideoPlayerSettingsModel(hardwareAccel: true);
+      expect(mpvDrawsPicture(settings), isTrue);
+      leanBackMode = true;
+      expect(mpvDrawsPicture(settings), isFalse, reason: 'the frames go straight to the screen');
+      expect(mpvDrawsPicture(settings.copyWith(hardwareAccel: false)), isTrue);
+    });
+
+    for (final television in [false, true]) {
+      final where = television ? 'on a television' : 'on a desktop';
+      final shown = television ? findsNothing : findsOneWidget;
+
+      testWidgets('poster zoom $where', (tester) async {
+        leanBackMode = television;
+        await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref, TextEditingController()));
+        final seen = await _everything(tester);
+        expect(seen.contains(_english.settingsPosterPinch), !television);
+      }, variant: _windows);
+
+      testWidgets('the cast address $where', (tester) async {
+        leanBackMode = television;
+        await _rows(tester, buildClientSettingsAdvanced);
+        expect(find.text('Cast server URL (advanced)'), shown);
+      }, variant: _windows);
+
+      testWidgets('a file picker\'s file button and the links button $where', (tester) async {
+        leanBackMode = television;
+        await pumpDpad(
+          tester,
+          overrides: await _overrides(),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 80,
+                child: FilePickerBar(urlPicked: (_) {}, onFilesPicked: (_) {}),
+              ),
+              const LinksMenuButton(
+                links: [
+                  ExternalLink(name: 'IMDb', url: 'https://www.imdb.com/title/tt0000001/', site: ExternalSite.imdb),
+                ],
+              ),
+            ],
+          ),
+        );
+        expect(find.text('file picker'), shown);
+        expect(find.byTooltip(_english.links), shown);
+      });
+
+      test('the Downloads tab $where', () async {
+        leanBackMode = television;
+        final container = ProviderContainer(overrides: await _overrides());
+        addTearDown(container.dispose);
+        expect(container.read(showSyncButtonProviderProvider), !television);
+      });
+    }
+  });
+}

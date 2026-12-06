@@ -21,6 +21,11 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   final player = VideoPlayerApi();
   final activity = NativeVideoActivity();
 
+  /// The video plays in an activity of its own, which draws its subtitles
+  /// itself; the app's layer is not over it.
+  @override
+  bool get subtitlesInApp => false;
+
   @override
   Future<void> dispose() async {
     nativeActivityStarted = false;

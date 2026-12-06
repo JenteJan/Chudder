@@ -5,6 +5,7 @@ import 'dart:math' show max;
 import 'package:background_downloader/background_downloader.dart';
 import 'package:chopper/chopper.dart';
 import 'package:collection/collection.dart';
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/util/language_preference_selection.dart';
 import 'package:chudder/jellyfin/enum_models.dart';
@@ -21,6 +22,7 @@ import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/items/trick_play_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/local_playback_model.dart';
 import 'package:chudder/models/playback/offline_playback_model.dart';
 import 'package:chudder/models/playback/playback_options_dialogue.dart';
 import 'package:chudder/models/playback/playback_queue_source.dart';
@@ -47,7 +49,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/streams_selection.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
-import 'package:flutter/material.dart' hide ConnectionState;
+import 'package:flutter/material.dart' hide ConnectionState, RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -83,6 +85,7 @@ extension PlaybackModelExtension on PlaybackModel? {
   String? label(BuildContext context) => switch (this) {
         DirectPlaybackModel _ => PlaybackType.directStream.name(context),
         TranscodePlaybackModel _ => PlaybackType.transcode.name(context),
+        LocalPlaybackModel _ => context.localized.localFilesPlaybackLabel,
         OfflinePlaybackModel _ => PlaybackType.offline.name(context),
         TvPlaybackModel _ => PlaybackType.tv.name(context),
         _ => context.localized.unknown,
@@ -124,6 +127,57 @@ class PlaybackModel {
   void dispose() {}
 
   final MediaStreamsModel? mediaStreams;
+
+  /// The version being played, as the server knows it: what the reports, the
+  /// subtitle routes and the cast receivers name as the media source. An item
+  /// with one version has it under its own id.
+  String get mediaSourceId => mediaStreams?.currentVersionStream?.id ?? item.id;
+
+  /// The start report for a stream from the server. [position] is where the
+  /// playback starts, and the start time is the wall clock, the way the web
+  /// client sends it: the position used to go in the start time, so the
+  /// server had the session at 0 until the first progress report.
+  PlaybackStartInfo startReport(Duration position, PlayMethod playMethod, {DateTime? now}) => PlaybackStartInfo(
+        canSeek: true,
+        itemId: item.id,
+        mediaSourceId: mediaSourceId,
+        playSessionId: playbackInfo?.playSessionId,
+        subtitleStreamIndex: serverSubtitleIndex(mediaStreams?.defaultSubStreamIndex),
+        audioStreamIndex: mediaStreams?.defaultAudioStreamIndex,
+        volumeLevel: 100,
+        positionTicks: position.toRuntimeTicks,
+        playbackStartTimeTicks: (now ?? DateTime.now()).millisecondsSinceEpoch * 10000,
+        playMethod: playMethod,
+        isMuted: false,
+        isPaused: false,
+        repeatMode: RepeatMode.repeatall,
+      );
+
+  /// The progress report for a stream from the server, with the tracks this
+  /// playback has now rather than the ones the item was opened with.
+  PlaybackProgressInfo progressReport(Duration position, bool isPlaying, PlayMethod playMethod) => PlaybackProgressInfo(
+        canSeek: true,
+        itemId: item.id,
+        mediaSourceId: mediaSourceId,
+        playSessionId: playbackInfo?.playSessionId,
+        subtitleStreamIndex: serverSubtitleIndex(mediaStreams?.defaultSubStreamIndex),
+        audioStreamIndex: mediaStreams?.defaultAudioStreamIndex,
+        volumeLevel: 100,
+        playMethod: playMethod,
+        isPaused: !isPlaying,
+        isMuted: false,
+        positionTicks: position.toRuntimeTicks,
+        repeatMode: RepeatMode.repeatall,
+      );
+
+  /// The stop report for a stream from the server, at [position] as
+  /// [resolvedStopPosition] makes it.
+  PlaybackStopInfo stopReport(Duration position, Duration? totalDuration) => PlaybackStopInfo(
+        itemId: item.id,
+        mediaSourceId: mediaSourceId,
+        playSessionId: playbackInfo?.playSessionId,
+        positionTicks: resolvedStopPosition(position, totalDuration).toRuntimeTicks,
+      );
 
   List<SubStreamModel>? get subStreams => throw UnimplementedError();
 
@@ -355,6 +409,21 @@ class PlaybackModelHelper {
         startPositionTicks: resumeAt.toRuntimeTicks,
       );
       return null;
+    }
+
+    // A file on this device goes on with the next file of the same show, not
+    // with the server's stream of that episode.
+    final playingLocal = ref.read(playBackModel);
+    if (playingLocal is LocalPlaybackModel) {
+      final next = await ref.read(localPlaybackHelper).sibling(playingLocal, newItem);
+      if (next == null) return null;
+      ref.read(videoPlayerProvider).pause();
+      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: true));
+      unawaited(ref
+          .read(videoPlayerProvider.notifier)
+          .loadPlaybackItem(next, Duration.zero, previousFinished: finishedCurrent)
+          .then((loaded) => loaded ? ref.read(localPlaybackHelper).fillTracks(next) : null));
+      return next;
     }
 
     ref.read(videoPlayerProvider).pause();
@@ -816,7 +885,7 @@ class PlaybackModelHelper {
         body: PlaybackInfoDto(
           startTimeTicks: startPosition?.toRuntimeTicks,
           audioStreamIndex: audioStreamIndex,
-          subtitleStreamIndex: subStreamIndex,
+          subtitleStreamIndex: serverSubtitleIndex(subStreamIndex),
           enableTranscoding: true,
           autoOpenLiveStream: true,
           deviceProfile: type != PlaybackType.tv ? ref.read(videoProfileProvider) : null,
@@ -835,13 +904,17 @@ class PlaybackModelHelper {
         return null;
       }
 
-      final mediaSource = playbackInfo.mediaSources?[newStreamModel?.versionStreamIndex ?? 0];
+      final mediaSource = playbackInfo.mediaSources.sourceFor(newStreamModel?.currentVersionStream?.id);
 
       if (mediaSource == null) {
         return null;
       }
 
-      final mediaStreamsWithUrls = MediaStreamsModel.fromMediaStreamsList(playbackInfo.mediaSources, ref).copyWith(
+      final mediaStreamsWithUrls = MediaStreamsModel.fromMediaStreamsList(
+        playbackInfo.mediaSources,
+        ref,
+        mediaSourceId: mediaSource.id,
+      ).copyWith(
         defaultAudioStreamIndex: audioStreamIndex,
         defaultSubStreamIndex: subStreamIndex,
       );
@@ -1078,7 +1151,7 @@ class PlaybackModelHelper {
     final current = playbackModel.mediaStreams;
     if (current == null) return null;
 
-    if (scanServer && (ref.read(userProvider)?.policy?.isAdministrator ?? false)) {
+    if (scanServer && (ref.read(userProvider)?.isAdmin ?? false)) {
       await ref.read(userProvider.notifier).refreshMetaData(
             playbackModel.item.id,
             metadataRefreshMode: MetadataRefresh.defaultRefresh,
@@ -1096,7 +1169,7 @@ class PlaybackModelHelper {
         body: PlaybackInfoDto(
           userId: userId,
           audioStreamIndex: current.defaultAudioStreamIndex,
-          subtitleStreamIndex: current.defaultSubStreamIndex,
+          subtitleStreamIndex: serverSubtitleIndex(current.defaultSubStreamIndex),
           enableDirectPlay: true,
           enableDirectStream: true,
           enableTranscoding: true,
@@ -1106,7 +1179,8 @@ class PlaybackModelHelper {
       );
       final sources = response.body?.mediaSources;
       if (sources == null || sources.isEmpty) continue;
-      final fresh = MediaStreamsModel.fromMediaStreamsList(sources, ref).subStreams;
+      final fresh =
+          MediaStreamsModel.fromMediaStreamsList(sources, ref, mediaSourceId: current.currentVersionStream?.id).subStreams;
 
       var added = fresh.where((sub) => !known.contains(key(sub))).toList();
       if (added.isEmpty && fresh.length > before.length) {
@@ -1163,7 +1237,7 @@ class PlaybackModelHelper {
         body: PlaybackInfoDto(
           userId: userId,
           audioStreamIndex: current.defaultAudioStreamIndex,
-          subtitleStreamIndex: current.defaultSubStreamIndex,
+          subtitleStreamIndex: serverSubtitleIndex(current.defaultSubStreamIndex),
           enableDirectPlay: true,
           enableDirectStream: true,
           enableTranscoding: true,
@@ -1173,7 +1247,8 @@ class PlaybackModelHelper {
       );
       final sources = response.body?.mediaSources;
       if (sources == null || sources.isEmpty) continue;
-      final fresh = MediaStreamsModel.fromMediaStreamsList(sources, ref).subStreams;
+      final fresh =
+          MediaStreamsModel.fromMediaStreamsList(sources, ref, mediaSourceId: current.currentVersionStream?.id).subStreams;
       // By file when there is one: the next file along takes the deleted
       // number once the server renumbers.
       final stillListed = deletedPath != null && deletedPath.isNotEmpty
@@ -1277,7 +1352,7 @@ class PlaybackModelHelper {
           audioStreamIndex: audioIndex,
           enableDirectPlay: true,
           enableDirectStream: true,
-          subtitleStreamIndex: subIndex,
+          subtitleStreamIndex: serverSubtitleIndex(subIndex),
           enableTranscoding: true,
           autoOpenLiveStream: true,
           deviceProfile: ref.read(videoProfileProvider),
@@ -1292,9 +1367,13 @@ class PlaybackModelHelper {
       rethrow;
     }
 
-    final mediaSource = playbackInfo.mediaSources?.first;
+    final mediaSource = playbackInfo.mediaSources.sourceFor(playbackModel.mediaStreams?.currentVersionStream?.id);
 
-    final mediaStreamsWithUrls = MediaStreamsModel.fromMediaStreamsList(playbackInfo.mediaSources, ref).copyWith(
+    final mediaStreamsWithUrls = MediaStreamsModel.fromMediaStreamsList(
+      playbackInfo.mediaSources,
+      ref,
+      mediaSourceId: mediaSource?.id,
+    ).copyWith(
       defaultAudioStreamIndex: audioIndex,
       defaultSubStreamIndex: subIndex,
     );

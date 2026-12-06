@@ -1,0 +1,132 @@
+// Where mpv's picture goes, and how it is decoded, on each kind of device.
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/video_output_plan.dart';
+
+VideoOutputPlan _plan({
+  bool android = true,
+  bool television = false,
+  bool hardwareAccel = true,
+  bool layerActive = false,
+}) => VideoOutputPlan.of(
+  android: android,
+  television: television,
+  hardwareAccel: hardwareAccel,
+  layerActive: layerActive,
+);
+
+void main() {
+  group('VideoOutputPlan', () {
+    test('desktop and web keep media_kit\'s own choices', () {
+      for (final hardwareAccel in [true, false]) {
+        for (final layerActive in [true, false]) {
+          expect(_plan(android: false, hardwareAccel: hardwareAccel, layerActive: layerActive), VideoOutputPlan.plain);
+        }
+      }
+      expect(VideoOutputPlan.plain.layer, isFalse);
+      expect(VideoOutputPlan.plain.hwdec, isNull);
+      expect(VideoOutputPlan.plain.hwdecFallback, isNull);
+    });
+
+    test('a phone decodes without a copy through mpv\'s renderer', () {
+      final plan = _plan();
+      expect(plan.hwdec, 'mediacodec');
+      expect(plan.textureVo, isNull, reason: 'media_kit\'s gpu output: the AImageReader path');
+      expect(plan.hwdecFallback, 'auto-safe');
+      expect(plan.mpvDraws, isTrue);
+      expect(plan.usesTexture, isTrue);
+    });
+
+    test('a phone with hardware decoding off asks for no decoder', () {
+      final plan = _plan(hardwareAccel: false);
+      expect(plan.hwdec, isNull, reason: 'media_kit then sets hwdec=no');
+      expect(plan.hwdecFallback, isNull);
+    });
+
+    test('a television hands frames straight to the screen, as before', () {
+      final plan = _plan(television: true);
+      expect(plan.textureVo, 'mediacodec_embed');
+      expect(plan.hwdec, 'mediacodec');
+      expect(plan.hwdecFallback, isNull, reason: 'mediacodec_embed has no copy path to fall to');
+      expect(plan.mpvDraws, isFalse);
+      expect(plan.layer, isFalse);
+      expect(_plan(television: true, layerActive: true).layer, isTrue);
+      expect(_plan(television: true, layerActive: true).usesTexture, isFalse);
+    });
+
+    test('a television without hardware decoding has neither the embed nor the layer', () {
+      expect(_plan(television: true, hardwareAccel: false, layerActive: true), VideoOutputPlan.plain);
+    });
+  });
+
+  group('needsHwdecFallback', () {
+    bool check({
+      String? requested = 'mediacodec',
+      String? fallback = 'auto-safe',
+      String current = 'no',
+      String codec = 'hevc',
+      String vo = 'gpu',
+    }) => needsHwdecFallback(
+      requested: requested,
+      fallback: fallback,
+      current: current,
+      codec: codec,
+      vo: vo,
+      expectedVo: 'gpu',
+    );
+
+    test('software decoding of a hardware codec falls back', () {
+      expect(check(), isTrue);
+      expect(check(codec: 'H264'), isTrue);
+    });
+
+    test('the zero-copy decoder running is left alone', () {
+      expect(check(current: 'mediacodec'), isFalse);
+    });
+
+    test('no decoder at all is nothing to judge', () {
+      expect(check(current: ''), isFalse);
+    });
+
+    test('a codec the hardware never takes decodes in software anyway', () {
+      expect(check(codec: 'theora'), isFalse);
+      expect(check(codec: 'prores'), isFalse);
+    });
+
+    test('not judged while the output has no surface yet', () {
+      expect(check(vo: 'null'), isFalse);
+      expect(check(vo: ''), isFalse);
+    });
+
+    test('nothing to fall back to, or already there', () {
+      expect(check(fallback: null), isFalse);
+      expect(check(requested: null), isFalse);
+      expect(check(requested: 'auto-safe'), isFalse);
+    });
+  });
+
+  group('the mpv context kept for the next file', () {
+    final settings = VideoPlayerSettingsModel();
+
+    test('kept while the picture goes where it went', () {
+      for (final layerActive in [true, false]) {
+        final plan = _plan(layerActive: layerActive);
+        expect(LibMPV.keepsContext(settings, plan, settings, plan), isTrue);
+      }
+    });
+
+    test('made again once the layer setting has been switched, either way', () {
+      final inLayer = _plan(layerActive: true);
+      final inTexture = _plan(layerActive: false);
+      expect(inLayer.layer, isTrue);
+      expect(inTexture.usesTexture, isTrue);
+      // Off: the screen is made again opaque, and a context still drawing
+      // into the layer drew over the app's own picture and controls.
+      expect(LibMPV.keepsContext(settings, inLayer, settings, inTexture), isFalse);
+      expect(LibMPV.keepsContext(settings, inTexture, settings, inLayer), isFalse);
+    });
+  });
+}

@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -10,6 +10,12 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 
 const libassFallbackFont = "assets/mp-font.ttf";
+
+/// The family name inside [libassFallbackFont]. On Android libass finds no
+/// system fonts; mpv is handed the file's folder and told to use this family,
+/// and without the name media_kit hands it neither, which left libass with
+/// no font to fall back on for anything a subtitle's own fonts do not cover.
+const libassFallbackFontName = "Droid Sans Fallback";
 
 abstract class BasePlayer {
   Stream<PlayerState> get stateStream;
@@ -24,10 +30,15 @@ abstract class BasePlayer {
   /// other backends leave the timing controls hidden.
   bool get supportsSubtitleDelay => false;
 
-  /// Whether the picture is in a surface under the app rather than drawn by
-  /// it (see AndroidVideoSurface): the player's backdrop must then let it
-  /// show, and there is no second copy of the picture to blur.
-  bool get pictureUnderApp => false;
+  /// Whether the app's subtitle layer is over this player's picture, so the
+  /// app can draw subtitles for it (see SubtitleLayer). Not for a player
+  /// that shows the video in a screen of its own.
+  bool get subtitlesInApp => true;
+
+  /// Whether the picture goes to a layer under the app rather than being
+  /// drawn by it (see AndroidVideoSurface), wherever it is shown. There is
+  /// then no copy of the picture in the app to blur or sample.
+  bool get pictureInLayer => false;
 
   /// Shows subtitles [delay] later than the file says (earlier when
   /// negative), for the video that is playing.
@@ -36,6 +47,10 @@ abstract class BasePlayer {
   /// Turns debanding on or off for the video that is playing. Only mpv
   /// draws the picture itself; the other backends ignore it.
   Future<void> setDebanding(bool enabled) async {}
+
+  /// Plays on the sound device mpv calls [name] (none: automatic). Only mpv
+  /// can be pointed at one; the other backends play where the system says.
+  Future<void> setAudioOutput(String? name) async {}
 
   /// A subtitle file changed on the server: read it again on its next
   /// selection rather than showing the copy loaded before.
@@ -51,6 +66,10 @@ abstract class BasePlayer {
   /// to the widget. `medium` mipmaps, which is what keeps a 1080p stream
   /// from crawling with aliasing inside the small floating window.
   Widget? videoWidget(Key key, BoxFit fit, {FilterQuality filterQuality = FilterQuality.low});
+
+  /// The picture's size as the player shows it - pixel shape and all - once
+  /// it knows; null where a player cannot say.
+  ValueListenable<Size?>? get shownVideoSize => null;
   Widget? subtitles(bool showOverlay, {GlobalKey? controlsKey});
   Future<void> dispose();
   Future<void> open(BuildContext context);

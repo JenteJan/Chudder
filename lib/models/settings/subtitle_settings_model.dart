@@ -27,10 +27,16 @@ class SubtitleSettingsModel {
     this.verticalOffset = 0.10,
     this.color = Colors.white,
     this.outlineColor = const Color.fromRGBO(0, 0, 0, 0.85),
-    this.outlineSize = 4,
+    this.outlineSize = 2,
     this.backGroundColor = const Color.fromARGB(0, 0, 0, 0),
-    this.shadow = 0.5,
+    this.shadow = 0.6,
   });
+
+  /// The defaults before 2026-12: an outline of 4 and two wide blurred
+  /// shadows, which testers found took up a lot of room around every line.
+  /// Settings still holding exactly those take the lighter ones.
+  static const _oldDefaultOutline = 4.0;
+  static const _oldDefaultShadow = 0.5;
 
   SubtitleSettingsModel copyWith({
     double? fontSize,
@@ -54,23 +60,27 @@ class SubtitleSettingsModel {
     );
   }
 
-  TextStyle get backGroundStyle {
+  /// The outline and shadow under the letters, at the size they are drawn.
+  ///
+  /// Both follow [drawnSize], not the [fontSize] setting: the letters shrink
+  /// with the screen, and edges that stayed put were twice as heavy on a
+  /// television, where the letters are drawn at half the size.
+  TextStyle edgeStyle(double drawnSize) {
+    final scale = drawnSize / 60;
     return style.copyWith(
+      fontSize: drawnSize,
       shadows: (shadow > 0.01)
           ? [
               Shadow(
-                blurRadius: 16,
-                color: Colors.black.withValues(alpha: shadow),
-              ),
-              Shadow(
-                blurRadius: 8,
+                blurRadius: 3 * scale,
+                offset: Offset(0, 1.5 * scale),
                 color: Colors.black.withValues(alpha: shadow),
               ),
             ]
           : null,
       foreground: Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = outlineSize * (fontSize / 30)
+        ..strokeWidth = outlineSize * (drawnSize / 30)
         ..color = outlineColor
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
@@ -107,6 +117,8 @@ class SubtitleSettingsModel {
   factory SubtitleSettingsModel.fromJson(String source) => SubtitleSettingsModel.fromMap(json.decode(source));
 
   factory SubtitleSettingsModel.fromMap(Map<String, dynamic> map) {
+    final untouchedEdges = map['outlineSize'] == _oldDefaultOutline && map['shadow'] == _oldDefaultShadow;
+    if (untouchedEdges) map = {...map}..remove('outlineSize')..remove('shadow');
     return const SubtitleSettingsModel().copyWith(
       fontSize: map['fontSize'] as double?,
       fontWeight: FontWeight.values.firstWhereOrNull((element) => element.value == map['fontWeight'] as int?),
@@ -177,7 +189,7 @@ class SubtitleText extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillScreen));
+    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillsScreen));
     final fontSize = ref.read(subtitleSettingsProvider.select((value) => value.fontSize));
 
     return Padding(
@@ -209,7 +221,7 @@ class SubtitleText extends ConsumerWidget {
           double availableHeight = constraints.maxHeight;
 
           final double safeAvailableHeight =
-              availableHeight.isFinite ? availableHeight : MediaQuery.of(context).size.height;
+              availableHeight.isFinite ? availableHeight : MediaQuery.sizeOf(context).height;
 
           final double desiredPosition = (safeAvailableHeight * offset).clamp(0.0, double.infinity);
 
@@ -247,7 +259,7 @@ class SubtitleText extends ConsumerWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         child: Text(
                           text,
-                          style: subModel.backGroundStyle.copyWith(fontSize: textScale),
+                          style: subModel.edgeStyle(textScale),
                           textAlign: TextAlign.center,
                         ),
                       ),

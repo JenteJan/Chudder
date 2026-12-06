@@ -8,7 +8,6 @@ import 'package:flutter/material.dart' hide ConnectionState;
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:collection/collection.dart';
-import 'package:drift_db_viewer/drift_db_viewer.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -725,8 +724,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     }
   }
 
-  void viewDatabase(BuildContext context) =>
-      Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (context) => DriftDbViewer(_db)));
+  /// The downloads database, for the debug build's viewer on the downloads
+  /// page.
+  AppDatabase get debugDatabase => _db;
 
   void _markForDelete(Set<String> ids, bool marked) {
     state = state.copyWith(
@@ -1201,7 +1201,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
     final directory = await Directory(syncItem.directory.path).create(recursive: true);
 
-    final newState = VideoStream.fromPlayBackInfo(playbackData, ref)?.copyWith();
+    final requestedSourceId = streamModel?.currentVersionStream?.id;
+    final newState = VideoStream.fromPlayBackInfo(playbackData, ref, mediaSourceId: requestedSourceId)?.copyWith();
     final subtitles = isAudioItem
         ? <SubStreamModel>[]
         : await saveExternalSubtitles(newState?.mediaStreamsModel?.subStreams, syncItem);
@@ -1240,7 +1241,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
     if (user == null) return null;
 
-    final mediaSource = playbackData.mediaSources?.firstOrNull;
+    final mediaSource = playbackData.mediaSources.sourceFor(requestedSourceId);
 
     final String downloadUrl;
     if ((mediaSource?.supportsDirectStream ?? false) || (mediaSource?.supportsDirectPlay ?? false)) {

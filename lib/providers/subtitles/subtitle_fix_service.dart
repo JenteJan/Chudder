@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,9 +7,11 @@ import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
+import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/subtitles/bazarr_client.dart';
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_file_actions.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -80,9 +83,16 @@ class SubtitleFileRef {
     this.forced = false,
     this.hearingImpaired = false,
     this.isExternal = true,
+    this.label,
   });
 
   final String itemId;
+
+  /// What the subtitle is called in the picker, for a copy made of it.
+  final String? label;
+
+  /// A file kept on this device rather than on the server.
+  bool get isLocalFile => index <= kLocalSubtitleIndexBase;
   final String? mediaSourceId;
   final int index;
   final String? path;
@@ -140,19 +150,27 @@ class SubtitleFixPlan {
         SyncToAudioFix() => bazarrFile != null && !file.forced,
         TranslateFix() => bazarrFile != null,
         CommonErrorsFix() || UppercaseFix() => _bazarrMods,
-        _ => _bazarrMods || canUpload,
+        _ => _bazarrMods || canUpload || keepsLocal,
       };
+
+  /// The app makes the fix but keeps the result on this device: the file is
+  /// one kept here already, or this account may not hand the server a new
+  /// one. Text subtitles only - the app cannot rewrite a picture.
+  bool get keepsLocal => file.format != null && (file.isLocalFile || !canUpload);
 
   bool get anything => supports(const ShiftFix(Duration.zero)) || supports(const SyncToAudioFix());
 
   /// A fix made by the app leaves the old file next to the new one unless
   /// this account may delete it.
   bool leavesCopy(SubtitleFix fix) =>
-      fix is! TranslateFix && !throughBazarr(fix) && !(isAdmin && file.isExternal);
+      fix is! TranslateFix && !throughBazarr(fix) && !keepsLocal && !(isAdmin && file.isExternal);
 }
 
 class SubtitleFixResult {
-  const SubtitleFixResult({this.path, this.stream, this.inPlace = false, this.oldKept = false});
+  const SubtitleFixResult({this.path, this.stream, this.inPlace = false, this.oldKept = false, this.local = false});
+
+  /// The fixed subtitle is a file on this device, not on the server.
+  final bool local;
 
   /// The fixed copy is in, but the old file could not be removed - after
   /// trying again and checking - and is still listed beside it.
@@ -186,12 +204,12 @@ class SubtitleFixService {
   SubtitleFixService(this.ref);
   final Ref ref;
 
-  bool get _isAdmin => ref.read(userProvider)?.policy?.isAdministrator == true;
+  bool get _isAdmin => ref.read(userProvider)?.isAdmin == true;
 
   Future<SubtitleFixPlan> plan(SubtitleFileRef file) async {
     final canUpload = canManageSubtitles(ref.read(userProvider)) && file.format != null;
     final bazarr = ref.read(bazarrClientProvider);
-    if (bazarr == null || !file.isExternal || file.path == null) {
+    if (bazarr == null || !file.isExternal || file.path == null || file.isLocalFile) {
       return SubtitleFixPlan(file: file, canUpload: canUpload, isAdmin: _isAdmin);
     }
     try {
@@ -221,6 +239,7 @@ class SubtitleFixService {
     _currentItemId = plan.file.itemId;
     _currentSourceId = plan.file.mediaSourceId;
     if (plan.throughBazarr(fix)) return _throughBazarr(plan, fix, onPhase);
+    if (plan.keepsLocal) return _keepLocal(plan, fix, onPhase);
     return _inApp(plan, fix, onPhase);
   }
 
@@ -401,8 +420,87 @@ class SubtitleFixService {
     return SubtitleFixResult(path: stream?.path, stream: stream, oldKept: oldKept);
   }
 
-  /// The subtitle's text as the server has it.
+  /// Makes [fix] here and keeps the result on this device: the file itself
+  /// rewritten when it is one kept here, a fixed copy beside the server's
+  /// otherwise.
+  Future<SubtitleFixResult> _keepLocal(
+    SubtitleFixPlan plan,
+    SubtitleFix fix,
+    void Function(SubtitleFixPhase phase)? onPhase,
+  ) async {
+    final file = plan.file;
+    final format = file.format!;
+    onPhase?.call(SubtitleFixPhase.working);
+    final text = await _download(file, format);
+    final fixed = _fixText(text, format, fix);
+    final store = ref.read(localSubtitlesProvider.notifier);
+    final existing = file.isLocalFile ? store.byIndex(file.index) : null;
+    final kept = await store.add(
+      sourceId: existing?.sourceId ?? file.mediaSourceId ?? file.itemId,
+      text: fixed,
+      format: _extension(format),
+      label: existing?.label ?? file.label ?? file.fileName,
+      language: existing?.language ?? file.language ?? '',
+      forced: file.forced,
+      hearingImpaired: fix is RemoveHearingImpairedFix ? false : file.hearingImpaired,
+      replacing: existing,
+    );
+    return SubtitleFixResult(path: kept.path, inPlace: existing != null, local: true);
+  }
+
+  String _fixText(String text, SubtitleTextFormat format, SubtitleFix fix) => switch (fix) {
+        ShiftFix(:final offset) => shiftSubtitle(text, format, offset),
+        FrameRateFix(:final from, :final to) => changeSubtitleFrameRate(text, format, from, to),
+        RemoveHearingImpairedFix() => removeHearingImpaired(text, format),
+        _ => throw const SubtitleFixException('This needs Bazarr.'),
+      };
+
+  static String _extension(SubtitleTextFormat format) => switch (format) {
+        SubtitleTextFormat.srt => 'srt',
+        SubtitleTextFormat.vtt => 'vtt',
+        SubtitleTextFormat.ass => 'ass',
+      };
+
+  /// Hands the server a subtitle file for [itemId], for everyone, and waits
+  /// until it lists it. The new stream, or null when it never showed.
+  Future<dto.MediaStream?> upload({
+    required String itemId,
+    String? mediaSourceId,
+    required String text,
+    required SubtitleTextFormat format,
+    required String language,
+    bool forced = false,
+    bool hearingImpaired = false,
+  }) async {
+    _currentItemId = itemId;
+    _currentSourceId = mediaSourceId;
+    final before = (await _streams() ?? const <dto.MediaStream>[]).map((s) => s.path).nonNulls.toSet();
+    final response = await ref.read(jellyApiProvider).api.videosItemIdSubtitlesPost(
+          itemId: itemId,
+          body: dto.UploadSubtitleDto(
+            language: language.isEmpty ? 'und' : language,
+            format: _extension(format),
+            isForced: forced,
+            isHearingImpaired: hearingImpaired,
+            data: base64Encode(utf8.encode(text)),
+          ),
+        );
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const SubtitleFixException('The server does not allow this account to change subtitles.');
+    }
+    if (!response.isSuccessful) throw SubtitleFixException('The server refused the file (${response.statusCode}).');
+    return _awaitStream(
+      SubtitleFileRef(itemId: itemId, index: -1, mediaSourceId: mediaSourceId),
+      (s) => s.isExternal == true && s.path != null && !before.contains(s.path),
+      attempts: 12,
+    );
+  }
+
+  /// The subtitle's text as the server has it, or as this device keeps it.
   Future<String> _download(SubtitleFileRef file, SubtitleTextFormat format) async {
+    if (file.isLocalFile && file.path != null) {
+      return decodeSubtitleBytes(await File(file.path!).readAsBytes());
+    }
     final extension = switch (format) {
       SubtitleTextFormat.srt => 'srt',
       SubtitleTextFormat.vtt => 'vtt',
@@ -471,8 +569,7 @@ class SubtitleFixService {
     try {
       final response =
           await ref.read(jellyApiProvider).api.itemsItemIdGet(itemId: itemId, userId: ref.read(userProvider)?.id);
-      final sources = response.body?.mediaSources ?? const [];
-      final source = sources.firstWhereOrNull((s) => s.id == _currentSourceId) ?? sources.firstOrNull;
+      final source = response.body?.mediaSources.sourceFor(_currentSourceId);
       return (source?.mediaStreams ?? const []).where((s) => s.type == dto.MediaStreamType.subtitle).toList();
     } catch (error) {
       _log.fine('Listing subtitles failed: $error');
@@ -497,5 +594,18 @@ class SubtitleFixService {
     if (a == null || b == null) return false;
     String name(String p) => p.substring(p.lastIndexOf(RegExp(r'[\\/]')) + 1);
     return name(a) == name(b);
+  }
+}
+
+/// A subtitle file's text: UTF-8 when it is, Windows-1252/Latin-1 when it is
+/// not - the older .srt files found next to films often are.
+String decodeSubtitleBytes(List<int> bytes) {
+  var start = 0;
+  if (bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) start = 3;
+  final body = bytes.sublist(start);
+  try {
+    return utf8.decode(body);
+  } on FormatException {
+    return latin1.decode(body);
   }
 }

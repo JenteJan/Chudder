@@ -80,9 +80,8 @@ class _MinimizedSegmentSkipState extends ConsumerState<MinimizedSegmentSkip> {
     final visibility = segment.visibility(position);
     if (visibility == SegmentVisibility.hidden) return const SizedBox.shrink();
 
-    // A segment's range includes its end, so the one just skipped is still the
-    // segment at the position landed on. Offering it again would seek to where
-    // we already are.
+    // Nearly at its end: a seek can land a little short of where it was sent,
+    // and offering the segment again would seek to where we already are.
     if (segment.end - position < const Duration(seconds: 1)) return const SizedBox.shrink();
 
     final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));

@@ -4,6 +4,7 @@ import 'dart:developer';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/channel_model.dart';
@@ -267,7 +268,7 @@ class TvPlaybackModel extends PlaybackModel {
             itemId: item.id,
             mediaSourceId: item.id,
             playSessionId: playbackInfo?.playSessionId,
-            subtitleStreamIndex: item.streamModel?.defaultSubStreamIndex,
+            subtitleStreamIndex: serverSubtitleIndex(item.streamModel?.defaultSubStreamIndex),
             audioStreamIndex: item.streamModel?.defaultAudioStreamIndex,
             volumeLevel: 100,
             playMethod: PlayMethod.directplay,

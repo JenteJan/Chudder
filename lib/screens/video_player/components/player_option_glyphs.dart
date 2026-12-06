@@ -29,6 +29,7 @@ enum PlayerOptionIcon {
   collection('M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM17 13v8M13 17h8'),
   stats('M4 20V10M10 20V4M16 20v-7M22 20H2'),
   find('M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4'),
+  addFile('M14 3H6v18h12V7zM14 3v4h4M12 11v6M9 14h6'),
   timing('M12 5a8 8 0 100 16 8 8 0 000-16zM12 9v4l2 2M9 2h6'),
   chapters('M4 5h16v14H4zM9 5v14M15 5v14'),
   heart('M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z'),

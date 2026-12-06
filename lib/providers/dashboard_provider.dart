@@ -1,6 +1,8 @@
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/home_model.dart';
@@ -81,12 +83,17 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
           state.nextUp,
           [...state.resumeVideo, ...state.resumeAudio, ...state.resumeBooks],
           episodes: next,
+          showsPlayedAt: _showsPlayedAt,
         ),
       );
     });
   }
 
   ContinueEpisodes get _continueEpisodes => ref.read(homeSettingsProvider).continueEpisodes;
+
+  /// When each show was last watched, from its most recently played episode:
+  /// where a Next up episode never started goes among the films.
+  Map<String, DateTime> _showsPlayedAt = const {};
 
   /// Which kinds of rows the last fetch from the server asked for, once it knew
   /// the libraries; null while offline or while a fetch has not got that far.
@@ -136,12 +143,32 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       return;
     }
 
+    // The order goes with the dates: what was played just now moves to the
+    // front at once, and what was played to its end leaves the row, rather
+    // than both waiting for the rows to be fetched again.
+    for (final id in update.byId.keys) {
+      final item = [...resumeVideo, ...nextUp].firstWhereOrNull((item) => item.id == id);
+      final played = update[id]?.lastPlayed;
+      if (item is EpisodeModel && item.parentId != null && played != null) {
+        final known = _showsPlayedAt[item.parentId!];
+        if (known == null || played.isAfter(known)) _showsPlayedAt = {..._showsPlayedAt, item.parentId!: played};
+      }
+    }
+    bool finished(ItemBaseModel item) =>
+        update[item.id] != null && item.userData.played && item.userData.progress == 0;
+    final reordered = combineContinueRow(
+      nextUp.where((item) => !finished(item)).toList(),
+      [...resumeVideo, ...resumeAudio, ...resumeBooks].where((item) => !finished(item)).toList(),
+      episodes: _continueEpisodes,
+      showsPlayedAt: _showsPlayedAt,
+    );
+
     state = state.copyWith(
       resumeVideo: resumeVideo,
       resumeAudio: resumeAudio,
       resumeBooks: resumeBooks,
       nextUp: nextUp,
-      continueWatching: continueWatching,
+      continueWatching: reordered,
     );
   }
 
@@ -312,6 +339,19 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       enableResumable: true,
     ));
 
+    // The episodes played last, for when each show was last watched: an
+    // episode never started carries no date of its own. Ids and dates only.
+    final showsPlayedRequest = _Settled.of(api.usersUserIdItemsGet(
+      includeItemTypes: const [BaseItemKind.episode],
+      recursive: true,
+      sortBy: const [ItemSortBy.dateplayed],
+      sortOrder: const [SortOrder.descending],
+      limit: 100,
+      enableImages: false,
+      enableTotalRecordCount: false,
+      fields: const [],
+    ));
+
     final viewTypes = (await libraries).map((e) => e.collectionType).toSet();
     if (!current()) return;
     _rowsBuiltFor = _rowKindsOf(viewTypes);
@@ -352,6 +392,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     final booksResult = await booksRequest;
     final nextUpResult = await nextUpRequest;
     final channelsResult = await channelsRequest;
+    final showsPlayedResult = await showsPlayedRequest;
     if (!current()) return;
 
     // A failure of anything that is shown fails the fetch, as it always has;
@@ -370,6 +411,19 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       ...resumeBooks,
     ];
 
+    // Only an aid to the order: without it the row is still built.
+    final showsPlayedAt = <String, DateTime>{};
+    try {
+      for (final episode in showsPlayedResult.value.body?.items ?? const <BaseItemDto>[]) {
+        final show = episode.seriesId;
+        final played = episode.userData?.lastPlayedDate;
+        if (show == null || played == null) continue;
+        final known = showsPlayedAt[show];
+        if (known == null || played.isAfter(known)) showsPlayedAt[show] = played;
+      }
+    } catch (_) {}
+    _showsPlayedAt = showsPlayedAt;
+
     // One state change for the lot, so the screen lays itself out once.
     state = state.copyWith(
       activePrograms: channels,
@@ -377,7 +431,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       resumeAudio: resumeAudio,
       resumeBooks: resumeBooks,
       nextUp: next,
-      continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes),
+      continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes, showsPlayedAt: showsPlayedAt),
     );
   }
 

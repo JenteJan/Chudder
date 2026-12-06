@@ -74,6 +74,13 @@ class UserDataUpdatesNotifier extends StateNotifier<UserDataUpdate?> {
     state = UserDataUpdate(byId);
   }
 
+  /// What this app itself has just told the server, said straight away.
+  ///
+  /// The server's own message about it comes over a socket that Jellyfin 12
+  /// no longer has, so a film just stopped kept its old place in Continue
+  /// watching until the rows were fetched again.
+  void note(String id, UserData data) => state = UserDataUpdate({id: data});
+
   @override
   void dispose() {
     _subscription?.cancel();

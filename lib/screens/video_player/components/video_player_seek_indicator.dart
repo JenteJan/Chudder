@@ -13,6 +13,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/player_shortcuts.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/seek_undo_provider.dart';
 import 'package:chudder/util/input_handler.dart';
 import 'package:chudder/util/localization_helper.dart';
 
@@ -68,8 +69,9 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
     final mediaPlayback = ref.read(mediaPlaybackProvider);
     final newPosition = (mediaPlayback.position.inSeconds + seekPosition).clamp(0, mediaPlayback.duration.inSeconds);
     // Through SyncPlay, like every other seek a person makes: straight to the
-    // player, it moved this device alone and the group pulled it back.
-    ref.read(videoPlayerProvider.notifier).userSeek(Duration(seconds: newPosition));
+    // player, it moved this device alone and the group pulled it back. A
+    // skip opens no undo, but carries on a run of jumps that has one open.
+    ref.read(seekUndoProvider).seek(Duration(seconds: newPosition), context: context, opensUndo: false);
   }
 
   void onSeekStart(int value) {

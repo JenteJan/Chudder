@@ -6,15 +6,15 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/wrappers/players/audio_output.dart';
+import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 import 'package:chudder/wrappers/players/android_video_surface.dart';
-import 'package:chudder/models/settings/arguments_model.dart';
-import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/screens/settings/language_preferences_dialog.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' show CastReceiverApplication;
 import 'package:chudder/models/items/media_segments_model.dart';
+import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -33,15 +33,19 @@ import 'package:chudder/screens/shared/input_fields.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/bitrate_helper.dart';
-import 'package:chudder/util/box_fit_extension.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
-import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/wrappers/pip_manager.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// mpv's names for the formats, with the names on a receiver's display.
+/// mpv's buffer in megabytes: its default, and steps either side of it
+/// for a machine short of memory or a slow, uneven connection.
+const _bufferSizeChoices = [16, 32, 64, 128, 256];
+
 const _passthroughFormats = [
   ('ac3', 'Dolby Digital'),
   ('eac3', 'Dolby Digital Plus (Atmos)'),
@@ -89,7 +93,7 @@ class _CastReceiverSetting extends ConsumerWidget {
     final current = receivers.firstWhereOrNull((receiver) => receiver.id == currentId);
 
     return SettingsListTileEnum(
-      label: const Text('Chromecast receiver'),
+      label: Text(context.localized.castReceiverTitle),
       subLabel: Text(
         current == null ? currentId : _describe(current),
       ),
@@ -101,11 +105,13 @@ class _CastReceiverSetting extends ConsumerWidget {
               action: () async {
                 final id = receiver.id;
                 if (id == null || id == currentId) return;
+                // Read before the wait: the menu that held this may be gone after it.
+                final l10n = context.localized;
                 final saved = await ref.read(userProvider.notifier).setCastReceiver(id);
                 if (!saved) {
-                  FladderSnack.show('Could not save the receiver on the server');
+                  FladderSnack.show(l10n.castReceiverSaveFailed);
                 } else if (ref.read(castProvider.notifier).receiverChangeNeedsRestart) {
-                  FladderSnack.show('The new receiver is used after Chudder restarts');
+                  FladderSnack.show(l10n.castReceiverRestart);
                 }
               },
             ),
@@ -128,262 +134,33 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
   final currentPlayer = videoSettings.wantedPlayer;
   final crossfadeSupported = videoSettings.canUseCrossfade;
 
-  return [
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.video(1)),
-      [
-        // First: everything under it changes with the player chosen.
-        if (PlayerOptions.available.length != 1)
-          SettingsListTileEnum(
-            label: Text(context.localized.playerSettingsBackendTitle),
-            subLabel: Text(context.localized.playerSettingsBackendDesc),
-            current: videoSettings.playerOptions == null
-                ? "${context.localized.defaultLabel} (${PlayerOptions.platformDefaults.label(context)})"
-                : videoSettings.wantedPlayer.label(context),
-            itemBuilder: (context) => [
-              ItemActionButton(
-                selected: videoSettings.playerOptions == null,
-                label: Text("${context.localized.defaultLabel} (${PlayerOptions.platformDefaults.label(context)})"),
-                action: () =>
-                    ref.read(videoPlayerSettingsProvider.notifier).state = videoSettings.copyWith(playerOptions: null),
-              ),
-              ...PlayerOptions.available.map(
-                (entry) => ItemActionButton(
-                  selected: videoSettings.playerOptions == entry,
-                  label: Text(entry.label(context)),
-                  action: () => ref.read(videoPlayerSettingsProvider.notifier).state =
-                      videoSettings.copyWith(playerOptions: entry),
-                ),
-              )
-            ],
-          ),
-        // Only the app's own player so far; the native one follows once
-        // it is measured there too.
-        // Both players: the native one switches the screen the same way.
-        if (!kIsWeb && leanBackMode && defaultTargetPlatform == TargetPlatform.android)
-          SettingsListTile(
-            label: Text(context.localized.matchRefreshRateTitle),
-            subLabel: Text(context.localized.matchRefreshRateDesc),
-            onTap: () => provider.setMatchRefreshRate(!videoSettings.matchRefreshRate),
-            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.matchRefreshRate),
-          ),
-        if (zeroCopyVideo && currentPlayer == PlayerOptions.libMPV) const _VideoUnderAppSetting(),
-        if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb && !leanBackMode)
-          Column(
-            children: [
-              SettingsListTile(
-                label: Text(context.localized.videoScalingFillScreenTitle),
-                subLabel: Text(context.localized.videoScalingFillScreenDesc),
-                onTap: () => provider.setFillScreen(!videoSettings.fillScreen),
-                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.fillScreen),
-              ),
-              AnimatedFadeSize(
-                child: videoSettings.fillScreen
-                    ? SettingsMessageBox(
-                        context.localized.videoScalingFillScreenNotif,
-                        messageType: MessageType.warning,
-                      )
-                    : Container(),
-              ),
-            ],
-          ),
-        SettingsListTile(
-          label: const Text("Minimize video to a floating window"),
-          subLabel: const Text(
-            "Minimized video floats in a small window you can drag and resize, instead of the bottom player bar. "
-            "Audio and casting always use the bar.",
-          ),
-          onTap: () => provider.setMinimizedVideoAsWindow(!videoSettings.minimizedVideoAsWindow),
-          trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.minimizedVideoAsWindow),
-        ),
-        if (pipPlatformSupported)
-          SettingsListTile(
-            label: Text(context.localized.pictureInPictureAutoTitle),
-            subLabel: Text(context.localized.pictureInPictureSubtitle),
-            onTap: () => provider.setEnablePictureInPicture(!videoSettings.enablePictureInPicture),
-            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enablePictureInPicture),
-          ),
-        if (pipPlatformSupported)
-          SettingsListTile(
-            label: const Text("Keep playing video in the background"),
-            subLabel: const Text(
-              "Off, a video pauses when you leave the app or lock the phone, so your progress stays where you "
-              "stopped. On, the sound carries on with the media controls. Music always carries on.",
-            ),
-            onTap: () => provider.setPlayVideoInBackground(!videoSettings.playVideoInBackground),
-            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.playVideoInBackground),
-          ),
-        SettingsListTileEnum(
-          label: Text(context.localized.videoScaling),
-          current: videoSettings.videoFit.label(context),
-          itemBuilder: (context) => BoxFit.values
-              .map(
-                (entry) => ItemActionButton(
-                  label: Text(entry.label(context)),
-                  action: () => ref.read(videoPlayerSettingsProvider.notifier).setFitType(entry),
-                ),
-              )
-              .toList(),
-        ),
-        SettingsListTileEnum(
-          label: _StatusIndicator(
-            homeInternet: connectionState.homeInternet,
-            label: Text(context.localized.homeStreamingQualityTitle),
-          ),
-          subLabel: Text(context.localized.homeStreamingQualityDesc),
-          current: ref.watch(
-            videoPlayerSettingsProvider.select((value) => value.maxHomeBitrate.label(context)),
-          ),
-          itemBuilder: (context) => Bitrate.values
-              .map(
-                (entry) => ItemActionButton(
-                  label: Text(entry.label(context)),
-                  action: () => ref.read(videoPlayerSettingsProvider.notifier).state =
-                      videoSettings.copyWith(maxHomeBitrate: entry),
-                ),
-              )
-              .toList(),
-        ),
-        SettingsListTileEnum(
-          label: _StatusIndicator(
-            homeInternet: !connectionState.homeInternet,
-            label: Text(context.localized.internetStreamingQualityTitle),
-          ),
-          subLabel: Text(context.localized.internetStreamingQualityDesc),
-          current: ref.watch(
-            videoPlayerSettingsProvider.select((value) => value.maxInternetBitrate.label(context)),
-          ),
-          itemBuilder: (context) => Bitrate.values
-              .map(
-                (entry) => ItemActionButton(
-                  label: Text(entry.label(context)),
-                  action: () => ref.read(videoPlayerSettingsProvider.notifier).state =
-                      videoSettings.copyWith(maxInternetBitrate: entry),
-                ),
-              )
-              .toList(),
-        ),
-      ],
-    ),
-    const SizedBox(height: 12),
-    ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.mediaSegmentActions), [
-      ...videoSettings.segmentSkipSettings.entries.sorted((a, b) => b.key.index.compareTo(a.key.index)).map(
-            (entry) => SettingsListTileEnum(
-              label: Text(entry.key.label(context)),
-              current: entry.value.label(context),
-              itemBuilder: (context) => SegmentSkip.values
-                  .map(
-                    (value) => ItemActionButton(
-                      label: Text(value.label(context)),
-                      action: () {
-                        final newEntries = videoSettings.segmentSkipSettings
-                            .map((key, currentValue) => MapEntry(key, key == entry.key ? value : currentValue));
-                        ref.read(videoPlayerSettingsProvider.notifier).state =
-                            videoSettings.copyWith(segmentSkipSettings: newEntries);
-                      },
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-    ]),
-    const SizedBox(height: 12),
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.shortCuts),
-      [
-        if (userSettings != null)
-          SettingsListTile(
-            label: Text(context.localized.skipBackLength),
-            trailing: IntInputField(
-              suffix: context.localized.seconds(10),
-              value: userSettings.skipBackDuration.inSeconds,
-              onSubmitted: (value) {
-                if (value != null) {
-                  ref.read(userProvider.notifier).setBackwardSpeed(value);
-                }
-              },
-            ),
-          ),
-        // Both lengths are the account's: with no user settings yet (the
-        // server did not answer) there is nothing to show or set.
-        if (userSettings != null)
-          SettingsListTile(
-            label: Text(context.localized.skipForwardLength),
-            trailing: IntInputField(
-              suffix: context.localized.seconds(10),
-              value: userSettings.skipForwardDuration.inSeconds,
-              onSubmitted: (value) {
-                if (value != null) {
-                  ref.read(userProvider.notifier).setForwardSpeed(value);
-                }
-              },
-            ),
-          ),
-        if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.touch)
-          // Set as the rows around it are, not a heading of its own size.
-          ExpansionTile(
-            shape: const Border(),
-            collapsedShape: const Border(),
-            title: Text(
-              context.localized.keyboardShortCuts,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            children: VideoHotKeys.values
-                .map(
-                  (entry) => Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            entry.label(context),
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        Flexible(
-                          child: KeyCombinationWidget(
-                            currentKey: videoSettings.hotKeys[entry],
-                            defaultKey: videoSettings.defaultShortCuts[entry]!,
-                            onChanged: (value) =>
-                                ref.read(videoPlayerSettingsProvider.notifier).setShortcuts(MapEntry(entry, value)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-      ],
-    ),
-    const SizedBox(height: 12),
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.gestures),
-      [
-        if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch) ...[
-          SettingsListTile(
-            label: Text(context.localized.enableDoubleTapSeekTitle),
-            subLabel: Text(context.localized.enableDoubleTapSeekDesc),
-            onTap: () => provider.setEnableDoubleTapSeek(!videoSettings.enableDoubleTapSeek),
-            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableDoubleTapSeek),
-          ),
-          SettingsListTile(
-            label: Text(context.localized.enableEdgeGesturesTitle),
-            subLabel: Text(context.localized.enableEdgeGesturesDesc),
-            onTap: () => provider.setEnableEdgeGestures(!videoSettings.enableEdgeGestures),
-            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableEdgeGestures),
-          ),
-        ],
-        SettingsListTile(
+  // Holding to speed up needs a hold: not on a television's remote. With no
+  // touch gestures either, the group is left out rather than shown empty.
+  final gestures = [
+    if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch) ...[
+      SettingsListTile(
+        label: Text(context.localized.enableDoubleTapSeekTitle),
+        subLabel: Text(context.localized.enableDoubleTapSeekDesc),
+        onTap: () => provider.setEnableDoubleTapSeek(!videoSettings.enableDoubleTapSeek),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableDoubleTapSeek),
+      ),
+      SettingsListTile(
+        label: Text(context.localized.enableEdgeGesturesTitle),
+        subLabel: Text(context.localized.enableEdgeGesturesDesc),
+        onTap: () => provider.setEnableEdgeGestures(!videoSettings.enableEdgeGestures),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableEdgeGestures),
+      ),
+    ],
+    if (SettingFields.speedBoost.appliesHere)
+      SettingsWithDependents(
+        show: videoSettings.enableSpeedBoost,
+        parent: SettingsListTile(
           label: Text(context.localized.enableSpeedBoostTitle),
           subLabel: Text(context.localized.enableSpeedBoostDesc),
           onTap: () => provider.setEnableSpeedBoost(!videoSettings.enableSpeedBoost),
           trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableSpeedBoost),
         ),
-        if (videoSettings.enableSpeedBoost)
+        dependents: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Column(
@@ -422,8 +199,186 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               ],
             ),
           ),
+        ],
+      ),
+  ];
+
+  return [
+    ...settingsListGroup(
+      context,
+      SettingsLabelDivider(label: context.localized.video(1)),
+      [
+        // First: everything under it changes with the player chosen.
+        if (PlayerOptions.available.length != 1)
+          SettingsListTileEnum.choice<PlayerOptions?>(
+            context,
+            label: Text(context.localized.playerSettingsBackendTitle),
+            subLabel: Text(context.localized.playerSettingsBackendDesc),
+            value: videoSettings.playerOptions,
+            choices: [null, ...PlayerOptions.available],
+            labelOf: (context, player) =>
+                player?.label(context) ??
+                "${context.localized.defaultLabel} (${PlayerOptions.platformDefaults.label(context)})",
+            onChanged: (player) =>
+                ref.read(videoPlayerSettingsProvider.notifier).state = videoSettings.copyWith(playerOptions: player),
+          ),
+        // Only the app's own player so far; the native one follows once
+        // it is measured there too.
+        // Both players: the native one switches the screen the same way.
+        if (SettingFields.matchRefreshRate.appliesHere)
+          SettingsListTile(
+            label: Text(context.localized.matchRefreshRateTitle),
+            subLabel: Text(context.localized.matchRefreshRateDesc),
+            onTap: () => provider.setMatchRefreshRate(!videoSettings.matchRefreshRate),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.matchRefreshRate),
+          ),
+        if (AndroidVideoSurface.available && currentPlayer == PlayerOptions.libMPV) const _VideoUnderAppSetting(),
+        // Filling the screen and the scaling are the player's ⋯ menu's, where
+        // the picture they change is in view.
+        if (SettingFields.minimizedVideoAsWindow.appliesHere)
+          SettingsListTile(
+            label: Text(context.localized.settingsFloatingVideoTitle),
+            subLabel: Text(context.localized.settingsFloatingVideoDesc),
+            onTap: () => provider.setMinimizedVideoAsWindow(!videoSettings.minimizedVideoAsWindow),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.minimizedVideoAsWindow),
+          ),
+        if (pipPlatformSupported && SettingFields.pictureInPicture.appliesHere)
+          SettingsListTile(
+            label: Text(context.localized.pictureInPictureAutoTitle),
+            subLabel: Text(context.localized.pictureInPictureSubtitle),
+            onTap: () => provider.setEnablePictureInPicture(!videoSettings.enablePictureInPicture),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enablePictureInPicture),
+          ),
+        if (pipPlatformSupported)
+          SettingsListTile(
+            label: Text(context.localized.settingsBackgroundVideoTitle),
+            // Only a phone or a tablet has a screen lock to name; a television
+            // is left for its home screen.
+            subLabel: Text(DeviceCan.lockScreen
+                ? context.localized.settingsBackgroundVideoDescHandheld
+                : context.localized.settingsBackgroundVideoDesc),
+            onTap: () => provider.setPlayVideoInBackground(!videoSettings.playVideoInBackground),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.playVideoInBackground),
+          ),
+        SettingsListTileEnum.choice(
+          context,
+          label: _StatusIndicator(
+            homeInternet: connectionState.homeInternet,
+            label: Text(context.localized.homeStreamingQualityTitle),
+          ),
+          subLabel: Text(context.localized.homeStreamingQualityDesc),
+          value: videoSettings.maxHomeBitrate,
+          choices: Bitrate.values,
+          labelOf: (context, bitrate) => bitrate.label(context),
+          onChanged: (bitrate) => ref.read(videoPlayerSettingsProvider.notifier).state =
+              videoSettings.copyWith(maxHomeBitrate: bitrate),
+        ),
+        SettingsListTileEnum.choice(
+          context,
+          label: _StatusIndicator(
+            homeInternet: !connectionState.homeInternet,
+            label: Text(context.localized.internetStreamingQualityTitle),
+          ),
+          subLabel: Text(context.localized.internetStreamingQualityDesc),
+          value: videoSettings.maxInternetBitrate,
+          choices: Bitrate.values,
+          labelOf: (context, bitrate) => bitrate.label(context),
+          onChanged: (bitrate) => ref.read(videoPlayerSettingsProvider.notifier).state =
+              videoSettings.copyWith(maxInternetBitrate: bitrate),
+        ),
       ],
     ),
+    const SizedBox(height: 12),
+    ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.mediaSegmentActions), [
+      ...videoSettings.segmentSkipSettings.entries.sorted((a, b) => b.key.index.compareTo(a.key.index)).map(
+            (entry) => SettingsListTileEnum.choice(
+              context,
+              label: Text(entry.key.label(context)),
+              value: entry.value,
+              choices: SegmentSkip.values,
+              labelOf: (context, skip) => skip.label(context),
+              onChanged: (skip) {
+                final newEntries = videoSettings.segmentSkipSettings
+                    .map((key, currentValue) => MapEntry(key, key == entry.key ? skip : currentValue));
+                ref.read(videoPlayerSettingsProvider.notifier).state =
+                    videoSettings.copyWith(segmentSkipSettings: newEntries);
+              },
+            ),
+          ),
+    ]),
+    const SizedBox(height: 12),
+    ...settingsListGroup(
+      context,
+      SettingsLabelDivider(label: context.localized.shortCuts),
+      [
+        if (userSettings != null)
+          SettingsListTile(
+            label: Text(context.localized.skipBackLength),
+            trailing: IntInputField(
+              suffix: context.localized.seconds(10),
+              value: userSettings.skipBackDuration.inSeconds,
+              // As it is typed: a length left without pressing Enter was
+              // lost. The account writes it to the server once typing stops.
+              onChanged: (value) {
+                if (value != null && value > 0) ref.read(userProvider.notifier).setBackwardSpeed(value);
+              },
+            ),
+          ),
+        // Both lengths are the account's: with no user settings yet (the
+        // server did not answer) there is nothing to show or set.
+        if (userSettings != null)
+          SettingsListTile(
+            label: Text(context.localized.skipForwardLength),
+            trailing: IntInputField(
+              suffix: context.localized.seconds(10),
+              value: userSettings.skipForwardDuration.inSeconds,
+              onChanged: (value) {
+                if (value != null && value > 0) ref.read(userProvider.notifier).setForwardSpeed(value);
+              },
+            ),
+          ),
+        // Not on a television, which has no keyboard to press them on.
+        if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.touch && SettingFields.playerShortcuts.appliesHere)
+          // Set as the rows around it are, not a heading of its own size.
+          ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            title: Text(
+              context.localized.keyboardShortCuts,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            children: VideoHotKeys.values
+                .map(
+                  (entry) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            entry.label(context),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        Flexible(
+                          child: KeyCombinationWidget(
+                            currentKey: videoSettings.hotKeys[entry],
+                            defaultKey: videoSettings.defaultShortCuts[entry]!,
+                            onChanged: (value) =>
+                                ref.read(videoPlayerSettingsProvider.notifier).setShortcuts(MapEntry(entry, value)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+      ],
+    ),
+    if (gestures.isNotEmpty) ...[
+      const SizedBox(height: 12),
+      ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.gestures), gestures),
+    ],
     const SizedBox(height: 12),
     ...settingsListGroup(
       context,
@@ -435,31 +390,8 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           onTap: () => showLanguagePreferences(context),
           trailing: const Icon(IconsaxPlusLinear.arrow_right_3),
         ),
-        SettingsListTile(
-          label: Text(context.localized.languageAskToRemember),
-          subLabel: Text(context.localized.languageAskToRememberDesc),
-          onTap: () => ref
-              .read(languagePreferencesProvider.notifier)
-              .setAskToRemember(!ref.read(languagePreferencesProvider).askToRemember),
-          trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(languagePreferencesProvider.select((value) => value.askToRemember))),
-        ),
-        SettingsListTile(
-          label: Text(context.localized.rememberAudioSelections),
-          subLabel: Text(context.localized.rememberAudioSelectionsDesc),
-          onTap: () => ref.read(userProvider.notifier).setRememberAudioSelections(),
-          trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(userProvider.select(
-              (value) => value?.userConfiguration?.rememberAudioSelections ?? true,
-            ))),
-        ),
-        SettingsListTile(
-          label: Text(context.localized.rememberSubtitleSelections),
-          subLabel: Text(context.localized.rememberSubtitleSelectionsDesc),
-          onTap: () => ref.read(userProvider.notifier).setRememberSubtitleSelections(),
-          trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(userProvider.select(
-              (value) => value?.userConfiguration?.rememberSubtitleSelections ?? true,
-            ))),
-        ),
-        SettingsListTile(
+        SettingsListTileEnum.choice(
+          context,
           label: Text(context.localized.subtitleTimingStepSetting),
           subLabel: Text(AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer
               ? context.localized.subtitleTimingStepSettingDescKeys(
@@ -467,21 +399,23 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                   videoSettings.currentShortcuts[VideoHotKeys.subtitlesLater]?.label ?? '',
                 )
               : context.localized.subtitleTimingStepSettingDesc),
-          trailing: LookChoiceChips<int>(
-            spacing: 6,
-            options: {for (final ms in const [50, 100, 250, 500]) ms: '${ms / 1000}'},
-            selected: videoSettings.subtitleDelayStepMs,
-            onSelected: (ms) => ref.read(videoPlayerSettingsProvider.notifier).setSubtitleDelayStep(ms),
-          ),
+          value: videoSettings.subtitleDelayStepMs,
+          choices: const [50, 100, 250, 500],
+          labelOf: (context, ms) => '${ms / 1000}',
+          onChanged: ref.read(videoPlayerSettingsProvider.notifier).setSubtitleDelayStep,
         ),
       ],
     ),
-    const SizedBox(height: 12),
-    ...settingsListGroup(
-      context,
-      const SettingsLabelDivider(label: 'Casting'),
-      const [_CastReceiverSetting()],
-    ),
+    // Casting starts from a phone, a tablet or a computer: a television is
+    // the screen things are cast to.
+    if (DeviceCan.cast) ...[
+      const SizedBox(height: 12),
+      ...settingsListGroup(
+        context,
+        SettingsLabelDivider(label: context.localized.settingsCastingSection),
+        const [_CastReceiverSetting()],
+      ),
+    ],
     const SizedBox(height: 12),
     ...settingsListGroup(
       context,
@@ -510,20 +444,24 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
         ...[
           if (currentPlayer == PlayerOptions.libMPV) SettingsLabelDivider(label: context.localized.video(1)),
           if (currentPlayer == PlayerOptions.libMPV) ...[
-            SettingsListTile(
-              label: Text(context.localized.settingsPlayerVideoHWAccelTitle),
-              subLabel: Text(context.localized.settingsPlayerVideoHWAccelDesc),
-              onTap: () => provider.setHardwareAccel(!videoSettings.hardwareAccel),
-              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.hardwareAccel),
-            ),
-            if (!kIsWeb)
+            // The browser decodes as it likes.
+            if (SettingFields.hardwareDecoding.appliesHere)
+              SettingsListTile(
+                label: Text(context.localized.settingsPlayerVideoHWAccelTitle),
+                subLabel: Text(context.localized.settingsPlayerVideoHWAccelDesc),
+                onTap: () => provider.setHardwareAccel(!videoSettings.hardwareAccel),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.hardwareAccel),
+              ),
+            // Both work on mpv's own drawing, which a television handing the
+            // frames straight to the screen does without.
+            if (!kIsWeb && mpvDrawsPicture(videoSettings))
               SettingsListTile(
                 label: Text(context.localized.settingsPlayerNativeLibassAccelTitle),
                 subLabel: Text(context.localized.settingsPlayerNativeLibassAccelDesc),
                 onTap: () => provider.setUseLibass(!videoSettings.useLibass),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.useLibass),
               ),
-            if (!kIsWeb)
+            if (!kIsWeb && mpvDrawsPicture(videoSettings))
               SettingsListTile(
                 label: Text(context.localized.playerSettingsDebandingTitle),
                 subLabel: Text(context.localized.playerSettingsDebandingDesc),
@@ -541,24 +479,25 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           // What the native player does while paused; the app's own
           // screensaver is under the look settings.
           if (currentPlayer == PlayerOptions.nativePlayer)
-            SettingsListTileEnum(
+            SettingsListTileEnum.choice(
+              context,
               label: Text(context.localized.playerSettingsScreensaverTitle),
               subLabel: Text(context.localized.playerSettingsScreensaverDesc),
-              current: videoSettings.screensaver.label(context),
-              itemBuilder: (context) => Screensaver.values
-                  .map(
-                    (entry) => ItemActionButton(
-                      label: Text(entry.label(context)),
-                      action: () => provider.setScreensaver(entry),
-                    ),
-                  )
-                  .toList(),
+              value: videoSettings.screensaver,
+              choices: Screensaver.values,
+              labelOf: (context, screensaver) => screensaver.label(context),
+              onChanged: provider.setScreensaver,
             ),
           SettingsListTile(
             label: Text(context.localized.settingsPlayerCustomSubtitlesTitle),
-            subLabel: Text(context.localized.settingsPlayerCustomSubtitlesDesc),
+            subLabel: Text([
+              context.localized.settingsPlayerCustomSubtitlesDesc,
+              // mpv draws them then, in this look but not a styled track.
+              if (currentPlayer == PlayerOptions.libMPV && libassDraws(videoSettings))
+                context.localized.subtitleLibassStyleNote,
+            ].join(' · ')),
             onTap: () {
-              showDialog(
+              showTvDialog(
                 context: context,
                 barrierDismissible: true,
                 useSafeArea: false,
@@ -574,38 +513,26 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enablePlayPauseFade),
             ),
           if (currentPlayer == PlayerOptions.libMPV)
-            SettingsListTile(
+            SettingsListTileEnum.choice(
+              context,
               label: Text(context.localized.settingsPlayerBufferSizeTitle),
               subLabel: Text(context.localized.settingsPlayerBufferSizeDesc),
-              trailing: IntInputField(
-                suffix: 'MB',
-                value: videoSettings.bufferSize,
-                onSubmitted: (value) {
-                  if (value != null) {
-                    provider.setBufferSize(value);
-                  }
-                },
-              ),
+              value: videoSettings.bufferSize,
+              choices: _bufferSizeChoices,
+              labelOf: (context, megabytes) => '$megabytes MB',
+              onChanged: provider.setBufferSize,
             ),
           Column(
             children: [
-              SettingsListTileEnum(
+              SettingsListTileEnum.choice(
+                context,
                 label: Text(context.localized.settingsAutoNextTitle),
                 subLabel: Text(context.localized.settingsAutoNextDesc),
-                current: ref.watch(
-                  videoPlayerSettingsProvider.select(
-                    (value) => value.nextVideoType.label(context),
-                  ),
-                ),
-                itemBuilder: (context) => AutoNextType.values
-                    .map(
-                      (entry) => ItemActionButton(
-                        label: Text(entry.label(context)),
-                        action: () => ref.read(videoPlayerSettingsProvider.notifier).state =
-                            videoSettings.copyWith(nextVideoType: entry),
-                      ),
-                    )
-                    .toList(),
+                value: videoSettings.nextVideoType,
+                choices: AutoNextType.values,
+                labelOf: (context, next) => next.label(context),
+                onChanged: (next) =>
+                    ref.read(videoPlayerSettingsProvider.notifier).state = videoSettings.copyWith(nextVideoType: next),
               ),
               AnimatedFadeSize(
                 child: switch (ref.watch(videoPlayerSettingsProvider.select((value) => value.nextVideoType))) {
@@ -623,26 +550,29 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.recommendNextItem),
           ),
           if (currentPlayer == PlayerOptions.libMPV) SettingsLabelDivider(label: context.localized.audio(1)),
+          if (currentPlayer == PlayerOptions.libMPV && SettingFields.audioDevice.appliesHere) const _AudioOutputSetting(),
           if (currentPlayer == PlayerOptions.libMPV && passthroughSupported) ...[
-            SettingsListTile(
-              label: Text(context.localized.audioPassthroughTitle),
-              subLabel: Text(context.localized.audioPassthroughDesc),
-              onTap: () => provider.setAudioPassthrough(!videoSettings.audioPassthrough),
-              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.audioPassthrough),
-            ),
-            if (videoSettings.audioPassthrough)
-              for (final (format, name) in _passthroughFormats)
-                SettingsListTile(
-                  label: Text(name),
-                  subLabel: defaultTargetPlatform == TargetPlatform.windows && (format == 'truehd' || format == 'dts-hd')
-                      ? Text(context.localized.audioPassthroughExclusive)
-                      : null,
-                  onTap: () => provider.togglePassthroughFormat(format),
-                  trailing: LookStateMark(
-                    kind: LookMarkKind.toggle,
-                    value: videoSettings.passthroughFormats.contains(format),
+            SettingsWithDependents(
+              show: videoSettings.audioPassthrough,
+              parent: SettingsListTile(
+                label: Text(context.localized.audioPassthroughTitle),
+                subLabel: Text(context.localized.audioPassthroughDesc),
+                onTap: () => provider.setAudioPassthrough(!videoSettings.audioPassthrough),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.audioPassthrough),
+              ),
+              dependents: [
+                for (final (format, name) in _passthroughFormats)
+                  SettingsListTile(
+                    label: Text(name),
+                    subLabel: passthroughTakesDevice(format) ? Text(context.localized.audioPassthroughExclusive) : null,
+                    onTap: () => provider.togglePassthroughFormat(format),
+                    trailing: LookStateMark(
+                      kind: LookMarkKind.toggle,
+                      value: videoSettings.passthroughFormats.contains(format),
+                    ),
                   ),
-                ),
+              ],
+            ),
           ],
           if (currentPlayer == PlayerOptions.libMPV && VideoPlayerSettingsModel.volumeBoostSupported)
             Padding(
@@ -673,83 +603,79 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 ],
               ),
             ),
-          SettingsListTile(
-            label: Text(context.localized.playerSettingsReplayGainTitle),
-            subLabel: Text(context.localized.playerSettingsReplayGainDesc),
-            onTap: () => provider.setEnableReplayGain(!videoSettings.enableReplayGain),
-            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableReplayGain),
-          ),
-          if (videoSettings.enableReplayGain)
-            SettingsListTileEnum(
-              label: Text(context.localized.playerSettingsReplayGainLevelTitle),
-              subLabel: Text(context.localized.playerSettingsReplayGainLevelDesc),
-              current: videoSettings.replayGainVolumeLevel.label(context),
-              itemBuilder: (context) => ReplayGainVolumeLevel.values
-                  .map(
-                    (entry) => ItemActionButton(
-                      label: Text(entry.label(context)),
-                      action: () => provider.setReplayGainVolumeLevel(entry),
-                    ),
-                  )
-                  .toList(),
+          // mpv sets the gain; the browser that plays on the web cannot.
+          if (SettingFields.replayGain.appliesHere)
+            SettingsWithDependents(
+              show: videoSettings.enableReplayGain,
+              parent: SettingsListTile(
+                label: Text(context.localized.playerSettingsReplayGainTitle),
+                subLabel: Text(context.localized.playerSettingsReplayGainDesc),
+                onTap: () => provider.setEnableReplayGain(!videoSettings.enableReplayGain),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableReplayGain),
+              ),
+              dependents: [
+                SettingsListTileEnum.choice(
+                  context,
+                  label: Text(context.localized.playerSettingsReplayGainLevelTitle),
+                  subLabel: Text(context.localized.playerSettingsReplayGainLevelDesc),
+                  value: videoSettings.replayGainVolumeLevel,
+                  choices: ReplayGainVolumeLevel.values,
+                  labelOf: (context, level) => level.label(context),
+                  onChanged: provider.setReplayGainVolumeLevel,
+                ),
+              ],
             ),
           if (currentPlayer == PlayerOptions.libMPV && crossfadeSupported)
-            SettingsListTile(
-              label: Text(context.localized.settingsPlayerCrossfadeTitle),
-              subLabel: Text(context.localized.settingsPlayerCrossfadeDesc),
-              onTap: () => provider.setEnableCrossfade(!videoSettings.enableCrossfade),
-              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableCrossfade),
-            ),
-          if (currentPlayer == PlayerOptions.libMPV && crossfadeSupported && videoSettings.enableCrossfade)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.localized.settingsPlayerCrossfadeDurationTitle,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      context.localized.settingsPlayerCrossfadeDurationDesc,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
-                  Row(
+            SettingsWithDependents(
+              show: videoSettings.enableCrossfade,
+              parent: SettingsListTile(
+                label: Text(context.localized.settingsPlayerCrossfadeTitle),
+                subLabel: Text(context.localized.settingsPlayerCrossfadeDesc),
+                onTap: () => provider.setEnableCrossfade(!videoSettings.enableCrossfade),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableCrossfade),
+              ),
+              dependents: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: FladderSlider(
-                          min: 200,
-                          max: 3000,
-                          value: videoSettings.crossfadeDurationMs.toDouble(),
-                          divisions: 28,
-                          onChanged: (value) => provider.setCrossfadeDurationMs(value.round()),
+                      Text(
+                        context.localized.settingsPlayerCrossfadeDurationTitle,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          context.localized.settingsPlayerCrossfadeDurationDesc,
+                          style: Theme.of(context).textTheme.bodyMedium,
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Text(
-                        '${videoSettings.crossfadeDurationMs} ms',
-                        style: Theme.of(context).textTheme.bodyLarge,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FladderSlider(
+                              min: 200,
+                              max: 3000,
+                              value: videoSettings.crossfadeDurationMs.toDouble(),
+                              divisions: 28,
+                              onChanged: (value) => provider.setCrossfadeDurationMs(value.round()),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            '${videoSettings.crossfadeDurationMs} ms',
+                            style: Theme.of(context).textTheme.bodyLarge,
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-          if (currentPlayer == PlayerOptions.libMDK)
-            SettingsListTile(
-              label: Text(context.localized.advancedVideoOptionsTitle),
-              subLabel: Text(context.localized.advancedVideoOptionsDesc),
-              onTap: () {
-                provider.setEnableAdvancedVideoOptions(!videoSettings.enableAdvancedVideoOptions);
-                ref.read(videoPlayerProvider.notifier).init();
-              },
-              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableAdvancedVideoOptions),
+                ),
+              ],
             ),
         ],
-        if (!AdaptiveLayout.of(context).isDesktop && !kIsWeb && !ref.read(argumentsStateProvider).htpcMode)
+        if (SettingFields.orientation.appliesHere)
           SettingsListTile(
             label: Text(context.localized.playerSettingsOrientationTitle),
             subLabel: Text(context.localized.playerSettingsOrientationDesc),
@@ -788,17 +714,24 @@ class _StatusIndicator extends StatelessWidget {
 }
 
 /// The picture in its own layer under the app (see AndroidVideoSurface):
-/// asked for here, in effect from the next start.
-class _VideoUnderAppSetting extends StatefulWidget {
+/// asked for here, for every film and wherever it is shown. A phone or a
+/// tablet needs Android 10 for it, where the layer can follow a picture that
+/// moves, and is not offered it before. This device's alone - it is kept on
+/// the Android side, which needs it before the app has started - so it never
+/// syncs. The screen is made again at once, as whether the window is
+/// see-through is fixed when it is made; with a film open that waits for the
+/// next start.
+class _VideoUnderAppSetting extends ConsumerStatefulWidget {
   const _VideoUnderAppSetting();
 
   @override
-  State<_VideoUnderAppSetting> createState() => _VideoUnderAppSettingState();
+  ConsumerState<_VideoUnderAppSetting> createState() => _VideoUnderAppSettingState();
 }
 
-class _VideoUnderAppSettingState extends State<_VideoUnderAppSetting> {
+class _VideoUnderAppSettingState extends ConsumerState<_VideoUnderAppSetting> {
   bool? _enabled;
   bool _active = false;
+  bool _followsMoves = true;
 
   @override
   void initState() {
@@ -806,10 +739,12 @@ class _VideoUnderAppSettingState extends State<_VideoUnderAppSetting> {
     () async {
       final enabled = await AndroidVideoSurface.enabled();
       final active = await AndroidVideoSurface.active();
+      final followsMoves = await AndroidVideoSurface.followsMoves();
       if (!mounted) return;
       setState(() {
         _enabled = enabled;
         _active = active;
+        _followsMoves = followsMoves;
       });
     }();
   }
@@ -817,14 +752,71 @@ class _VideoUnderAppSettingState extends State<_VideoUnderAppSetting> {
   @override
   Widget build(BuildContext context) {
     final enabled = _enabled ?? false;
+    if (!leanBackMode && !_followsMoves) return const SizedBox.shrink();
     return SettingsListTile(
       label: Text(context.localized.videoUnderAppTitle),
-      subLabel: Text(enabled != _active ? context.localized.videoUnderAppRestart : context.localized.videoUnderAppDesc),
+      subLabel: Text(
+        enabled != _active
+            ? context.localized.videoUnderAppRestart
+            : leanBackMode
+            ? context.localized.videoUnderAppDesc
+            : context.localized.videoUnderAppHandheldDesc,
+      ),
       onTap: () async {
         await AndroidVideoSurface.setEnabled(!enabled);
-        if (mounted) setState(() => _enabled = !enabled);
+        if (!mounted) return;
+        setState(() => _enabled = !enabled);
+        // Not with a film open, wherever its picture is: the film plays on
+        // drawing for the screen it was opened on, and a screen made anew
+        // under it left its picture over the app's own, controls and all.
+        if (ref.read(mediaPlaybackProvider).state != VideoPlayerState.disposed) return;
+        await AndroidVideoSurface.reopen();
+        final active = await AndroidVideoSurface.active();
+        if (mounted) setState(() => _active = active);
       },
       trailing: LookStateMark(kind: LookMarkKind.toggle, value: enabled),
+    );
+  }
+}
+/// The sound device mpv plays on. mpv lists them; until a film has played
+/// a quiet mpv is asked once, so the list is there the first time too.
+class _AudioOutputSetting extends ConsumerStatefulWidget {
+  const _AudioOutputSetting();
+
+  @override
+  ConsumerState<_AudioOutputSetting> createState() => _AudioOutputSettingState();
+}
+
+class _AudioOutputSettingState extends ConsumerState<_AudioOutputSetting> {
+  @override
+  void initState() {
+    super.initState();
+    AudioOutputs.probe();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chosen = ref.watch(videoPlayerSettingsProvider.select((value) => value.audioDevice));
+    return ValueListenableBuilder(
+      valueListenable: AudioOutputs.listed,
+      builder: (context, listed, _) {
+        final outputs = listed.isEmpty ? audioOutputChoices(const []) : listed;
+        // A device chosen before and away now is still what is set: it is
+        // named, and played on again once it is back.
+        final value = outputs.firstWhere(
+          (output) => output.name == (chosen ?? automaticAudioOutput),
+          orElse: () => AudioOutput(chosen!, chosen),
+        );
+        return SettingsListTileEnum.choice(
+          context,
+          label: Text(context.localized.audioOutputTitle),
+          subLabel: Text(context.localized.audioOutputDesc),
+          value: value,
+          choices: outputs,
+          labelOf: audioOutputLabel,
+          onChanged: (output) => ref.read(videoPlayerSettingsProvider.notifier).setAudioOutput(output.name),
+        );
+      },
     );
   }
 }

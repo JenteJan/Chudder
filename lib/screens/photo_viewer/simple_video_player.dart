@@ -8,7 +8,6 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:chudder/models/items/photos_model.dart';
-import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/settings/photo_view_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -20,8 +19,6 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
-import 'package:chudder/wrappers/players/lib_mdk.dart'
-    if (dart.library.html) 'package:chudder/stubs/web/lib_mdk_web.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 
 class SimpleVideoPlayer extends ConsumerStatefulWidget {
@@ -68,11 +65,9 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
   @override
   void initState() {
     super.initState();
-    player = switch (ref.read(videoPlayerSettingsProvider).wantedPlayer) {
-      PlayerOptions.libMDK => LibMDK(),
-      PlayerOptions.libMPV => LibMPV(),
-      _ => LibMDK(),
-    };
+    // mpv whatever the film player is: the native one plays only full
+    // screen, and a clip in the photo viewer sits inside the page.
+    player = LibMPV();
     windowManager.addListener(this);
     WidgetsBinding.instance.addObserver(this);
     playing = player.lastState.playing;
@@ -171,7 +166,7 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12)
-                        .add(EdgeInsets.only(bottom: 80 + MediaQuery.of(context).padding.bottom)),
+                        .add(EdgeInsets.only(bottom: 80 + MediaQuery.paddingOf(context).bottom)),
                     child: Align(
                       alignment: Alignment.bottomCenter,
                       child: SizedBox(

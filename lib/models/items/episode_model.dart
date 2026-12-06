@@ -276,9 +276,32 @@ extension EpisodeListExtensions on List<EpisodeModel> {
     );
   }
 
+  /// Where you left off: the episode watched last, by when, not by its
+  /// number. Half watched, that one; finished, the one after it. A season
+  /// finished just now goes on to its next episode, though an earlier season
+  /// was left half watched yesterday; a comedy watched on shuffle today opens
+  /// on today's episode, though a later one was watched yesterday. It went by
+  /// the highest number watched, and with it to whatever was watched out of
+  /// order once.
   EpisodeModel? get nextUp {
     final episodes = where((e) => e.season > 0 && e.status == EpisodeStatus.available).toList();
     if (episodes.isEmpty) return null;
+
+    final last = episodes
+        .where((e) => e.userData.lastPlayed != null && (e.userData.played || e.userData.progress > 0))
+        .sorted((a, b) => a.userData.lastPlayed!.compareTo(b.userData.lastPlayed!))
+        .lastOrNull;
+    if (last != null) {
+      if (!last.userData.played) return last;
+      // The one after it, seen before or not - a rewatch goes on where it
+      // is; after the very last episode, the first not seen anywhere.
+      final next = episodes.indexOf(last) + 1;
+      if (next < episodes.length) return episodes[next];
+      return episodes.firstWhereOrNull((e) => !e.userData.played) ?? episodes.first;
+    }
+
+    // Without dates to go by (an older server, or marked by hand without
+    // one): the highest number watched.
 
     final lastProgressIndex = episodes.lastIndexWhere((e) => e.userData.progress != 0);
     final lastPlayedIndex = episodes.lastIndexWhere((e) => e.userData.played);

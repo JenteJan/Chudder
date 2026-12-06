@@ -8,6 +8,7 @@ import 'package:logging/logging.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/bazarr_credentials_model.dart';
+import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/models/subtitles/subtitle_language_guard.dart';
 import 'package:chudder/models/subtitles/subtitle_match.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -21,7 +22,7 @@ final _log = Logger('SubtitleFinder');
 /// Whether the server lets this account search for and download subtitles
 /// through its own plugins (the SubtitleManagement policy; admins have it).
 bool canManageSubtitles(AccountModel? user) =>
-    user?.policy?.enableSubtitleManagement == true || user?.policy?.isAdministrator == true;
+    user?.policy?.enableSubtitleManagement == true || user?.isAdmin == true;
 
 /// Whether this account can find subtitles at all: through the server, or
 /// through a Bazarr it is connected to.
@@ -94,7 +95,7 @@ Future<BazarrTarget?> findBazarrTarget(BazarrClient bazarr, SubtitleItem item) {
 /// The subtitle sources the server has installed, by name. Only an admin
 /// may ask, so null means "cannot tell", not "none".
 final serverSubtitleSourcesProvider = FutureProvider.autoDispose<List<String>?>((ref) async {
-  if (ref.watch(userProvider.select((u) => u?.policy?.isAdministrator)) != true) return null;
+  if (ref.watch(userProvider.select((u) => u?.isAdmin)) != true) return null;
   final api = ref.read(jellyApiProvider).api;
   final names = <String>{};
   for (final type in [
@@ -728,7 +729,7 @@ class SubtitleFinderNotifier extends StateNotifier<SubtitleFinderState> {
   static const bazarrChoiceKey = 'bazarr-choice';
 
   Future<void> _refreshServerItem() async {
-    if (ref.read(userProvider)?.policy?.isAdministrator != true) return;
+    if (ref.read(userProvider)?.isAdmin != true) return;
     await ref.read(jellyApiProvider).api.itemsItemIdRefreshPost(
           itemId: itemId,
           metadataRefreshMode: dto.ItemsItemIdRefreshPostMetadataRefreshMode.$default,
@@ -752,8 +753,7 @@ class SubtitleFinderNotifier extends StateNotifier<SubtitleFinderState> {
             itemId: itemId,
             userId: ref.read(userProvider)?.id,
           );
-      final sources = response.body?.mediaSources ?? const [];
-      final source = sources.firstWhereOrNull((s) => s.id == mediaSourceId) ?? sources.firstOrNull;
+      final source = response.body?.mediaSources.sourceFor(mediaSourceId);
       return (source?.mediaStreams ?? response.body?.mediaStreams ?? const [])
           .where((s) => s.type == dto.MediaStreamType.subtitle)
           .toList();

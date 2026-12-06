@@ -36,7 +36,6 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.TsExtractor
@@ -112,16 +111,19 @@ internal fun ExoPlayer(
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(lowMemoryLoadControl(context))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setPauseAtEndOfMediaItems(true)
             .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+            // ass-media builds the media source itself, from these factories:
+            // one set on the builder first would be replaced. ASS reaches the
+            // screen as bitmap cues in the PlayerView's own subtitle view.
             .buildWithAssSupport(
                 context,
-                renderersFactory = renderersFactory,
+                renderType = AssRenderType.CUES,
+                dataSourceFactory = dataSourceFactory,
                 extractorsFactory = extractorsFactory,
-                renderType = AssRenderType.LEGACY
+                renderersFactory = renderersFactory,
             )
     }
 

@@ -148,6 +148,8 @@ class _NoUpdates extends StateNotifier<UserDataUpdate?> implements UserDataUpdat
   _NoUpdates(this.ref) : super(null);
   @override
   final Ref ref;
+  @override
+  void note(String id, UserData data) {}
 }
 
 MovieModel _moviePoster() => MovieModel(

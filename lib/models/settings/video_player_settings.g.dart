@@ -19,6 +19,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   playerOptions: $enumDecodeNullable(
     _$PlayerOptionsEnumMap,
     json['playerOptions'],
+    unknownValue: JsonKey.nullForUndefinedEnumValue,
   ),
   internalVolume: (json['internalVolume'] as num?)?.toDouble() ?? 100,
   volumeLimit: (json['volumeLimit'] as num?)?.toDouble() ?? 100,
@@ -58,8 +59,6 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   enableSpeedBoost: json['enableSpeedBoost'] as bool? ?? false,
   speedBoostRate: (json['speedBoostRate'] as num?)?.toDouble() ?? 2.0,
   enableDoubleTapSeek: json['enableDoubleTapSeek'] as bool? ?? true,
-  enableAdvancedVideoOptions:
-      json['enableAdvancedVideoOptions'] as bool? ?? false,
   hdrBrightness:
       $enumDecodeNullable(_$HdrBrightnessEnumMap, json['hdrBrightness']) ??
       HdrBrightness.asMastered,
@@ -119,7 +118,6 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'enableSpeedBoost': instance.enableSpeedBoost,
   'speedBoostRate': instance.speedBoostRate,
   'enableDoubleTapSeek': instance.enableDoubleTapSeek,
-  'enableAdvancedVideoOptions': instance.enableAdvancedVideoOptions,
   'hdrBrightness': _$HdrBrightnessEnumMap[instance.hdrBrightness]!,
   'debanding': instance.debanding,
   'enableEdgeGestures': instance.enableEdgeGestures,
@@ -150,7 +148,6 @@ const _$BoxFitEnumMap = {
 };
 
 const _$PlayerOptionsEnumMap = {
-  PlayerOptions.libMDK: 'libMDK',
   PlayerOptions.libMPV: 'libMPV',
   PlayerOptions.nativePlayer: 'nativePlayer',
 };

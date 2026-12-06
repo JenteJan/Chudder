@@ -137,10 +137,10 @@ dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
 
     // Media3 (ExoPlayer)
-    // Jellyfin's ffmpeg decoder carries a +1 build of its own; androidx has
-    // only the plain release (Gradle 8 resolved the +1 to it, Gradle 9 does not).
-    def media3_version = "1.8.0"
-    def jellyfin_media3_version = "1.8.0+1"
+    // Jellyfin's ffmpeg decoder carries a +1 build of its own and follows
+    // media3 at a distance: 1.9.0+1 is its newest, built against media3 1.9.
+    def media3_version = "1.11.1"
+    def jellyfin_media3_version = "1.9.0+1"
     implementation("androidx.media3:media3-exoplayer:$media3_version")
     implementation("androidx.media3:media3-session:$media3_version")
     implementation("androidx.media3:media3-ui:$media3_version")
@@ -148,7 +148,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3_version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3_version")
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:$jellyfin_media3_version")
-    implementation("io.github.peerless2012:ass-media:0.3.0")
+    implementation("io.github.peerless2012:ass-media:0.5.1")
 
     //UI
     implementation("io.github.rabehx:iconsax-compose:0.0.5")

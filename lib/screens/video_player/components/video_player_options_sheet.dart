@@ -2,9 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:chudder/widgets/shared/anchored_surface.dart';
+import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/models/items/images_models.dart';
@@ -13,6 +17,8 @@ import 'package:flutter/services.dart';
 
 import 'package:collection/collection.dart';
 import 'package:logging/logging.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -39,6 +45,7 @@ import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/seek_undo_provider.dart';
 import 'package:chudder/screens/collections/add_to_collection.dart';
 import 'package:chudder/screens/metadata/info_screen.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
@@ -66,6 +73,7 @@ import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/subtitle_names.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
@@ -73,6 +81,8 @@ import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/wrappers/players/audio_output.dart';
+import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsPicture;
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 
 /// The player's ⋯ menu (spec "The ⋯ menu"): a grid of the settings that have
@@ -330,7 +340,11 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
 
     // mpv draws the picture itself; the other players and a cast device
     // leave it as the decoder gives it.
-    final showDebanding = !kIsWeb && videoSettings.wantedPlayer == PlayerOptions.libMPV && !player.isCasting;
+    // Not where a television hands the frames straight to the screen.
+    final showDebanding = !kIsWeb &&
+        videoSettings.wantedPlayer == PlayerOptions.libMPV &&
+        !player.isCasting &&
+        mpvDrawsPicture(videoSettings);
 
     final playbackSummary = playbackModel == null
         ? null
@@ -343,6 +357,9 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
           ].nonNulls.where((part) => part.isNotEmpty).join(' · ');
 
     return ListView(
+      // Every row built, not only those in sight: the chosen one is where
+      // a remote's selection starts, however far down the list it is.
+      scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
       key: const Key("mainPage"),
       shrinkWrap: true,
       controller: widget.controller,
@@ -352,7 +369,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         const SizedBox(height: 8),
         // On a phone or tablet, the picture filling the screen. The film's glow
         // round the picture is set once, in the player settings.
-        if (!layout.isDesktop && !leanBackMode)
+        if (SettingFields.fillScreen.appliesHere)
           LookActionRow(
             leading: const PlayerOptionGlyph(PlayerOptionIcon.scaleCover),
             title: localized.videoScalingFill,
@@ -492,6 +509,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
           ),
           // As in the item's own menu: download it, or what is downloaded.
           if (!kIsWeb &&
+              DeviceCan.download &&
               currentItem.syncAble &&
               (currentItem.canDownload ?? false) &&
               (ref.watch(userProvider.select((value) => value?.canDownload)) ?? false))
@@ -687,6 +705,130 @@ void _closeChoice(BuildContext context, ModalRoute<dynamic>? route) {
   }
 }
 
+/// Puts a subtitle file from this device on the film: for everyone, through
+/// the server, where this account may add subtitles and wants to; otherwise
+/// kept on this device and played from there. Switched on once it is in.
+Future<void> _addSubtitleFile(BuildContext context, WidgetRef ref, PlaybackModel playbackModel) async {
+  final localized = context.localized;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final picker = ModalRoute.of(context);
+  // Before the file dialog: the row that was pressed, for the question after.
+  final anchor = SurfaceAnchor.current;
+  final picked = await FilePicker.pickFile(
+    dialogTitle: localized.subtitleFromFile,
+    type: FileType.custom,
+    allowedExtensions: const ['srt', 'vtt', 'ass', 'ssa'],
+  );
+  if (picked == null) return;
+  final name = picked.name;
+  final format = subtitleTextFormatOf(p.extension(name));
+  final bytes = await picked.readAsBytes();
+  if (format == null) {
+    FladderSnack.show(localized.subtitleFromFileUnreadable);
+    return;
+  }
+  final text = decodeSubtitleBytes(bytes);
+  final language = guessSubtitleLanguage(name, container.read(culturesProvider));
+  final forced = RegExp(r'[._ -]forced[._ -]', caseSensitive: false).hasMatch(name);
+  final hearingImpaired = RegExp(r'[._ -](sdh|hi|cc)[._ -]', caseSensitive: false).hasMatch(name);
+
+  var everyone = false;
+  if (canManageSubtitles(container.read(userProvider)) && context.mounted) {
+    final choice = await showAnchoredDialog<bool>(
+      context: context,
+      anchor: anchor,
+      builder: (dialogContext) => LookAlertDialog(
+        title: Text(localized.subtitleFromFileWho),
+        content: Text(name),
+        actions: [
+          LookDialogAction.cancel(
+            label: localized.subtitleFromFileThisDevice,
+            onTap: () => Navigator.of(dialogContext).pop(false),
+          ),
+          LookDialogAction(
+            label: localized.subtitleFromFileEveryone,
+            autofocus: true,
+            onTap: () => Navigator.of(dialogContext).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    everyone = choice;
+  }
+  if (picker != null) _closeChoice(context, picker);
+
+  final itemId = playbackModel.item.id;
+  final sourceId = playbackModel.mediaStreams?.currentVersionStream?.id ?? itemId;
+  final notice = FladderSnack.progress(localized.subtitleFinderPhaseAdding);
+  try {
+    String? path;
+    if (everyone) {
+      final stream = await container.read(subtitleFixServiceProvider).upload(
+            itemId: itemId,
+            mediaSourceId: sourceId,
+            text: text,
+            format: format,
+            language: language,
+            forced: forced,
+            hearingImpaired: hearingImpaired,
+          );
+      path = stream?.path;
+      markSubtitlesChanged(container.read(subtitleChangeProvider.notifier), itemId, playbackModel.item.parentId);
+    } else {
+      final kept = await container.read(localSubtitlesProvider.notifier).add(
+            sourceId: sourceId,
+            text: text,
+            format: switch (format) {
+              SubtitleTextFormat.srt => 'srt',
+              SubtitleTextFormat.vtt => 'vtt',
+              SubtitleTextFormat.ass => 'ass',
+            },
+            label: p.basenameWithoutExtension(name),
+            language: language,
+            forced: forced,
+            hearingImpaired: hearingImpaired,
+          );
+      path = kept.path;
+    }
+    final current = container.read(playBackModel);
+    if (current != null) {
+      await container.read(playbackModelHelper).refreshSubtitleStreams(
+            current,
+            attempts: everyone ? 3 : 1,
+            retryDelay: const Duration(milliseconds: 1200),
+          );
+    }
+    final added = container.read(playBackModel)?.subStreams?.firstWhereOrNull((s) => path != null && s.path == path);
+    if (added != null) await _selectSubtitle(container.read, added);
+    notice.done(everyone ? localized.subtitleFromFileAddedEveryone : localized.subtitleFromFileAdded);
+  } catch (error) {
+    notice.done(localized.subtitleFixFailed('$error'), duration: const Duration(seconds: 8));
+  }
+}
+
+/// Takes away a subtitle kept on this device: off first if it is playing.
+Future<void> _removeLocalSubtitle(
+  ProviderContainer container,
+  AppLocalizations localized,
+  SubStreamModel subModel,
+) async {
+  final store = container.read(localSubtitlesProvider.notifier);
+  final kept = store.byIndex(subModel.index);
+  if (kept == null) return;
+  final playing = container.read(playBackModel)?.mediaStreams?.defaultSubStreamIndex == subModel.index;
+  if (playing) await _selectSubtitle(container.read, SubStreamModel.no());
+  await store.remove(kept);
+  final current = container.read(playBackModel);
+  final streams = current?.mediaStreams?.subStreams;
+  if (current != null && streams != null) {
+    container.read(playBackModel.notifier).update(
+          (state) => current.replaceSubtitles(streams.where((s) => s.index != subModel.index).toList()),
+        );
+  }
+  FladderSnack.show(localized.subtitleLocalRemoved);
+}
+
 /// Takes a subtitle file away mid-watch. The dialog works out who can do
 /// it (Jellyfin for an admin, Bazarr for a file it knows) and does it; this
 /// switches the track off if it was playing, and waits for the server's new
@@ -819,7 +961,7 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
       Consumer(
         builder: (context, ref, _) {
           final player = ref.watch(videoPlayerProvider);
-          if (player.backend != PlayerOptions.libMPV && player.backend != PlayerOptions.libMDK) {
+          if (player.backend != PlayerOptions.libMPV) {
             return const SizedBox.shrink();
           }
           return PlayerIconButton(
@@ -848,7 +990,13 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
         final suffixes = distinctSubtitleSuffixes(streams.map((s) => s.fileName).toList());
         final subOn = (playbackModel?.mediaStreams?.currentSubStream?.index ?? -1) != -1;
         final online = playbackModel != null && playbackModel is! OfflinePlaybackModel;
+        // A file from this device: the app's own player loads it, and a
+        // television has nowhere to pick one from.
+        final canAddFile = online && player.backend == PlayerOptions.libMPV && DeviceCan.pickFiles;
         return ListView(
+          // Every row built, not only those in sight: the chosen one is where
+          // a remote's selection starts, however far down the list it is.
+          scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
@@ -871,7 +1019,9 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                                 trackLanguage(context, subModel, cultures).toLowerCase())
                           subModel.name.trim(),
                         codecName(subModel.codec),
-                        if (subModel.isExternal && suffix.isNotEmpty)
+                        if (subModel.isLocalFile)
+                          ''
+                        else if (subModel.isExternal && suffix.isNotEmpty)
                           shortSubtitleName(suffix)
                         else if (!subModel.isExternal)
                           localized.subtitleManagerEmbedded,
@@ -881,13 +1031,17 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                     : [
                         if (subtitleIsSdh(subModel)) localized.subtitleTagSdh,
                         if (subtitleIsForced(subModel)) localized.subtitleTagForced,
-                        if (subModel.isExternal) localized.external.toUpperCase(),
+                        if (subModel.isLocalFile)
+                          localized.subtitleTagThisDevice.toUpperCase()
+                        else if (subModel.isExternal)
+                          localized.external.toUpperCase(),
                       ];
                 // Only files next to the video can be swapped or taken
                 // away; a track inside the container is part of the file.
-                final external = online && subModel.isExternal && !off;
+                final local = subModel.isLocalFile;
+                final external = online && subModel.isExternal && !off && !local;
                 final canReplace = external && canFind;
-                final canRemove = external && mightRemove;
+                final canRemove = (external && mightRemove) || local;
                 final canFix = online && mightFixSubtitle(ref, subModel);
                 final canTime = !off && player.supportsSubtitleDelay;
                 final canSync = external && (ref.read(userProvider)?.bazarrCredentials?.isConfigured ?? false);
@@ -921,8 +1075,14 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                   },
                 );
               }),
-            if (playbackModel != null && (subOn || (online && canFind)))
+            if (playbackModel != null && (subOn || (online && canFind) || canAddFile))
               const Divider(height: 16, indent: 16, endIndent: 16),
+            if (playbackModel != null && canAddFile)
+              LookActionRow(
+                leading: const PlayerOptionGlyph(PlayerOptionIcon.addFile),
+                title: localized.subtitleFromFile,
+                onTap: () => _addSubtitleFile(context, ref, playbackModel),
+              ),
             if (online && canFind)
               LookActionRow(
                 leading: const PlayerOptionGlyph(PlayerOptionIcon.find),
@@ -993,6 +1153,7 @@ Future<void> _onSubtitleMenu(
 ) async {
   final localized = context.localized;
   final picker = ModalRoute.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
   switch (action) {
     case SubtitleTrackAction.shift:
       // The player moves subtitles with its bar rather than an amount.
@@ -1001,7 +1162,11 @@ Future<void> _onSubtitleMenu(
     case SubtitleTrackAction.replace:
       await _findSubtitles(context, ref, playbackModel, replacing: subModel);
     case SubtitleTrackAction.remove:
-      await _removeSubtitle(context, ref, playbackModel, subModel);
+      if (subModel.isLocalFile) {
+        await _removeLocalSubtitle(container, localized, subModel);
+      } else {
+        await _removeSubtitle(context, ref, playbackModel, subModel);
+      }
     case SubtitleTrackAction.timing:
       // The bar works on the track that is on, and wants the picture free.
       if (playbackModel.mediaStreams?.defaultSubStreamIndex != subModel.index) {
@@ -1011,8 +1176,8 @@ Future<void> _onSubtitleMenu(
       _closePicker(picker);
     case SubtitleTrackAction.sync:
       _closePicker(picker);
-      ref.read(subtitleTimingProvider.notifier).show(pinned: false);
-      await applySubtitleFixInPlayer(ref, localized, subModel, const SyncToAudioFix());
+      await applySubtitleFixInPlayer(
+        container, localized, subModel, const SyncToAudioFix());
     case SubtitleTrackAction.frameRate:
       final fix = await askFrameRate(
         context,
@@ -1020,17 +1185,16 @@ Future<void> _onSubtitleMenu(
       );
       if (fix == null) return;
       _closePicker(picker);
-      ref.read(subtitleTimingProvider.notifier).show(pinned: false);
-      await applySubtitleFixInPlayer(ref, localized, subModel, fix);
+      await applySubtitleFixInPlayer(
+        container, localized, subModel, fix);
     case SubtitleTrackAction.removeHearingImpaired:
       _closePicker(picker);
-      ref.read(subtitleTimingProvider.notifier).show(pinned: false);
-      await applySubtitleFixInPlayer(ref, localized, subModel, const RemoveHearingImpairedFix());
+      await applySubtitleFixInPlayer(
+        container, localized, subModel, const RemoveHearingImpairedFix());
     case SubtitleTrackAction.commonErrors || SubtitleTrackAction.uppercase:
       _closePicker(picker);
-      ref.read(subtitleTimingProvider.notifier).show(pinned: false);
       await applySubtitleFixInPlayer(
-        ref,
+        container,
         localized,
         subModel,
         action == SubtitleTrackAction.commonErrors ? const CommonErrorsFix() : const UppercaseFix(),
@@ -1039,13 +1203,17 @@ Future<void> _onSubtitleMenu(
       final fix = await askTranslation(context, ref);
       if (fix == null) return;
       _closePicker(picker);
-      ref.read(subtitleTimingProvider.notifier).show(pinned: false);
-      await applySubtitleFixInPlayer(ref, localized, subModel, fix);
+      await applySubtitleFixInPlayer(
+        container, localized, subModel, fix);
   }
 }
 
 /// Switches the live playback to [subModel], for code outside this file.
 Future<void> selectSubtitleInPlayer(WidgetRef ref, SubStreamModel subModel) => _selectSubtitle(ref.read, subModel);
+
+/// [selectSubtitleInPlayer] for work that outlives the widget it began in.
+Future<void> selectSubtitleIn(ProviderContainer container, SubStreamModel subModel) =>
+    _selectSubtitle(container.read, subModel);
 
 /// Switches the live playback to [subModel], local-only under SyncPlay so the
 /// group is not paused for a caption change.
@@ -1057,7 +1225,9 @@ Future<void> _selectSubtitle(_Read read, SubStreamModel subModel) async {
   Future<void> doSwitch() async {
     final newModel = await playbackModel.setSubtitle(subModel, player);
     read(playBackModel.notifier).update((state) => newModel);
-    if (newModel != null) {
+    // A file on this device is the player's alone: nothing for the server
+    // to set up, and asking it could start a transcode.
+    if (newModel != null && !subModel.isLocalFile) {
       await read(playbackModelHelper).shouldReload(newModel, isLocalTrackSwitch: true);
     }
   }
@@ -1199,7 +1369,7 @@ Future<bool> _removeReplaced(WidgetRef ref, SubStreamModel replaced) async {
 /// picks up a file Bazarr (or a person) dropped next to the media.
 Future<void> _refreshSubtitles(BuildContext context, WidgetRef ref, PlaybackModel playbackModel) async {
   final localized = context.localized;
-  final isAdmin = ref.read(userProvider)?.policy?.isAdministrator ?? false;
+  final isAdmin = ref.read(userProvider)?.isAdmin ?? false;
   FladderSnack.show(localized.refreshingSubtitles, duration: const Duration(seconds: 2));
   try {
     final added = await ref
@@ -1240,6 +1410,9 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
         final cultures = ref.watch(culturesProvider);
         final picker = ModalRoute.of(context);
         return ListView(
+          // Every row built, not only those in sight: the chosen one is where
+          // a remote's selection starts, however far down the list it is.
+          scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
@@ -1275,6 +1448,31 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
                 },
               );
             }),
+            // Where it plays, under what plays: a computer's sound devices,
+            // when there is more than one to choose.
+            if (SettingFields.audioDevice.appliesHere && player.backend == PlayerOptions.libMPV)
+              ValueListenableBuilder(
+                valueListenable: AudioOutputs.listed,
+                builder: (context, outputs, _) {
+                  if (outputs.length <= 2) return const SizedBox.shrink();
+                  final chosen = ref.watch(videoPlayerSettingsProvider.select((value) => value.audioDevice));
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LookSectionLabel(context.localized.audioOutputTitle),
+                      for (final output in outputs)
+                        LookChoiceRow(
+                          title: audioOutputLabel(context, output),
+                          selected: output.name == (chosen ?? automaticAudioOutput),
+                          onTap: () {
+                            ref.read(videoPlayerSettingsProvider.notifier).setAudioOutput(output.name);
+                            _closeChoice(context, picker);
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
           ],
         );
       },
@@ -1305,6 +1503,9 @@ Future<void> showSpeedPicker(BuildContext context, {GlobalKey? anchorKey}) {
         }
 
         return ListView(
+          // Every row built, not only those in sight: the chosen one is where
+          // a remote's selection starts, however far down the list it is.
+          scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
@@ -1365,6 +1566,9 @@ Future<void> showScalePicker(BuildContext context, {GlobalKey? anchorKey}) {
         final current = ref.watch(videoPlayerSettingsProvider.select((value) => value.videoFit));
         final picker = ModalRoute.of(context);
         return ListView(
+          // Every row built, not only those in sight: the chosen one is where
+          // a remote's selection starts, however far down the list it is.
+          scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
@@ -1406,6 +1610,9 @@ Future<void> _showHdrBrightnessPicker(BuildContext context, {GlobalKey? anchorKe
         final current = ref.watch(videoPlayerSettingsProvider.select((value) => value.hdrBrightness));
         final picker = ModalRoute.of(context);
         return ListView(
+          // Every row built, not only those in sight: the chosen one is where
+          // a remote's selection starts, however far down the list it is.
+          scrollCacheExtent: const ScrollCacheExtent.pixels(100000),
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
@@ -1434,10 +1641,13 @@ Future<void> showChapterPicker(BuildContext context) {
     context,
     title: context.localized.chapter(2),
     long: true,
-    builder: (context) => VideoPlayerChapters(
+    // The toast is the player's, not the sheet's: the sheet goes as it lands.
+    builder: (_) => VideoPlayerChapters(
       chapters: chapters,
       currentPosition: container.read(mediaPlaybackProvider).position,
-      onChapterTapped: (chapter) => container.read(videoPlayerProvider.notifier).userSeek(chapter.startPosition),
+      // A chapter is a jump like a click on the bar, and as easy to land
+      // on the wrong one: it keeps the way back too.
+      onChapterTapped: (chapter) => container.read(seekUndoProvider).seek(chapter.startPosition, context: context),
     ),
   );
 }
@@ -1457,7 +1667,7 @@ Future<void> showOrientationOptions(BuildContext context, WidgetRef ref) async {
     }
   }
 
-  await showDialog(
+  await showAnchoredDialog<void>(
     context: context,
     builder: (context) {
       return StatefulBuilder(

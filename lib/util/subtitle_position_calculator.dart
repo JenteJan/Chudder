@@ -29,13 +29,25 @@ class SubtitlePositionCalculator {
     final area = subtitles.findRenderObject();
     if (controls is! RenderBox || area is! RenderBox) return null;
     if (!controls.hasSize || !area.hasSize || !controls.attached || !area.attached) return null;
+    // Nothing laid out to measure against.
+    if (area.size.isEmpty) return null;
     final top = controls.localToGlobal(Offset.zero).dy;
     final bottom = area.localToGlobal(Offset(0, area.size.height)).dy;
     return math.max(0.0, bottom - top);
   }
 
-  /// [offset] - a fraction of the frame measured up from the bottom, the way
-  /// the app draws its own subtitle text - said the way mpv says it: `sub-pos`
-  /// counts down from the top of the frame with 100 at the bottom edge.
-  static int mpvSubtitlePosition(double offset) => (100 - offset * 100).clamp(0.0, 100.0).round();
+  /// The subtitle position setting a picture subtitle is left where the disc
+  /// put it at: the setting's own default.
+  static const double pictureRestOffset = 0.10;
+
+  /// Where mpv puts a picture subtitle (PGS, VobSub) for the position setting
+  /// [offset], as `sub-pos` - 100 is where the disc placed it.
+  ///
+  /// A picture is not placed like text: mpv moves the whole picture by the
+  /// shift, from wherever the disc drew it, and discs draw them near the
+  /// bottom already. Given the text's position - 10% up - it moved them a
+  /// further tenth of the frame up and they sat high in the picture. Only a
+  /// move of the setting away from its default moves them now.
+  static int mpvSubtitlePosition(double offset) =>
+      (100 - (offset - pictureRestOffset) * 100).clamp(0.0, 100.0).round();
 }
