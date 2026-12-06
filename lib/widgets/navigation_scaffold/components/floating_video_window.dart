@@ -195,9 +195,11 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
     },
   );
 
-  /// Whether the app window itself is being dragged or resized, by the
-  /// desktop's own events: the layout only notices a resize, and a move
-  /// changes nothing on the Flutter side at all. Off again a moment after
+  /// Whether the app window itself is being resized, by the desktop's own
+  /// events as well as by the layout ([_hold]). Not for a move: that
+  /// changes nothing on the Flutter side, the desktop carries the window's
+  /// picture along as it is, and putting the still up and down again only
+  /// rebuilt the window twice per move for nothing. Off again a moment after
   /// the last event, as well as when the desktop says the drag is over.
   bool _appWindowBusy = false;
   Timer? _appWindowSettle;
@@ -221,13 +223,7 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   }
 
   @override
-  void onWindowMove() => _appWindowMoving();
-
-  @override
   void onWindowResize() => _appWindowMoving();
-
-  @override
-  void onWindowMoved() => _appWindowSettled();
 
   @override
   void onWindowResized() => _appWindowSettled();
@@ -558,7 +554,19 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
           children: [
             // FilterQuality stays at the default: medium
             // mipmaps the texture, which for a video means
-            // regenerating them every frame.
+            // regenerating them every frame. Kept in the tree under the
+            // still, only not painted: taken out and put back, the
+            // video's widget was made again after every resize.
+            Offstage(
+              offstage: standIn,
+              child: PictureWithSubtitles(
+                player: ref.read(videoPlayerProvider),
+                pictureKey: const ValueKey("floating_window_video"),
+                // The window is cut to the video's own shape, so cover
+                // and contain agree - and cover hides a rounding gap.
+                fit: BoxFit.cover,
+              ),
+            ),
             if (standIn)
               // Dimmed well past what a paused frame
               // looks like, so it reads as a stand-in
@@ -574,14 +582,6 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
                   ),
                   ColoredBox(color: Colors.black.withValues(alpha: 0.55)),
                 ],
-              )
-            else
-              PictureWithSubtitles(
-                player: ref.read(videoPlayerProvider),
-                pictureKey: const ValueKey("floating_window_video"),
-                // The window is cut to the video's own shape, so cover
-                // and contain agree - and cover hides a rounding gap.
-                fit: BoxFit.cover,
               ),
             IgnorePointer(
               ignoring: !_showControls,
