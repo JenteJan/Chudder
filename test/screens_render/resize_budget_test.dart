@@ -62,6 +62,11 @@ const _heavySteps = 3;
 /// crosses at most a step or two of each.
 const _decodesPerDrag = 6;
 
+/// Pictures decoded again by maximising the window and restoring it: the
+/// larger size may want a step or two larger of what is on screen; the
+/// restored one finds its pictures still cached.
+const _decodesPerMaximise = 12;
+
 /// What a drag of the window's corner built again.
 class _Cost {
   _Cost(this.steps);
@@ -126,10 +131,11 @@ String _describeRoot(Element root) {
     if (ancestor is InheritedModelElement && ancestor.widget is MediaQuery) {
       // ignore: invalid_use_of_protected_member
       final depends = ancestor.getDependencies(root) as Set<Object?>?;
-      if (depends != null)
+      if (depends != null) {
         aspects.add(
           depends.isEmpty ? 'all of MediaQuery' : 'MediaQuery $depends',
         );
+      }
       return false;
     }
     return true;
@@ -156,6 +162,15 @@ Future<void> _counting(
       return rootOf[element] = root;
     }
 
+    // Built and then let go in the same frame (a layout swapped for another
+    // on a big jump in size): counted, but not traced, as its ancestors are
+    // no longer its own.
+    var letGo = 0;
+    frame.removeWhere((element) {
+      if (element.debugIsActive) return false;
+      letGo++;
+      return true;
+    });
     final sizes = <Element, int>{};
     for (final element in frame) {
       final root = find(element);
@@ -165,8 +180,8 @@ Future<void> _counting(
       final key = _describeRoot(root);
       cost.roots[key] = (cost.roots[key] ?? 0) + count;
     }
-    cost.rebuilds += frame.length;
-    cost.perFrame.add(frame.length);
+    cost.rebuilds += frame.length + letGo;
+    cost.perFrame.add(frame.length + letGo);
     frame.clear();
   }
 
@@ -174,10 +189,8 @@ Future<void> _counting(
   debugOnRebuildDirtyWidget = (element, _) {
     // Riverpod's scope rebuilds as it hands a change on; that is the
     // framework, not the screen.
-    if (element.widget.runtimeType.toString().contains(
-      'UncontrolledProviderScope',
-    ))
-      return;
+    final type = element.widget.runtimeType.toString();
+    if (type.contains('UncontrolledProviderScope')) return;
     frame.add(element);
   };
   try {
@@ -193,6 +206,17 @@ int _cachedPictures() {
   return cache.currentSize + cache.pendingImageCount;
 }
 
+/// A window_manager event, as the desktop sends them: "move" and "resize"
+/// on every step of a drag, "moved" and "resized" once it is let go.
+Future<void> _windowEvent(ScreenRender r, String name) async {
+  const codec = StandardMethodCodec();
+  await r.tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    'window_manager',
+    codec.encodeMethodCall(MethodCall('onEvent', {'eventName': name})),
+    (_) {},
+  );
+}
+
 /// Drags the window's bottom right corner out by [steps] small steps, a
 /// frame each, as a mouse does.
 Future<_Cost> _dragCorner(ScreenRender r, {int steps = 20}) async {
@@ -204,9 +228,11 @@ Future<_Cost> _dragCorner(ScreenRender r, {int steps = 20}) async {
   await _counting(cost, (endFrame) async {
     for (var i = 1; i <= steps; i++) {
       r.tester.view.physicalSize = start + Offset(i * 7.0, i * 3.0);
+      await _windowEvent(r, 'resize');
       await r.tester.pump(const Duration(milliseconds: 16));
       endFrame();
     }
+    await _windowEvent(r, 'resized');
   });
   // Decodes the drag asked for land after it.
   await r.settle(rounds: 2);
@@ -219,40 +245,91 @@ Future<_Cost> _dragCorner(ScreenRender r, {int steps = 20}) async {
 /// never changes.
 Future<_Cost> _moveWindow(ScreenRender r) async {
   final cost = _Cost(1);
-  const codec = StandardMethodCodec();
-  Future<void> event(String name) async {
-    await r.tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-      'window_manager',
-      codec.encodeMethodCall(MethodCall('onEvent', {'eventName': name})),
-      (_) {},
-    );
-  }
-
   await _counting(cost, (endFrame) async {
     // Frames without time passing: what a clock on the page does as time
     // goes by is not the window's doing.
     for (var i = 0; i < 20; i++) {
-      await event('move');
+      await _windowEvent(r, 'move');
       await r.tester.pump();
       endFrame();
     }
-    await event('moved');
+    await _windowEvent(r, 'moved');
     await r.tester.pump();
   });
   return cost;
 }
 
-/// Opens a screen, drags the corner and moves the window, and holds both to
-/// the budget.
-void _budget(String screen, Future<void> Function(ScreenRender r) open) {
+/// Maximises the window and restores it again: two jumps in size, a frame
+/// each, as the desktop does them.
+Future<_Cost> _maximiseAndRestore(ScreenRender r) async {
+  final cost = _Cost(2);
+  final start = r.tester.view.physicalSize;
+  final picturesBefore = _cachedPictures();
+  await _counting(cost, (endFrame) async {
+    r.tester.view.physicalSize = Size(start.width * 1.6, start.height * 1.55);
+    await _windowEvent(r, 'maximize');
+    await r.tester.pump(const Duration(milliseconds: 16));
+    endFrame();
+    r.tester.view.physicalSize = start;
+    await _windowEvent(r, 'unmaximize');
+    await r.tester.pump(const Duration(milliseconds: 16));
+    endFrame();
+  });
+  await r.settle(rounds: 2);
+  cost.decodes = _cachedPictures() - picturesBefore;
+  return cost;
+}
+
+/// The video's own widget: the player's picture, full size, floating or in
+/// the bar.
+Element? _video() {
+  for (final key in const [
+    Key('VideoPlayer'),
+    ValueKey('floating_window_video'),
+    ValueKey('mini_player_video'),
+  ]) {
+    final found = find.byKey(key, skipOffstage: false).evaluate();
+    if (found.isNotEmpty) return found.first;
+  }
+  return null;
+}
+
+/// Opens a screen, drags the corner, moves the window and maximises and
+/// restores it, and holds all of it to the budget. With [video], a film is on
+/// screen - in the full player or floating over the screen - and its picture
+/// must come through all of it as the same element: a video surface made
+/// again is a texture and a controller set up again, a black flash at best.
+void _budget(
+  String screen,
+  Future<void> Function(ScreenRender r) open, {
+  bool video = false,
+}) {
   renderScreen('resize $screen', sizes: const [ScreenSize.desktop], (r) async {
     await open(r);
     await r.settle(rounds: 4);
+    final picture = _video();
+    if (video) {
+      expect(picture, isNotNull, reason: 'no video on $screen');
+    }
     final drag = await _dragCorner(r);
     final move = await _moveWindow(r);
+    final maximise = await _maximiseAndRestore(r);
     // ignore: avoid_print
     print(
-      'resize $screen: ${drag.describe()}\nmove $screen: ${move.describe()}',
+      'resize $screen: ${drag.describe()}\nmove $screen: ${move.describe()}\n'
+      'maximise $screen: ${maximise.describe()}',
+    );
+    if (video) {
+      expect(
+        identical(_video(), picture) && picture!.mounted,
+        isTrue,
+        reason: 'the video on $screen was made again while the window changed',
+      );
+    }
+    expect(
+      maximise.decodes,
+      lessThanOrEqualTo(_decodesPerMaximise),
+      reason: 'maximising $screen: ${maximise.describe()}',
     );
     expect(
       move.rebuilds,
@@ -277,8 +354,12 @@ void _budget(String screen, Future<void> Function(ScreenRender r) open) {
   });
 }
 
-/// An episode of The Night Ferry playing in the full player, paused.
-List<Override> _playing(ScreenRender r) => [
+/// An episode of The Night Ferry: paused in the full player, or playing in
+/// the floating window ([state] minimized).
+List<Override> _playing(
+  ScreenRender r, {
+  VideoPlayerState state = VideoPlayerState.fullScreen,
+}) => [
   playBackModel.overrideWith((ref) {
     final episodes = [
       for (var e = 1; e <= 8; e++)
@@ -294,8 +375,8 @@ List<Override> _playing(ScreenRender r) => [
   }),
   mediaPlaybackProvider.overrideWith(
     (ref) => MediaPlaybackModel(
-      state: VideoPlayerState.fullScreen,
-      playing: false,
+      state: state,
+      playing: state == VideoPlayerState.minimized,
       position: const Duration(minutes: 18, seconds: 24),
       duration: const Duration(minutes: 47),
       buffer: const Duration(minutes: 21),
@@ -344,10 +425,38 @@ void main() {
   });
   _budget('search', (r) => r.open('/search'));
   _budget('settings', (r) => r.open('/settings/client'));
-  _budget('player', (r) async {
+  _budget('player', video: true, (r) async {
     await r.open('/details?id=ep-0-2-3', overrides: _playing(r));
     r.container.read(isVideoPlayerRouteOpenProvider.notifier).state = true;
     unawaited(r.router.navigatorKey.currentState!.push(VideoPlayerRoute()));
     await r.settle(rounds: 16);
+  });
+
+  // The same screens with a film playing in the floating window over them.
+  List<Override> floating(ScreenRender r) =>
+      _playing(r, state: VideoPlayerState.minimized);
+  _budget('home, floating player', video: true, (r) {
+    return r.open('/dashboard', overrides: floating(r));
+  });
+  _budget('film page, floating player', video: true, (r) {
+    return r.open('/details?id=movie-0', overrides: floating(r));
+  });
+  _budget('show page, floating player', video: true, (r) {
+    return r.open('/details?id=show-0', overrides: floating(r));
+  });
+  _budget('library grid, floating player', video: true, (r) async {
+    await r.open('/dashboard', overrides: floating(r));
+    await r.push(
+      LibrarySearchRoute(
+        parentId: const ['lib-movies'],
+        sortingOptions: SortingOptions.sortName,
+      ),
+    );
+  });
+  _budget('search, floating player', video: true, (r) {
+    return r.open('/search', overrides: floating(r));
+  });
+  _budget('settings, floating player', video: true, (r) {
+    return r.open('/settings/client', overrides: floating(r));
   });
 }
