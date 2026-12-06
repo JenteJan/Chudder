@@ -23,6 +23,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/app_in_use.dart';
 import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/wrappers/players/mpv_contexts.dart';
 
 final _log = Logger('CardPreview');
 
@@ -155,8 +156,8 @@ class CardPreviewController {
     // Normally done by the app's player the first time something plays; a
     // preview can come first.
     mpv.MediaKit.ensureInitialized();
-    final player = mpv.Player(
-      configuration: const mpv.PlayerConfiguration(
+    final player = MpvContexts.create(
+      const mpv.PlayerConfiguration(
         title: 'Chudder preview',
         muted: true,
         libass: false,
@@ -263,7 +264,8 @@ class CardPreviewController {
       subscription.cancel();
     }
     // The app is going away with it; the player goes with the process rather
-    // than being torn down while it may still be busy.
+    // than being torn down while it may still be busy. Where the process
+    // outlives the app's isolate, the next one shuts it down ([MpvContexts]).
   }
 }
 

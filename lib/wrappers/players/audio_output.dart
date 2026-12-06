@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart' as mpv;
 
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/wrappers/players/mpv_contexts.dart';
 
 /// mpv's name for "wherever the system sends sound".
 const automaticAudioOutput = 'auto';
@@ -75,7 +76,7 @@ abstract final class AudioOutputs {
     mpv.Player? player;
     try {
       mpv.MediaKit.ensureInitialized();
-      player = mpv.Player(configuration: const mpv.PlayerConfiguration(vo: 'null'));
+      player = MpvContexts.create(const mpv.PlayerConfiguration(vo: 'null'));
       // mpv fills the list a moment after it starts; the state already
       // holds it when that came first.
       final devices = player.state.audioDevices.length > 1
@@ -88,7 +89,7 @@ abstract final class AudioOutputs {
       debugPrint('AudioOutputs: mpv could not be asked: $error');
     } finally {
       _probing = false;
-      await player?.dispose();
+      if (player != null) await MpvContexts.dispose(player);
     }
   }
 }

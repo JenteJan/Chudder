@@ -41,6 +41,7 @@ import 'package:chudder/widgets/pip_lifecycle_controller.dart';
 import 'package:chudder/widgets/screensaver/screensaver.dart';
 import 'package:chudder/widgets/shared/adaptive_color.dart';
 import 'package:chudder/widgets/shared/modal_dim.dart';
+import 'package:chudder/wrappers/players/mpv_contexts.dart';
 
 void main(List<String> args) async {
   // Does nothing without --perf-bench; must precede the binding.
@@ -50,6 +51,9 @@ void main(List<String> args) async {
 
   // Before anything talks to the server: a second window goes by its own id.
   await claimInstanceSlot();
+  // Before any player is made: mpv contexts an earlier isolate of this
+  // process left behind would call into it and abort the process.
+  await MpvContexts.releaseLeftovers();
   final bootstrap = await bootstrapApplication(args);
 
   // A television has no touch screen: the selection is always marked.

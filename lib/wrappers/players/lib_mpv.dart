@@ -37,6 +37,7 @@ import 'package:chudder/wrappers/players/seek_stall_judge.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
+import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
 // Lands in cast_log.txt, where the subtitle picker's choices can be read
@@ -446,8 +447,8 @@ class LibMPV extends BasePlayer {
 
   /// A new mpv context as the settings ask for it: the film player's, and
   /// the one a music crossfade fades in, which takes over from it.
-  mpv.Player _newPlayer() => mpv.Player(
-        configuration: mpv.PlayerConfiguration(
+  mpv.Player _newPlayer() => MpvContexts.create(
+        mpv.PlayerConfiguration(
           title: "uk.jentejan.chudder",
           libassAndroidFont: libassFallbackFont,
           libassAndroidFontName: libassFallbackFontName,
@@ -761,9 +762,11 @@ class LibMPV extends BasePlayer {
     _fadeTimer = null;
     _crossfadeGeneration++;
     _cancelPlayerStreams();
-    _player?.stop();
-    _player?.dispose();
+    // Disposing stops it; a stop asked for beside the dispose raced it and
+    // could fail with "Player is disposing", which nobody heard.
+    final player = _player;
     _player = null;
+    if (player != null) unawaited(MpvContexts.dispose(player));
     _retryTimer?.cancel();
     _retryTimer = null;
   }
@@ -855,8 +858,7 @@ class LibMPV extends BasePlayer {
     }
 
     if (aborted || generation != _crossfadeGeneration) {
-      incomingPlayer.stop();
-      incomingPlayer.dispose();
+      unawaited(MpvContexts.dispose(incomingPlayer));
       return;
     }
 
@@ -869,8 +871,7 @@ class LibMPV extends BasePlayer {
     _retryTimer = null;
     _loadCompleter = null;
 
-    oldPlayer.stop();
-    oldPlayer.dispose();
+    unawaited(MpvContexts.dispose(oldPlayer));
 
     if (_musicPaused) {
       // The pause faded out the track that was going; the one coming in
