@@ -1,0 +1,391 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:collection/collection.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/local_media/local_media_entry.dart';
+import 'package:chudder/models/local_media/local_media_matcher.dart';
+import 'package:chudder/models/local_media/local_media_name_parser.dart';
+import 'package:chudder/models/local_media/local_media_scanner.dart';
+import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
+
+final _log = Logger('LocalMedia');
+
+/// Where the local library is kept: this device's shared preferences, under a
+/// key settings transfer and settings sync do not carry (see
+/// `SettingsSection`) - the paths mean nothing on another device.
+const localMediaLibraryKey = 'localMediaLibrary';
+
+class LocalMediaState {
+  const LocalMediaState({
+    this.entries = const [],
+    this.folders = const [],
+    this.matching = const {},
+    this.scanning = false,
+  });
+
+  /// In the order they were added; the screen sorts them.
+  final List<LocalMediaEntry> entries;
+
+  /// Folders added as a whole, scanned again on a refresh.
+  final List<String> folders;
+
+  /// Entries being matched right now, by id.
+  final Set<String> matching;
+  final bool scanning;
+
+  LocalMediaEntry? byId(String id) => entries.firstWhereOrNull((entry) => entry.id == id);
+
+  LocalMediaState copyWith({
+    List<LocalMediaEntry>? entries,
+    List<String>? folders,
+    Set<String>? matching,
+    bool? scanning,
+  }) =>
+      LocalMediaState(
+        entries: entries ?? this.entries,
+        folders: folders ?? this.folders,
+        matching: matching ?? this.matching,
+        scanning: scanning ?? this.scanning,
+      );
+}
+
+/// The matcher's questions, put to the signed-in server.
+final localMatchApiProvider = Provider<LocalMatchApi>((ref) => JellyfinLocalMatchApi(ref));
+
+final localMediaProvider = NotifierProvider<LocalMediaNotifier, LocalMediaState>(LocalMediaNotifier.new);
+
+/// The files and folders added from this device, and what each was matched to.
+class LocalMediaNotifier extends Notifier<LocalMediaState> {
+  /// Files matched at once; each match is two or three small requests.
+  static const _matchConcurrency = 3;
+
+  @override
+  LocalMediaState build() => _read();
+
+  String? get _userId => ref.read(userProvider)?.id;
+
+  LocalMediaState _read() {
+    try {
+      final stored = ref.read(sharedPreferencesProvider).getString(localMediaLibraryKey);
+      if (stored == null) return const LocalMediaState();
+      final json = jsonDecode(stored);
+      if (json is! Map) return const LocalMediaState();
+      final entries = json['entries'];
+      final folders = json['folders'];
+      return LocalMediaState(
+        entries: entries is List ? entries.map(LocalMediaEntry.fromJson).nonNulls.toList() : const [],
+        folders: folders is List ? folders.whereType<String>().toList() : const [],
+      );
+    } catch (error) {
+      _log.warning('The local library could not be read: $error');
+      return const LocalMediaState();
+    }
+  }
+
+  void _save() {
+    try {
+      ref.read(sharedPreferencesProvider).setString(
+            localMediaLibraryKey,
+            jsonEncode({
+              'folders': state.folders,
+              'entries': state.entries.map((entry) => entry.toJson()).toList(),
+            }),
+          );
+    } catch (error) {
+      _log.warning('The local library could not be saved: $error');
+    }
+  }
+
+  void _setEntries(List<LocalMediaEntry> entries, {List<String>? folders}) {
+    state = state.copyWith(entries: entries, folders: folders);
+    _save();
+  }
+
+  /// Adds single files. Returns how many were new.
+  Future<int> addFiles(Iterable<String> paths) async {
+    final known = {for (final entry in state.entries) entry.id};
+    final added = <LocalMediaEntry>[];
+    for (final path in paths) {
+      if (!isLocalVideoFile(path) || known.contains(localMediaIdFor(path))) continue;
+      final video = await describeLocalVideo(path);
+      added.add(LocalMediaEntry(path: path, addedAt: DateTime.now(), size: video.size, subtitles: video.subtitles));
+      known.add(localMediaIdFor(path));
+    }
+    if (added.isEmpty) return 0;
+    _setEntries([...state.entries, ...added]);
+    unawaited(matchAll(ids: added.map((entry) => entry.id).toSet()));
+    return added.length;
+  }
+
+  /// Adds a folder and every video under it. Returns how many were new.
+  Future<int> addFolder(String folder) async {
+    final folders = state.folders.contains(folder) ? state.folders : [...state.folders, folder];
+    state = state.copyWith(folders: folders, scanning: true);
+    try {
+      final added = await _scanFolder(folder);
+      _save();
+      unawaited(matchAll(ids: added));
+      return added.length;
+    } finally {
+      state = state.copyWith(scanning: false);
+    }
+  }
+
+  /// Every added folder scanned again: new files come in, files that are gone
+  /// go, and the subtitles next to each are listed afresh. A file added on its
+  /// own stays listed, shown as missing, until it is removed.
+  Future<void> rescan() async {
+    if (state.scanning) return;
+    state = state.copyWith(scanning: true);
+    final added = <String>{};
+    try {
+      for (final folder in state.folders) {
+        added.addAll(await _scanFolder(folder));
+      }
+      final singles = <LocalMediaEntry>[];
+      for (final entry in state.entries) {
+        if (entry.folder != null) {
+          singles.add(entry);
+          continue;
+        }
+        if (!File(entry.path).existsSync()) {
+          singles.add(entry);
+          continue;
+        }
+        final video = await describeLocalVideo(entry.path);
+        singles.add(entry.copyWith(size: video.size, subtitles: video.subtitles));
+      }
+      _setEntries(singles);
+    } finally {
+      state = state.copyWith(scanning: false);
+    }
+    unawaited(matchAll(ids: added));
+  }
+
+  /// Scans [folder] into the list; returns the ids that are new.
+  Future<Set<String>> _scanFolder(String folder) async {
+    final videos = await scanLocalFolder(folder);
+    final found = {for (final video in videos) localMediaIdFor(video.path): video};
+    final existing = {for (final entry in state.entries) entry.id: entry};
+    final added = <String>{};
+    final entries = <LocalMediaEntry>[];
+    for (final entry in state.entries) {
+      if (entry.folder == folder) {
+        final video = found[entry.id];
+        // Gone from the folder: gone from the list, unless the folder itself
+        // could not be read (a disk not plugged in).
+        if (video == null) {
+          if (videos.isEmpty && !Directory(folder).existsSync()) entries.add(entry);
+          continue;
+        }
+        entries.add(entry.copyWith(size: video.size, subtitles: video.subtitles));
+      } else {
+        entries.add(entry);
+      }
+    }
+    for (final video in videos) {
+      final id = localMediaIdFor(video.path);
+      if (existing.containsKey(id)) {
+        // Added on its own before, now under this folder as well.
+        final index = entries.indexWhere((entry) => entry.id == id);
+        if (index >= 0 && entries[index].folder == null) {
+          entries[index] = entries[index].copyWith(folder: () => folder, subtitles: video.subtitles);
+        }
+        continue;
+      }
+      entries.add(LocalMediaEntry(
+        path: video.path,
+        addedAt: DateTime.now(),
+        folder: folder,
+        size: video.size,
+        subtitles: video.subtitles,
+      ));
+      added.add(id);
+    }
+    state = state.copyWith(entries: entries);
+    return added;
+  }
+
+  void remove(String id) => _setEntries(state.entries.where((entry) => entry.id != id).toList());
+
+  /// Takes a folder out with every file that came with it.
+  void removeFolder(String folder) => _setEntries(
+        state.entries.where((entry) => entry.folder != folder).toList(),
+        folders: state.folders.where((value) => value != folder).toList(),
+      );
+
+  /// The match the user picked: kept, and left alone by later matching.
+  void setMatch(String id, LocalMediaMatch match) {
+    final userId = _userId;
+    if (userId == null) return;
+    _update(id, (entry) => entry.withMatch(userId, match.copyWith(pinned: true)));
+  }
+
+  void updateResume(String id, LocalResume resume) => _update(id, (entry) => entry.copyWith(resume: resume));
+
+  void _update(String id, LocalMediaEntry Function(LocalMediaEntry entry) change) {
+    final index = state.entries.indexWhere((entry) => entry.id == id);
+    if (index < 0) return;
+    final entries = [...state.entries];
+    entries[index] = change(entries[index]);
+    _setEntries(entries);
+  }
+
+  /// Matches the files that have no match for the signed-in account yet -
+  /// [ids] only, when given. With [again], the ones matched automatically
+  /// before are looked up afresh; a match the user picked is never touched.
+  Future<void> matchAll({Set<String>? ids, bool again = false}) async {
+    final userId = _userId;
+    if (userId == null) return;
+    final todo = state.entries.where((entry) {
+      if (ids != null && !ids.contains(entry.id)) return false;
+      if (state.matching.contains(entry.id)) return false;
+      final match = entry.matchFor(userId);
+      if (match == null) return true;
+      return again && !match.pinned;
+    }).toList();
+    if (todo.isEmpty) return;
+    state = state.copyWith(matching: {...state.matching, ...todo.map((entry) => entry.id)});
+    final matcher = LocalMediaMatcher(ref.read(localMatchApiProvider));
+    final queue = [...todo];
+    Future<void> worker() async {
+      while (queue.isNotEmpty) {
+        final entry = queue.removeAt(0);
+        LocalMediaMatch? match;
+        try {
+          match = await matcher.match(entry.parsed);
+        } catch (error) {
+          _log.warning('Matching ${entry.fileName} failed: $error');
+        }
+        if (!ref.mounted) return;
+        state = state.copyWith(matching: {...state.matching}..remove(entry.id));
+        if (match != null && _userId == userId) {
+          _update(entry.id, (current) {
+            // Picked by hand while this was on its way: that stands.
+            if (current.matchFor(userId)?.pinned == true) return current;
+            return current.withMatch(userId, match);
+          });
+        }
+      }
+    }
+
+    await Future.wait(List.generate(_matchConcurrency, (_) => worker()));
+  }
+}
+
+/// [LocalMatchApi] against the signed-in Jellyfin server.
+class JellyfinLocalMatchApi implements LocalMatchApi {
+  JellyfinLocalMatchApi(this.ref);
+
+  final Ref ref;
+
+  /// Set once the server refused a metadata search, for the rest of the run.
+  static bool _remoteRefused = false;
+
+  @override
+  bool get canSearchRemote => !_remoteRefused;
+
+  @override
+  Future<List<LocalMatchCandidate>> searchLibrary(String query, {required bool series}) async {
+    final response = await ref.read(jellyApiProvider).itemsGet(
+          searchTerm: query,
+          recursive: true,
+          includeItemTypes: [series ? BaseItemKind.series : BaseItemKind.movie],
+          fields: [ItemFields.overview, ItemFields.providerids],
+          enableUserData: true,
+          limit: 20,
+        );
+    final items = response.body?.items ?? const <ItemBaseModel>[];
+    return items
+        .map((item) => LocalMatchCandidate(
+              source: LocalMatchSource.library,
+              id: item.id,
+              name: item.name,
+              isSeries: series,
+              year: item.overview.productionYear ?? item.overview.yearAired,
+              overview: item.overview.summary.isEmpty ? null : item.overview.summary,
+              imageUrl: item.images?.primary?.path,
+              backdropUrl: item.images?.backDrop?.firstOrNull?.path,
+            ))
+        .toList();
+  }
+
+  @override
+  Future<List<LocalEpisodeCandidate>> libraryEpisodes(String seriesId, {int? season}) async {
+    final response = await ref.read(jellyApiProvider).showsSeriesIdEpisodesGet(
+          seriesId: seriesId,
+          season: season,
+          fields: [ItemFields.overview],
+          enableUserData: true,
+        );
+    return (response.body?.items ?? const <BaseItemDto>[])
+        .where((dto) => dto.id != null)
+        .map((dto) => LocalEpisodeCandidate(
+              id: dto.id!,
+              name: dto.name ?? '',
+              season: dto.parentIndexNumber,
+              episode: dto.indexNumber,
+              episodeEnd: dto.indexNumberEnd,
+              overview: dto.overview,
+            ))
+        .toList();
+  }
+
+  @override
+  Future<List<LocalMatchCandidate>> searchRemote(String query, {int? year, required bool series}) async {
+    if (_remoteRefused) return const [];
+    final api = ref.read(jellyApiProvider);
+    final response = series
+        ? await api.itemsRemoteSearchSeriesPost(
+            body: SeriesInfoRemoteSearchQuery(
+              searchInfo: SeriesInfo(name: query, year: year),
+              includeDisabledProviders: false,
+            ),
+          )
+        : await api.itemsRemoteSearchMoviePost(
+            body: MovieInfoRemoteSearchQuery(
+              searchInfo: MovieInfo(name: query, year: year),
+              includeDisabledProviders: false,
+            ),
+          );
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      _log.info('The server does not let this account search its metadata providers');
+      _remoteRefused = true;
+      return const [];
+    }
+    return (response.body ?? const <RemoteSearchResult>[])
+        .where((result) => (result.name ?? '').isNotEmpty)
+        .map((result) => LocalMatchCandidate(
+              source: LocalMatchSource.remote,
+              name: result.name!,
+              isSeries: series,
+              year: result.productionYear ?? result.premiereDate?.year,
+              overview: result.overview,
+              imageUrl: smallerRemoteImage(result.imageUrl),
+              providerIds: {
+                for (final entry in (result.providerIds ?? const <String, dynamic>{}).entries)
+                  if (entry.value != null) entry.key: entry.value.toString(),
+              },
+              providerName: result.searchProviderName,
+            ))
+        .toList();
+  }
+}
+
+/// TheMovieDb hands out the original upload, often several megabytes for a
+/// poster: the 500 pixel one is asked for instead.
+String? smallerRemoteImage(String? url) {
+  if (url == null || url.isEmpty) return null;
+  return url.replaceFirst('image.tmdb.org/t/p/original/', 'image.tmdb.org/t/p/w500/');
+}
+
+/// Reads [path] the way the matcher does, for the screen.
+ParsedMediaName parsedLocalName(String path) => parseMediaPath(path);
