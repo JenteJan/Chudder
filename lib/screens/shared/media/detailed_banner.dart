@@ -23,6 +23,7 @@ import 'package:chudder/widgets/shared/card_preview.dart';
 import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
 import 'package:chudder/screens/shared/media/banner_backdrop.dart';
 import 'package:chudder/screens/shared/media/banner_text_backing.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 
 /// How long the banner stays on one item before moving on to the next.
 const Duration kDetailedBannerInterval = Duration(seconds: 8);
@@ -250,6 +251,12 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _onScreen = TickerMode.valuesOf(context).enabled;
+    // The kept parts read the theme.
+    _header.forget();
+    _dots.forget();
+    _picture.forget();
+    _backArrow.forget();
+    _nextArrow.forget();
   }
 
   bool get _held =>
@@ -317,14 +324,44 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
           portraitRatio: kWideCardArtRatio,
         ).height +
         _rowChrome;
-    final screen = MediaQuery.sizeOf(context);
-    final topPadding = MediaQuery.paddingOf(context).top;
-    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final value = _selected;
     final rotation = _rotation;
 
+    // Held while the row is being looked through - under the pointer, or
+    // holding the selection. Made out here, not in the builder below: that
+    // builder runs on every step of a window resize, and the row - most of
+    // the banner - came out of it new each time and was built again in full.
+    final row = MouseRegion(
+      onEnter: (_) => _hovering = true,
+      onExit: (_) => _hovering = false,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (focused) => _rowFocused = focused,
+        child: Builder(builder: (context) {
+          return FocusProvider(
+            autoFocus: true,
+            child: PosterRow(
+              label: widget.label,
+              wideArt: true,
+              posters: widget.posters,
+              onFocused: (poster) {
+                _revealTop(context);
+                _show(poster);
+              },
+            ),
+          );
+        }),
+      ),
+    );
+
     return LayoutBuilder(
       builder: (context, constraints) {
+        // The window's size read in here, where the shape is worked out, and
+        // not in the banner's own build: there it rebuilt the row too.
+        final screen = MediaQuery.sizeOf(context);
+        final topPadding = MediaQuery.paddingOf(context).top;
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
         final geometry = _BannerGeometry.of(
           width: constraints.maxWidth,
           screen: screen,
@@ -333,13 +370,16 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
           rowBlock: rowBlock,
           textScale: textScale,
         );
-        final picture = _BannerPicture(
-          item: value,
-          stacked: geometry.stacked,
-          // Gone by the top of the row, which stands on the picture's lower
-          // part and paints the page's colour over it.
-          fadeEnd: ((geometry.heroHeight + (rotation.length > 1 ? _dotsHeight : 0)) / geometry.pictureHeight)
-              .clamp(0.3, 1.0),
+        // Gone by the top of the row, which stands on the picture's lower
+        // part and paints the page's colour over it. In hundredths, so that
+        // the picture is kept while a window is resized and the fade moves by
+        // less than one can see.
+        final fadeShare =
+            ((geometry.heroHeight + (rotation.length > 1 ? _dotsHeight : 0)) / geometry.pictureHeight).clamp(0.3, 1.0);
+        final fadeEnd = (fadeShare * 100).roundToDouble() / 100;
+        final picture = _picture.of(
+          (value, geometry.stacked, fadeEnd),
+          () => _BannerPicture(item: value, stacked: geometry.stacked, fadeEnd: fadeEnd),
         );
         // Down past the words and the dots, to exactly where the row begins:
         // the row paints the page's colour over anything it stands on, and a
@@ -398,45 +438,24 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
               children: [
                 _hero(context, geometry, value, showArrows: hasPointer && rotation.length > 1),
                 if (rotation.length > 1)
-                  ExcludeFocus(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      // Under the header, and lined up the way the header is.
-                      child: Align(
-                        alignment: geometry.stacked ? Alignment.center : Alignment.centerLeft,
-                        child: _PageDots(
-                          count: rotation.length,
-                          current: rotation.indexWhere((item) => item.id == value.id),
-                          onTap: (index) => _show(rotation[index]),
+                  _dots.of(
+                    (rotation.length, rotation.indexWhere((item) => item.id == value.id), geometry.stacked),
+                    () => ExcludeFocus(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        // Under the header, and lined up the way the header is.
+                        child: Align(
+                          alignment: geometry.stacked ? Alignment.center : Alignment.centerLeft,
+                          child: _PageDots(
+                            count: rotation.length,
+                            current: rotation.indexWhere((item) => item.id == value.id),
+                            onTap: (index) => _show(_rotation[index]),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                // Held while the row is being looked through - under the
-                // pointer, or holding the selection.
-                MouseRegion(
-                  onEnter: (_) => _hovering = true,
-                  onExit: (_) => _hovering = false,
-                  child: Focus(
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    onFocusChange: (focused) => _rowFocused = focused,
-                    child: Builder(builder: (context) {
-                      return FocusProvider(
-                        autoFocus: true,
-                        child: PosterRow(
-                          label: widget.label,
-                          wideArt: true,
-                          posters: widget.posters,
-                          onFocused: (poster) {
-                            _revealTop(context);
-                            _show(poster);
-                          },
-                        ),
-                      );
-                    }),
-                  ),
-                ),
+                row,
                 const SizedBox(height: 16),
               ],
             ),
@@ -445,6 +464,16 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
       },
     );
   }
+
+  // Parts of the banner that do not move with the window's size, kept: the
+  // banner is laid out by that size and built again on every step of a window
+  // resize, and the words - logo, facts, summary - the dots and the arrows'
+  // buttons were built again with it, though on a desktop none of them change.
+  final _header = KeptWidget<(ItemBaseModel, bool, double)>();
+  final _dots = KeptWidget<(int, int, bool)>();
+  final _picture = KeptWidget<(ItemBaseModel, bool, double)>();
+  final _backArrow = KeptWidget<void>();
+  final _nextArrow = KeptWidget<void>();
 
   /// The part of the banner that is about one item: room to see its picture,
   /// the words about it, and the ways of getting to the next one by hand.
@@ -489,10 +518,9 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
                         alignment: stacked ? Alignment.bottomCenter : Alignment.bottomLeft,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(maxWidth: geometry.headerWidth),
-                          child: _BannerHeader(
-                            item: value,
-                            centered: stacked,
-                            logoHeight: geometry.logoHeight,
+                          child: _header.of(
+                            (value, stacked, geometry.logoHeight),
+                            () => _BannerHeader(item: value, centered: stacked, logoHeight: geometry.logoHeight),
                           ),
                         ),
                       ),
@@ -504,16 +532,14 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
                     left: geometry.backArrowLeft,
                     right: geometry.backArrowRight,
                     centre: geometry.arrowCentre,
-                    icon: IconsaxPlusLinear.arrow_left_1,
                     shown: _heroHovered,
-                    onTap: () => _step(-1),
+                    button: _backArrow.of(null, () => _StepArrow.makeButton(context, IconsaxPlusLinear.arrow_left_1, () => _step(-1))),
                   ),
                   _StepArrow(
                     right: 16,
                     centre: geometry.arrowCentre,
-                    icon: IconsaxPlusLinear.arrow_right_3,
                     shown: _heroHovered,
-                    onTap: () => _step(1),
+                    button: _nextArrow.of(null, () => _StepArrow.makeButton(context, IconsaxPlusLinear.arrow_right_3, () => _step(1))),
                   ),
                 ],
               ],
@@ -741,17 +767,22 @@ class _StepArrow extends StatelessWidget {
     this.left,
     this.right,
     required this.centre,
-    required this.icon,
     required this.shown,
-    required this.onTap,
+    required this.button,
   });
 
   final double? left;
   final double? right;
   final double centre;
-  final IconData icon;
   final ValueNotifier<bool> shown;
-  final VoidCallback onTap;
+
+  /// The arrow's button, from [_StepArrow.makeButton]: made by the banner and
+  /// kept, as this is placed again on every step of a window resize.
+  final Widget button;
+
+  static Widget makeButton(BuildContext context, IconData icon, VoidCallback onTap) => Center(
+        child: IconButton.filledTonal(style: lookTonalIconStyle(context), onPressed: onTap, icon: Icon(icon)),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -770,9 +801,7 @@ class _StepArrow extends StatelessWidget {
             child: child,
           ),
         ),
-        child: Center(
-          child: IconButton.filledTonal(style: lookTonalIconStyle(context), onPressed: onTap, icon: Icon(icon)),
-        ),
+        child: button,
       ),
     );
   }

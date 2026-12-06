@@ -12,6 +12,7 @@ import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/banner_play_button.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/list_padding.dart';
@@ -148,7 +149,7 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
                                         // Backdrops arrive at 2000px. Decoded whole
                                         // that is 16MB of pixels per card, for a
                                         // card a third of the window wide.
-                                        decodeHeight: (itemHeight * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                                        decodeHeight: decodeBucket(itemHeight * MediaQuery.devicePixelRatioOf(context)),
                                       ),
                                     ),
                                     Container(

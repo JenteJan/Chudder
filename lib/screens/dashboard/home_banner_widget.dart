@@ -10,6 +10,7 @@ import 'package:chudder/screens/shared/media/carousel_banner.dart';
 import 'package:chudder/screens/shared/media/detailed_banner.dart';
 import 'package:chudder/screens/shared/media/media_banner.dart';
 import 'package:chudder/screens/shared/media/tv_slider_banner.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 
 class HomeBannerWidget extends ConsumerWidget {
   final List<ItemBaseModel> posters;
@@ -33,24 +34,35 @@ class HomeBannerWidget extends ConsumerWidget {
     // taller than about 625 was already over the ceiling, so every setting came
     // out at 375. The setting scales what the clamp allows instead.
     final posterSize = ref.watch(clientSettingsProvider.select((value) => value.posterSize));
-    final maxHeight = (MediaQuery.sizeOf(context).shortestSide * 0.6).clamp(125.0, 375.0) * posterSize;
+
+    // The height alone, through a selector: on a desktop it is clamped to the
+    // same number at every window size, and reading the size here rebuilt the
+    // whole banner on every step of a resize. The detailed banner sizes itself.
+    Widget sized(Widget Function(double maxHeight) build) => MediaSizeSelect<double>(
+          select: (size) => (size.shortestSide * 0.6).clamp(125.0, 375.0) * posterSize,
+          builder: (context, maxHeight) => build(maxHeight),
+        );
 
     return switch (bannerType) {
-      HomeBanner.carousel => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CarouselBanner(
+      HomeBanner.carousel => sized(
+          (maxHeight) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CarouselBanner(
+                items: posters,
+                maxHeight: maxHeight,
+              ),
+              const SizedBox(height: 24)
+            ],
+          ),
+        ),
+      HomeBanner.banner => sized(
+          (maxHeight) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: MediaBanner(
               items: posters,
               maxHeight: maxHeight,
             ),
-            const SizedBox(height: 24)
-          ],
-        ),
-      HomeBanner.banner => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: MediaBanner(
-            items: posters,
-            maxHeight: maxHeight,
           ),
         ),
       HomeBanner.detailedBanner => DetailedBanner(
@@ -58,10 +70,12 @@ class HomeBannerWidget extends ConsumerWidget {
           onSelect: onSelect,
           label: label,
         ),
-      HomeBanner.tvSliderBanner => TVSliderBanner(
-          items: posters,
-          onSelect: onSelect,
-          maxHeight: maxHeight,
+      HomeBanner.tvSliderBanner => sized(
+          (maxHeight) => TVSliderBanner(
+            items: posters,
+            onSelect: onSelect,
+            maxHeight: maxHeight,
+          ),
         ),
       _ => const SizedBox.shrink(),
     };
