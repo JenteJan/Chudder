@@ -250,12 +250,18 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
       }
 
       state = state.copyWith(
-          views: _applyLibraryOrdering(newList), dashboardViews: _dashboardViewsOf(newList), loading: false);
+          views: _applyLibraryOrdering(newList),
+          dashboardViews: _dashboardViewsOf(newList),
+          loading: false,
+          loaded: true);
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
       if (createdViews != null) _rememberDashboardLibraries(state.dashboardViews);
       return state;
     } catch (e) {
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
+      // Asked for and answered, if only with a failure: what waits for the
+      // Latest rows waits no more.
+      if (mounted && !state.loaded) state = state.copyWith(loaded: true);
       return state.copyWith(loading: false);
     } finally {
       if (identical(_listed, listed)) _listed = null;

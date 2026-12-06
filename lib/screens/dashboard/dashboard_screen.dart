@@ -62,12 +62,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   bool _refreshOwed = false;
   TabsRouter? _tabsRouter;
 
+  /// Whether the rows have waited long enough for the ones above them; see
+  /// [_revealHold].
+  bool _holdOver = false;
+  Timer? _holdTimer;
+
   @override
   void initState() {
     super.initState();
     // A refresh owed while the app was not in use comes due on return.
     appInUse.addListener(_onTabChanged);
     _timer = Timer.periodic(const Duration(seconds: 120), (timer) => _tick());
+    _holdTimer = Timer(_revealHold, () {
+      if (mounted) setState(() => _holdOver = true);
+    });
     // The first load, once, and without the indicator - see the PullToRefresh
     // below for why this page must not reload itself on the way back.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -91,6 +99,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   void dispose() {
     appInUse.removeListener(_onTabChanged);
     _timer.cancel();
+    _holdTimer?.cancel();
     _tabsRouter?.removeListener(_onTabChanged);
     super.dispose();
   }
@@ -186,6 +195,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     final viewSize = AdaptiveLayout.viewSizeOf(context);
 
+    // The page fills in from the top. Each part of it is drawn once the parts
+    // above it have had their answer - the banner, then the rows to carry on
+    // with, then the Latest rows, then the rows to browse - so nothing that is
+    // already on screen is pushed down by something arriving over it. The
+    // Latest rows are often back first, and the page used to build itself
+    // from the bottom up: the rows to carry on with and the banner landing on
+    // top of them a moment later, taking the selection's place with them.
+    // Not for ever: after [_revealHold] whatever is there is shown.
+    final offline = ref.watch(offlineStateProvider);
+    final viewsLoaded = ref.watch(viewsProvider.select((value) => value.loaded));
+    final bannerSettled = offline ||
+        !homeBanner ||
+        switch (bannerSource) {
+          HomeCarouselSettings.random || HomeCarouselSettings.favourites => dashboardData.bannerSource == bannerSource,
+          HomeCarouselSettings.recentlyAdded => viewsLoaded,
+          _ => dashboardData.continueLoaded,
+        };
+    final showContinue = _holdOver || bannerSettled;
+    final showLatest = _holdOver || (bannerSettled && dashboardData.continueLoaded);
+    final showBrowse = _holdOver || (showLatest && (viewsLoaded || offline));
+
     // Only the rows of things to carry on with. Music and books keep their
     // covers in rows of their own.
     final continueWide = homeSettings.continueArt == HomeContinueArt.screenshots;
@@ -272,7 +302,54 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 // The one section rhythm, as on every page with rows.
                 spacing: sectionSpacing,
                 rows: [
-                  if (tvChannels.isNotEmpty)
+                  if (showContinue && showResumeRows && resumeVideo.isNotEmpty && !bannerIsResumeRow)
+                    PosterRow(
+                      contentPadding: padding,
+                      key: const ValueKey('row-resume-video'),
+                      wideArt: continueWide,
+                      label: context.localized.dashboardContinueWatching,
+                      posters: resumeVideo,
+                    ),
+                  if (showContinue && showResumeRows && resumeAudio.isNotEmpty)
+                    PosterRow(
+                      contentPadding: padding,
+                      key: const ValueKey('row-resume-audio'),
+                      label: context.localized.dashboardContinueListening,
+                      posters: resumeAudio,
+                    ),
+                  if (showContinue && showResumeRows && resumeBooks.isNotEmpty)
+                    PosterRow(
+                      contentPadding: padding,
+                      key: const ValueKey('row-resume-books'),
+                      label: context.localized.dashboardContinueReading,
+                      posters: resumeBooks,
+                    ),
+                  if (showContinue &&
+                      nextUpRow.isNotEmpty &&
+                      !bannerIsNextUpRow &&
+                      (homeSettings.nextUp == HomeNextUp.nextUp || homeSettings.nextUp == HomeNextUp.separate))
+                    PosterRow(
+                      contentPadding: padding,
+                      key: const ValueKey('row-next-up'),
+                      wideArt: continueWide,
+                      label: context.localized.nextUp,
+                      posters: nextUpRow,
+                    ),
+                  if (showContinue && combined.isNotEmpty && combinedMode && !bannerIsCombinedRow)
+                    PosterRow(
+                      contentPadding: padding,
+                      key: const ValueKey('row-continue'),
+                      wideArt: continueWide,
+                      // What you left at the end of an episode is something to
+                      // continue with too; "Next up" needs no row name of its own.
+                      label: context.localized.dashboardContinueWatching,
+                      posters: combined,
+                    ),
+                  // Under the rows to carry on with rather than over them: the
+                  // channels and what is on them now are the slowest thing on
+                  // the page, and arriving last at the top they pushed
+                  // everything else down.
+                  if (showLatest && tvChannels.isNotEmpty)
                     PosterRow(
                       key: const ValueKey('row-live-tv'),
                       contentPadding: padding,
@@ -283,52 +360,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       },
                       posters: tvChannels,
                     ),
-                  if (showResumeRows && resumeVideo.isNotEmpty && !bannerIsResumeRow)
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-resume-video'),
-                      wideArt: continueWide,
-                      label: context.localized.dashboardContinueWatching,
-                      posters: resumeVideo,
-                    ),
-                  if (showResumeRows && resumeAudio.isNotEmpty)
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-resume-audio'),
-                      label: context.localized.dashboardContinueListening,
-                      posters: resumeAudio,
-                    ),
-                  if (showResumeRows && resumeBooks.isNotEmpty)
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-resume-books'),
-                      label: context.localized.dashboardContinueReading,
-                      posters: resumeBooks,
-                    ),
-                  if (nextUpRow.isNotEmpty &&
-                      !bannerIsNextUpRow &&
-                      (homeSettings.nextUp == HomeNextUp.nextUp || homeSettings.nextUp == HomeNextUp.separate))
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-next-up'),
-                      wideArt: continueWide,
-                      label: context.localized.nextUp,
-                      posters: nextUpRow,
-                    ),
-                  if (combined.isNotEmpty && combinedMode && !bannerIsCombinedRow)
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-continue'),
-                      wideArt: continueWide,
-                      // What you left at the end of an episode is something to
-                      // continue with too; "Next up" needs no row name of its own.
-                      label: context.localized.dashboardContinueWatching,
-                      posters: combined,
-                    ),
                   // Server data, cached from when there was a server. Offline
                   // these are posters that cannot be opened, so the row is
                   // dropped rather than shown alongside the downloads.
-                  if (!ref.watch(offlineStateProvider))
+                  if (showLatest && !offline)
                     ...dashboardViews
                         .where(
                           (element) =>
@@ -380,7 +415,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   // account. Filled in once rather than on every refresh - see
                   // [DashboardNotifier.fetchBrowseRows] - and empty offline, so
                   // the rows simply are not there.
-                  if (!ref.watch(offlineStateProvider)) ...[
+                  if (showBrowse && !offline) ...[
                     ...dashboardData.suggestions.map(
                       (row) => PosterRow(
                         key: ValueKey('row-suggestion-${row.name.label(context.localized)}-${row.type}'),
@@ -417,7 +452,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               // Offline the page is built from the downloads, and when none of
               // them is waiting to be watched it had no rows at all: a blank
               // page that looked broken rather than offline.
-              if (ref.watch(offlineStateProvider) &&
+              if (offline &&
                   homeCarouselItems.isEmpty &&
                   combined.isEmpty &&
                   allResume.isEmpty &&
@@ -437,6 +472,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 }
+
+/// How long the rows of the dashboard wait for the ones above them before
+/// they are shown anyway: a slow Next up on a large library is no reason for
+/// a blank page under rows that are ready.
+const _revealHold = Duration(seconds: 3);
 
 /// What was added last across the libraries on the home page, newest first:
 /// what their Recently added rows hold, as one list.

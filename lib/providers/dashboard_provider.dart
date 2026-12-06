@@ -246,6 +246,16 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
   Future<void> _fetchNextUpAndResume(int generation) async {
     bool current() => mounted && generation == _generation;
+    try {
+      await _fetchContinueRows(current);
+    } finally {
+      // Failed or not, the top of the page has had its answer, and the rows
+      // under it no longer wait for it - see [HomeModel.continueLoaded].
+      if (current() && !state.continueLoaded) state = state.copyWith(continueLoaded: true);
+    }
+  }
+
+  Future<void> _fetchContinueRows(bool Function() current) async {
     _rowsBuiltFor = null;
 
     // Every request below needs the server, and each one fails on its own
@@ -363,41 +373,26 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     if (wantsAudio) audioRequest ??= resume(MediaType.audio);
     if (wantsBooks) booksRequest ??= resume(MediaType.book);
 
-    // Alongside the rest rather than ahead of it: a channel list and a request
-    // per channel used to be waited for before Resume and Next up even went
-    // out.
-    final channelsRequest = viewTypes.contains(CollectionType.livetv)
-        ? _Settled.of(() async {
-            final channels = (await api.liveTvChannelsGet(limit: limit))
-                    .body
-                    ?.items
-                    ?.map((e) => ChannelModel.fromBaseDto(e, ref))
-                    .toList() ??
-                [];
-            return Future.wait(
-              channels.map(
-                (e) async {
-                  final programs = await ref.read(liveTvProvider.notifier).fetchProgramsForChannel(e);
-                  return e.copyChannelWith(
-                    programs: programs,
-                  );
-                },
-              ),
-            );
-          }())
-        : null;
+    // Alongside the rest and not waited for by it: a channel list and then a
+    // request per channel - sixty of them - is the slowest thing this asks
+    // for, and the top of the page used to be held back until the last of
+    // them was in. The channels have their own row, under Continue, and fill
+    // it when they are ready.
+    if (viewTypes.contains(CollectionType.livetv)) {
+      _fetchChannels(current, limit).ignore();
+    } else if (state.activePrograms.isNotEmpty) {
+      state = state.copyWith(activePrograms: const []);
+    }
 
     final videoResult = await videoRequest;
     final audioResult = await audioRequest;
     final booksResult = await booksRequest;
     final nextUpResult = await nextUpRequest;
-    final channelsResult = await channelsRequest;
     final showsPlayedResult = await showsPlayedRequest;
     if (!current()) return;
 
     // A failure of anything that is shown fails the fetch, as it always has;
     // an answer nobody wants any more is dropped whatever it was.
-    final channels = channelsResult?.value ?? <ChannelModel>[];
     // Empty rather than left out: left out, copyWith kept whatever was there,
     // such as the downloads shown while offline.
     final resumeVideo = (wantsVideo ? videoResult?.value : null) ?? const <ItemBaseModel>[];
@@ -426,13 +421,34 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
     // One state change for the lot, so the screen lays itself out once.
     state = state.copyWith(
-      activePrograms: channels,
       resumeVideo: resumeVideo,
       resumeAudio: resumeAudio,
       resumeBooks: resumeBooks,
       nextUp: next,
       continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes, showsPlayedAt: showsPlayedAt),
+      continueLoaded: true,
     );
+  }
+
+  /// The live TV row: the channels, each with what is on it now.
+  Future<void> _fetchChannels(bool Function() current, int limit) async {
+    try {
+      final channels = (await api.liveTvChannelsGet(limit: limit))
+              .body
+              ?.items
+              ?.map((e) => ChannelModel.fromBaseDto(e, ref))
+              .toList() ??
+          [];
+      final withPrograms = await Future.wait(
+        channels.map(
+          (e) async => e.copyChannelWith(programs: await ref.read(liveTvProvider.notifier).fetchProgramsForChannel(e)),
+        ),
+      );
+      if (!current()) return;
+      state = state.copyWith(activePrograms: withPrograms);
+    } catch (_) {
+      // A row missing, not a page.
+    }
   }
 
   /// The dashboard as the download folder sees it: partly-watched downloads
@@ -670,7 +686,11 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       if (!mounted) return;
       state = state.copyWith(bannerItems: response.body?.items ?? const [], bannerSource: source);
     } catch (_) {
-      // An empty banner is not shown; the rows under it are the page.
+      // An empty banner is not shown; the rows under it are the page. They
+      // wait for the banner's answer (see [DashboardScreen]), and this is it.
+      if (mounted && state.bannerSource != source) {
+        state = state.copyWith(bannerItems: const [], bannerSource: source);
+      }
     }
   }
 

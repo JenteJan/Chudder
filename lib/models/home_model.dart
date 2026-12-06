@@ -31,6 +31,11 @@ class HomeModel {
   final List<ItemBaseModel> bannerItems;
   final HomeCarouselSettings? bannerSource;
 
+  /// Whether the rows to carry on with - and the banner drawn from them - have
+  /// been asked for once, whatever came back. The rows under them wait for
+  /// this, so the page fills in from the top rather than from the bottom up.
+  final bool continueLoaded;
+
   HomeModel({
     this.loading = false,
     this.resumeVideo = const [],
@@ -43,6 +48,7 @@ class HomeModel {
     this.suggestions = const [],
     this.bannerItems = const [],
     this.bannerSource,
+    this.continueLoaded = false,
   });
 
   /// Whether anything to carry on with has been loaded - what the dashboard
@@ -62,6 +68,7 @@ class HomeModel {
     List<RecommendedModel>? suggestions,
     List<ItemBaseModel>? bannerItems,
     HomeCarouselSettings? bannerSource,
+    bool? continueLoaded,
   }) {
     return HomeModel(
       loading: loading ?? this.loading,
@@ -75,6 +82,7 @@ class HomeModel {
       suggestions: suggestions ?? this.suggestions,
       bannerItems: bannerItems ?? this.bannerItems,
       bannerSource: bannerSource ?? this.bannerSource,
+      continueLoaded: continueLoaded ?? this.continueLoaded,
     );
   }
 }

@@ -133,6 +133,9 @@ class _FakeService extends JellyService {
       _hold('genres');
 
   @override
+  Future<Response<BaseItemDtoQueryResult>> liveTvChannelsGet({int? limit}) => _hold('channels');
+
+  @override
   Future<Response<List<RecommendationDto>>> moviesRecommendationsGet({
     String? parentId,
     List<ItemFields>? fields,
@@ -262,6 +265,40 @@ void main() {
       api.answer(name, _emptyItems);
     }
     await Future.wait([fromShell, fromDashboard]);
+  });
+
+  test('the rows to carry on with do not wait for the live TV channels', () async {
+    final done = refresh();
+    await settle();
+    api.answer('views', _libraries([('films', CollectionType.movies), ('tv', CollectionType.livetv)]));
+    api.answer('me', _FakeService.ok(const UserDto(id: 'user')));
+    await settle();
+    expect(api.count('channels'), 1);
+    expect(container.read(dashboardProvider).continueLoaded, isFalse);
+
+    api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+    for (final name in ['resume-Video', 'resume-Audio', 'resume-Book', 'nextup']) {
+      api.answer(name, _emptyItems);
+    }
+    // The channels are still on their way.
+    await done;
+    expect(container.read(dashboardProvider).continueLoaded, isTrue);
+
+    api.answer('channels', _emptyItems);
+    await settle();
+    expect(container.read(dashboardProvider).activePrograms, isEmpty);
+  });
+
+  test('a failed fetch still lets the rows under it show', () async {
+    final dashboard = container.read(dashboardProvider.notifier);
+    final fetch = dashboard.fetchNextUpAndResume();
+    await settle();
+    for (final name in ['resume-Video', 'resume-Audio', 'resume-Book']) {
+      api.answer(name, _emptyItems);
+    }
+    api._pending['nextup']!.removeAt(0).completeError(StateError('server error'));
+    await expectLater(fetch, throwsStateError);
+    expect(container.read(dashboardProvider).continueLoaded, isTrue);
   });
 
   test('rows of MediaStreams are not asked for twice', () async {
