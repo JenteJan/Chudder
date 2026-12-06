@@ -174,10 +174,27 @@ extension on double {
 /// Whether passing [format] through takes the sound device for mpv alone:
 /// TrueHD and DTS-HD MA on Windows (WASAPI exclusive), every format on
 /// macOS. Nothing else plays sound while it does.
-bool passthroughTakesDevice(String format) => switch (defaultTargetPlatform) {
+bool passthroughTakesDevice(String format, [TargetPlatform? platform]) => switch (platform ?? defaultTargetPlatform) {
       TargetPlatform.windows => format == 'truehd' || format == 'dts-hd',
       TargetPlatform.macOS => true,
       _ => false,
+    };
+
+/// The mpv options for passing [formats] through to the receiver on
+/// [platform] (none: everything decoded).
+///
+/// mpv keeps one audio output open from track to track and file to file
+/// (gapless-audio=yes) and converts every track into its format, which saves
+/// reopening the device when a 5.1 track follows a stereo one. A passed
+/// through track cannot be converted into anything, nor anything into it: with
+/// passthrough on, a switch between a passed through and a decoded track, in
+/// a film or from one file to the next, left mpv with no audio at all. "weak"
+/// reopens the output when the format changes and keeps it otherwise.
+Map<String, String> mpvPassthroughOptions(List<String> formats, TargetPlatform platform) => {
+      'audio-spdif': formats.join(','),
+      'gapless-audio': formats.isEmpty ? 'yes' : 'weak',
+      if (platform == TargetPlatform.windows || platform == TargetPlatform.macOS)
+        'audio-exclusive': formats.any((format) => passthroughTakesDevice(format, platform)) ? 'yes' : 'no',
     };
 
 /// Whether mpv draws the picture with [settings]: not where a television
@@ -612,10 +629,8 @@ class LibMPV extends BasePlayer {
       }
     }
     try {
-      await native.setProperty('audio-spdif', formats.join(','));
-      final exclusive = formats.any(passthroughTakesDevice);
-      if (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS) {
-        await native.setProperty('audio-exclusive', exclusive ? 'yes' : 'no');
+      for (final MapEntry(:key, :value) in mpvPassthroughOptions(formats, defaultTargetPlatform).entries) {
+        await native.setProperty(key, value);
       }
     } catch (error) {
       log('LibMPV: passthrough not set: $error');
