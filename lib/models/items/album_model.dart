@@ -11,6 +11,7 @@ import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/items/specific_parent.dart';
 import 'package:chudder/screens/details_screens/album_detail_screen.dart';
 
 part 'album_model.mapper.dart';
@@ -47,11 +48,17 @@ class AlbumModel extends ItemBaseModel with AlbumModelMappable {
     super.jellyType,
   });
 
+  /// The artist this album belongs to. Its parent is not that: an album sits
+  /// in a folder, so "show artist" and the artist under its title opened the
+  /// folder instead of the artist. The parent is only what is left for an
+  /// album that names no artist.
+  String get artistId => specificParentId(albumArtistIds.firstOrNull, parentId) ?? '';
+
   @override
   ItemBaseModel get parentBaseModel {
     return ArtistModel(
       name: artistLabel,
-      id: parentId ?? '',
+      id: artistId,
       overview: OverviewModel(
         summary: overview.summary,
         genres: overview.genres,
@@ -81,13 +88,12 @@ class AlbumModel extends ItemBaseModel with AlbumModelMappable {
 
   String get artistLabel {
     if (albumArtist.isNotEmpty) return albumArtist;
-    if (artistIds.isEmpty && albumArtistIds.isEmpty) {
+    // artistIds holds the artists' names; albumArtistIds holds ids, nothing
+    // to show.
+    if (artistIds.isEmpty) {
       return overview.people.map((person) => person.name).where((value) => value.isNotEmpty).join(', ');
     }
-    final labels = <String>[];
-    if (albumArtistIds.isNotEmpty) albumArtistIds;
-    if (artistIds.isNotEmpty) labels.addAll(artistIds);
-    return labels.join(', ');
+    return artistIds.join(', ');
   }
 
   @override
@@ -117,7 +123,7 @@ class AlbumModel extends ItemBaseModel with AlbumModelMappable {
       images: ref != null ? ImagesData.fromBaseItem(item, ref) : null,
       primaryRatio: item.primaryImageAspectRatio,
       artistIds: item.artists?.whereType<String>().toList() ?? const [],
-      albumArtistIds: item.albumArtists?.whereType<String>().toList() ?? const [],
+      albumArtistIds: item.albumArtistIdList,
       tracks: const [],
       relatedAlbums: const [],
       relatedTracks: const [],

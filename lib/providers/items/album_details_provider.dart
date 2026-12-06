@@ -71,7 +71,7 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
   }
 
   bool _canFetchRelated(AlbumModel album) =>
-      album.parentId != null && (album.artistIds.isNotEmpty || album.albumArtistIds.isNotEmpty);
+      album.artistId.isNotEmpty && (album.artistIds.isNotEmpty || album.albumArtistIds.isNotEmpty);
 
   Future<void> fetchTracks() async {
     if (state == null) return;
@@ -116,10 +116,14 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
   Future<void> fetchArtistRelated() async {
     if (state == null) return;
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) {
-      final parentId = state!.parentId;
-      if (parentId == null) return;
+      // The albums stored next to this one, under the artist it was synced
+      // with; its parent from the server is the folder it sits in.
+      final synced = await ref.read(syncProvider.notifier).getSyncedItem(state!.id);
+      if (!mounted || state == null) return;
+      final artistId = synced?.parentId ?? state!.artistId;
+      if (artistId.isEmpty) return;
 
-      final children = await ref.read(syncProvider.notifier).getChildren(parentId);
+      final children = await ref.read(syncProvider.notifier).getChildren(artistId);
       if (!mounted) return;
       final albums = children
           .map((item) => item.itemModel)
@@ -135,8 +139,10 @@ class AlbumDetailsNotifier extends StateNotifier<AlbumModel?> {
       final artistIds = state!.artistIds.isNotEmpty ? state!.artistIds : state!.albumArtistIds;
       if (artistIds.isEmpty) return;
 
+      // The artist's albums, as the artist page lists them; the album's parent
+      // is the folder it sits in, which listed that folder's albums instead.
       final albumsResponse = await api.itemsGet(
-        parentId: state!.parentId,
+        parentId: state!.artistId,
         includeItemTypes: [BaseItemKind.musicalbum],
         enableUserData: true,
         enableImages: true,

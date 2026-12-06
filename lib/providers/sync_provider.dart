@@ -28,6 +28,7 @@ import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/items/series_model.dart';
+import 'package:chudder/models/items/specific_parent.dart';
 import 'package:chudder/models/syncing/database_item.dart';
 import 'package:chudder/models/syncing/download_stream.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
@@ -1529,9 +1530,10 @@ extension SyncNotifierHelpers on SyncNotifier {
       );
       if (albumResponse.body != null) {
         SyncedItem? artistItem;
-        if (albumResponse.body!.parentId != null) {
+        final artistId = albumResponse.body!.albumArtistId;
+        if (artistId != null) {
           final artistResponse = await api.usersUserIdItemsItemIdGetBaseItem(
-            itemId: albumResponse.body!.parentId!,
+            itemId: artistId,
           );
           if (artistResponse.body != null) {
             artistItem = await createSyncItem(artistResponse.bodyOrThrow);
@@ -1568,10 +1570,13 @@ extension SyncNotifierHelpers on SyncNotifier {
     final itemBaseModel = response.body;
     if (itemBaseModel == null) return null;
 
+    // The album is stored under its artist; its parent is only the folder it
+    // sits in.
     SyncedItem? artistItem = parent;
-    if (artistItem == null && itemBaseModel.parentId != null) {
+    final artistId = itemBaseModel.albumArtistId;
+    if (artistItem == null && artistId != null) {
       final artistResponse = await api.usersUserIdItemsItemIdGetBaseItem(
-        itemId: itemBaseModel.parentId!,
+        itemId: artistId,
       );
       if (artistResponse.body != null) {
         artistItem = await createSyncItem(artistResponse.bodyOrThrow);

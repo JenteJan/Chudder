@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:collection/collection.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +14,7 @@ import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/item_stream_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/items/specific_parent.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/details_screens/empty_item.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -67,18 +69,20 @@ class AudioModel extends ItemStreamModel with AudioModelMappable {
   });
 
   @override
-  ItemBaseModel get parentBaseModel => copyWith(id: albumId ?? parentId);
+  ItemBaseModel get parentBaseModel => copyWith(id: specificParentId(albumId, parentId));
 
+  /// The artist to open from this track: its album artist, or its own artist
+  /// for a track that names no album artist.
   ArtistModel? get artistModel {
-    final artistId = albumArtists.firstOrNull?.id;
-    if (artistId == null) {
+    final artist = [...albumArtists, ...artists].firstWhereOrNull((artist) => artist.id.isNotEmpty);
+    if (artist == null) {
       return null;
     }
     return ArtistModel(
-      name: albumArtists.firstOrNull?.name ?? '',
-      id: artistId,
+      name: artist.name,
+      id: artist.id,
       overview: const OverviewModel(),
-      parentId: artistId,
+      parentId: null,
       playlistId: '',
       images: null,
       childCount: null,
@@ -95,9 +99,9 @@ class AudioModel extends ItemStreamModel with AudioModelMappable {
 
   @override
   Future<void> navigateTo(BuildContext context, {WidgetRef? ref, Object? tag}) async {
-    final targetId = albumId ?? parentId;
-    if (targetId?.isNotEmpty == true) {
-      context.router.push(DetailsRoute(id: targetId!, tag: tag));
+    final targetId = specificParentId(albumId, parentId);
+    if (targetId != null) {
+      context.router.push(DetailsRoute(id: targetId, tag: tag));
       return;
     }
     return super.navigateTo(context, ref: ref, tag: tag);
@@ -158,8 +162,8 @@ class AudioModel extends ItemStreamModel with AudioModelMappable {
             item.copyWith(
               seriesPrimaryImageTag: item.albumPrimaryImageTag,
               parentPrimaryImageTag: item.albumPrimaryImageTag,
-              seriesId: item.albumId ?? item.parentId,
-              parentId: item.albumId ?? item.parentId,
+              seriesId: item.trackAlbumId,
+              parentId: item.trackAlbumId,
             ),
             ref)
         : null;
@@ -170,7 +174,7 @@ class AudioModel extends ItemStreamModel with AudioModelMappable {
       childCount: item.childCount,
       overview: OverviewModel.fromBaseItemDto(item, ref),
       userData: UserData.fromDto(item.userData),
-      parentId: item.albumId ?? item.parentId,
+      parentId: item.trackAlbumId,
       playlistId: item.playlistItemId,
       images: images?.copyWith(
         primary: () => images.primary ?? parentImages?.primary,
@@ -181,7 +185,7 @@ class AudioModel extends ItemStreamModel with AudioModelMappable {
           ? MediaStreamsModel.fromMediaStreamsList(item.mediaSources, ref)
           : MediaStreamsModel(versionStreams: []),
       album: item.album,
-      albumId: item.albumId ?? item.parentId,
+      albumId: item.trackAlbumId,
       artists:
           item.artistItems?.map((artist) => MusicArtistModel(name: artist.name ?? '', id: artist.id ?? '')).toList() ??
               const [],
