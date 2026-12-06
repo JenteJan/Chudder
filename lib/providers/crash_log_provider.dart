@@ -232,11 +232,11 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
     if (path == null) return null;
     final file = File(path);
     if (!await file.exists()) return null;
-    // Lines written by builds from before redaction can still hold tokens;
-    // scrub the file before it leaves the device.
+    // Lines written by builds from before the masking can still hold tokens
+    // and addresses; scrub the file before it leaves the device.
     try {
       final content = await file.readAsString();
-      final scrubbed = await compute(redactSecrets, content);
+      final scrubbed = await compute(logSafeText, content);
       if (scrubbed != content) await file.writeAsString(scrubbed, flush: true);
     } catch (e) {
       if (kDebugMode) print('Failed to scrub cast log: $e');
@@ -252,6 +252,14 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
       '${rec.message}'
       '${rec.error != null ? ' | ${rec.error}' : ''}'
       '${rec.stackTrace != null ? '\n${rec.stackTrace}' : ''}';
+
+  /// [castLogLine] as cast_log.txt keeps it. Users share the file in bug
+  /// reports, and library error text quotes token-bearing URLs and the
+  /// server's address, whatever the scheme: the socket's wss:// as much as
+  /// https:// (see logSafeText).
+  @visibleForTesting
+  static String castLogFileLine(LogRecord rec, {String? instance}) =>
+      logSafeText(castLogLine(rec, instance: instance));
 
   void _scheduleSave() {
     _debounceTimer?.cancel();
@@ -279,9 +287,7 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
             rec.loggerName == 'Navigation' ||
             rec.loggerName == 'CardPreview' ||
             rec.loggerName == 'Playback')) {
-      // Users share this file in bug reports; library error text quotes
-      // token-bearing URLs (see redactSecrets).
-      _castBuffer.add(redactSecrets(castLogLine(rec, instance: instanceLogTag)));
+      _castBuffer.add(castLogFileLine(rec, instance: instanceLogTag));
       _castFlushTimer ??= Timer(_debounceDuration, _flushCastLog);
     }
     if (!kIsWeb && DiagnosticLog.wants(rec)) {

@@ -6,6 +6,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:chudder/providers/websocket/websocket_connect.dart';
 import 'package:chudder/providers/websocket/websocket_log.dart';
+import 'package:chudder/util/redact_secrets.dart';
 
 /// WebSocket connection state.
 ///
@@ -146,11 +147,8 @@ class JellyfinWebSocket {
   }
 
   /// The socket URI with every token-bearing query parameter masked, for
-  /// logging. Covers both auth parameter names sent by [_webSocketUri].
-  String get _redactedUri => _webSocketUri.toString().replaceAllMapped(
-        RegExp(r'(api_key|ApiKey)=[^&]+'),
-        (match) => '${match[1]}=***',
-      );
+  /// logging; the log files mask its host as well (see logSafeText).
+  String get _redactedUri => redactSecrets(_webSocketUri.toString());
 
   /// Connect to WebSocket
   Future<void> connect() async {

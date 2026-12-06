@@ -36,8 +36,9 @@ class ErrorLogModel {
 
     return ErrorLogModel(
       type: type,
-      // Kept in crash_logs.json and copied into bug reports.
-      message: redactSecrets(record.message),
+      // Kept in crash_logs.json and copied into bug reports: no secrets and
+      // no server address, whatever the URL's scheme.
+      message: logSafeText(record.message),
       time: record.time,
       stackTrace: record.stackTrace,
     );
@@ -85,8 +86,8 @@ class ErrorLogModel {
   static ErrorLogModel fromJson(Map<String, dynamic> json) {
     return ErrorLogModel(
       type: ErrorType.values.firstWhereOrNull((level) => level.name == json['level']) ?? ErrorType.warning,
-      // Also masks records saved by builds from before the redaction.
-      message: redactSecrets(json['message']),
+      // Also masks records saved by builds from before the masking.
+      message: logSafeText(json['message']),
       stackTrace: json['stackTrace'] != null ? StackTrace.fromString(json['stackTrace']) : null,
       time: DateTime.parse(json['time']),
     );
