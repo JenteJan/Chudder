@@ -213,6 +213,34 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
+      testWidgets('play, selected, is the chosen button of the look; Glass rests frosted', (tester) async {
+        await _pump(tester, look);
+        final play = find.descendant(of: find.byType(MediaPlayButton), matching: find.byType(LookButton)).first;
+        // The page opens on Play with the remote in hand.
+        expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<MediaPlayButton>(), isNotNull);
+        final context = tester.element(play);
+        final data = ButtonLookData.of(context);
+        final colors = Theme.of(context).colorScheme;
+        final selected = tester.widget<LookButton>(play).fill;
+        switch (look) {
+          case ButtonLook.classic:
+            expect(selected, colors.onSurface, reason: 'Classic turns over');
+          case ButtonLook.glass:
+            expect(selected, data.primaryFill, reason: 'Glass fills to white');
+          case ButtonLook.spotlight:
+            expect(selected, data.focusFill, reason: 'Spotlight lights up');
+        }
+        // Away from it, Glass is frosted glass again.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        final rest = tester.widget<LookButton>(play).fill!;
+        if (look == ButtonLook.glass) {
+          expect(rest.a, lessThan(0.5), reason: 'not frosted at rest');
+        } else {
+          expect(rest, isNot(selected));
+        }
+      });
+
       testWidgets('a link keeps the colour and underline it is given', (tester) async {
         await _pump(tester, look);
         final text = tester.widget<Text>(find.text('The Album'));

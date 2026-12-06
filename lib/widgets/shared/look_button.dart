@@ -42,6 +42,8 @@ class LookButton extends StatefulWidget {
     this.tooltip,
     this.border,
     this.forceFocused = false,
+    this.ownFocusLook = false,
+    this.focusScale,
     this.toggled,
     this.checked,
     this.inMutuallyExclusiveGroup = false,
@@ -62,6 +64,15 @@ class LookButton extends StatefulWidget {
   /// An icon before [child], at the size and gap every button with an icon
   /// has ([iconSize], [iconGap]).
   final Widget? icon;
+
+  /// The caller draws the selection itself, in [fill] and [content]: no ring
+  /// or glow over it and no wash, only the lift under it and the growth.
+  /// For a button whose selected state is a different button altogether -
+  /// the play button turned over in Classic, frosted to white in Glass.
+  final bool ownFocusLook;
+
+  /// How much it grows while selected, in place of the look's.
+  final double? focusScale;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final void Function(TapDownDetails details)? onSecondaryTapDown;
@@ -128,7 +139,20 @@ class _LookButtonState extends State<LookButton> {
   void _focus(bool value) {
     widget.onFocusChanged?.call(value);
     if (value != _focused) setState(() => _focused = value);
+    // Opened onto this one - the chosen subtitle, the setting's value - it is
+    // brought into view: autofocus does not scroll, and a choice far down a
+    // list had the selection on it out of sight.
+    if (value && widget.autofocus && !_revealed) {
+      _revealed = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || Scrollable.maybeOf(context) == null) return;
+        Scrollable.ensureVisible(context, alignment: 0.5);
+      });
+    }
   }
+
+  /// Whether this has been brought into view for its autofocus already.
+  bool _revealed = false;
 
   @override
   void initState() {
@@ -256,7 +280,7 @@ class _LookButtonState extends State<LookButton> {
       fill = look.focusFill;
       content = look.focusContent;
       border = null;
-    } else if (_marked && look.focusMark == FocusMark.glow && !widget.selected && !_isRow) {
+    } else if (_marked && look.focusMark == FocusMark.glow && !widget.selected && !_isRow && !widget.ownFocusLook) {
       // The glow ring alone marks a chosen control or a row: the wash on top
       // of a chosen pane (or a list row's) added up to an opaque grey slab,
       // and a focused chosen row read as neither chosen nor focused.
@@ -351,7 +375,7 @@ class _LookButtonState extends State<LookButton> {
     // glow are strokes, not spread shadows - a spread shadow is a filled shape,
     // and on a see-through fill it showed as a solid slab.
     Widget marked = CustomPaint(
-      foregroundPainter: _marked && look.focusMark != FocusMark.light
+      foregroundPainter: _marked && look.focusMark != FocusMark.light && !widget.ownFocusLook
           ? LookFocusMarkPainter(
               radius: radius,
               mark: look.focusMark,
@@ -369,7 +393,8 @@ class _LookButtonState extends State<LookButton> {
     // Grown a little when focused - not a row or a side bar entry, which run
     // the width of their pane and would push past it.
     final isRow = _isRow;
-    final grows = look.focusScale != 1 && !isRow;
+    final scale = widget.focusScale ?? look.focusScale;
+    final grows = scale != 1 && !isRow;
     // Always the same wrappers, whatever the state: a wrapper that came and
     // went with focus rebuilt the button under it and the remote lost its
     // place. Only what they paint changes.
@@ -378,7 +403,9 @@ class _LookButtonState extends State<LookButton> {
         borderRadius: radius,
         // A lit control lifts off the page; its fill is opaque, so the
         // shadow stays behind it.
-        boxShadow: lit ? LookFocusMarkPainter.litShadow(row: isRow) : const [],
+        boxShadow: lit || (widget.ownFocusLook && _marked)
+            ? LookFocusMarkPainter.litShadow(row: isRow)
+            : const [],
       ),
       child: marked,
     );
@@ -388,7 +415,7 @@ class _LookButtonState extends State<LookButton> {
       // real, a grown chip overlapped the row above and the remote went there.
       final child = marked;
       marked = TweenAnimationBuilder<double>(
-        tween: Tween(end: _marked ? look.focusScale : 1),
+        tween: Tween(end: _marked ? scale : 1),
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOut,
         builder: (context, scale, _) => _PaintScale(scale: scale, child: child),

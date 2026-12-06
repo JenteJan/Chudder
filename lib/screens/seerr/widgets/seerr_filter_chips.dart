@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/providers/seerr_search_provider.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_filter_dialogs.dart';
 import 'package:chudder/screens/shared/chips/category_chip.dart';
@@ -92,6 +93,7 @@ class SeerrFilterChips extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(6),
                       child: CachedNetworkImage(
                         imageUrl: item.logoUrl!,
+                        cacheManager: CustomCacheManager.instance,
                         fit: BoxFit.contain,
                         key: ValueKey(item.providerName),
                         placeholder: (context, url) => const SizedBox(),

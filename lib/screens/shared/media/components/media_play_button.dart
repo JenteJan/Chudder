@@ -107,16 +107,14 @@ class MediaPlayButton extends ConsumerWidget {
                 Flexible(
                   child: PositionProvider(
                     position: PositionContext.first,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minWidth: phone ? 160 : 0),
-                      child: _PlayButton(
-                        onPressed: onPressed,
-                        onLongPressed: onLongPressed,
-                        autoFocus: autoFocus ?? (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad),
-                        forceFocusOutline: forceFocusOutline,
-                        progress: progress,
-                        buttonTitle: buttonTitle,
-                      ),
+                    child: _PlayButton(
+                      onPressed: onPressed,
+                      onLongPressed: onLongPressed,
+                      autoFocus: autoFocus ?? (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad),
+                      forceFocusOutline: forceFocusOutline,
+                      progress: progress,
+                      minWidth: phone ? 160 : 0,
+                      buttonTitle: buttonTitle,
                     ),
                   ),
                 ),
@@ -139,7 +137,14 @@ class _PlayButton extends StatefulWidget {
   final double progress;
   final Widget Function(Color) buttonTitle;
 
+  /// The least the button is wide. Inside it, round what the progress fills:
+  /// given to the button from outside, the label and its fill kept their own
+  /// width in the middle of it, and the share seen started a strip in from
+  /// the left edge.
+  final double minWidth;
+
   const _PlayButton({
+    required this.minWidth,
     required this.onPressed,
     required this.onLongPressed,
     required this.autoFocus,
@@ -163,35 +168,83 @@ class _PlayButtonState extends State<_PlayButton> {
     // Marked as the remote's selection either way: held itself, or standing
     // for the banner that holds it (see [MediaPlayButton.forceFocusOutline]).
     final forced = widget.forceFocusOutline && !_focused;
-    final lit = (_focused || widget.forceFocusOutline) && look.focusMark == FocusMark.light;
-
-    // The look's main action. Part-watched, the rest of it is the quiet
-    // secondary fill and the share already seen fills in from the left in
-    // the main colour; lit up by the remote it is the look's light, with the
-    // share seen as a faint tint.
+    final selected = _focused || widget.forceFocusOutline;
     final started = progress > 0;
-    final restFill = lit ? look.focusFill : (started ? look.secondaryFill : look.primaryFill);
-    final restContent = lit ? look.focusContent : (started ? look.secondaryContent : look.primaryContent);
+    final colors = Theme.of(context).colorScheme;
 
-    Widget content = ClipRRect(
+    // Selected, each look's play button becomes another button, chosen per
+    // look side by side over the artwork:
+    // - Classic turns over: the page's ink with the page's colour on it, the
+    //   strongest mark there is, where a ring round the blue was easy to miss.
+    // - Glass rests as frosted glass with a light rim and fills to solid
+    //   white: white both ways, as it was, left only a hairline between them.
+    // - Spotlight lights up as every Spotlight control does.
+    final glass = look.look == ButtonLook.glass;
+    final classic = look.look == ButtonLook.classic;
+    final ownLook = glass || classic;
+    final pane = colors.brightness == Brightness.dark ? Colors.white : Colors.black;
+
+    final Color fill;
+    final Color content;
+    // The share seen, over [fill] from the left: drawn in [seenFill] with the
+    // label in [seenContent], or as a faint tint when null.
+    final Color? seenFill;
+    final Color seenContent;
+    Color? rim;
+    if (classic && selected) {
+      fill = colors.onSurface;
+      content = colors.surface;
+      seenFill = null;
+      seenContent = content;
+    } else if (glass && selected) {
+      fill = look.primaryFill;
+      content = look.primaryContent;
+      seenFill = null;
+      seenContent = content;
+    } else if (glass) {
+      fill = pane.withValues(alpha: 0.16);
+      content = colors.onSurface;
+      rim = pane.withValues(alpha: 0.55);
+      seenFill = pane.withValues(alpha: 0.22);
+      seenContent = content;
+    } else if (selected && look.focusMark == FocusMark.light) {
+      fill = look.focusFill;
+      content = look.focusContent;
+      seenFill = null;
+      seenContent = content;
+    } else {
+      // At rest: the look's main action. Part-watched, the rest of it is the
+      // quiet secondary fill and the share seen fills in the main colour.
+      fill = started ? look.secondaryFill : look.primaryFill;
+      content = started ? look.secondaryContent : look.primaryContent;
+      seenFill = look.primaryFill;
+      seenContent = look.primaryContent;
+    }
+    final restFill = fill;
+    final restContent = content;
+
+    Widget label = ClipRRect(
       borderRadius: radius,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          widget.buttonTitle(restContent),
-          if (started)
-            Positioned.fill(
-              child: ClipRect(
-                clipper: _ProgressClipper(progress),
-                child: lit
-                    ? ColoredBox(color: look.focusContent.withValues(alpha: 0.14))
-                    : ColoredBox(
-                        color: look.primaryFill,
-                        child: widget.buttonTitle(look.primaryContent),
-                      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: widget.minWidth),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            widget.buttonTitle(restContent),
+            if (started)
+              Positioned.fill(
+                child: ClipRect(
+                  clipper: _ProgressClipper(progress),
+                  child: seenFill == null
+                      ? ColoredBox(color: content.withValues(alpha: 0.14))
+                      : ColoredBox(
+                          color: seenFill,
+                          child: widget.buttonTitle(seenContent),
+                        ),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
 
@@ -209,16 +262,24 @@ class _PlayButtonState extends State<_PlayButton> {
       padding: EdgeInsets.zero,
       fill: restFill,
       content: restContent,
-      child: content,
+      border: rim,
+      // Frosted over the artwork: a dark tint under it keeps the label read
+      // on a bright poster.
+      overMedia: glass,
+      ownFocusLook: ownLook,
+      focusScale: glass ? 1.05 : (classic ? 1 : null),
+      child: label,
     );
     // Always wrapped, whatever [forced] is: in classic the wrappers came and
     // went with it, which rebuilt the button under them - its focus node
     // and all - as the banner took and gave up the remote's selection.
     return AnimatedScale(
-      scale: forced ? look.focusScale : 1,
+      scale: forced ? (glass ? 1.05 : (classic ? 1 : look.focusScale)) : 1,
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOut,
-      child: LookFocusMark(visible: forced, radius: radius, child: button),
+      // The looks that turn into another button show the banner's selection
+      // that way already.
+      child: LookFocusMark(visible: forced && !ownLook, radius: radius, child: button),
     );
   }
 }
