@@ -183,6 +183,7 @@ class LibraryScreen extends _$LibraryScreen {
 
   /// Rows for one offline view, from the items it already holds.
   void _buildOfflineRows(ViewModel view) {
+    _rowsShownFor = null;
     final items = view.recentlyAdded;
     bool started(ItemBaseModel item) => item.userData.progress > 0 && !item.userData.played;
 
@@ -199,8 +200,68 @@ class LibraryScreen extends _$LibraryScreen {
     );
   }
 
+  /// Picks [viewModel]. Its rows from the last time it was shown come with
+  /// it, where there are some; see [remembers].
   Future<void> selectLibrary(ViewModel viewModel) async {
-    state = state.copyWith(selectedViewModel: viewModel);
+    final remembered = _rowsShownFor == viewModel.id ? null : _remembered[viewModel.id];
+    if (remembered == null) {
+      state = state.copyWith(selectedViewModel: viewModel);
+      return;
+    }
+    state = state.copyWith(
+      selectedViewModel: viewModel,
+      recommendations: remembered.recommendations,
+      favourites: remembered.favourites,
+      genres: remembered.genres,
+    );
+    _rowsShownFor = viewModel.id;
+  }
+
+  /// Whether picking [viewModel] shows rows straight away: the ones it had
+  /// the last time it was on screen this session, to be asked for again
+  /// behind them.
+  ///
+  /// Every switch used to start from nothing: the rows of the library left
+  /// behind stayed on screen, dimmed under a spinner, until the server had
+  /// answered for the new one - going back and forth between two libraries
+  /// waited the whole round trip every time, and dealt their genre rows anew.
+  bool remembers(ViewModel viewModel) => _remembered.containsKey(viewModel.id);
+
+  /// The rows of the libraries shown this session, the most recent last.
+  final _remembered = <String, _LibraryRows>{};
+
+  /// The library whose rows are the ones in state, if they are one library's.
+  String? _rowsShownFor;
+
+  void _remember(String libraryId, _LibraryRows rows) {
+    _remembered.remove(libraryId);
+    _remembered[libraryId] = rows;
+    while (_remembered.length > _rememberedLibraries) {
+      _remembered.remove(_remembered.keys.first);
+    }
+  }
+
+  /// Puts what came back for [view] on screen, over the rows it already has
+  /// there - or, when another library's rows are still showing, over its own
+  /// from last time or none: one library's rows never sit beside another's.
+  void _show(
+    ViewModel view, {
+    List<RecommendedModel>? recommendations,
+    List<ItemBaseModel>? favourites,
+    List<RecommendedModel>? genres,
+  }) {
+    if (_pickedOtherThan(view)) return;
+    final _LibraryRows base = _rowsShownFor == view.id
+        ? (recommendations: state.recommendations, favourites: state.favourites, genres: state.genres)
+        : _remembered[view.id] ?? (recommendations: const [], favourites: const [], genres: const []);
+    final _LibraryRows rows = (
+      recommendations: recommendations ?? base.recommendations,
+      favourites: favourites ?? base.favourites,
+      genres: genres ?? base.genres,
+    );
+    state = state.copyWith(recommendations: rows.recommendations, favourites: rows.favourites, genres: rows.genres);
+    _rowsShownFor = view.id;
+    _remember(view.id, rows);
   }
 
   Future<void> setViewType(Set<LibraryViewType> type) async {
@@ -216,14 +277,47 @@ class LibraryScreen extends _$LibraryScreen {
       return null;
     }
     _rowsLoadedFor = viewModel.id;
-    // Each fills its own rows, so none needs to wait for another.
-    await Future.wait<void>([
-      if (state.viewType.contains(LibraryViewType.recommended)) loadRecommendations(viewModel),
-      if (state.viewType.contains(LibraryViewType.favourites)) loadFavourites(viewModel).then<void>((_) {}),
-      if (state.viewType.contains(LibraryViewType.genres)) loadGenres(viewModel).then<void>((_) {}),
-    ]);
+    final types = state.viewType;
+    // All asked for at once, so none waits for another to go out, and put on
+    // screen from the top down: the favourites are often back before the
+    // recommendations, and a row that landed first was pushed down the page
+    // by the ones arriving over it.
+    final recommendations =
+        types.contains(LibraryViewType.recommended) ? _settled(_recommendationsOf(viewModel)) : null;
+    final favourites = types.contains(LibraryViewType.favourites) ? _settled(_favouritesOf(viewModel)) : null;
+    final genres = types.contains(LibraryViewType.genres) ? _settled(_genresOf(viewModel)) : null;
+
+    // One part failing is that part missing; the failure is still the load's.
+    (Object, StackTrace)? failure;
+    T? take<T>((T?, Object?, StackTrace?) result) {
+      final (value, error, stackTrace) = result;
+      if (error != null) failure ??= (error, stackTrace ?? StackTrace.current);
+      return value;
+    }
+
+    if (recommendations != null) _show(viewModel, recommendations: take(await recommendations));
+    if (favourites != null) _show(viewModel, favourites: take(await favourites));
+    // Not waited for. The genre rows are the slowest part by far - a request
+    // per genre, six at a time - and the bottom of the page. Waiting for them
+    // kept the spinner up and the page dimmed for seconds after the rows
+    // above were in, and another library could not be picked until then.
+    // They arrive under what is there, and a missing one is a row missing.
+    if (genres != null) {
+      genres.then((result) {
+        // Unless the rows have been let go of meanwhile (signed out).
+        if (_rowsLoadedFor != null) _show(viewModel, genres: result.$1);
+      }).ignore();
+    }
+    if (failure case (final error, final stackTrace)) Error.throwWithStackTrace(error, stackTrace);
     return null;
   }
+
+  /// Settles with the answer or the failure, so that a request failing while
+  /// the ones above it are still awaited is not reported as unhandled.
+  static Future<(T?, Object?, StackTrace?)> _settled<T>(Future<T> request) => request.then(
+        (value) => (value, null, null),
+        onError: (Object error, StackTrace stackTrace) => (null, error, stackTrace),
+      );
 
   Future<void> loadResume(ViewModel viewModel) async {}
 
@@ -235,7 +329,7 @@ class LibraryScreen extends _$LibraryScreen {
     return selected != null && selected.id != viewModel.id;
   }
 
-  Future<void> loadRecommendations(ViewModel viewModel) async {
+  Future<List<RecommendedModel>> _recommendationsOf(ViewModel viewModel) async {
     RecommendedModel continueRecommendations = RecommendedModel(name: const Continue(), posters: []);
     RecommendedModel nextUpRecommendations = RecommendedModel(name: const NextUp(), posters: []);
     RecommendedModel latestRecommendations = RecommendedModel(name: const Latest(), posters: []);
@@ -335,15 +429,12 @@ class LibraryScreen extends _$LibraryScreen {
       type: null,
     );
 
-    if (_pickedOtherThan(viewModel)) return;
-    state = state.copyWith(
-      recommendations: [
-        continueRecommendations,
-        nextUpRecommendations,
-        latestRecommendations,
-        ...otherRecommendations,
-      ]..removeWhere((element) => element.posters.isEmpty),
-    );
+    return [
+      continueRecommendations,
+      nextUpRecommendations,
+      latestRecommendations,
+      ...otherRecommendations,
+    ]..removeWhere((element) => element.posters.isEmpty);
   }
 
   /// What a card in these rows asks for: its poster, and one backdrop and the
@@ -352,7 +443,7 @@ class LibraryScreen extends _$LibraryScreen {
   /// and the blank into a backdrop when its own request came back.
   static const _cardImageTypes = [ImageType.primary, ImageType.backdrop, ImageType.logo];
 
-  Future<Response?> loadFavourites(ViewModel viewModel) async {
+  Future<List<ItemBaseModel>> _favouritesOf(ViewModel viewModel) async {
     final response = await api.itemsGet(
       parentId: viewModel.id,
       isFavorite: true,
@@ -369,23 +460,18 @@ class LibraryScreen extends _$LibraryScreen {
       enableTotalRecordCount: false,
     );
 
-    if (_pickedOtherThan(viewModel)) return response;
-    state = state.copyWith(favourites: response.body?.items ?? []);
-    return response;
+    return response.body?.items ?? [];
   }
 
-  /// The library whose genre rows are the ones in state, so they are not asked
-  /// for again while you are still looking at them.
-  String? _genresLoadedFor;
-
-  Future<Response?> loadGenres(ViewModel viewModel, {bool force = false}) async {
+  /// The genre rows of [viewModel], or null to keep the ones it has.
+  Future<List<RecommendedModel>?> _genresOf(ViewModel viewModel) async {
     // These rows are asked for `sortBy: random`, so asking again deals a new
     // hand: a refresh meant only to catch up on what has been watched replaced
     // every genre row with a different set of films, which reads as the page
     // having been swapped for someone else's. It is also the most expensive
     // thing here - one request per genre, and a library can have forty. Once
-    // per library until the library changes, or somebody asks for a new deal.
-    if (!force && _genresLoadedFor == viewModel.id && state.genres.isNotEmpty) return null;
+    // per library and session - going back to a library keeps its hand too.
+    if (_remembered[viewModel.id]?.genres.isNotEmpty ?? false) return null;
 
     final genres = await api.genresGet(
       sortBy: [ItemSortBy.sortname],
@@ -401,7 +487,7 @@ class LibraryScreen extends _$LibraryScreen {
             [])
         .toList();
 
-    if (filteredGenres.isEmpty) return null;
+    if (filteredGenres.isEmpty) return const [];
 
     final futures = filteredGenres.map((genre) {
       return api
@@ -438,18 +524,24 @@ class LibraryScreen extends _$LibraryScreen {
       results.addAll(await Future.wait(futures.sublist(i, (i + 6).clamp(0, futures.length))));
     }
 
-    if (_pickedOtherThan(viewModel)) return null;
-    state = state.copyWith(
-      genres: results.whereType<RecommendedModel>().toList(),
-    );
-    _genresLoadedFor = viewModel.id;
-
-    return null;
+    return results.whereType<RecommendedModel>().toList();
   }
 
   void clear() {
     state = LibraryScreenModel();
-    _genresLoadedFor = null;
+    _remembered.clear();
+    _rowsShownFor = null;
     _rowsLoadedFor = null;
   }
 }
+
+/// A library's rows, as [LibraryScreen] keeps them between visits.
+typedef _LibraryRows = ({
+  List<RecommendedModel> recommendations,
+  List<ItemBaseModel> favourites,
+  List<RecommendedModel> genres,
+});
+
+/// How many libraries' rows are kept. Genre rows are the bulk of it - a row
+/// per genre, sixty items each - so not every library of a large server.
+const _rememberedLibraries = 4;

@@ -29,6 +29,9 @@ class _FakeJellyService implements JellyService {
   /// Favourites per library, held open until completed where given.
   final favourites = <String, Completer<List<ItemBaseModel>>>{};
 
+  /// Resume per library, held open until completed where given.
+  final resume = <String, Completer<void>>{};
+
   Response<T> _ok<T>(T body) => Response<T>(http.Response('', 200), body);
 
   @override
@@ -45,6 +48,9 @@ class _FakeJellyService implements JellyService {
       case 'usersUserIdItemsLatestGet':
         return Future.value(_ok(const <BaseItemDto>[]));
       case 'usersUserIdItemsResumeGet':
+        final held = resume[invocation.namedArguments[#parentId]];
+        if (held != null) return held.future.then((_) => _ok(empty));
+        return Future.value(_ok(empty));
       case 'showsNextUpGet':
       case 'usersUserIdItemsGet':
       case 'genresGet':
@@ -175,6 +181,40 @@ void main() {
     final state = container.read(libraryScreenProvider);
     expect(state.selectedViewModel?.id, 'shows');
     expect(state.favourites, isEmpty);
+  });
+
+  test('rows are shown from the top down: favourites back first wait for the rows above them', () async {
+    final (container, api) = setUp([movies, shows]);
+    final notifier = container.read(libraryScreenProvider.notifier);
+    api.resume['movies'] = Completer();
+    api.favourites['movies'] = Completer()..complete([_item('A film')]);
+    final load = notifier.fetchAllLibraries(reuseKnownViews: true);
+    await pumpEventQueue();
+    expect(container.read(libraryScreenProvider).favourites, isEmpty, reason: 'not over an empty space above');
+
+    api.resume['movies']!.complete();
+    await load;
+    expect(container.read(libraryScreenProvider).favourites.map((item) => item.name), ['A film']);
+  });
+
+  test('a library picked again comes back with its rows at once, and its genres are not asked for again', () async {
+    final (container, api) = setUp([movies, shows]);
+    final notifier = container.read(libraryScreenProvider.notifier);
+    api.favourites['movies'] = Completer()..complete([_item('A film')]);
+    await notifier.fetchAllLibraries(reuseKnownViews: true);
+    await pumpEventQueue();
+    expect(notifier.remembers(shows), isFalse);
+
+    await notifier.selectLibrary(shows);
+    await notifier.fetchAllLibraries();
+    await pumpEventQueue();
+    expect(container.read(libraryScreenProvider).favourites, isEmpty, reason: 'the films are not shown under Shows');
+
+    // Held: whatever is on screen now is from memory.
+    api.favourites['movies'] = Completer();
+    expect(notifier.remembers(movies), isTrue);
+    await notifier.selectLibrary(movies);
+    expect(container.read(libraryScreenProvider).favourites.map((item) => item.name), ['A film']);
   });
 
   test('a pull on the library shown asks for everything again', () async {

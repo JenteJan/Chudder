@@ -164,8 +164,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                       selectedView: libraryScreenState.selectedViewModel,
                       onSelected: (view) {
                         if (refreshing) return;
-                        ref.read(libraryScreenProvider.notifier).selectLibrary(view);
-                        refreshKey?.currentState?.show();
+                        final library = ref.read(libraryScreenProvider.notifier);
+                        // A library shown before comes back with its rows at
+                        // once, and catches up behind them without the spinner
+                        // or the dimmed page: there is something to look at.
+                        final remembered = library.remembers(view);
+                        library.selectLibrary(view);
+                        if (remembered) {
+                          library.fetchAllLibraries().ignore();
+                        } else {
+                          refreshKey?.currentState?.show();
+                        }
                       },
                     ),
                   ),
