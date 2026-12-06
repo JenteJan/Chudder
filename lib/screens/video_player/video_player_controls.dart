@@ -69,6 +69,7 @@ import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/screens/video_player/components/media_info_tag.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -1201,7 +1202,25 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     );
   }
 
+  /// The widths at which the bar below gains or sheds a button.
+  static const _barSteps = [400.0, 470.0, 540.0, 640.0, 700.0, 720.0];
+
   Widget bottomButtons(BuildContext context) {
+    final insets = MediaQuery.paddingOf(context).horizontal;
+    // The bar changes at a few widths only - see [_barSteps] - so it hears of
+    // the window's size only when it crosses one. Read as a width, every
+    // button on it was built again on every step of a window resize.
+    return MediaSizeSelect<(double, bool)>(
+      select: (size) => (
+        _barSteps.lastWhere((step) => size.width - insets >= step, orElse: () => 0),
+        size.shortestSide < 600,
+      ),
+      builder: (context, room) => _bottomBar(room.$1, smallScreen: room.$2),
+    );
+  }
+
+  /// The bar below, [width] the last of [_barSteps] the window is as wide as.
+  Widget _bottomBar(double width, {required bool smallScreen}) {
     return Consumer(builder: (context, ref, child) {
       final playing = ref.watch(mediaPlaybackProvider.select((state) => state.playing));
       final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
@@ -1219,13 +1238,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       final hasEpisodes = ref.watch(playBackModel.select(canBrowseEpisodes));
       final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
 
-      final safeArea = MediaQuery.paddingOf(context);
-      final width = MediaQuery.sizeOf(context).width - safeArea.horizontal;
       final pointer = initInputDevice == InputDevice.pointer || AdaptiveLayout.of(context).isDesktop;
       // A phone on its side: no volume (its keys), and full screen is where it
       // already is - the button there turns it back upright instead.
       final handheld = (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && !AdaptiveLayout.of(context).isDesktop) ||
-          (!pointer && !_onTelevision && MediaQuery.sizeOf(context).shortestSide < 600);
+          (!pointer && !_onTelevision && smallScreen);
       final television = _onTelevision;
 
       // What the bar keeps as the player narrows, rarest first to go - the
@@ -1250,15 +1267,19 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       };
       final speedValue = speedLabel(speed);
 
-      List<Widget> left(double room) {
-        final fit = _leftChoices(
-          context,
-          room,
-          subtitles: subLanguage,
-          audio: audioLanguage,
-          quality: !handheld && quality ? qualityValue ?? '' : null,
-          speed: handheld ? null : speedValue,
-        );
+      // Which of the left's choices fit in [room], worked out apart from the
+      // buttons: the room changes on every step of a window resize, and the
+      // buttons are built again only when what fits does.
+      ({bool subLabel, bool audioLabel, bool speed, bool quality}) leftFit(double room) => _leftChoices(
+            context,
+            room,
+            subtitles: subLanguage,
+            audio: audioLanguage,
+            quality: !handheld && quality ? qualityValue ?? '' : null,
+            speed: handheld ? null : speedValue,
+          );
+
+      List<Widget> left(({bool subLabel, bool audioLabel, bool speed, bool quality}) fit) {
         return [
           PlayerValueButton(
             key: _subtitlesKey,
@@ -1330,10 +1351,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       // from its end, full screen first and then more options. More stays;
       // the queue, the episodes, the volume and full screen go into it, in
       // that order.
-      List<Widget> right(double room) {
+      final turnUpright = handheld && MediaQuery.orientationOf(context) == Orientation.landscape;
+      // Which of the right's buttons fit in [room]; see [leftFit].
+      ({bool fullScreen, bool volume, bool episodes, bool queue}) rightFit(double room) {
         final gap = playerControlGap(context);
         final side = PlayerValueButton.widthFor(context);
-        final turnUpright = handheld && MediaQuery.orientationOf(context) == Orientation.landscape;
         var count = 1 + (turnUpright ? 1 : 0);
         bool take(bool wanted) {
           if (!wanted || (count + 1) * side + count * gap > room) return false;
@@ -1341,10 +1363,16 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           return true;
         }
 
-        final fullScreenOn = take(showFullScreen);
-        final volumeOn = take(showVolume);
-        final episodesOn = take(showEpisodes);
-        final queueOn = take(showQueue);
+        return (
+          fullScreen: take(showFullScreen),
+          volume: take(showVolume),
+          episodes: take(showEpisodes),
+          queue: take(showQueue),
+        );
+      }
+
+      List<Widget> right(({bool fullScreen, bool volume, bool episodes, bool queue}) fit) {
+        final (fullScreen: fullScreenOn, volume: volumeOn, episodes: episodesOn, queue: queueOn) = fit;
         return [
           if (volumeOn)
             Focus(
@@ -1490,22 +1518,24 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                   // built, so nothing clipped away is still a stop. Quality and
                   // speed are in more options' grid when they go.
                   Expanded(
-                    child: LayoutBuilder(
+                    child: LayoutSelect(
+                      select: (constraints) => leftFit(constraints.maxWidth),
                       // Room round the clip for a grown focus mark: one fitted
                       // to the row cut the subtitles button's off at its edge.
-                      builder: (context, constraints) => FocusMarkClip(
-                        child: Row(spacing: playerControlGap(context), children: left(constraints.maxWidth)),
+                      builder: (context, fit) => FocusMarkClip(
+                        child: Row(spacing: playerControlGap(context), children: left(fit)),
                       ),
                     ),
                   ),
                   Row(mainAxisSize: MainAxisSize.min, children: middle),
                   Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => FocusMarkClip(
+                    child: LayoutSelect(
+                      select: (constraints) => rightFit(constraints.maxWidth),
+                      builder: (context, fit) => FocusMarkClip(
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           spacing: playerControlGap(context),
-                          children: right(constraints.maxWidth),
+                          children: right(fit),
                         ),
                       ),
                     ),

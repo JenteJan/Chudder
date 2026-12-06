@@ -19,24 +19,35 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 /// whatever its shape. Not while casting (that has its own remote screen) or
 /// in picture-in-picture.
 bool usePortraitSplit({
-  required Size size,
+  required bool upright,
   required bool casting,
   required bool pip,
   required bool desktop,
   required bool television,
 }) =>
-    size.height > size.width && !casting && !pip && !desktop && !television;
+    upright && !casting && !pip && !desktop && !television;
 
 /// [usePortraitSplit] for the player on screen now. The picture and the
 /// controls both ask, so they always agree on where the video is.
-bool portraitSplitFor(BuildContext context, WidgetRef ref) => usePortraitSplit(
-      size: MediaQuery.sizeOf(context),
-      casting: ref.watch(videoPlayerProvider).isCasting,
-      pip: ref.watch(pipStateProvider).asData?.value ?? false,
-      desktop: AdaptiveLayout.of(context).isDesktop || kIsWeb,
-      television: ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
-          AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-    );
+///
+/// The screen's orientation is asked for last, and only by a handheld: asked
+/// as the window's size, it had the whole player - the picture and every
+/// control - built again on every step of a desktop window being resized.
+bool portraitSplitFor(BuildContext context, WidgetRef ref) {
+  final casting = ref.watch(videoPlayerProvider).isCasting;
+  final pip = ref.watch(pipStateProvider).asData?.value ?? false;
+  final desktop = AdaptiveLayout.of(context).isDesktop || kIsWeb;
+  final television = ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
+      AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+  if (casting || pip || desktop || television) return false;
+  return usePortraitSplit(
+    upright: MediaQuery.orientationOf(context) == Orientation.portrait,
+    casting: casting,
+    pip: pip,
+    desktop: desktop,
+    television: television,
+  );
+}
 
 /// Whether the cast remote can be pulled down to the bar: a phone held
 /// upright, touched rather than steered by a remote.

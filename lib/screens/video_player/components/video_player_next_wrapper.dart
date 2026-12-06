@@ -438,7 +438,9 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     final recommendNext = ref.watch(videoPlayerSettingsProvider.select((value) => value.recommendNextItem));
     final nextUp =
         queuedNext ?? (recommendNext && currentItem != null && recommendedFor == currentItem.id ? recommended : null);
-    final portraitMode = MediaQuery.sizeOf(context).width < MediaQuery.sizeOf(context).height;
+    // The orientation alone: read as the size, the whole player under this
+    // was built again on every step of a window resize.
+    final portraitMode = MediaQuery.orientationOf(context) == Orientation.portrait;
     if (!show) {
       _cardFocusedFor = null;
     } else if (nextUp != null && nextUp.id != _cardFocusedFor) {
