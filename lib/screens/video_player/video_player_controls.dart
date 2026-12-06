@@ -24,6 +24,7 @@ import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/screens/video_player/components/cast_remote_layout.dart';
 import 'package:chudder/screens/video_player/components/cast_still.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/digit_keys.dart';
 import 'package:chudder/providers/cultures_provider.dart';
@@ -156,6 +157,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     return true;
   }
 
+  /// Play, pause, stop, next and the rest, from a remote or from the
+  /// television itself over HDMI-CEC. Through the container: a press is
+  /// carried out a turn later, when this may already be gone.
+  late final PlayerMediaKeys _mediaKeys = PlayerMediaKeys(
+    (command) => _container.read(videoPlayerProvider.notifier).mediaCommand(command, MediaCommandSource.keyEvent),
+  );
+
   /// Keys taken by [_onRawKey] on the way down, whose release is taken too.
   final Set<PhysicalKeyboardKey> _rawTaken = {};
 
@@ -255,6 +263,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     super.initState();
     _container = ProviderScope.containerOf(context, listen: false);
     HardwareKeyboard.instance.addHandler(_onRawKey);
+    _mediaKeys.attach();
     _controlsVisible = _container.read(playerControlsVisibleProvider.notifier);
     timer.reset();
     _lastSelectedSubtitleIndex = null;
@@ -286,6 +295,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onRawKey);
+    _mediaKeys.detach();
     // A way back into a player that is gone is no way back. Deferred like the
     // write below: taking the toast down touches the overlay, mid-unmount.
     // Read now - the container itself may be gone by then.

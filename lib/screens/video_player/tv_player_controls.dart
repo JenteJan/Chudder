@@ -23,6 +23,7 @@ import 'package:chudder/screens/video_player/components/video_player_seek_indica
 import 'package:chudder/screens/video_player/components/video_player_volume_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
+import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/input_handler.dart';
@@ -72,14 +73,22 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   bool wasPlaying = false;
   SystemUiMode? _currentSystemUiMode;
 
+  /// Play, pause, stop, next and the rest, from a remote or from the
+  /// television itself over HDMI-CEC.
+  late final PlayerMediaKeys _mediaKeys = PlayerMediaKeys((command) {
+    if (mounted) ref.read(videoPlayerProvider.notifier).mediaCommand(command, MediaCommandSource.keyEvent);
+  });
+
   @override
   void initState() {
     super.initState();
     timer.reset();
+    _mediaKeys.attach();
   }
 
   @override
   void dispose() {
+    _mediaKeys.detach();
     // The fade-out timer outlived the controls and fired on a dead state.
     timer.cancel();
     super.dispose();

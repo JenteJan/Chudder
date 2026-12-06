@@ -40,6 +40,7 @@ import 'package:chudder/src/video_player_helper.g.dart' hide PlaybackState;
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
+import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
@@ -223,9 +224,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         VideoPlayerControlsCallback.setUp(this);
       }
       await AudioService.init(
-        // Presses from outside the app come in through [_OutsideControls];
+        // Presses from outside the app come in through [OutsideControls];
         // the app's own buttons call this wrapper directly.
-        builder: () => _OutsideControls(this),
+        builder: () => OutsideControls(this),
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'uk.jentejan.chudder.channel.playback',
           androidNotificationChannelName: 'Video playback',
@@ -1035,27 +1036,32 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
             // inside the Rust event dispatch, and on the skip path that starts
             // a seek whose state updates call straight back into SMTC.
             // Re-entering it leaves it deaf to further presses.
+            _noteWindowsKey(MediaCommand.play, 'play, unless a prompt takes it');
             _handleMediaButtonLater(play);
             break;
           case PressedButton.pause:
+            _noteWindowsKey(MediaCommand.pause, 'pause, unless a prompt takes it');
             _handleMediaButtonLater(pauseFromOutside);
             break;
           case PressedButton.fastForward:
+            _noteWindowsKey(MediaCommand.fastForward, 'seeking forward');
             fastForward();
             break;
           case PressedButton.rewind:
+            _noteWindowsKey(MediaCommand.rewind, 'seeking back');
             rewind();
             break;
           case PressedButton.stop:
+            _noteWindowsKey(MediaCommand.stop, 'stopping');
             stop();
             break;
           // Off this callback, like play and pause above.
           case PressedButton.previous:
-            _log.info('media key: previous');
+            _noteWindowsKey(MediaCommand.previous, 'previous item');
             Future(skipToPrevious);
             break;
           case PressedButton.next:
-            _log.info('media key: next');
+            _noteWindowsKey(MediaCommand.next, 'next item');
             Future(skipToNext);
             break;
           case PressedButton.record:
@@ -1130,6 +1136,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }));
   }
 
+  static void _noteWindowsKey(MediaCommand command, String outcome) =>
+      logMediaCommand(command, MediaCommandSource.windowsMediaControls, outcome);
+
   /// Runs a media button press on a later turn of the event loop, so the
   /// caller's own event dispatch has unwound before playback is touched.
   void _handleMediaButtonLater(Future<void> Function() fallback) {
@@ -1195,16 +1204,6 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   Future<void> pauseFromOutside() async {
     if (!holdsOutsidePause('pause')) await pause();
-  }
-
-  /// Media button presses that aren't an explicit play or pause - the
-  /// headphone/bluetooth button on Android lands here.
-  @override
-  Future<void> click([MediaButton button = MediaButton.media]) async {
-    if (button != MediaButton.media) return super.click(button);
-    // The result only matters to the SMTC path, which has a transport state to
-    // reconcile; a headset button carries no such expectation.
-    await _playerNotifier.mediaButtonPressed(() => super.click(button));
   }
 
   /// The notification's and a headset's skips: by the user's own skip
@@ -2020,22 +2019,67 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   }
 }
 
-/// What the system's media controls talk to: everything goes straight to the
-/// wrapper, except that a pause - or a headset's play/pause - first passes
-/// [MediaControlsWrapper.startingGrace].
-class _OutsideControls extends CompositeAudioHandler {
-  _OutsideControls(this._wrapper) : super(_wrapper);
+/// What the system's media controls talk to. The transport commands go
+/// through [VideoPlayerNotifier.mediaCommand], as the media keys the app
+/// takes itself do, so each means the same both ways and is logged; a pause -
+/// or a headset's play/pause - first passes [MediaControlsWrapper.startingGrace].
+/// Everything else goes straight to the wrapper.
+///
+/// The transport overrides do not call through to the wrapper: the command
+/// does that itself, once, as each command asks.
+@visibleForTesting
+class OutsideControls extends CompositeAudioHandler {
+  OutsideControls(this._wrapper) : super(_wrapper);
 
   final MediaControlsWrapper _wrapper;
 
+  Future<void> _command(MediaCommand command) =>
+      _wrapper._playerNotifier.mediaCommand(command, MediaCommandSource.mediaSession);
+
   @override
+  // ignore: must_call_super
+  Future<void> play() => _command(MediaCommand.play);
+
+  @override
+  // ignore: must_call_super
   Future<void> pause() async {
-    if (!_wrapper.holdsOutsidePause('pause')) await super.pause();
+    if (!_wrapper.holdsOutsidePause('pause')) await _command(MediaCommand.pause);
+  }
+
+  /// A headset's button, and the media keys the app did not take itself.
+  /// The session hands play, pause and play/pause over alike as the one
+  /// button, so all of them toggle here.
+  @override
+  // ignore: must_call_super
+  Future<void> click([MediaButton button = MediaButton.media]) async {
+    switch (button) {
+      case MediaButton.media:
+        if (_wrapper.holdsOutsidePause('headset button')) return;
+        await _command(MediaCommand.playPause);
+      case MediaButton.next:
+        await _command(MediaCommand.next);
+      case MediaButton.previous:
+        await _command(MediaCommand.previous);
+    }
   }
 
   @override
-  Future<void> click([MediaButton button = MediaButton.media]) async {
-    if (button == MediaButton.media && _wrapper.holdsOutsidePause('headset button')) return;
-    await super.click(button);
-  }
+  // ignore: must_call_super
+  Future<void> stop() => _command(MediaCommand.stop);
+
+  @override
+  // ignore: must_call_super
+  Future<void> skipToNext() => _command(MediaCommand.next);
+
+  @override
+  // ignore: must_call_super
+  Future<void> skipToPrevious() => _command(MediaCommand.previous);
+
+  @override
+  // ignore: must_call_super
+  Future<void> fastForward() => _command(MediaCommand.fastForward);
+
+  @override
+  // ignore: must_call_super
+  Future<void> rewind() => _command(MediaCommand.rewind);
 }

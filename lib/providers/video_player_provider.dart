@@ -16,6 +16,7 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/src/video_player_helper.g.dart' show PlaybackChangeSource, SyncPlayCommandType;
+import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1203,6 +1204,57 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     _playbackLog.info('media button $where: no prompt on screen; ${playbackState.playing ? 'pause' : 'play'}');
     await fallback();
     return false;
+  }
+
+  /// Carries out a media key or a media-session command, the same way
+  /// whichever way it came, and writes down what it turned into.
+  ///
+  /// Play plays and pause pauses: neither toggles. A television sends its own
+  /// play over HDMI-CEC when it pleases, and one in the middle of a film must
+  /// leave it playing. The key from the remote is the player's own buttons
+  /// (the group's if there is one); the session's commands come from outside
+  /// the app and keep the outside rules of [MediaControlsWrapper.play] and
+  /// [MediaControlsWrapper.pause].
+  Future<void> mediaCommand(MediaCommand command, MediaCommandSource source) async {
+    void note(String outcome) => logMediaCommand(command, source, outcome);
+    final fromKey = source == MediaCommandSource.keyEvent;
+    // The player's own word first: the screen's copy follows it a step behind.
+    final playing = state.lastState?.playing ?? playbackState.playing;
+    switch (command) {
+      case MediaCommand.play:
+        if (playing) {
+          note('ignored, already playing');
+          return;
+        }
+        note('resuming');
+        return fromKey ? userPlay() : state.play();
+      case MediaCommand.pause:
+        if (!playing) {
+          note('ignored, already paused');
+          return;
+        }
+        note('pausing');
+        return fromKey ? userPause() : state.pause();
+      case MediaCommand.playPause:
+        note(playing ? 'pause, unless a prompt takes it' : 'play, unless a prompt takes it');
+        await mediaButtonPressed(fromKey ? userPlayOrPause : () => playing ? state.pause() : state.play());
+        return;
+      case MediaCommand.stop:
+        note('stopping');
+        return state.stop();
+      case MediaCommand.next:
+        note('next item');
+        return state.skipToNext();
+      case MediaCommand.previous:
+        note('previous item');
+        return state.skipToPrevious();
+      case MediaCommand.fastForward:
+        note('seeking forward');
+        return state.fastForward();
+      case MediaCommand.rewind:
+        note('seeking back');
+        return state.rewind();
+    }
   }
 
   /// The segment the on-screen skip button would skip right now, or null when
