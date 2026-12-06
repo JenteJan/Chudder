@@ -21,6 +21,7 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/audio_prefetch_buffer.dart';
 import 'package:chudder/models/playback/audio_url_resolver.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
@@ -50,6 +51,7 @@ import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/native_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
@@ -622,7 +624,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       _isNewPlayback = play;
       final video = model.mediaStreams?.videoStreams.firstOrNull;
       if (activePlayer is LibMPV && video != null) activePlayer.videoSizeHint = (video.width, video.height);
-      if (activePlayer is LibMPV) activePlayer.refreshSettings(ref.read(videoPlayerSettingsProvider));
+      if (activePlayer is LibMPV) {
+        activePlayer.refreshSettings(ref.read(videoPlayerSettingsProvider));
+        activePlayer.startTracks = MpvStartTracks.resolve(
+          originalFile: model is DirectPlaybackModel,
+          audioStreams: model.audioStreams,
+          wantedAudio: model.defaultAudioStream,
+          subStreams: model.subStreams,
+          wantedSub: model.defaultSubStream,
+        );
+      }
       try {
         await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
       } finally {

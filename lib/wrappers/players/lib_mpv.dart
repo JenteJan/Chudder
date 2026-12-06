@@ -38,6 +38,7 @@ import 'package:chudder/wrappers/players/windows_hdr.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
+import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
 // Lands in cast_log.txt, where the subtitle picker's choices can be read
@@ -211,6 +212,20 @@ bool mpvDrawsPicture(VideoPlayerSettingsModel settings) =>
 /// the app's own subtitle drawing takes it instead.
 bool libassDraws(VideoPlayerSettingsModel settings) =>
     !kIsWeb && settings.useLibass && mpvDrawsPicture(settings);
+
+/// mpv's id for the subtitle track titled [title], read from its `track-list`
+/// through [property]; null when there is none.
+@visibleForTesting
+Future<String?> subtitleTrackIdByTitle(Future<String> Function(String name) property, String title) async {
+  final count = int.tryParse(await property('track-list/count')) ?? 0;
+  for (var i = count - 1; i >= 0; i--) {
+    if (await property('track-list/$i/type') != 'sub') continue;
+    if (await property('track-list/$i/title') != title) continue;
+    final id = await property('track-list/$i/id');
+    return id.isEmpty ? null : id;
+  }
+  return null;
+}
 
 /// What a load that has not come in after a while does next.
 enum LoadRetry { giveUp, keepWaiting, reopen }
@@ -1045,6 +1060,7 @@ class LibMPV extends BasePlayer {
     await _applyPassthrough();
     await _applyAudioOutput();
     await _prepareVideoSurface();
+    await _applyStartTracks();
     await _player?.open(mpv.Media(url, start: mediaStart), play: play);
 
     _retryTimer?.cancel();
@@ -1511,6 +1527,10 @@ class LibMPV extends BasePlayer {
       // a phone is half a second at the front of every start.
       if (audioTrack != null && await _property('aid') != audioTrack.id) {
         await _player?.setAudioTrack(audioTrack);
+      } else if (audioTrack == null && _openedOn.aid != 'auto') {
+        // Opened on a track the file turned out not to have: mpv's own
+        // choice over no sound at all.
+        await _player?.setAudioTrack(mpv.AudioTrack.auto());
       }
     }
     return wantedAudioStream.index;
@@ -1545,14 +1565,52 @@ class LibMPV extends BasePlayer {
   /// same file twice would leave two of them behind. The tag it is given on
   /// the way in is what a second selection finds it by, and what keeps it out
   /// of [_containerSubTracks].
-  Future<void> _selectExternalSubtitle(SubStreamModel stream) async {
+  ///
+  /// The file is fetched by mpv, from the server, and that takes as long as
+  /// the server takes to hand it over. Added through media_kit's own call it
+  /// held media_kit's lock for all of that, and every player call behind it
+  /// waited: the audio pick, the volume, a seek, a pause - and a group's Ready,
+  /// which waits for the picks. The file is added next to that lock instead,
+  /// and selected once it is in, if it is still the pick by then.
+  Future<void> _selectExternalSubtitle(SubStreamModel stream, int pick) async {
     final tag = loadedSubtitleTag(stream, generation: _subtitleGeneration);
     final loaded = subTracks.firstWhereOrNull((track) => track.title == tag);
+    final player = _player;
     if (loaded != null) {
-      await _player?.setSubtitleTrack(loaded);
-    } else {
-      await _player?.setSubtitleTrack(mpv.SubtitleTrack.uri(stream.url!, title: tag));
+      await player?.setSubtitleTrack(loaded);
+      return;
     }
+    if (player == null) return;
+    if (player.platform is! mpv.NativePlayer) {
+      await player.setSubtitleTrack(mpv.SubtitleTrack.uri(stream.url!, title: tag));
+      return;
+    }
+    final native = player.platform as dynamic;
+    final adding = _loadingSubtitles[tag] ??=
+        _addSubtitleFile(native, stream.url!, tag).whenComplete(() => _loadingSubtitles.remove(tag));
+    final id = await adding;
+    if (pick != _subtitlePick || !identical(player, _player) || id == null) return;
+    await native.setProperty('sid', id);
+  }
+
+  /// Subtitle files mpv is fetching, by tag: a second pick of the same file
+  /// waits for the first to land instead of adding it again.
+  final Map<String, Future<String?>> _loadingSubtitles = {};
+
+  /// Adds the file at [url] as a subtitle track tagged [tag], unselected, and
+  /// returns mpv's id for it; null when it could not be had (the file went
+  /// away first, or the server said no).
+  Future<String?> _addSubtitleFile(dynamic native, String url, String tag) async {
+    final watch = Stopwatch()..start();
+    try {
+      await native.command(['sub-add', url, 'auto', tag, 'auto']);
+    } catch (e) {
+      _log.warning('Subtitle file not loaded: $e');
+      return null;
+    }
+    final id = await subtitleTrackIdByTitle((name) async => await native.getProperty(name) as String, tag);
+    _log.info('Subtitle file in after ${watch.elapsedMilliseconds}ms${id == null ? ', but not listed' : ''}');
+    return id;
   }
 
   @override
@@ -1611,7 +1669,7 @@ class LibMPV extends BasePlayer {
     if (track != null) {
       await _player?.setSubtitleTrack(track);
     } else if (choice.loadFile) {
-      await _selectExternalSubtitle(wantedSubtitle);
+      await _selectExternalSubtitle(wantedSubtitle, pick);
     } else {
       _log.warning('Subtitle ${wantedSubtitle.index} has no track in the stream and no file to load');
     }
@@ -1646,6 +1704,32 @@ class LibMPV extends BasePlayer {
   /// The size the next video is expected to have, from the server's
   /// metadata, for [loadVideo] to make the video output ready ahead of it.
   (int, int)? videoSizeHint;
+
+  /// The tracks the next [loadVideo] opens its file on (see [MpvStartTracks]);
+  /// each load takes it, and one without leaves the choice to mpv.
+  MpvStartTracks? startTracks;
+
+  /// What the file playing now was opened on.
+  MpvStartTracks _openedOn = MpvStartTracks.auto;
+
+  /// Set before the file is opened, as options: mpv opens the file on them.
+  /// Nothing plays at that point - the item before was stopped - so they
+  /// switch nothing. `aid` and `sid` keep their value from file to file, so
+  /// every load sets both, `auto` where it knows nothing.
+  Future<void> _applyStartTracks() async {
+    final tracks = startTracks ?? MpvStartTracks.auto;
+    startTracks = null;
+    _openedOn = tracks;
+    if (_player?.platform is! mpv.NativePlayer) return;
+    final native = _player!.platform as dynamic;
+    try {
+      await native.setProperty('aid', tracks.aid);
+      await native.setProperty('sid', tracks.sid);
+      if (tracks != MpvStartTracks.auto) _log.info('Opening on $tracks');
+    } catch (e) {
+      log('start tracks not set: $e');
+    }
+  }
 
   /// On Android the video surface is made at the video's size. Made once the
   /// file shows its size, it restarted the decoder - a second seek and decode
