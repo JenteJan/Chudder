@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/items/audio_model.dart';
+import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
 import 'package:chudder/theme.dart';
@@ -281,7 +282,7 @@ class _TrackListState extends ConsumerState<TrackList> {
           ),
           if (active && widget.enableSorting) ...[
             Icon(
-              _ascending ? IconsaxPlusLinear.arrow_up : IconsaxPlusLinear.arrow_down,
+              (_ascending ? SortingOrder.ascending : SortingOrder.descending).icon,
               size: 14,
               color: Theme.of(context).colorScheme.primary,
             ),

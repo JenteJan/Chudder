@@ -378,7 +378,7 @@ class _SortChip extends StatelessWidget {
               options: {for (final e in SortingOrder.values) e: e.label(context)},
               icons: {
                 for (final e in SortingOrder.values)
-                  e: Icon(e == SortingOrder.ascending ? IconsaxPlusLinear.arrow_up_3 : IconsaxPlusLinear.arrow_down_1),
+                  e: Icon(e.icon),
               },
               selected: order,
               onSelected: libraryProvider.setSortOrder,

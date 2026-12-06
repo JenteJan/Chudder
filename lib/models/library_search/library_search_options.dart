@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:iconsax_plus/iconsax_plus.dart';
+
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -91,6 +93,13 @@ enum SortingOrder {
   String label(BuildContext context) => switch (this) {
         ascending => context.localized.ascending,
         descending => context.localized.descending,
+      };
+
+  // A matching pair of plain arrows. Iconsax's names don't pair up: its
+  // arrow_up_3 is a rounded triangle and arrow_down a chevron.
+  IconData get icon => switch (this) {
+        ascending => IconsaxPlusLinear.arrow_up,
+        descending => IconsaxPlusLinear.arrow_down_1,
       };
 }
 
