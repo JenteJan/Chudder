@@ -177,7 +177,9 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                           image: season.getPosters?.primary ??
                               season.parentImages?.backDrop?.firstOrNull ??
                               season.parentImages?.primary,
-                          placeHolder: placeHolder(season.name),
+                          // The server names a season in its own language;
+                          // the caption under the card says it in the app's.
+                          placeHolder: placeHolder(season.localizedName(context.localized)),
                         ),
                       ),
                       onSecondaryTapDown: (details) async {
@@ -194,12 +196,10 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                               showItemActionsSheet(context, ref, season, actions: season.generateActions(context, ref));
                             }
                           : null,
+                      // No name on the show's poster standing in for the
+                      // season's own: the caption under the card names it,
+                      // as under every other poster that borrows its show's.
                       overlays: [
-                        if (season.images?.primary == null)
-                          Align(
-                            alignment: Alignment.topLeft,
-                            child: placeHolder(season.name),
-                          ),
                         Align(
                           alignment: Alignment.topRight,
                           child: Row(
