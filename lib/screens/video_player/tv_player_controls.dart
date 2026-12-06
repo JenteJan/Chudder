@@ -442,11 +442,11 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                       playbackModel.labelWhileCasting(context, ref.read(videoPlayerProvider).castTranscoding) ?? "",
                     ),
                   ),
-                if (MediaInfoTag.textOf(item?.streamModel) != null) ...{
+                if (MediaInfoTag.textOf(playbackModel?.playingStreams) != null) ...{
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      child: MediaInfoTag(streams: item!.streamModel!),
+                      child: MediaInfoTag(streams: playbackModel!.playingStreams!),
                     ),
                   ),
                 },

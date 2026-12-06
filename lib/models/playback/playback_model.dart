@@ -128,6 +128,11 @@ class PlaybackModel {
 
   final MediaStreamsModel? mediaStreams;
 
+  /// The streams of the version being played. The item's own are those of
+  /// the version its page opened on, so a film started in another version
+  /// had the player's tag and info naming the first one ("SDR HD" for 4K).
+  MediaStreamsModel? get playingStreams => mediaStreams ?? item.streamModel;
+
   /// The version being played, as the server knows it: what the reports, the
   /// subtitle routes and the cast receivers name as the media source. An item
   /// with one version has it under its own id.

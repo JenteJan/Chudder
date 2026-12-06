@@ -102,7 +102,7 @@ class _VideoPlaybackInformation extends ConsumerWidget {
                           playbackModel.labelWhileCasting(context, ref.read(videoPlayerProvider).castTranscoding) ?? '',
                         ),
                       ),
-                      (localized.playerInfoResolution, Text(playbackModel?.item.streamModel?.resolutionText ?? '')),
+                      (localized.playerInfoResolution, Text(playbackModel?.playingStreams?.resolutionText ?? '')),
                       (
                         localized.playerInfoContainer,
                         Text(playbackModel?.playbackInfo?.mediaSources?.firstOrNull?.container ?? ''),

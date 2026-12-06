@@ -222,7 +222,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
           _ => PlaybackType.direct,
         },
         // Never "null null": the format and size only when they are known.
-        videoInformation: MediaInfoTag.textOf(model.item.streamModel) ?? " ",
+        videoInformation: MediaInfoTag.textOf(model.playingStreams) ?? " ",
       ),
       url: model.media?.url ?? "",
     );

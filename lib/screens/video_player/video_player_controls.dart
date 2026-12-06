@@ -2797,7 +2797,7 @@ class _PlaybackTags extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final playbackModel = ref.watch(playBackModel);
     if (playbackModel == null) return const SizedBox.shrink();
-    final streams = playbackModel.item.streamModel;
+    final streams = playbackModel.playingStreams;
     final classic = ButtonLookData.of(context).look == ButtonLook.classic;
     final label = Theme.of(context).textTheme.labelMedium;
     Widget tag(Widget child, {VoidCallback? onTap}) => Padding(
