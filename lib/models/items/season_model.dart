@@ -12,6 +12,7 @@ import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/items/series_model.dart';
+import 'package:chudder/models/items/specific_parent.dart';
 import 'package:chudder/models/items/special_feature_model.dart';
 import 'package:chudder/models/items/watched_state.dart';
 
@@ -120,7 +121,7 @@ class SeasonModel extends ItemBaseModel with SeasonModelMappable {
   /// an empty id then, and syncing a season - which looks the show up by that
   /// id - failed with "something went wrong". The parent is only what is left
   /// for a season stored without a show.
-  String get showId => seriesId.isNotEmpty ? seriesId : (parentId ?? "");
+  String get showId => specificParentId(seriesId, parentId) ?? "";
 
   @override
   SeriesModel get parentBaseModel => SeriesModel(

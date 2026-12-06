@@ -41,7 +41,7 @@ class ItemPrefetch {
         // An episode's parent is its show - see [EpisodeModel.fromBaseDto].
         ref.read(seriesNextUpProvider).prefetch(item.parentId);
       case SeasonModel():
-        ref.read(seriesNextUpProvider).prefetch(item.seriesId);
+        ref.read(seriesNextUpProvider).prefetch(item.showId);
       case PersonModel():
         ref.read(personDetailsPrefetchProvider).prefetch(item.id);
       default:
