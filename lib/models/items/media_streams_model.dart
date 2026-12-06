@@ -77,7 +77,8 @@ class MediaStreamsModel {
     return "${stream.width}x${stream.height}";
   }
 
-  String? get mediaInfoTag => '${displayProfile?.value} ${resolution?.value}';
+  /// "4K SDR" of the version in use, or null when neither is known.
+  String? get qualityLabel => videoQualityLabel(resolution, displayProfile);
 
   Widget? audioIcon(
     BuildContext context,
@@ -293,9 +294,7 @@ class VersionStreamModel {
   String get detailedResolutionLabel {
     final stream = videoStreams.firstOrNull;
     if (stream == null) return "Unknown";
-    final resolution = Resolution.fromVideoStream(stream)?.value ?? "Unknown";
-    final displayProfile = DisplayProfile.fromVideoStream(stream).value;
-    return "$resolution $displayProfile";
+    return videoQualityLabel(Resolution.fromVideoStream(stream), DisplayProfile.fromVideoStream(stream)) ?? "Unknown";
   }
 
   VersionStreamModel({

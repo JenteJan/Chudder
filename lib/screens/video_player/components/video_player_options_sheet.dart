@@ -350,10 +350,8 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         ? null
         : [
             playbackModel.labelWhileCasting(context, player.castTranscoding),
-            [
-              currentItem?.streamModel?.resolution?.value,
-              currentItem?.streamModel?.displayProfile?.value,
-            ].nonNulls.where((part) => part.isNotEmpty).join(' '),
+            // The version being played, as the player's tag names it.
+            playbackModel.playingStreams?.qualityLabel,
           ].nonNulls.where((part) => part.isNotEmpty).join(' · ');
 
     return ListView(

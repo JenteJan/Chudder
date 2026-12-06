@@ -4,7 +4,7 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/util/video_properties.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 
-/// The film's format and resolution ("HDR10 4K") as the player's info card
+/// The film's resolution and format ("4K HDR10") as the player's info card
 /// shows them. While the picture is really shown in HDR - on Windows the
 /// window is on an HDR swap chain (see [WindowsHdr]), on Android the film is
 /// in its own layer on a screen that takes its format - the format is drawn
@@ -18,16 +18,9 @@ class MediaInfoTag extends StatelessWidget {
 
   final MediaStreamsModel streams;
 
-  /// "HDR10 4K", what of it is known, or null when neither is: a channel's
+  /// "4K HDR10", what of it is known, or null when neither is: a channel's
   /// stream knows neither, and the tag read "null null".
-  static String? textOf(MediaStreamsModel? streams) {
-    if (streams == null) return null;
-    final text = [streams.displayProfile?.value, streams.resolution?.value]
-        .nonNulls
-        .where((part) => part.isNotEmpty)
-        .join(' ');
-    return text.isEmpty ? null : text;
-  }
+  static String? textOf(MediaStreamsModel? streams) => streams?.qualityLabel;
 
   static const rainbow = [
     Color(0xFFFF3B30),
@@ -53,13 +46,13 @@ class MediaInfoTag extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (resolution?.value case final value? when value.isNotEmpty) Text('$value '),
             ShaderMask(
               key: const Key('hdr-rainbow'),
               blendMode: BlendMode.srcIn,
               shaderCallback: (bounds) => const LinearGradient(colors: rainbow).createShader(bounds),
               child: Text(profile.value, style: style),
             ),
-            if (resolution?.value case final value? when value.isNotEmpty) Text(' $value'),
           ],
         );
       },

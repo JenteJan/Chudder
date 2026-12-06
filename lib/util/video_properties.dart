@@ -45,6 +45,16 @@ enum Resolution {
   }
 }
 
+/// A film's quality as every place names it: size first, then format - "4K
+/// SDR", "HD HLG" - with what is not known left out, and null when neither
+/// is. The details page, the player's tag, its options sheet and the native
+/// player each put the two together themselves, and the player said "SDR 4K"
+/// for the page's "4K SDR".
+String? videoQualityLabel(Resolution? resolution, DisplayProfile? profile) {
+  final text = [resolution?.value, profile?.value].nonNulls.where((part) => part.isNotEmpty).join(' ');
+  return text.isEmpty ? null : text;
+}
+
 enum DisplayProfile {
   sdr("SDR"),
   hdr("HDR"),

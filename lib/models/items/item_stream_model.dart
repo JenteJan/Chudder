@@ -60,9 +60,4 @@ class ItemStreamModel extends ItemBaseModel with ItemStreamModelMappable {
           : MediaStreamsModel(versionStreams: []),
     );
   }
-
-  String? get videoPropertiesLabel {
-    if (mediaStreams.displayProfile == null && mediaStreams.resolution == null) return null;
-    return "${mediaStreams.displayProfile?.value}";
-  }
 }
