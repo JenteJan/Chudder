@@ -342,6 +342,13 @@ class ScreenRender {
         ? const EdgeInsets.only(top: 4, bottom: 16)
         : const EdgeInsets.only(top: 24, bottom: 16);
 
+    // One instance for the life of the render, as the app's own const Main
+    // below its AdaptiveLayoutBuilder: a window resize then reaches only what
+    // reads the size, not the whole app through a new _App every step.
+    final app = AdaptiveLayout(
+      data: layout,
+      child: _App(theme: theme, darkTheme: darkTheme, lightTheme: lightTheme, path: path, onRouter: (r) => router = r),
+    );
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -354,10 +361,7 @@ class ScreenRender {
                 viewPadding: padding,
                 navigationMode: size.isTv ? NavigationMode.directional : NavigationMode.traditional,
               ),
-              child: AdaptiveLayout(
-                data: layout,
-                child: _App(theme: theme, darkTheme: darkTheme, lightTheme: lightTheme, path: path, onRouter: (r) => router = r),
-              ),
+              child: app,
             );
           },
         ),
