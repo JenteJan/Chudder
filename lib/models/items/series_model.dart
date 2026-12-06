@@ -124,13 +124,9 @@ class SeriesModel extends ItemBaseModel with SeriesModelMappable {
         name: item.name ?? "",
         id: item.id ?? "",
         childCount: item.childCount,
-        overview: OverviewModel(
-          summary: item.overview ?? "",
-          yearAired: item.productionYear,
-          productionYear: item.productionYear,
-          dateAdded: item.dateCreated,
-          genres: item.genres ?? [],
-        ),
+        // The same overview as with a ref: one built by hand here left out
+        // the ratings, run time and dates a library is sorted by.
+        overview: OverviewModel.fromBaseItemDto(item, null),
         userData: UserData.fromDto(item.userData),
         parentId: item.parentId,
         playlistId: item.playlistItemId,

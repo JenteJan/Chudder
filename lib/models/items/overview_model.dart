@@ -19,6 +19,14 @@ class OverviewModel with OverviewModelMappable {
   final int? productionYear;
   final double? criticRating;
   final double? communityRating;
+
+  /// What the server sorts by and the app compares on when it merges the
+  /// pages of several libraries into one order: the server's sort name, the
+  /// premiere date a release date sort breaks a year's ties with, and the
+  /// last time something was added below a folder or show.
+  final String? sortName;
+  final DateTime? premiereDate;
+  final DateTime? dateLastContentAdded;
   final Map<String, TrickPlayModel>? trickPlayInfo;
   final List<Chapter>? chapters;
   final List<ExternalUrls>? externalUrls;
@@ -37,6 +45,9 @@ class OverviewModel with OverviewModelMappable {
     this.productionYear,
     this.criticRating,
     this.communityRating,
+    this.sortName,
+    this.premiereDate,
+    this.dateLastContentAdded,
     this.trickPlayInfo,
     this.chapters,
     this.externalUrls,
@@ -63,6 +74,10 @@ class OverviewModel with OverviewModelMappable {
     return OverviewModel(
       runTime: item.runTimeDuration,
       yearAired: item.productionYear,
+      productionYear: item.productionYear,
+      sortName: item.sortName,
+      premiereDate: item.premiereDate,
+      dateLastContentAdded: item.dateLastMediaAdded,
       parentalRating: item.officialRating,
       summary: item.overview ?? "",
       genres: item.genres ?? [],

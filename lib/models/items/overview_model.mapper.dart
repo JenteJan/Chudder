@@ -71,6 +71,25 @@ class OverviewModelMapper extends ClassMapperBase<OverviewModel> {
     _$communityRating,
     opt: true,
   );
+  static String? _$sortName(OverviewModel v) => v.sortName;
+  static const Field<OverviewModel, String> _f$sortName = Field(
+    'sortName',
+    _$sortName,
+    opt: true,
+  );
+  static DateTime? _$premiereDate(OverviewModel v) => v.premiereDate;
+  static const Field<OverviewModel, DateTime> _f$premiereDate = Field(
+    'premiereDate',
+    _$premiereDate,
+    opt: true,
+  );
+  static DateTime? _$dateLastContentAdded(OverviewModel v) =>
+      v.dateLastContentAdded;
+  static const Field<OverviewModel, DateTime> _f$dateLastContentAdded = Field(
+    'dateLastContentAdded',
+    _$dateLastContentAdded,
+    opt: true,
+  );
   static Map<String, TrickPlayModel>? _$trickPlayInfo(OverviewModel v) =>
       v.trickPlayInfo;
   static const Field<OverviewModel, Map<String, TrickPlayModel>>
@@ -139,6 +158,9 @@ class OverviewModelMapper extends ClassMapperBase<OverviewModel> {
     #productionYear: _f$productionYear,
     #criticRating: _f$criticRating,
     #communityRating: _f$communityRating,
+    #sortName: _f$sortName,
+    #premiereDate: _f$premiereDate,
+    #dateLastContentAdded: _f$dateLastContentAdded,
     #trickPlayInfo: _f$trickPlayInfo,
     #chapters: _f$chapters,
     #externalUrls: _f$externalUrls,
@@ -162,6 +184,9 @@ class OverviewModelMapper extends ClassMapperBase<OverviewModel> {
       productionYear: data.dec(_f$productionYear),
       criticRating: data.dec(_f$criticRating),
       communityRating: data.dec(_f$communityRating),
+      sortName: data.dec(_f$sortName),
+      premiereDate: data.dec(_f$premiereDate),
+      dateLastContentAdded: data.dec(_f$dateLastContentAdded),
       trickPlayInfo: data.dec(_f$trickPlayInfo),
       chapters: data.dec(_f$chapters),
       externalUrls: data.dec(_f$externalUrls),
@@ -224,6 +249,9 @@ abstract class OverviewModelCopyWith<$R, $In extends OverviewModel, $Out>
     int? productionYear,
     double? criticRating,
     double? communityRating,
+    String? sortName,
+    DateTime? premiereDate,
+    DateTime? dateLastContentAdded,
     Map<String, TrickPlayModel>? trickPlayInfo,
     List<Chapter>? chapters,
     List<ExternalUrls>? externalUrls,
@@ -326,6 +354,9 @@ class _OverviewModelCopyWithImpl<$R, $Out>
     Object? productionYear = $none,
     Object? criticRating = $none,
     Object? communityRating = $none,
+    Object? sortName = $none,
+    Object? premiereDate = $none,
+    Object? dateLastContentAdded = $none,
     Object? trickPlayInfo = $none,
     Object? chapters = $none,
     Object? externalUrls = $none,
@@ -345,6 +376,10 @@ class _OverviewModelCopyWithImpl<$R, $Out>
       if (productionYear != $none) #productionYear: productionYear,
       if (criticRating != $none) #criticRating: criticRating,
       if (communityRating != $none) #communityRating: communityRating,
+      if (sortName != $none) #sortName: sortName,
+      if (premiereDate != $none) #premiereDate: premiereDate,
+      if (dateLastContentAdded != $none)
+        #dateLastContentAdded: dateLastContentAdded,
       if (trickPlayInfo != $none) #trickPlayInfo: trickPlayInfo,
       if (chapters != $none) #chapters: chapters,
       if (externalUrls != $none) #externalUrls: externalUrls,
@@ -366,6 +401,12 @@ class _OverviewModelCopyWithImpl<$R, $Out>
     productionYear: data.get(#productionYear, or: $value.productionYear),
     criticRating: data.get(#criticRating, or: $value.criticRating),
     communityRating: data.get(#communityRating, or: $value.communityRating),
+    sortName: data.get(#sortName, or: $value.sortName),
+    premiereDate: data.get(#premiereDate, or: $value.premiereDate),
+    dateLastContentAdded: data.get(
+      #dateLastContentAdded,
+      or: $value.dateLastContentAdded,
+    ),
     trickPlayInfo: data.get(#trickPlayInfo, or: $value.trickPlayInfo),
     chapters: data.get(#chapters, or: $value.chapters),
     externalUrls: data.get(#externalUrls, or: $value.externalUrls),

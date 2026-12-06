@@ -204,13 +204,9 @@ class EpisodeModel extends ItemStreamModel with EpisodeModelMappable {
         dateAired: item.premiereDate,
         name: item.name ?? "",
         id: item.id ?? "",
-        overview: OverviewModel(
-          summary: item.overview ?? "",
-          yearAired: item.productionYear,
-          productionYear: item.productionYear,
-          dateAdded: item.dateCreated,
-          genres: item.genres ?? [],
-        ),
+        // The same overview as with a ref: one built by hand here left out
+        // the ratings, run time and dates a library is sorted by.
+        overview: OverviewModel.fromBaseItemDto(item, null),
         parentId: item.seriesId,
         playlistId: item.playlistItemId,
         images: null,
