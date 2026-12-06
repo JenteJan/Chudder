@@ -40,6 +40,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/window_chrome_ove
 import 'package:chudder/widgets/pip_lifecycle_controller.dart';
 import 'package:chudder/widgets/screensaver/screensaver.dart';
 import 'package:chudder/widgets/shared/adaptive_color.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 
 void main(List<String> args) async {
   // Does nothing without --perf-bench; must precede the binding.
@@ -241,6 +242,9 @@ class _FladderApp extends ConsumerWidget {
             },
             navigatorObservers: () => [
               NavigationHistoryObserver(ref.read(navigationHistoryProvider)),
+              // How far the open modals dim, for the chrome above the pages
+              // that no barrier reaches (see ModalDimmed).
+              ref.read(modalDimProvider).observer(),
             ],
           ),
         ),

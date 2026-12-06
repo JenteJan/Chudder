@@ -8,6 +8,7 @@ import 'package:chudder/routes/auto_router.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 
 /// Root pages that draw the title bar themselves: Home through its
 /// scaffold's app bar, the login screen through its own, and the photo viewer
@@ -64,9 +65,13 @@ class WindowChromeOverlay extends ConsumerWidget {
                   opacity: playerOpen ? 0 : 1,
                   duration: const Duration(milliseconds: 250),
                   curve: Curves.easeOut,
-                  child: const Material(
-                    type: MaterialType.transparency,
-                    child: DefaultTitleBar(),
+                  // Dimmed with the page under a dialog or a sheet, but
+                  // still pressable: the window's buttons work over one.
+                  child: const ModalDimmed(
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: DefaultTitleBar(),
+                    ),
                   ),
                 ),
               ),

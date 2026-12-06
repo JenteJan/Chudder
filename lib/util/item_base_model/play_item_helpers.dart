@@ -1199,8 +1199,6 @@ Future<void> _showLoadingIndicator(
   return showDialog(
     barrierDismissible: false,
     useRootNavigator: true,
-    // The frame dims beside the rail (see RailClearScrim).
-    barrierColor: Colors.transparent,
     context: context,
     // Framed like every other dialog: on a pad the selection stays inside,
     // and back closes it - which cancels what it was waiting for.

@@ -20,7 +20,6 @@ import 'package:chudder/widgets/navigation_scaffold/components/navigation_button
 import 'package:chudder/widgets/navigation_scaffold/components/settings_user_icon.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_buttons.dart';
 import 'package:chudder/widgets/shared/scroll_when_short.dart';
-import 'package:chudder/widgets/shared/rail_clear_scrim.dart';
 import 'package:chudder/widgets/shared/custom_tooltip.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
@@ -345,10 +344,7 @@ class SideNavigationRailOverlay extends ConsumerWidget {
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 250),
                         opacity: !fullScreenChildRoute ? 1 : 0,
-                        // For the dialogs, which dim beside it.
-                        child: RailWidthReporter(
-                          width: fullScreenChildRoute ? 0 : (shouldExpand ? expandedWidth : collapsedWidth),
-                          child: SizedBox(
+                        child: SizedBox(
                           width: shouldExpand ? expandedWidth : collapsedWidth,
                           child: Padding(
                             key: const Key('navigation_rail'),
@@ -438,7 +434,6 @@ class SideNavigationRailOverlay extends ConsumerWidget {
                               ],
                             ),
                           ),
-                        ),
                         ),
                       ),
                     ),

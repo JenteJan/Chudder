@@ -18,6 +18,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/minimized_player_
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/home_destinations.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 
 /// The pages that get the navigation bar beside them: Home - its tabs,
 /// Settings among them, and what they open - and the pages you browse to over
@@ -201,9 +202,10 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
 
     // A dialog, a menu or a sheet over the page leaves the bar where it is:
     // it was taken away with the page, and with it the app's way around, for
-    // as long as anything was open. Dialogs dim the page beside it (see
-    // RailClearScrim); the bar only stops taking presses and the remote,
-    // which belong to what is open. The player covers it, being above the
+    // as long as anything was open. It is dimmed with the page under a
+    // dialog's barrier (see [ModalDimmed]) and stops taking presses and the
+    // remote, which belong to what is open: a press on it falls through to
+    // the barrier and closes the dialog, as one beside it does. The player covers it, being above the
     // pages - and takes it out with a fade rather than a cut, since it opens
     // by growing its picture over the page while the black comes up behind:
     // a bar gone in the first frame was the one thing in that picture that
@@ -254,34 +256,36 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
 
     return IgnorePointer(
       ignoring: busy,
-      child: AnimatedOpacity(
-        duration: Duration(milliseconds: playerOpen ? 250 : 150),
-        curve: Curves.easeOut,
-        opacity: covered ? 0 : 1,
-        child: StackRouterScope(
-          controller: widget.router,
-          stateHash: widget.router.stateHash,
-          // Out of the pad's reach as well while it is covered, or left off
-          // a row in a sheet could hand the selection to a bar nobody sees.
-          child: ExcludeFocus(
-            excluding: busy,
-            // The Material a page's scaffold would have given it. Up here in
-            // the overlay there is none, so any text without a style of its
-            // own came out in Flutter's glaring fallback - large, red and
-            // underlined - and ink had nothing to draw on.
-            child: Material(
-              type: MaterialType.transparency,
-              child: SideNavigationRailOverlay(
-                currentIndex: currentIndex,
-                destinations: destinations,
-                currentLocation: routeName,
-                // Nodes of this bar's own, one per entry; the shared one is
-                // the drawer's.
-                useNavFocusNode: false,
-                focusNodeFor: _entryNode,
-                settingsSelected: settingsSelected,
-                settingsFocusNode: _tabNode(HomeTabs.settings),
-                litEntryNode: _litLibraryNode,
+      child: ModalDimmed(
+        child: AnimatedOpacity(
+          duration: Duration(milliseconds: playerOpen ? 250 : 150),
+          curve: Curves.easeOut,
+          opacity: covered ? 0 : 1,
+          child: StackRouterScope(
+            controller: widget.router,
+            stateHash: widget.router.stateHash,
+            // Out of the pad's reach as well while it is covered, or left off
+            // a row in a sheet could hand the selection to a bar nobody sees.
+            child: ExcludeFocus(
+              excluding: busy,
+              // The Material a page's scaffold would have given it. Up here in
+              // the overlay there is none, so any text without a style of its
+              // own came out in Flutter's glaring fallback - large, red and
+              // underlined - and ink had nothing to draw on.
+              child: Material(
+                type: MaterialType.transparency,
+                child: SideNavigationRailOverlay(
+                  currentIndex: currentIndex,
+                  destinations: destinations,
+                  currentLocation: routeName,
+                  // Nodes of this bar's own, one per entry; the shared one is
+                  // the drawer's.
+                  useNavFocusNode: false,
+                  focusNodeFor: _entryNode,
+                  settingsSelected: settingsSelected,
+                  settingsFocusNode: _tabNode(HomeTabs.settings),
+                  litEntryNode: _litLibraryNode,
+                ),
               ),
             ),
           ),

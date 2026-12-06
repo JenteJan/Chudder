@@ -5,8 +5,6 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:chudder/providers/video_player_provider.dart';
-import 'package:chudder/widgets/shared/rail_clear_scrim.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
@@ -227,12 +225,6 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
 
   @override
   Widget build(BuildContext context) {
-    // Dimmed beside the rail, not over it (see [RailClearScrim]); over the
-    // player there is no rail to leave.
-    return RailClearScrim(hidden: ref.watch(isVideoPlayerRouteOpenProvider), child: _framed(context));
-  }
-
-  Widget _framed(BuildContext context) {
     // Nothing at a desk. Escape already dismisses these there, and taking the
     // key first would only risk closing two things at once.
     if (!tvControlsOf(context, ref)) return widget.child;
@@ -278,9 +270,8 @@ Future<T?> showTvDialog<T>({
       barrierDismissible: barrierDismissible,
       useRootNavigator: useRootNavigator,
       useSafeArea: useSafeArea,
-      // Clear: the frame dims the page beside the rail itself (see
-      // [RailClearScrim]). A darker one asked for covers everything.
-      barrierColor: barrierColor ?? Colors.transparent,
+      // The whole window, the chrome above the pages too (see [ModalDim]).
+      barrierColor: barrierColor,
       builder: (context) => TvDialogFrame(child: Builder(builder: builder)),
     );
 

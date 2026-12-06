@@ -58,8 +58,10 @@ import 'package:chudder/util/poster_defaults.dart';
 import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/minimized_player_overlay.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/window_chrome_overlay.dart';
 import 'package:chudder/widgets/navigation_scaffold/persistent_navigation_chrome.dart';
 import 'package:chudder/widgets/screensaver/screensaver.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 
 import '../../helpers/look_capture.dart';
 import 'art.dart';
@@ -519,10 +521,14 @@ class _AppState extends ConsumerState<_App> {
               Overlay(
                 initialEntries: [OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter))],
               ),
+              WindowChromeOverlay(router: autoRouter),
             ],
           ),
         ),
-        routerConfig: autoRouter.config(deepLinkBuilder: (_) => DeepLink.path(widget.path)),
+        routerConfig: autoRouter.config(
+          deepLinkBuilder: (_) => DeepLink.path(widget.path),
+          navigatorObservers: () => [ref.read(modalDimProvider).observer()],
+        ),
       ),
     );
   }

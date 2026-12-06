@@ -8,6 +8,7 @@ import 'package:chudder/routes/auto_router.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 
 /// Pages on which the minimized player is not shown at all: places a playing
 /// video has no business floating over. The lock screen hides everything,
@@ -61,14 +62,17 @@ class MinimizedPlayerOverlay extends ConsumerWidget {
         if (_routesWithoutOverlay.contains(routeName)) return const SizedBox.shrink();
         final asWindow = useFloatingVideoWindow(context, ref);
         if (!asWindow && routeName == HomeRoute.name) return const SizedBox.shrink();
-        return Material(
-          type: MaterialType.transparency,
-          child: asWindow
-              ? const FloatingVideoWindow()
-              : const Align(
-                  alignment: Alignment.bottomCenter,
-                  child: FloatingPlayerBar(),
-                ),
+        // Above the pages, so out of a dialog's barrier: dimmed with them.
+        return ModalDimmed(
+          child: Material(
+            type: MaterialType.transparency,
+            child: asWindow
+                ? const FloatingVideoWindow()
+                : const Align(
+                    alignment: Alignment.bottomCenter,
+                    child: FloatingPlayerBar(),
+                  ),
+          ),
         );
       },
     );
