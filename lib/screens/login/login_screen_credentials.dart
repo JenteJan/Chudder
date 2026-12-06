@@ -248,7 +248,6 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
   }
 
   Widget _signInStep(BuildContext context, ServerLoginModel server) {
-    final theme = Theme.of(context);
     final provider = ref.read(authProvider.notifier);
     final hasBaseUrl = ref.watch(authProvider.select((value) => value.hasBaseUrl));
     final accounts = ref.watch(authProvider.select((value) => value.accounts));
@@ -307,16 +306,7 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
         ),
         if (server.serverMessage?.isNotEmpty == true) ...[
           const Divider(),
-          // HTML, as Jellyfin's own login page shows it: a <br> was printed
-          // as text. Through SafeHtml, like every other server text: an
-          // <iframe> in the message opened a web view with JavaScript on.
-          Opacity(
-            opacity: 0.8,
-            child: SafeHtml(
-              '<div style="text-align: center">${server.serverMessage ?? ""}</div>',
-              textStyle: theme.textTheme.bodyMedium,
-            ),
-          ),
+          ServerLoginMessage(server.serverMessage!),
         ],
       ],
     );
@@ -838,5 +828,27 @@ void tapLoggedInAccount(BuildContext context, AccountModel user, WidgetRef ref) 
     case Authentication.none:
       loginFunction();
       break;
+  }
+}
+
+/// The message a server shows on its login page, read as jellyfin-web reads
+/// it: Markdown with HTML let through, like an overview. Read as HTML only,
+/// a Markdown message showed its asterisks; read as text, a <br> was printed.
+/// Through SafeHtml, like every other server text: an <iframe> in the message
+/// opened a web view with JavaScript on.
+class ServerLoginMessage extends StatelessWidget {
+  final String message;
+
+  const ServerLoginMessage(this.message, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: 0.8,
+      child: SafeHtml(
+        '<div style="text-align: center">${OverviewReading.html(message)}</div>',
+        textStyle: Theme.of(context).textTheme.bodyMedium,
+      ),
+    );
   }
 }

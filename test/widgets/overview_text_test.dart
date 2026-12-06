@@ -12,6 +12,7 @@ import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/screens/login/login_screen_credentials.dart';
 import 'package:chudder/screens/shared/media/episode_details_list.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
@@ -106,5 +107,21 @@ void main() {
     for (final mark in ['**', '<i>', '&amp;', '](']) {
       expect(all, isNot(contains(mark)), reason: mark);
     }
+  });
+
+  // The login page's message was read as HTML only, so a Markdown one showed
+  // its asterisks; jellyfin-web reads it as Markdown with HTML let through.
+  testWidgets('the server login message reads Markdown and HTML', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: ServerLoginMessage('**Welcome** to the server.<br><i>Be nice</i>'))),
+    );
+    await tester.pumpAndSettle();
+    final all = drawnText(tester);
+    expect(all, contains('Welcome'));
+    expect(all, contains('Be nice'));
+    for (final mark in ['**', '<br>', '<i>']) {
+      expect(all, isNot(contains(mark)), reason: mark);
+    }
+    expect(drawnStyleOf(tester, 'Welcome')?.fontWeight, FontWeight.bold);
   });
 }
