@@ -20,6 +20,7 @@ import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 const Duration _kAnimationDuration = Duration(milliseconds: 350);
 
@@ -299,7 +300,7 @@ class _BannerInfoOverlay extends StatelessWidget {
                   ),
                 ],
               ),
-              Text(
+              OverviewText(
                 episode.overview.summary,
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                       color: Colors.white.withValues(alpha: opacity),
@@ -321,7 +322,7 @@ class _BannerInfoOverlay extends StatelessWidget {
               Genres(
                 genres: poster.overview.genreItems.take(6).toList(),
               ),
-              Text(
+              OverviewText(
                 poster.overview.summary,
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                       color: Colors.white.withValues(alpha: opacity),

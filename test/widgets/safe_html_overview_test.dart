@@ -7,6 +7,7 @@ import 'package:chudder/screens/shared/media/expanding_text.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
 import '../dpad/dpad_walk.dart';
+import '../helpers/rich_text_spans.dart';
 
 /// Overviews as jellyfin-web reads them: Markdown, with HTML let through. The
 /// HTML ones rendered here and the Markdown ones showed their asterisks.
@@ -21,26 +22,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Every text span drawn, with the style it ends up with.
-  List<(String, TextStyle?)> spans(WidgetTester tester) {
-    final found = <(String, TextStyle?)>[];
-    for (final rich in tester.widgetList<RichText>(find.byType(RichText))) {
-      void visit(InlineSpan span, TextStyle? inherited) {
-        if (span is! TextSpan) return;
-        final style = inherited?.merge(span.style) ?? span.style;
-        if (span.text case final text? when text.isNotEmpty) found.add((text, style));
-        for (final child in span.children ?? const <InlineSpan>[]) {
-          visit(child, style);
-        }
-      }
-
-      visit(rich.text, null);
-    }
-    return found;
-  }
-
-  TextStyle? styleOf(WidgetTester tester, String text) => spans(tester).firstWhere((span) => span.$1.contains(text)).$2;
-
   testWidgets('Markdown renders: bold, italics, links and lists, no marks left', (tester) async {
     await pump(
       tester,
@@ -48,27 +29,27 @@ void main() {
       '- first point\n- second point\n\n'
       'More at [the site](https://example.org).',
     );
-    final all = spans(tester).map((span) => span.$1).join();
+    final all = drawnText(tester);
     expect(all, contains('bold'));
     expect(all, contains('second point'));
     expect(all, contains('the site'));
     for (final mark in ['**', '](', '- first']) {
       expect(all, isNot(contains(mark)), reason: mark);
     }
-    expect(styleOf(tester, 'bold')?.fontWeight, FontWeight.bold);
-    expect(styleOf(tester, 'italic')?.fontStyle, FontStyle.italic);
+    expect(drawnStyleOf(tester, 'bold')?.fontWeight, FontWeight.bold);
+    expect(drawnStyleOf(tester, 'italic')?.fontStyle, FontStyle.italic);
   });
 
   testWidgets('HTML overviews render as before', (tester) async {
     await pump(tester, '<p>An <b>HTML</b> overview with<br>a break and <i>style</i>.</p>');
-    final all = spans(tester).map((span) => span.$1).join();
+    final all = drawnText(tester);
     expect(all, isNot(contains('<b>')));
-    expect(styleOf(tester, 'HTML')?.fontWeight, FontWeight.bold);
+    expect(drawnStyleOf(tester, 'HTML')?.fontWeight, FontWeight.bold);
   });
 
   testWidgets('plain text stays plain text', (tester) async {
     await pump(tester, 'A film about a < b & c > d, at 5*3 = 15.');
-    final all = spans(tester).map((span) => span.$1).join();
+    final all = drawnText(tester);
     expect(all, contains('a < b & c > d'));
     expect(all, contains('5*3'));
   });
@@ -79,7 +60,7 @@ void main() {
       'Before\n\n<script>steal()</script>\n\n<iframe src="javascript:alert(1)">frame text</iframe>\n\n'
       '<span onclick="steal()">After</span>',
     );
-    final all = spans(tester).map((span) => span.$1).join();
+    final all = drawnText(tester);
     expect(all, contains('Before'));
     expect(all, contains('After'));
     for (final hidden in ['steal', 'frame text', 'javascript']) {
@@ -95,14 +76,14 @@ void main() {
     );
     final theme = ThemeData.dark();
     for (final text in ['black', 'red', 'white back', 'marked']) {
-      final color = styleOf(tester, text)?.color;
+      final color = drawnStyleOf(tester, text)?.color;
       expect(color, isNot(const Color(0xFF000000)), reason: text);
       expect(color, isNot(const Color(0xFFFF0000)), reason: text);
       expect(color, anyOf(isNull, theme.textTheme.bodyMedium?.color), reason: text);
-      expect(styleOf(tester, text)?.background, isNull, reason: text);
+      expect(drawnStyleOf(tester, text)?.background, isNull, reason: text);
     }
     // What is not a colour still applies.
-    expect(styleOf(tester, 'white back')?.fontWeight, FontWeight.bold);
+    expect(drawnStyleOf(tester, 'white back')?.fontWeight, FontWeight.bold);
     expect(
       find.descendant(
         of: find.byType(SafeHtml),
@@ -127,7 +108,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    var all = spans(tester).map((span) => span.$1).join();
+    var all = drawnText(tester);
     expect(all, contains('It ends bold'));
     expect(all, isNot(contains('*')));
 
@@ -136,7 +117,7 @@ void main() {
       tester,
       child: ExpandingText(key: UniqueKey(), text: short),
     );
-    all = spans(tester).map((span) => span.$1).join();
+    all = drawnText(tester);
     expect(all, contains('and the end.'));
     expect(all, isNot(contains('....')));
   });

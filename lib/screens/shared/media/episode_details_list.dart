@@ -15,6 +15,7 @@ import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 enum EpisodeDetailsViewType {
   /// The scrolling row the show page opens with.
@@ -207,7 +208,7 @@ class _EpisodeListRow extends StatelessWidget {
                                 ],
                                 if (episode.overview.summary.isNotEmpty) ...[
                                   const SizedBox(height: 4),
-                                  Text(
+                                  OverviewText(
                                     episode.overview.summary,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,

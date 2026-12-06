@@ -39,6 +39,7 @@ import 'package:chudder/widgets/shared/pip_next_up_strip.dart';
 import 'package:chudder/widgets/shared/progress_floating_button.dart';
 import 'package:chudder/widgets/syncplay/syncplay_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -918,7 +919,7 @@ class _NextUpInformation extends StatelessWidget {
                     if (facts.isNotEmpty)
                       Text(facts,
                           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                    if (item.overview.summary.isNotEmpty) Text(item.overview.summary),
+                    if (item.overview.summary.isNotEmpty) SafeHtml.overview(item.overview.summary),
                   ],
                 ),
               ),
@@ -958,7 +959,7 @@ class _NextUpInformation extends StatelessWidget {
               context.localized.overview,
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            Text(item.overview.summary),
+            SafeHtml.overview(item.overview.summary),
             const SizedBox(height: 12)
           ].addInBetween(
             const SizedBox(height: 8),

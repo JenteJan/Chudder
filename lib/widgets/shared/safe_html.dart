@@ -1,9 +1,16 @@
+import 'dart:collection';
+
 import 'package:flutter/material.dart';
 
 // Always there with the HTML package, which reads its styles with it.
 // ignore: depend_on_referenced_packages
 import 'package:csslib/visitor.dart' as css;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+// The parser the HTML package itself reads with, for overviews as plain text.
+// ignore: depend_on_referenced_packages
+import 'package:html/dom.dart' as dom;
+// ignore: depend_on_referenced_packages
+import 'package:html/parser.dart' as html_parser;
 import 'package:markdown/markdown.dart' as md;
 
 import 'package:chudder/screens/shared/media/external_urls.dart' as ext;
@@ -67,13 +74,13 @@ class SafeHtml extends StatelessWidget {
   /// through as it is. Web runs every overview through a Markdown parser, so
   /// overviews are written in either, and here the Markdown ones showed their
   /// asterisks and brackets while the HTML ones rendered.
-  SafeHtml.overview(String text, {this.textStyle, super.key}) : html = overviewHtml(text);
+  SafeHtml.overview(String text, {this.textStyle, super.key}) : html = OverviewReading.html(text);
 
   /// [text] from Markdown (with any HTML in it) to HTML, as GitHub's flavour
   /// reads it - what jellyfin-web's parser does - without GitHub's heading
   /// anchors and emoji codes.
   @visibleForTesting
-  static String overviewHtml(String text) => md.markdownToHtml(text, extensionSet: md.ExtensionSet.gitHubFlavored);
+  static String overviewHtml(String text) => OverviewReading.html(text);
 
   @override
   Widget build(BuildContext context) {
@@ -101,5 +108,112 @@ class _SafeWidgetFactory extends WidgetFactory {
     final property = style.property.toLowerCase();
     if (property == 'color' || property.startsWith('background')) return;
     super.parseStyle(tree, style);
+  }
+}
+
+/// Overviews read once: Markdown with HTML let through (see
+/// [SafeHtml.overview]), as HTML or as plain words for the places that show
+/// a few clamped lines in one style. Episode rows and
+/// banners sit in scrolling lists and rebuild often, so every reading is kept
+/// for the strings seen last rather than parsed again on each build.
+abstract final class OverviewReading {
+  static final _html = _Recent<String, String>(256);
+  static final _plain = _Recent<String, String>(256);
+
+  /// Nothing Markdown or HTML would read differently: no marks, no tags, no
+  /// entities, one line that does not open a list, heading or quote. Most
+  /// overviews, which then skip both parsers.
+  static final _plainAlready = RegExp(r'^[^<>&*_\[\]`#~\\|\n\r]*$');
+  static final _blockStart = RegExp(r'^\s*([-+=>]|\d+[.)])(\s|$)');
+
+  /// [text] as HTML, the way jellyfin-web reads an overview.
+  static String html(String text) =>
+      _html.putIfAbsent(text, () => md.markdownToHtml(text, extensionSet: md.ExtensionSet.gitHubFlavored));
+
+  /// [text] as the words it shows: marks and tags gone, entities decoded,
+  /// paragraphs, list items and breaks on lines of their own, and nothing of
+  /// what [SafeHtml] drops (a script's code, a frame's fallback).
+  static String plain(String text) {
+    if (_plainAlready.hasMatch(text) && !_blockStart.hasMatch(text)) return text.trim();
+    return _plain.putIfAbsent(text, () => _plainOf(_parse(text)));
+  }
+
+  static dom.DocumentFragment _parse(String text) => html_parser.parseFragment(html(text));
+
+  static final _space = RegExp(r'\s+');
+
+  static bool _skipped(dom.Element element) => _blockedTags.contains(element.localName?.toLowerCase());
+
+  /// Elements that stand on lines of their own.
+  static const _blocks = {
+    'p', 'div', 'br', 'hr', 'li', 'ul', 'ol', 'dl', 'dt', 'dd', 'blockquote', 'pre', 'table', 'tr', //
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article', 'header', 'footer', 'figure', 'figcaption',
+  };
+
+  static String _plainOf(dom.Node root) {
+    final out = StringBuffer();
+    void visit(dom.Node node) {
+      if (node is dom.Text) {
+        out.write(node.text.replaceAll(_space, ' '));
+        return;
+      }
+      if (node is dom.Element) {
+        if (_skipped(node)) return;
+        final block = _blocks.contains(node.localName);
+        if (block) out.write('\n');
+        if (node.localName == 'li') out.write('• ');
+        node.nodes.forEach(visit);
+        if (block) out.write('\n');
+        return;
+      }
+      node.nodes.forEach(visit);
+    }
+
+    visit(root);
+    return out
+        .toString()
+        .split('\n')
+        .map((line) => line.replaceAll(_space, ' ').trim())
+        .where((line) => line.isNotEmpty)
+        .join('\n');
+  }
+
+}
+
+/// An overview in a few clamped lines of one style, read as its words (see
+/// [OverviewReading.plain]): episode rows, banners, guides. Where the full
+/// look fits, [SafeHtml.overview] shows the bold and the links as well.
+class OverviewText extends StatelessWidget {
+  final String text;
+  final TextStyle? style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final TextAlign? textAlign;
+
+  const OverviewText(this.text, {this.style, this.maxLines, this.overflow, this.textAlign, super.key});
+
+  @override
+  Widget build(BuildContext context) => Text(
+        OverviewReading.plain(text),
+        style: style,
+        maxLines: maxLines,
+        overflow: overflow,
+        textAlign: textAlign,
+      );
+}
+
+/// The last [capacity] results by key, the oldest going first.
+class _Recent<K, V> {
+  final int capacity;
+  final LinkedHashMap<K, V> _entries = LinkedHashMap();
+
+  _Recent(this.capacity);
+
+  V putIfAbsent(K key, V Function() compute) {
+    final hit = _entries.remove(key);
+    final value = hit ?? compute();
+    _entries[key] = value;
+    if (_entries.length > capacity) _entries.remove(_entries.keys.first);
+    return value;
   }
 }

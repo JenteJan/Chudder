@@ -24,6 +24,7 @@ import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
 import 'package:chudder/screens/shared/media/banner_backdrop.dart';
 import 'package:chudder/screens/shared/media/banner_text_backing.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 /// How long the banner stays on one item before moving on to the next.
 const Duration kDetailedBannerInterval = Duration(seconds: 8);
@@ -862,7 +863,8 @@ class _BannerHeader extends StatelessWidget {
       height: 1.45,
       shadows: shadows,
     );
-    final summary = item.overview.summary.trim();
+    // The words alone: the banner clamps them to a few lines of one style.
+    final summary = OverviewReading.plain(item.overview.summary);
 
     return Column(
       mainAxisSize: MainAxisSize.min,

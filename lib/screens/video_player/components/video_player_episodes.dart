@@ -22,6 +22,7 @@ import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 /// The episodes of the show [current] belongs to, as far as [queue] holds
 /// them, in queue order.
@@ -446,7 +447,7 @@ class _EpisodeTile extends ConsumerWidget {
                     if (meta != null) ...[const SizedBox(height: 2), meta],
                     if (episode.overview.summary.isNotEmpty) ...[
                       const SizedBox(height: 4),
-                      Text(
+                      OverviewText(
                         episode.overview.summary,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,

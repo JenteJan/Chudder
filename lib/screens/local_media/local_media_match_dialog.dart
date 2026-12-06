@@ -21,6 +21,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// Lets the user say what a local file is: a search of the library (and the
@@ -266,7 +267,7 @@ class _CandidateRow extends StatelessWidget {
                     ),
                     Text(source, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary)),
                     if ((candidate.overview ?? '').isNotEmpty)
-                      Text(
+                      OverviewText(
                         candidate.overview!,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,

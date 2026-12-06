@@ -16,6 +16,7 @@ import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 class VideoPlayerGuideWrapper extends StatefulWidget {
   final Widget child;
@@ -187,7 +188,7 @@ class _GuideOverviewState extends ConsumerState<_GuideOverview> {
                             ),
                           ),
                           Flexible(
-                            child: Text(
+                            child: OverviewText(
                               currentProgram?.overview ?? "",
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),

@@ -16,6 +16,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 class ChannelProgramItem extends StatefulWidget {
   final ChannelProgram program;
@@ -181,7 +182,7 @@ class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTick
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
+                                    OverviewText(
                                       program.overview ?? '',
                                       style: Theme.of(context).textTheme.bodyMedium,
                                       maxLines: 10,
