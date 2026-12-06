@@ -19,7 +19,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +35,8 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/widgets/library_views.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 import 'harness/screen_app.dart';
 
@@ -458,5 +460,24 @@ void main() {
   });
   _budget('settings, floating player', video: true, (r) {
     return r.open('/settings/client', overrides: floating(r));
+  });
+
+  // A dialog open over it all: the chrome above the pages - title bar, side
+  // bar, floating player - is darkened through a colour filter while it
+  // stands (ModalDimmed). Resizing under it must cost no more than without.
+  _budget('film page, dialog over the floating player', video: true, (r) async {
+    await r.open('/details?id=movie-0', overrides: floating(r));
+    final page = r.tester.element(find.byType(Scaffold).first);
+    unawaited(
+      showTvDialog<void>(
+        context: page,
+        builder: (context) => const Dialog(
+          child: SizedBox(width: 300, height: 160, child: Center(child: Text('A dialog'))),
+        ),
+      ),
+    );
+    await r.settle();
+    expect(find.text('A dialog'), findsOneWidget);
+    expect(r.container.read(modalDimProvider).value, greaterThan(0));
   });
 }
