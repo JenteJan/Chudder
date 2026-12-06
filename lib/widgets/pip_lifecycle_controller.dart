@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/screens/video_player/components/picture_with_subtitles.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/pip_provider.dart';
@@ -269,15 +270,16 @@ class _PipVideo extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final player = ref.watch(videoPlayerProvider);
-    final video = player.videoWidget(const ValueKey('pip_minimized_video'), BoxFit.contain);
-    final subtitle = player.subtitleWidget(false);
     return ColoredBox(
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ?video,
-          ?subtitle,
+          PictureWithSubtitles(
+            player: player,
+            pictureKey: const ValueKey('pip_minimized_video'),
+            fit: BoxFit.contain,
+          ),
           const PipNextUpStrip(),
         ],
       ),

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:chudder/screens/video_player/components/picture_with_subtitles.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/images_models.dart';
@@ -575,16 +576,13 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
                 ],
               )
             else
-              ref
-                      .read(videoPlayerProvider)
-                      .videoWidget(
-                        const ValueKey("floating_window_video"),
-                        // The window is cut to the video's own
-                        // shape, so cover and contain agree -
-                        // and cover hides a rounding gap.
-                        BoxFit.cover,
-                      ) ??
-                  const SizedBox.shrink(),
+              PictureWithSubtitles(
+                player: ref.read(videoPlayerProvider),
+                pictureKey: const ValueKey("floating_window_video"),
+                // The window is cut to the video's own shape, so cover
+                // and contain agree - and cover hides a rounding gap.
+                fit: BoxFit.cover,
+              ),
             IgnorePointer(
               ignoring: !_showControls,
               // Gone once faded out: at rest the window is the picture

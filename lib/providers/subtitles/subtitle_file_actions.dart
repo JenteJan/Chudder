@@ -67,7 +67,7 @@ class SubtitleFileActions {
   SubtitleFileActions(this.ref);
   final Ref ref;
 
-  bool get _isAdmin => ref.read(userProvider)?.policy?.isAdministrator == true;
+  bool get _isAdmin => ref.read(userProvider)?.isAdmin == true;
 
   /// Works out whether and how the file at [path] can be removed. Asks
   /// Bazarr, when one is connected, whether it knows the file.

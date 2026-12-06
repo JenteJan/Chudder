@@ -255,7 +255,7 @@ class _SubtitleFinderState extends ConsumerState<SubtitleFinder> {
     final sources = ref.watch(serverSubtitleSourcesProvider).value;
     final tried = ref.watch(triedSubtitlesProvider.select((t) => t[widget.itemId]))?.keys.toSet() ?? const {};
     final bazarrConnected = user?.bazarrCredentials?.isConfigured ?? false;
-    final isAdmin = user?.policy?.isAdministrator == true;
+    final isAdmin = user?.isAdmin == true;
 
     final item = lookup.value?.item;
     final release = item?.release;

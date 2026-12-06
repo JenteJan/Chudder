@@ -36,7 +36,7 @@ import 'package:chudder/widgets/shared/look_spinner.dart';
 /// through Jellyfin, anyone with Bazarr for the files Bazarr knows.
 bool mightRemoveSubtitles(WidgetRef ref) {
   final user = ref.read(userProvider);
-  return user?.policy?.isAdministrator == true || (user?.bazarrCredentials?.isConfigured ?? false);
+  return user?.isAdmin == true || (user?.bazarrCredentials?.isConfigured ?? false);
 }
 
 /// Asks before removing a subtitle file, offering what this setup can do.
