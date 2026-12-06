@@ -5,10 +5,12 @@ import 'package:chudder/util/video_properties.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 
 /// The film's format and resolution ("HDR10 4K") as the player's info card
-/// shows them. While the picture is really shown in HDR - the window is on
-/// an HDR swap chain (see [WindowsHdr]) - the format is drawn in a rainbow:
-/// not just an HDR file, but HDR on screen. An HDR file shown in SDR (stock
-/// engine, a display without HDR) keeps the plain text.
+/// shows them. While the picture is really shown in HDR - on Windows the
+/// window is on an HDR swap chain (see [WindowsHdr]), on Android the film is
+/// in its own layer on a screen that takes its format - the format is drawn
+/// in a rainbow: not just an HDR file, but HDR on screen. An HDR file shown
+/// in SDR (stock engine, a display without HDR, the app's texture) keeps the
+/// plain text.
 ///
 /// Information only: it takes no focus, so remote navigation passes it by.
 class MediaInfoTag extends StatelessWidget {

@@ -71,7 +71,19 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   /// faded out, where its play button's autofocus fired at player start while
   /// the card was invisible. It now leaves the tree once faded, but focus is
   /// still put there by hand each time it comes up (see [_landFocusOnCard]).
-  final FocusScopeNode _nextUpScope = FocusScopeNode(debugLabel: 'nextUp');
+  ///
+  /// A group, not a scope: a scope keeps the pad's arrows inside it, and the
+  /// card's one button left the selection nowhere to go - the pad died the
+  /// moment the card came up.
+  final FocusNode _nextUpScope = FocusNode(debugLabel: 'nextUp', skipTraversal: true);
+
+  /// The row under the shrunken player (options, previous, play, ...): where
+  /// the selection goes when there is no card to go to.
+  final FocusNode _nextUpControlsScope = FocusNode(debugLabel: 'nextUpControls', skipTraversal: true);
+
+  /// The item the card last took the selection for: a recommendation that
+  /// arrives after the card came up takes it then, once.
+  String? _cardFocusedFor;
   late RestartableTimerController timerController = RestartableTimerController(
     const Duration(seconds: 30),
     const Duration(milliseconds: 33),
@@ -212,9 +224,30 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     if (!ref.read(argumentsStateProvider).htpcMode && !ref.read(argumentsStateProvider).leanBackMode) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !show) return;
-      if (_nextUpScope.focusedChild != null) return;
-      _nextUpScope.nextFocus();
+      if (_holdsFocus(_nextUpScope)) return;
+      if (_focusFirstIn(_nextUpScope)) return;
+      // No card - nothing after this, or its recommendation still on the way.
+      // The controls behind are out of the focus order, and the selection
+      // stayed on their hidden play button, where every press went nowhere.
+      if (_holdsFocus(_nextUpControlsScope)) return;
+      _focusFirstIn(_nextUpControlsScope);
     });
+  }
+
+  static bool _holdsFocus(FocusNode group) {
+    final primary = FocusManager.instance.primaryFocus;
+    return primary != null && (primary == group || primary.ancestors.contains(group));
+  }
+
+  /// The first thing in [group] a remote can select, in reading order.
+  static bool _focusFirstIn(FocusNode group) {
+    final context = group.context;
+    if (context == null) return false;
+    final candidates = group.traversalDescendants.where((node) => node.canRequestFocus && node.context != null);
+    if (candidates.isEmpty) return false;
+    final ordered = ReadingOrderTraversalPolicy().sortDescendants(candidates, group);
+    ordered.first.requestFocus();
+    return true;
   }
 
   void determineShow(MediaPlaybackModel model) {
@@ -358,6 +391,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   @override
   void dispose() {
     _nextUpScope.dispose();
+    _nextUpControlsScope.dispose();
     // The card goes with the player; leaving this set would leave the next
     // player standing down for a card that is not there.
     final visible = nextUpVisible;
@@ -405,6 +439,12 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     final nextUp =
         queuedNext ?? (recommendNext && currentItem != null && recommendedFor == currentItem.id ? recommended : null);
     final portraitMode = MediaQuery.sizeOf(context).width < MediaQuery.sizeOf(context).height;
+    if (!show) {
+      _cardFocusedFor = null;
+    } else if (nextUp != null && nextUp.id != _cardFocusedFor) {
+      _cardFocusedFor = nextUp.id;
+      _landFocusOnCard();
+    }
 
     double padding = show ? 16 : 0;
 
@@ -419,8 +459,9 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
           // disappearing into nothing mid-episode.
           ExcludeFocus(
             excluding: !show,
-            child: FocusScope(
-                node: _nextUpScope,
+            child: Focus(
+                focusNode: _nextUpScope,
+                canRequestFocus: false,
                 child: AnimatedAlign(
                   duration: animSpeed,
                   alignment: portraitMode ? Alignment.bottomCenter : Alignment.centerRight,
@@ -570,10 +611,14 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
                           child: show
                               ? Padding(
                                   padding: const EdgeInsets.only(top: 16),
-                                  child: _NextUpControls(
-                                    playNext: nextUp != null ? () => onTimeOut() : null,
-                                    playItem: playItem,
-                                    minimizePlayer: minimizePlayer,
+                                  child: Focus(
+                                    focusNode: _nextUpControlsScope,
+                                    canRequestFocus: false,
+                                    child: _NextUpControls(
+                                      playNext: nextUp != null ? () => onTimeOut() : null,
+                                      playItem: playItem,
+                                      minimizePlayer: minimizePlayer,
+                                    ),
                                   ),
                                 )
                               : const SizedBox.shrink(),

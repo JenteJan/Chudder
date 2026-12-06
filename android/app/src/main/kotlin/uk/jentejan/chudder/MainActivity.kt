@@ -403,6 +403,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "match" -> result.success(DisplayModeMatch.apply(this, call.arguments as Double))
+                    "hdrTypes" -> result.success(DisplayModeMatch.hdrTypes(this))
                     "clear" -> {
                         DisplayModeMatch.clear(this)
                         result.success(true)

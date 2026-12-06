@@ -64,6 +64,28 @@ object DisplayModeMatch {
         return multiple + error * 1000
     }
 
+    /**
+     * The HDR formats the screen takes ("hdr10", "hlg", "dolbyVision",
+     * "hdr10plus"): an HDR film in the video's own layer goes to the TV as
+     * HDR when its format is among them - the layer carries the stream's own
+     * colour space, and the system switches the output for it.
+     */
+    @Suppress("DEPRECATION")
+    fun hdrTypes(activity: Activity): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return emptyList()
+        val types: IntArray = currentDisplay(activity)?.hdrCapabilities?.supportedHdrTypes ?: return emptyList()
+        val names = ArrayList<String>()
+        for (type in types) {
+            when (type) {
+                Display.HdrCapabilities.HDR_TYPE_HDR10 -> names.add("hdr10")
+                Display.HdrCapabilities.HDR_TYPE_HLG -> names.add("hlg")
+                Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> names.add("dolbyVision")
+                Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> names.add("hdr10plus")
+            }
+        }
+        return names
+    }
+
     @Suppress("DEPRECATION")
     private fun currentDisplay(activity: Activity): Display? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) activity.display else activity.windowManager.defaultDisplay
