@@ -1,7 +1,8 @@
-// The veil behind the chrome at the top of a page: a detail page scrolled
-// under its corner buttons, a collection with its heading pinned, and a
-// library scrolled under its bar, plain and grouped by genre - at phone,
-// tablet, laptop, ultrawide and TV sizes. Only a light fade at the very top:
+// The veil behind the chrome at the top of a page: a detail page at its top
+// (artwork up to the window's edge) and scrolled under its corner buttons, a
+// collection with its heading pinned, and a library scrolled under its bar,
+// plain and grouped by genre - at phone, tablet, laptop, ultrawide and TV
+// sizes. Only a light fade at the very top:
 // the posters show between the controls, which stay readable on their own
 // panes. A shade the header's height read as a solid bar on a phone.
 
@@ -27,6 +28,17 @@ void main() {
     await r.open('/details?id=movie-0');
     await r.scroll(260);
     await r.capture('veil_details_scrolled');
+  });
+
+  renderScreen('veil_details_top', sizes: _sizes, (r) async {
+    await r.open('/details?id=movie-0');
+    await r.capture('veil_details_top');
+    // The top row's inset takes no room: the artwork starts at the window's
+    // top edge, under the buttons. Laid out, it pushed the page down under a
+    // plain band the inset's height.
+    final inset = r.tester.renderObject<RenderSliverChromeInset>(find.byType(SliverChromeInset, skipOffstage: false));
+    expect(inset.geometry!.layoutExtent, 0);
+    expect(inset.geometry!.paintExtent, greaterThan(0), reason: 'still covers the top for pinned headings');
   });
 
   renderScreen('veil_collection_pinned', sizes: _sizes, (r) async {

@@ -60,6 +60,10 @@ class RenderSliverChromeInset extends RenderSliver {
     final covered = math.min(_extent, constraints.remainingPaintExtent);
     geometry = SliverGeometry(
       paintExtent: covered,
+      // None of it laid out: left to default to the painted extent, it took
+      // its height at the top of the page, and the page's artwork started
+      // that far down under a plain band.
+      layoutExtent: 0,
       maxPaintExtent: _extent,
       maxScrollObstructionExtent: _extent,
       visible: false,

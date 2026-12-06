@@ -25,7 +25,9 @@ Future<void> _openDialog(ScreenRender r) async {
       child: SizedBox(
         width: 300,
         height: 160,
-        child: Center(child: TextButton(onPressed: () {}, child: const Text('A dialog'))),
+        child: Center(
+          child: TextButton(onPressed: () {}, child: const Text('A dialog')),
+        ),
       ),
     ),
   );
@@ -43,7 +45,11 @@ void _expectWholeWindowDim(ScreenRender r) {
   expect(r.container.read(modalDimProvider).value, closeTo(Colors.black54.a, 0.01));
   final rail = find.byKey(const Key('navigation_rail'));
   if (rail.evaluate().isNotEmpty) {
-    expect(find.ancestor(of: rail, matching: find.byType(ModalDimmed)), findsOneWidget, reason: 'the side bar is dimmed');
+    expect(
+      find.ancestor(of: rail, matching: find.byType(ModalDimmed)),
+      findsOneWidget,
+      reason: 'the side bar is dimmed',
+    );
   }
 }
 
