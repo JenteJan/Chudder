@@ -13,6 +13,7 @@ import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -22,6 +23,7 @@ import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/shared/media/components/item_logo.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/widgets/screensaver/poster_maze.dart';
 
 /// The screensaver while it is up, for tests to find.
 const screensaverKey = ValueKey('screensaver');
@@ -43,7 +45,8 @@ final screensaverArtProvider = FutureProvider.autoDispose<List<ItemBaseModel>>((
 
 /// Watches for a while with nothing pressed and then lays the library's
 /// artwork over the whole app, drifting, with the logo wandering over it -
-/// for a television left on the menus. Anything pressed takes it away again,
+/// for a television left on the menus, or walks a maze walled with posters
+/// ([ScreensaverStyle]). Anything pressed takes it away again,
 /// and that press does nothing else.
 ///
 /// Above everything the app draws, so no page, sheet or keyboard can sit over
@@ -272,12 +275,7 @@ class _ScreensaverViewState extends ConsumerState<_ScreensaverView> with SingleT
 
   @override
   Widget build(BuildContext context) {
-    final items = ref.watch(screensaverArtProvider).value ?? const <ItemBaseModel>[];
-    final item = items.isEmpty ? null : items[_index % items.length];
-    final upNext = items.length < 2 ? null : items[(_index + 1) % items.length];
-    final size = MediaQuery.sizeOf(context);
-    final inset = math.max(32.0, size.shortestSide * 0.05);
-
+    final style = ref.watch(clientSettingsProvider.select((value) => value.screensaverStyle));
     // Its own focus, so every key - back included - lands here and wakes it,
     // and none reaches the page under it to do something there as well.
     return Focus(
@@ -294,57 +292,70 @@ class _ScreensaverViewState extends ConsumerState<_ScreensaverView> with SingleT
           opacity: _fadeIn,
           child: ColoredBox(
             color: Colors.black,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (item != null)
-                  AnimatedSwitcher(
-                    duration: _cross,
-                    child: _Drift(key: ValueKey(_index), item: item, seed: _index),
-                  ),
-                // The next picture, loading out of sight so it is there when
-                // its turn comes rather than arriving as a blur.
-                if (upNext != null)
-                  Offstage(
-                    child: FladderImage(image: upNext.images!.backDrop!.first, fit: BoxFit.cover),
-                  ),
-                // Dark under the title, so a light picture leaves it legible.
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomLeft,
-                      end: Alignment(0.2, -0.2),
-                      colors: [Color(0xB0000000), Color(0x00000000)],
-                    ),
-                  ),
-                ),
-                if (item != null)
-                  Positioned(
-                    left: inset,
-                    bottom: inset,
-                    child: AnimatedSwitcher(
-                      duration: _cross,
-                      child: SizedBox(
-                        key: ValueKey(item.id),
-                        width: size.width * 0.3,
-                        height: size.height * 0.16,
-                        child: ItemLogo(
-                          item: item,
-                          imageAlignment: Alignment.bottomLeft,
-                          textStyle: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ),
-                    ),
-                  ),
-                const _WanderingLogo(),
-              ],
-            ),
+            child: switch (style) {
+              ScreensaverStyle.drift => _driftingArt(context),
+              ScreensaverStyle.posterMaze => const PosterMaze(),
+            },
           ),
         ),
       ),
+    );
+  }
+
+  Widget _driftingArt(BuildContext context) {
+    final items = ref.watch(screensaverArtProvider).value ?? const <ItemBaseModel>[];
+    final item = items.isEmpty ? null : items[_index % items.length];
+    final upNext = items.length < 2 ? null : items[(_index + 1) % items.length];
+    final size = MediaQuery.sizeOf(context);
+    final inset = math.max(32.0, size.shortestSide * 0.05);
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (item != null)
+          AnimatedSwitcher(
+            duration: _cross,
+            child: _Drift(key: ValueKey(_index), item: item, seed: _index),
+          ),
+        // The next picture, loading out of sight so it is there when
+        // its turn comes rather than arriving as a blur.
+        if (upNext != null)
+          Offstage(
+            child: FladderImage(image: upNext.images!.backDrop!.first, fit: BoxFit.cover),
+          ),
+        // Dark under the title, so a light picture leaves it legible.
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomLeft,
+              end: Alignment(0.2, -0.2),
+              colors: [Color(0xB0000000), Color(0x00000000)],
+            ),
+          ),
+        ),
+        if (item != null)
+          Positioned(
+            left: inset,
+            bottom: inset,
+            child: AnimatedSwitcher(
+              duration: _cross,
+              child: SizedBox(
+                key: ValueKey(item.id),
+                width: size.width * 0.3,
+                height: size.height * 0.16,
+                child: ItemLogo(
+                  item: item,
+                  imageAlignment: Alignment.bottomLeft,
+                  textStyle: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ),
+          ),
+        const _WanderingLogo(),
+      ],
     );
   }
 }
