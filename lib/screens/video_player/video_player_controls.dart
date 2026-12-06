@@ -176,6 +176,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         (primary == _playerFocus || primary == _controlsScope || _controlsScope.descendants.contains(primary));
     final digit = event is KeyDownEvent && digitOfKey(event.logicalKey) != null;
     if (showOverlay && inPlayer) return false;
+    // The skip button holding the selection with the controls down presses
+    // itself on OK, as every button does; see [_handleRemoteKey].
+    if (_skipFocus.hasPrimaryFocus && _isOkKey(event.logicalKey)) return false;
     if (!digit && !_isRemoteKey(event)) return false;
     if (!inPlayer && _playerFocus.canRequestFocus) _playerFocus.requestFocus();
     if (_handleRemoteKey(InputDevice.dPad, event) == KeyEventResult.ignored) return false;
@@ -190,6 +193,17 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// The scrubber and the volume, which a remote steers rather than presses.
   final FocusNode _scrubberFocus = FocusNode(debugLabel: 'scrubber');
   final FocusNode _volumeFocus = FocusNode(debugLabel: 'volume');
+
+  /// The skip-intro button (recap, preview, credits, commercial alike).
+  ///
+  /// It stands in the controls' scope, so the remote walks to it from them
+  /// and back, but outside their [ExcludeFocus]: with the controls down it is
+  /// where the remote rests, and OK presses it - see [_settleSkipFocus].
+  final FocusNode _skipFocus = FocusNode(debugLabel: 'skipSegment');
+
+  /// Whether a skip button is on offer to the remote: set by [segmentSkip]
+  /// as it builds.
+  bool _skipOffered = false;
 
   /// Where the scrubber has been walked to, before it is committed.
   ///
@@ -296,6 +310,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     _playPauseFocus.dispose();
     _scrubberFocus.dispose();
     _volumeFocus.dispose();
+    _skipFocus.dispose();
     // Never cancelled before: it went on to fire after the player was gone and
     // reached for providers through an element that was no longer in the tree.
     timer.cancel();
@@ -421,32 +436,48 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                         return playButton(playing, buffering);
                       }),
                     if (!casting && !split)
-                    IgnorePointer(
-                      ignoring: !showOverlay,
-                      // Out of the focus order as well as out of reach while they
-                      // are down: they stay in the tree, only faded, so without
-                      // this a remote could put focus on something invisible.
-                      child: ExcludeFocus(
-                        excluding: !showOverlay,
-                        child: FocusScope(
-                          node: _controlsScope,
-                          // Gone once faded out: kept at opacity 0 they rebuilt
-                          // the bar and its preview with every position tick.
-                          child: FadeAndDrop(
-                            duration: fadeDuration,
-                            fadeInDuration: fadeInDuration,
-                            visible: showOverlay,
-                            onDropping: _rememberControlFocus,
-                            child: UncoveredByPlayerPanel(
-                              child: Column(
-                                children: [
-                                  topButtons(context),
-                                  const Spacer(),
-                                  bottomButtons(context),
-                                ],
+                    // The skip button shares the controls' scope, so the
+                    // remote's arrows go between them; it stays reachable
+                    // while they are down, where it is the only thing to press.
+                    Positioned.fill(
+                      child: FocusScope(
+                        node: _controlsScope,
+                        child: Stack(
+                          children: [
+                            IgnorePointer(
+                              ignoring: !showOverlay,
+                              // Out of the focus order as well as out of reach while they
+                              // are down: they stay in the tree, only faded, so without
+                              // this a remote could put focus on something invisible.
+                              child: ExcludeFocus(
+                                excluding: !showOverlay,
+                                // Gone once faded out: kept at opacity 0 they rebuilt
+                                // the bar and its preview with every position tick.
+                                child: FadeAndDrop(
+                                  duration: fadeDuration,
+                                  fadeInDuration: fadeInDuration,
+                                  visible: showOverlay,
+                                  onDropping: _rememberControlFocus,
+                                  child: UncoveredByPlayerPanel(
+                                    child: Column(
+                                      children: [
+                                        topButtons(context),
+                                        const Spacer(),
+                                        bottomButtons(context),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.all(32),
+                                child: segmentSkip(mediaSegments, player),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -456,11 +487,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                     const VideoPlayerScreenshotIndicator(),
                     SubtitleTimingBar(controlsVisible: showOverlay),
                     const SyncPlayCommandIndicator(),
-                    if (!casting && !split)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Padding(padding: const EdgeInsets.all(32), child: segmentSkip(mediaSegments, player)),
-                      ),
                   ],
                 ),
               )),
@@ -1067,11 +1093,22 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         if (autoSkip) {
           skipToSegmentEnd(segment, segmentId);
         }
-        return SkipSegmentButton(
-          segment: segment,
-          skipType: segmentSkipType,
-          visibility: forceShow,
-          pressedSkip: () => skipToSegmentEnd(segment, null),
+        // On offer to the remote only at full strength: dimmed, once the
+        // segment is well underway, it is no longer what OK is for.
+        final offered = segment != null &&
+            segmentSkipType != SegmentSkip.none &&
+            forceShow == SegmentVisibility.visible &&
+            !autoSkip;
+        _offerSkip(offered);
+        return ExcludeFocus(
+          excluding: !offered,
+          child: SkipSegmentButton(
+            segment: segment,
+            skipType: segmentSkipType,
+            visibility: forceShow,
+            focusNode: _skipFocus,
+            pressedSkip: () => skipToSegmentEnd(segment, null),
+          ),
         );
       },
     );
@@ -1891,6 +1928,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
       AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
 
+  static bool _isOkKey(LogicalKeyboardKey key) => key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter;
+
   /// Whether [event] is a press on a remote's pad.
   bool _isRemoteKey(KeyEvent event) =>
       (event is KeyDownEvent || event is KeyRepeatEvent) &&
@@ -1955,8 +1994,17 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     // television's own players do - one press, not one to wake them and
     // another to pause - and the next OK, on play, carries on.
     if (!showOverlay) {
-      final ok = event is KeyDownEvent &&
-          (event.logicalKey == LogicalKeyboardKey.select || event.logicalKey == LogicalKeyboardKey.enter);
+      final okKey = _isOkKey(event.logicalKey);
+      // With a skip button on offer and nothing else on screen, OK is the
+      // skip, as on a television's own players: it carries the selection,
+      // and the button presses itself as OK comes up. Spent here so it does
+      // not pause the film and bring the controls as well. Should the
+      // selection be anywhere else, this press puts it on the button.
+      if (okKey && _skipOnOffer) {
+        if (!_skipFocus.hasPrimaryFocus) _skipFocus.requestFocus();
+        return KeyEventResult.handled;
+      }
+      final ok = event is KeyDownEvent && okKey;
       final pausing = ok && ref.read(mediaPlaybackProvider).playing;
       if (pausing) _onKey(VideoHotKeys.playPause);
       toggleOverlay(value: true);
@@ -2110,6 +2158,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         return;
       }
 
+      // A skip on offer is what the remote came for: the controls open onto
+      // it. Where the selection was before stays remembered for next time.
+      if (_skipOnOffer) {
+        _skipFocus.requestFocus();
+        return;
+      }
+
       // Back where you were if that is still possible; play/pause the first
       // time, since that is the control anybody is looking for; and only
       // failing both, whatever traversal finds first.
@@ -2146,7 +2201,50 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
 
   void _rememberControlFocus() {
     final node = _controlsScope.focusedChild;
+    // The skip button outlives the controls and is offered first anyway: the
+    // place to come back to is the control before it.
+    if (node == _skipFocus) return;
     _rememberedFocusSpot = node != null && node.context != null ? node.rect.center : null;
+  }
+
+  /// Whether a skip button is on offer to the remote: on screen at full
+  /// strength, among the controls' stops.
+  bool get _skipOnOffer =>
+      _skipOffered &&
+      _skipFocus.context != null &&
+      _skipFocus.canRequestFocus &&
+      _controlsScope.descendants.contains(_skipFocus);
+
+  /// Called by [segmentSkip] as it builds, with whether a skip button is on
+  /// offer. The selection follows once the frame is laid.
+  void _offerSkip(bool offered) {
+    final changed = offered != _skipOffered;
+    _skipOffered = offered;
+    if (changed) WidgetsBinding.instance.addPostFrameCallback((_) => _settleSkipFocus());
+  }
+
+  /// Puts the remote's selection where the skip button asks for it.
+  ///
+  /// With the controls down, a skip on offer is where the selection rests -
+  /// marked, so OK is seen to press it. A skip going away with the selection
+  /// on it hands it back: to the controls if they are up, else to the player.
+  /// A selection somewhere on the controls is never taken.
+  void _settleSkipFocus() {
+    if (!mounted || _input != InputDevice.dPad || !_routeIsCurrent || KeyGuard.holdingFocus) return;
+    // The next-episode card owns the pad while it is up.
+    if (ref.read(nextUpVisibleProvider)) return;
+    final primary = FocusManager.instance.primaryFocus;
+    if (_skipOnOffer) {
+      final resting = primary == null || primary == _playerFocus || primary == _controlsScope;
+      if (!showOverlay && resting) _skipFocus.requestFocus();
+      return;
+    }
+    if (!_skipFocus.hasFocus && primary != _controlsScope) return;
+    if (showOverlay) {
+      _focusControls();
+    } else if (_playerFocus.canRequestFocus) {
+      _playerFocus.requestFocus();
+    }
   }
 
   void toggleOverlay({bool? value}) {
@@ -2174,7 +2272,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
 
     // Not out of a panel laid over the picture: the subtitle timing keeps the
     // keys while it is open, controls or no controls.
-    if (!showOverlay && _routeIsCurrent && !KeyGuard.holdingFocus) _playerFocus.requestFocus();
+    if (!showOverlay && _routeIsCurrent && !KeyGuard.holdingFocus) {
+      _playerFocus.requestFocus();
+      // Onto a skip button still on offer once the controls are gone.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _settleSkipFocus());
+    }
     resetTimer();
 
     final desiredMode = showOverlay ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky;

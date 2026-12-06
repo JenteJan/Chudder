@@ -14,12 +14,17 @@ class SkipSegmentButton extends ConsumerWidget {
   final SegmentSkip? skipType;
   final SegmentVisibility visibility;
 
+  /// The button's place in the focus tree, for a player that steers the
+  /// remote onto it (see the full player's controls).
+  final FocusNode? focusNode;
+
   final Function() pressedSkip;
   const SkipSegmentButton({
     required this.segment,
     this.skipType,
     required this.visibility,
     required this.pressedSkip,
+    this.focusNode,
     super.key,
   });
 
@@ -38,6 +43,7 @@ class SkipSegmentButton extends ConsumerWidget {
               child: LookButton(
                 role: LookRole.secondary,
                 overMedia: true,
+                focusNode: focusNode,
                 onTap: pressedSkip,
                 // The height and air of the player's other labelled buttons.
                 height: 44,
