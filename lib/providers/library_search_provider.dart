@@ -25,6 +25,7 @@ import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
+import 'package:chudder/models/library_search/library_sort.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/language_index_provider.dart';
@@ -45,6 +46,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/providers/library_index_provider.dart';
 import 'package:chudder/util/search_relevance.dart';
+import 'package:chudder/util/sorted_pages_merge.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -131,12 +133,10 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// paged through like a Random order.
   List<String>? _languageOrder;
 
-  /// Items fetched from one of several libraries but not shown yet, by
-  /// library: see handleSourcesLoading in [loadMore].
-  final Map<String, List<ItemBaseModel>> _held = {};
-
-  /// The last item fetched from each library, the furthest it has got.
-  final Map<String, ItemBaseModel> _frontier = {};
+  /// The pages of several libraries or folders being merged into one order,
+  /// with what each has sent but is not shown yet: see handleSourcesLoading
+  /// in [loadMore]. Made again for every first page.
+  SortedPagesMerge<String, ItemBaseModel>? _merge;
 
   LanguageQuery get _languageQuery => LanguageQuery(
         original: state.filters.originalLanguages.included.toSet(),
@@ -372,21 +372,17 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     /// Several of them are merged into one order, not each new page sorted on
     /// its own and put at the end: every library's next page starts back at
     /// A, so the grid went A to Z, then A to Z again, and looked sorted by
-    /// first letter at best. An item is shown once no library still holding
-    /// pages back can have anything to come before it; the rest wait here
-    /// for the next page.
+    /// first letter at best. Each library's pages come sorted by the server,
+    /// so they are merged as they come (see [SortedPagesMerge]); a library
+    /// that runs out of what it sent is asked for its next page before
+    /// anything after its last item is shown.
     Future<void> handleSourcesLoading(List<(String, ViewModel?)> sources) async {
-      if (isEmpty) {
-        _held.clear();
-        _frontier.clear();
-      }
       final limit = pageSize ~/ sources.length;
       final merging = !_rankingSearch && sources.length > 1;
-      if (!merging || state.filters.sortingOption == SortingOptions.random) {
+      if (!merging) {
         final results =
             await Future.wait(sources.map((source) => loadPage(source.$1, limit, viewModel: source.$2)));
-        var newPosters = _rankedForSearch(results.nonNulls.expand((element) => element.items).toList());
-        if (merging) newPosters = newPosters.random();
+        final newPosters = _rankedForSearch(results.nonNulls.expand((element) => element.items).toList());
         if (generation != _generation) return;
         state = state.copyWith(
           posters: isEmpty ? newPosters : [...state.posters, ...newPosters],
@@ -396,36 +392,29 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         return;
       }
 
-      int compare(ItemBaseModel a, ItemBaseModel b) =>
-          sortItems(a, b, state.filters.sortingOption, state.filters.sortOrder);
+      var merge = _merge;
+      if (isEmpty || merge == null) {
+        final sorter = LibrarySorter(state.filters.sortingOption, state.filters.sortOrder);
+        merge = _merge = SortedPagesMerge<String, ItemBaseModel>(sources.map((source) => source.$1), sorter.compare,
+            distinct: true);
+      }
+      final viewOf = {for (final source in sources) source.$1: source.$2};
+      final wanted = pageSize > 0 ? pageSize : null;
       final ready = <ItemBaseModel>[];
-      // A round can free nothing - one library far behind the others - so a
-      // few more are asked for before the page is given up on.
-      for (var round = 0; round < 4 && ready.isEmpty; round++) {
-        final pending = sources.where((source) => hasMore(source.$1)).toList();
-        if (pending.isEmpty && _held.values.every((items) => items.isEmpty)) break;
-        final results =
-            await Future.wait(pending.map((source) => loadPage(source.$1, limit, viewModel: source.$2)));
-        if (generation != _generation) return;
-        for (var i = 0; i < pending.length; i++) {
-          final items = results[i]?.items ?? const <ItemBaseModel>[];
-          if (items.isEmpty) continue;
-          _held.putIfAbsent(pending[i].$1, () => []).addAll(items);
-          _frontier[pending[i].$1] = items.last;
+      while (true) {
+        final hungry = merge.hungry.toList();
+        if (hungry.isNotEmpty) {
+          final results = await Future.wait(hungry.map((id) => loadPage(id, limit, viewModel: viewOf[id])));
+          if (generation != _generation || !identical(merge, _merge)) return;
+          for (var i = 0; i < hungry.length; i++) {
+            final items = results[i]?.items ?? const <ItemBaseModel>[];
+            merge.add(hungry[i], items, last: items.isEmpty || !hasMore(hungry[i]));
+          }
         }
-        final frontiers = [
-          for (final source in sources)
-            if (hasMore(source.$1) && _frontier[source.$1] != null) _frontier[source.$1]!,
-        ];
-        final held = _held.values.expand((items) => items).toList()..sort(compare);
-        final free = frontiers.isEmpty
-            ? held
-            : held.where((item) => frontiers.every((frontier) => compare(item, frontier) <= 0)).toList();
-        final freed = free.toSet();
-        for (final items in _held.values) {
-          items.removeWhere(freed.contains);
-        }
-        ready.addAll(free);
+        // Once every library has sent its last page the rest is known, and
+        // all of it goes: nothing would ask for another page to show it.
+        ready.addAll(merge.take(merge.allFinished ? null : (wanted == null ? null : wanted - ready.length)));
+        if (merge.allFinished || (wanted != null && ready.length >= wanted)) break;
       }
       state = state.copyWith(
         posters: isEmpty ? ready : [...state.posters, ...ready],
@@ -754,11 +743,13 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   static const _posterImageTypes = [ImageType.primary, ImageType.thumb, ImageType.backdrop, ImageType.logo];
 
   /// What a poster in the grid shows, and the count of episodes a show
-  /// needs for its badge.
+  /// needs for its badge. And the sort name: the server leaves it out unless
+  /// asked, and pages from several libraries are merged by it.
   static List<ItemFields> _posterFields({required bool childCount}) => [
         ItemFields.genres,
         ItemFields.parentid,
         ItemFields.tags,
+        ItemFields.sortname,
         ItemFields.datecreated,
         ItemFields.datelastmediaadded,
         ItemFields.overview,
@@ -1116,18 +1107,19 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         }).nonNulls,
       );
 
-      List<ItemBaseModel> newPosters = results.nonNulls.expand((element) => element.items).toList();
-      if (state.views.included.length > 1) {
-        if (shuffle || state.filters.sortingOption == SortingOptions.random) {
-          newPosters = newPosters.random();
-        } else {
-          newPosters = newPosters.sorted(
-            (a, b) => sortItems(a, b, state.filters.sortingOption, state.filters.sortOrder),
-          );
+      if (state.views.included.length > 1 && !shuffle && state.filters.sortingOption != SortingOptions.random) {
+        // Each library whole and in the server's order: merged, not sorted.
+        final sorter = LibrarySorter(state.filters.sortingOption, state.filters.sortOrder);
+        final merge = SortedPagesMerge<int, ItemBaseModel>(Iterable.generate(results.length), sorter.compare,
+            distinct: true);
+        for (final (index, result) in results.indexed) {
+          merge.add(index, result?.items ?? const [], last: true);
         }
+        itemsToPlay = merge.take();
+        return;
       }
-
-      itemsToPlay = newPosters;
+      final newPosters = results.nonNulls.expand((element) => element.items).toList();
+      itemsToPlay = state.views.included.length > 1 ? newPosters.random() : newPosters;
     }
 
     if (state.folderOverwrite.isNotEmpty) {
