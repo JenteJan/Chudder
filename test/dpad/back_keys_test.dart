@@ -1,7 +1,7 @@
 // Every back key goes back: Escape, a remote's back, a browser key and a
 // gamepad's B as well as Backspace. In a text field they step out of the field
 // before they leave the page, and a search is emptied first; Backspace keeps
-// deleting. On Android the system's own back keys are left to the system,
+// deleting. A panel under a chip closes before the page goes. On Android the system's own back keys are left to the system,
 // which brings them through the router and the app's exit at the root.
 
 import 'package:flutter/foundation.dart';
@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/screens/settings/settings_search.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/anchored_popover.dart';
 import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 
 import 'dpad_walk.dart';
@@ -168,6 +169,36 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(FocusManager.instance.primaryFocus, wrapper, reason: 'the arrows carry on from the field');
+  }, variant: desktop);
+
+  testWidgets('a panel the pointer opened closes on Escape, and the page stays', (tester) async {
+    await _pumpApp(tester);
+    await _push(
+      tester,
+      Column(
+        children: [
+          _button(),
+          AnchoredPopover(
+            anchorBuilder: (context, controller) =>
+                TextButton(onPressed: controller.toggle, child: const Text('Sort by')),
+            popoverBuilder: (context, controller) => const Text('Ascending'),
+          ),
+        ],
+      ),
+    );
+    // Clicked open: the selection stays where it was, outside the panel.
+    await tester.tap(find.text('Sort by'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ascending'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Ascending'), findsNothing, reason: 'the panel closes');
+    expect(find.text('Home'), findsNothing, reason: 'and the page stays');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
   }, variant: desktop);
 
   testWidgets("on Android the system's back keys are left to the system", (tester) async {

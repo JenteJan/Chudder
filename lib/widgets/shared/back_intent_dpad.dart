@@ -8,6 +8,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_helper.dart';
 import 'package:chudder/util/web_navigation_guard/web_navigation_guard.dart';
+import 'package:chudder/widgets/shared/anchored_popover.dart';
 import 'package:chudder/widgets/shared/back_clears_search.dart';
 
 /// Every key that means back: a keyboard's Backspace and Escape, a remote's
@@ -110,9 +111,14 @@ class BackIntentDpad extends StatelessWidget {
             return KeyEventResult.ignored;
           }
 
-          if (isEditableTextFocused()) {
-            // In a field Backspace deletes.
-            if (key == LogicalKeyboardKey.backspace) return KeyEventResult.ignored;
+          final inField = isEditableTextFocused();
+          // In a field Backspace deletes.
+          if (inField && key == LogicalKeyboardKey.backspace) return KeyEventResult.ignored;
+
+          // A panel hanging under a chip goes before the page does.
+          if (closeTopAnchoredPopover()) return KeyEventResult.handled;
+
+          if (inField) {
             // Any other back leaves the field before the page: a search
             // with something in it is emptied first, as back does to it
             // anywhere, and any other field is stepped out of, so a slip of

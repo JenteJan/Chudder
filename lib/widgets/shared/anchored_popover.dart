@@ -81,12 +81,30 @@ class AnchoredPopoverController {
   }
 }
 
+/// Closes the panel opened last, if one is showing, and says whether it did.
+///
+/// A back key has to close the panel before it leaves the page. On a remote
+/// the selection is inside the panel and the panel takes the key itself, but
+/// a panel opened by the pointer has no selection in it, so Escape went
+/// straight to the page: one press closed the panel and left the library.
+bool closeTopAnchoredPopover() {
+  final showing = _AnchoredPopoverState._showing;
+  if (showing.isEmpty) return false;
+  showing.last._close();
+  return true;
+}
+
 /// How long after a hover has opened the panel a press on the chip is taken
 /// as the press that meant to open it, and does nothing.
 const Duration _hoverSettle = Duration(seconds: 2);
 
 class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final OverlayPortalController _portal = OverlayPortalController();
+
+  /// The panels up now, in the order they opened (see
+  /// [closeTopAnchoredPopover]).
+  static final List<_AnchoredPopoverState> _showing = [];
+
   final LayerLink _link = LayerLink();
   late final AnchoredPopoverController _controller = AnchoredPopoverController._(this);
   // Made up front: left lazy, a panel that never opened made its controller
@@ -125,6 +143,7 @@ class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProv
 
   @override
   void dispose() {
+    _showing.remove(this);
     WidgetsBinding.instance.removeObserver(this);
     _openTimer?.cancel();
     _closeTimer?.cancel();
@@ -174,6 +193,7 @@ class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProv
       _below = room.below >= 200 || room.below >= room.above;
     }
     WidgetsBinding.instance.addObserver(this);
+    _showing.add(this);
     setState(() => _portal.show());
     _fade.forward(from: 0);
     if (_isDPad) {
@@ -204,6 +224,7 @@ class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProv
     if (!_portal.isShowing) return;
     _settleTimer?.cancel();
     _settlingAfterHover = false;
+    _showing.remove(this);
     final returnTo = _returnFocus;
     _returnFocus = null;
     if (returnTo != null && returnTo.canRequestFocus && returnTo.context?.mounted == true) {
