@@ -17,6 +17,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/recyclable_http_client.dart';
+import 'package:chudder/util/redact_secrets.dart';
 
 part 'connectivity_provider.g.dart';
 
@@ -380,6 +381,20 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     ref.read(localConnectionAvailableProvider.notifier).update((state) => correctServerResponse);
   }
 
+  /// The last probe line written (see [_logProbe]).
+  String? _lastProbeLine;
+
+  /// Writes a probe's outcome when it differs from the one before. The
+  /// heartbeat probes every 15 s while nothing else talks to the server, and
+  /// each wrote the same "reachable" line to logcat and cast_log.txt, all
+  /// night; what tells the story is when the outcome, the strike count, the
+  /// state or the network changes.
+  void _logProbe(String line) {
+    if (line == _lastProbeLine) return;
+    _lastProbeLine = line;
+    _connectivityLog.info(line);
+  }
+
   Future<void> checkConnectivity() => _inFlight ??= _probe().whenComplete(() => _inFlight = null);
 
   Future<void> _probe() async {
@@ -403,7 +418,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     if (!ref.mounted) return;
     final reachable = await probeServer(serverUrl);
     if (!ref.mounted) return;
-    _connectivityLog.info('Probe $serverUrl -> ${reachable ? 'reachable' : 'UNREACHABLE'} '
+    _logProbe('Probe ${logSafeUrl(serverUrl)} -> ${reachable ? 'reachable' : 'UNREACHABLE'} '
         '(failures=$_failures, state=$state, network=$connectivityResult)');
 
     if (reachable) {
