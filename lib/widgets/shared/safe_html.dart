@@ -74,7 +74,12 @@ class SafeHtml extends StatelessWidget {
   /// through as it is. Web runs every overview through a Markdown parser, so
   /// overviews are written in either, and here the Markdown ones showed their
   /// asterisks and brackets while the HTML ones rendered.
-  SafeHtml.overview(String text, {this.textStyle, super.key}) : html = OverviewReading.html(text);
+  ///
+  /// With [maxLength], only that many characters of the words it shows, cut
+  /// at a word and followed by [ellipsis]: a cut in the source split a
+  /// Markdown mark or an HTML tag and showed its broken half.
+  SafeHtml.overview(String text, {int? maxLength, String ellipsis = '...', this.textStyle, super.key})
+      : html = maxLength == null ? OverviewReading.html(text) : OverviewReading.cutHtml(text, maxLength, ellipsis);
 
   /// [text] from Markdown (with any HTML in it) to HTML, as GitHub's flavour
   /// reads it - what jellyfin-web's parser does - without GitHub's heading
@@ -112,13 +117,14 @@ class _SafeWidgetFactory extends WidgetFactory {
 }
 
 /// Overviews read once: Markdown with HTML let through (see
-/// [SafeHtml.overview]), as HTML or as plain words for the places that show
-/// a few clamped lines in one style. Episode rows and
+/// [SafeHtml.overview]), as HTML, as a cut of it, or as plain words for the
+/// places that show a few clamped lines in one style. Episode rows and
 /// banners sit in scrolling lists and rebuild often, so every reading is kept
 /// for the strings seen last rather than parsed again on each build.
 abstract final class OverviewReading {
   static final _html = _Recent<String, String>(256);
   static final _plain = _Recent<String, String>(256);
+  static final _cut = _Recent<(String, int, String), String>(64);
 
   /// Nothing Markdown or HTML would read differently: no marks, no tags, no
   /// entities, one line that does not open a list, heading or quote. Most
@@ -137,6 +143,15 @@ abstract final class OverviewReading {
     if (_plainAlready.hasMatch(text) && !_blockStart.hasMatch(text)) return text.trim();
     return _plain.putIfAbsent(text, () => _plainOf(_parse(text)));
   }
+
+  /// [text] as HTML showing at most [maxLength] characters of its words, cut
+  /// at a word with [ellipsis] after it; whole when it is no longer. The cut
+  /// is made in the parsed tree, so every tag it leaves open is closed.
+  static String cutHtml(String text, int maxLength, [String ellipsis = '...']) =>
+      _cut.putIfAbsent((text, maxLength, ellipsis), () {
+        final tree = _parse(text);
+        return _cutTree(tree, maxLength, ellipsis) ? tree.outerHtml : html(text);
+      });
 
   static dom.DocumentFragment _parse(String text) => html_parser.parseFragment(html(text));
 
@@ -178,6 +193,40 @@ abstract final class OverviewReading {
         .join('\n');
   }
 
+  /// Cuts [root] after [budget] characters of its words, dropping everything
+  /// after the cut. False when it was short enough to keep whole.
+  static bool _cutTree(dom.Node root, int budget, String ellipsis) {
+    var left = budget;
+    var cut = false;
+    void visit(dom.Node node) {
+      for (final child in node.nodes.toList()) {
+        if (cut) {
+          child.remove();
+          continue;
+        }
+        if (child is dom.Text) {
+          final words = child.text.replaceAll(_space, ' ');
+          if (words.length <= left) {
+            left -= words.length;
+            continue;
+          }
+          var kept = words.substring(0, left);
+          // Back to the last whole word, when one ends within 20 characters.
+          final space = kept.lastIndexOf(' ');
+          if (space > kept.length - 20 && space > 0) kept = kept.substring(0, space);
+          child.text = '${kept.trimRight()}$ellipsis';
+          cut = true;
+        } else if (child is dom.Element && _skipped(child)) {
+          continue;
+        } else {
+          visit(child);
+        }
+      }
+    }
+
+    visit(root);
+    return cut;
+  }
 }
 
 /// An overview in a few clamped lines of one style, read as its words (see

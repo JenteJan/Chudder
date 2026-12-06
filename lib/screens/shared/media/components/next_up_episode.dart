@@ -8,12 +8,15 @@ import 'package:chudder/screens/shared/media/episode_posters.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/sticky_header_text.dart';
-import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
 class NextUpEpisode extends ConsumerWidget {
+  /// Characters of the summary shown, counted on its words: a cut in the
+  /// source split a Markdown mark or an HTML tag.
+  static const _summaryLength = 250;
+
   final EpisodeModel nextEpisode;
   final Function(EpisodeModel episode)? onChanged;
   const NextUpEpisode({required this.nextEpisode, this.onChanged, super.key});
@@ -21,7 +24,6 @@ class NextUpEpisode extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final alreadyPlayed = nextEpisode.userData.played;
-    final episodeSummary = nextEpisode.overview.summary.maxLength(limitTo: 250);
     final style = Theme.of(context).textTheme.titleMedium;
     return Column(
       mainAxisSize: MainAxisSize.max,
@@ -62,7 +64,8 @@ onPlay: () => nextEpisode.play(context, ref),
                   const SizedBox(height: 16),
                   if (nextEpisode.overview.summary.isNotEmpty)
                     SafeHtml.overview(
-                      episodeSummary,
+                      nextEpisode.overview.summary,
+                      maxLength: _summaryLength,
                       textStyle: Theme.of(context).textTheme.titleMedium,
                     ),
                 ],
@@ -99,7 +102,11 @@ onPlay: () => nextEpisode.play(context, ref),
                         ),
                         const SizedBox(height: 12),
                         if (nextEpisode.overview.summary.isNotEmpty)
-                          SafeHtml.overview(episodeSummary, textStyle: Theme.of(context).textTheme.titleMedium),
+                          SafeHtml.overview(
+                            nextEpisode.overview.summary,
+                            maxLength: _summaryLength,
+                            textStyle: Theme.of(context).textTheme.titleMedium,
+                          ),
                       ],
                     ),
                   ),

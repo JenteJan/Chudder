@@ -43,7 +43,8 @@ class _ExpandingTextState extends ConsumerState<ExpandingText> {
 
     final useFlatButton = isDpad || widget.disableBottomButton;
     final int maxLength = 200;
-    final bool canExpand = (widget.text.length - maxLength) > maxLength * 0.1;
+    // Counted on the words it shows, not on its marks and tags.
+    final bool canExpand = (OverviewReading.plain(widget.text).length - maxLength) > maxLength * 0.1;
     return FlatButton(
       // Only something to select when there is something to do: a short
       // summary used to take the selection on a pad with nothing to press.
@@ -74,11 +75,13 @@ class _ExpandingTextState extends ConsumerState<ExpandingText> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
-            // All of it when open: the open text used to stop one character
-            // short, which cut an HTML overview's last tag or a Markdown
-            // one's closing asterisk in half.
+            // All of it when open. Folded, the cut is made in what it shows:
+            // cut in the source, it split a Markdown mark or an HTML tag and
+            // showed the broken half.
             SafeHtml.overview(
-              expanded || !canExpand ? widget.text : '${widget.text.substring(0, maxLength)} ....',
+              widget.text,
+              maxLength: expanded || !canExpand ? null : maxLength,
+              ellipsis: ' ....',
               textStyle: Theme.of(context).textTheme.bodyLarge,
             ),
             if (canExpand && !useFlatButton)

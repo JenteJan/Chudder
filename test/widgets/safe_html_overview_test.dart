@@ -121,4 +121,41 @@ void main() {
     expect(all, contains('and the end.'));
     expect(all, isNot(contains('....')));
   });
+
+  // Folded, the overview was cut at its 200th character of source, which
+  // could fall inside a Markdown mark or an HTML tag and show the half.
+  testWidgets('the folded overview is cut in its words, never in a mark or a tag', (tester) async {
+    final filler = 'A long overview of the film. ' * 6; // 174 characters
+    for (final text in [
+      '$filler and then **a bold stretch that runs well past the fold** and more words after it, ${'on and on. ' * 6}',
+      '$filler<b class="x">a bold stretch</b> that runs past the fold, <i>with more</i> after it, ${'on and on. ' * 6}',
+    ]) {
+      await pumpDpad(tester, child: ExpandingText(key: UniqueKey(), text: text));
+      final all = drawnText(tester);
+      for (final broken in ['*', '<', '>', 'class']) {
+        expect(all, isNot(contains(broken)), reason: '$broken in $all');
+      }
+      expect(all, contains(' ....'));
+      expect(drawnStyleOf(tester, 'a bold')?.fontWeight, FontWeight.bold);
+    }
+  });
+
+  // Whether there is enough to fold is counted on the words: an HTML overview
+  // a little over the length only in its tags has nothing more to show.
+  testWidgets('an overview long only in its tags does not fold', (tester) async {
+    final words = 'w' * 150;
+    await pumpDpad(
+      tester,
+      child: ExpandingText(text: '<p><span style="font-weight: bold">$words</span> <a href="https://example.org">end</a></p>'),
+    );
+    final all = drawnText(tester);
+    expect(all, contains('end'));
+    expect(all, isNot(contains('....')));
+  });
+
+  test('a cut closes every tag it leaves open and keeps short ones whole', () {
+    final cut = OverviewReading.cutHtml('<p>Some <b>bold <i>words</i> here</b> after</p>', 9);
+    expect(cut, '<p>Some <b>bold...</b></p>');
+    expect(OverviewReading.cutHtml('Short **one**', 100), OverviewReading.html('Short **one**'));
+  });
 }
