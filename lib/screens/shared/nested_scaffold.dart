@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,11 +66,6 @@ class _ScrolledTopScrimState extends State<_ScrolledTopScrim> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = AdaptiveLayout.of(context).isDesktop || kIsWeb;
-    // Where the corner pair sits (see the navigation scaffold): under the
-    // title bar, plus its own 50 and a little air.
-    final solid = (isDesktop ? defaultTitleBarHeight : MediaQuery.paddingOf(context).top) + 6 + 50 + 6;
-    const fade = 24.0;
     return Stack(
       children: [
         NotificationListener<ScrollNotification>(onNotification: _onScroll, child: widget.child),
@@ -79,7 +73,6 @@ class _ScrolledTopScrimState extends State<_ScrolledTopScrim> {
           top: 0,
           left: 0,
           right: 0,
-          height: solid + fade,
           child: IgnorePointer(
             child: ValueListenableBuilder<bool>(
               valueListenable: _scrolled,
@@ -88,7 +81,7 @@ class _ScrolledTopScrimState extends State<_ScrolledTopScrim> {
                 duration: const Duration(milliseconds: 200),
                 child: child,
               ),
-              child: const ChromeVeil(),
+              child: const ChromeVeil.top(),
             ),
           ),
         ),

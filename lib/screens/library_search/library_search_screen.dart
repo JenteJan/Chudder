@@ -26,7 +26,6 @@ import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
-import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -64,6 +63,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/background_image.
 import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/settings_user_icon.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
@@ -83,7 +83,6 @@ import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/scroll_position.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
-import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
 
@@ -315,10 +314,6 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
             !useFloatingVideoWindow(context, ref)
         ? floatingPlayerHeight(context) + 12
         : 0.0;
-
-    final useBlurredBackground = ref.watch(clientSettingsProvider.select(
-      (value) => value.backgroundImage == BackgroundType.blurred && value.enableBlurEffects,
-    ));
 
     List<ItemAction>? itemActions = librarySearchResults.folderOverwrite.included.firstOrNull?.generateActions(
       context,
@@ -810,38 +805,15 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                     child: Stack(
                                       clipBehavior: Clip.none,
                                       children: [
-                                        // A light shade from the top edge, as it
-                                        // always was: the field and the chips
-                                        // carry their own panes. A backing over
-                                        // the whole bar read as a slab across
-                                        // the page.
-                                        IgnorePointer(
-                                          child: Container(
-                                            width: double.infinity,
-                                            height: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? 160 : 80,
-                                            decoration: BoxDecoration(
-                                              gradient: LinearGradient(
-                                                begin: Alignment.topCenter,
-                                                end: Alignment.bottomCenter,
-                                                colors: [
-                                                  Theme.of(context).colorScheme.surface.withAlpha(255),
-                                                  Theme.of(context).colorScheme.surface.withAlpha(0),
-                                                ],
-                                              ),
-                                            ),
-                                            child: useBlurredBackground
-                                                ? EdgeSafeShaderMask(
-                                                    shaderCallback: (bounds) => LinearGradient(
-                                                      begin: Alignment.topCenter,
-                                                      end: Alignment.bottomCenter,
-                                                      colors: [Colors.white.withAlpha(255), Colors.white.withAlpha(0)],
-                                                    ).createShader(Rect.fromLTRB(0, 10, bounds.width, bounds.height)),
-                                                    blendMode: BlendMode.dstIn,
-                                                    child: const BackgroundImage(),
-                                                  )
-                                                : null,
-                                          ),
-                                        ),
+                                        // Only the light fade at the very top
+                                        // (see [ChromeVeil.top]): the field,
+                                        // the chips and the buttons carry their
+                                        // own panes, and the posters show
+                                        // between them. An opaque fade - with
+                                        // the page's blurred art in it - ran
+                                        // down past a phone's taller bar and
+                                        // read as a slab over the grid.
+                                        const Positioned(top: 0, left: 0, right: 0, child: ChromeVeil.top()),
                                         LibraryAppBar(
                                           toolbarHeight: toolbarHeight,
                                           menuActions: menuActions,
@@ -1071,7 +1043,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                         child: _ToolbarCell(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: _toolbarFill(context),
+                              color: chromeOverArtFill(context),
                             ),
                             child: backButton,
                           ),
@@ -1091,12 +1063,12 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                         if (_searching != value) setState(() => _searching = value);
                       },
                       // The field draws its own box, the way every field does,
-                      // on a soft shade of its own: its box is see-through,
-                      // and the titles of posters scrolled up under it read
-                      // through its words.
-                      child: SoftScrim(
-                        strength: 0.85,
-                        child: SuggestionSearchBar(
+                      // in the pane chrome over artwork wears: its usual box
+                      // is see-through, and the titles of posters scrolled up
+                      // under it read through its words. A soft shade round
+                      // it instead darkened the whole bar on a phone.
+                      child: SuggestionSearchBar(
+                          fillColor: chromeOverArtFill(context),
                           autoFocus: widget.isEmptySearchScreen,
                           focusTrigger: widget.fieldFocus,
                           onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
@@ -1114,7 +1086,6 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                             }
                           },
                         ),
-                      ),
                     ),
                   ),
                   if (!hideExtras)
@@ -1123,7 +1094,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                       child: _ToolbarCell(
                         child: Container(
                           decoration: BoxDecoration(
-                            color: _toolbarFill(context),
+                            color: chromeOverArtFill(context),
                           ),
                           // The look's menu button, bare in the cell like the
                           // others: a menu under it with a mouse, the app's
@@ -1158,7 +1129,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                         child: _ToolbarCell(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: _toolbarFill(context),
+                              color: chromeOverArtFill(context),
                             ),
                             child: const SyncPlayButton(),
                           ),
@@ -1171,7 +1142,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                           child: _ToolbarCell(
                             child: Container(
                               decoration: BoxDecoration(
-                                color: _toolbarFill(context),
+                                color: chromeOverArtFill(context),
                               ),
                               child: const CastButton(),
                             ),
@@ -1354,13 +1325,6 @@ class _DiscoverResults extends ConsumerWidget {
       ),
     );
   }
-}
-
-/// The fill of a button cell in the library toolbar: the faint surface in
-/// classic, the look's quiet pane otherwise.
-Color _toolbarFill(BuildContext context) {
-  final look = ButtonLookData.of(context);
-  return look.look == ButtonLook.classic ? Theme.of(context).colorScheme.surfaceContainerLow : look.secondaryFill;
 }
 
 /// A button cell in the library toolbar, in the look's button corners with

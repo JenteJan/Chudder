@@ -127,6 +127,17 @@ Color? chromeLightRest(BuildContext context) {
   return Color.alphaBlend(look.secondaryFill, Colors.white.withValues(alpha: 0.62));
 }
 
+/// The pane of a control that floats over scrolling artwork with nothing
+/// behind it - a library's search field and toolbar squares: classic's
+/// raised surface, the pill looks' pane on a base that holds in either
+/// theme. The page puts no shade behind its top chrome (see
+/// [ChromeVeil.top]), so each control's own pane is what keeps it readable.
+Color chromeOverArtFill(BuildContext context) {
+  final look = ButtonLookData.of(context);
+  if (look.look == ButtonLook.classic) return chromeClassicRest(Theme.of(context).colorScheme);
+  return chromeLightRest(context) ?? Color.alphaBlend(look.secondaryFill, Colors.black.withValues(alpha: 0.38));
+}
+
 /// The top bar's round buttons in glass frost what scrolls under them, in
 /// either theme: a soft shade is all that is behind them once the page
 /// scrolls. The other looks' panes are solid enough as they are; over video

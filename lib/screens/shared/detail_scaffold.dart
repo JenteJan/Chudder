@@ -205,12 +205,9 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   /// rebuilds, and only when this flips - not the page on every scroll frame.
   final ValueNotifier<bool> _scrolled = ValueNotifier(false);
 
-  /// How far down the scrolled scrim is solid: the top row's padding, its
-  /// tallest button (the touch back button, 48) and a little air.
-  double _scrimSolid(double safeTop, double topBar) => safeTop + topBar + 12 + 48 + 8;
-
-  /// The scrim's fade below that.
-  static const double _scrimFade = 28;
+  /// How far down the top row's buttons reach: its padding, its tallest
+  /// button (the touch back button, 48) and a little air.
+  double _chromeExtent(double safeTop, double topBar) => safeTop + topBar + 12 + 48 + 8;
 
   bool _onScroll(ScrollNotification notification) {
     if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
@@ -428,7 +425,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                       // heading stops below them, and what focus brings into
                       // view comes to rest clear of them.
                       child: ChromeInset(
-                        extent: _scrimSolid(safeArea.top, topBarPadding),
+                        extent: _chromeExtent(safeArea.top, topBarPadding),
                         child: CustomScrollView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           scrollCacheExtent: posterCacheExtent(ref),
@@ -437,7 +434,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                           // on that artwork's fade, as it did in one column.
                           paintOrder: SliverPaintOrder.lastIsTop,
                           slivers: [
-                            SliverChromeInset(extent: _scrimSolid(safeArea.top, topBarPadding)),
+                            SliverChromeInset(extent: _chromeExtent(safeArea.top, topBarPadding)),
                             _SliverOverhang(
                               child: Stack(
                                 // The artwork is laid out beside the content, not
@@ -532,7 +529,6 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                     top: 0,
                     left: 0,
                     right: 0,
-                    height: _scrimSolid(safeArea.top, topBarPadding) + _scrimFade,
                     child: IgnorePointer(
                       child: ValueListenableBuilder<bool>(
                         valueListenable: _scrolled,
@@ -541,7 +537,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                           duration: const Duration(milliseconds: 200),
                           child: child,
                         ),
-                        child: const ChromeVeil(),
+                        child: const ChromeVeil.top(),
                       ),
                     ),
                   ),
@@ -801,9 +797,7 @@ class _PhoneArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surface = Theme.of(context).colorScheme.surface;
     final ambientHeight = height * (1 + _ambientReach);
-    final topPadding = MediaQuery.paddingOf(context).top;
     return SizedBox(
       height: ambientHeight,
       width: double.infinity,
@@ -831,23 +825,10 @@ class _PhoneArtwork extends StatelessWidget {
               ),
             ),
           ),
-          // Only as much as the status bar and the buttons need to stand out
-          // against a bright sky.
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: topPadding + 72,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [surface.withValues(alpha: 0.4), surface.withValues(alpha: 0)],
-                ),
-              ),
-            ),
-          ),
+          // Only as much as the status bar needs to stand out against a
+          // bright sky - the page's one top shade (see [ChromeVeil]); the
+          // buttons carry their own panes.
+          const Positioned(top: 0, left: 0, right: 0, child: ChromeVeil.top()),
         ],
       ),
     );

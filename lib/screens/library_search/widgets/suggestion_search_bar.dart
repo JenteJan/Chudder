@@ -53,6 +53,9 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
   /// Takes the selection when a remote presses right off the app's
   /// keyboard: the results beside it. False when there are none.
   final bool Function()? onKeyboardLeftToPage;
+
+  /// The field's fill, for a field over artwork (see [SearchField.fillColor]).
+  final Color? fillColor;
   const SuggestionSearchBar({
     this.title,
     this.autoFocus = false,
@@ -63,6 +66,7 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
     this.onChanged,
     this.onItem,
     this.onKeyboardLeftToPage,
+    this.fillColor,
     super.key,
   });
 
@@ -400,6 +404,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
               if (picked.value case final ItemBaseModel item) item.navigateTo(context);
             },
             onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
+            fillColor: widget.fillColor,
           ),
           ),
         ),

@@ -37,6 +37,7 @@ class SearchField extends StatelessWidget {
     this.onKeyboardLeftToPage,
     this.typeDirectly = false,
     this.dense = false,
+    this.fillColor,
     super.key,
   });
 
@@ -69,6 +70,9 @@ class SearchField extends StatelessWidget {
   /// Tighter, for a field inside a popover.
   final bool dense;
 
+  /// The box's fill, for a field over artwork (see [OutlinedTextField.fillColor]).
+  final Color? fillColor;
+
   @override
   Widget build(BuildContext context) {
     final hintText = hint ?? '${context.localized.search}...';
@@ -91,6 +95,7 @@ class SearchField extends StatelessWidget {
           onKeyboardPick: onKeyboardPick,
           onKeyboardLeftToPage: onKeyboardLeftToPage,
           typeDirectly: typeDirectly,
+          fillColor: fillColor,
           placeHolder: hintText,
           decoration: InputDecoration(
             hintText: hintText,

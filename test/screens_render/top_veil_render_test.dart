@@ -1,8 +1,9 @@
 // The veil behind the chrome at the top of a page: a detail page scrolled
 // under its corner buttons, a collection with its heading pinned, and a
-// library grouped by genre scrolled under its bar - at phone, laptop and TV
-// sizes. A light shade that keeps the buttons readable over artwork, not a
-// solid bar of the page's colour.
+// library scrolled under its bar, plain and grouped by genre - at phone,
+// tablet, laptop, ultrawide and TV sizes. Only a light fade at the very top:
+// the posters show between the controls, which stay readable on their own
+// panes. A shade the header's height read as a solid bar on a phone.
 
 import 'package:flutter/material.dart';
 
@@ -12,13 +13,14 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/library_search/library_search_screen.dart';
 import 'package:chudder/screens/library_search/widgets/library_views.dart';
 import 'package:chudder/util/sticky_header_text.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
 
 import 'harness/screen_app.dart';
 
-const _sizes = [ScreenSize.phone, ScreenSize.desktop, ScreenSize.wide, ScreenSize.tv];
+const _sizes = [ScreenSize.phone, ScreenSize.tablet, ScreenSize.desktop, ScreenSize.wide, ScreenSize.tv];
 
 void main() {
   renderScreen('veil_details_scrolled', sizes: _sizes, (r) async {
@@ -52,5 +54,18 @@ void main() {
     await r.settle();
     await r.scroll(500);
     await r.capture('veil_library_grouped');
+  });
+
+  renderScreen('veil_library_grid', sizes: _sizes, (r) async {
+    await r.open('/dashboard', overrides: [libraryViewTypeProvider.overrideWith((ref) => LibraryViewTypes.grid)]);
+    await r.push(LibrarySearchRoute(parentId: const ['lib-movies'], sortingOptions: SortingOptions.sortName));
+    // Far enough that the first row of posters is under the bar.
+    await r.scroll(r.size == ScreenSize.phone ? 180 : 420);
+    await r.capture('veil_library_grid');
+    // Nothing behind the bar but the fade at the top: no shade round the
+    // search field.
+    final bar = find.byType(LibraryAppBar);
+    expect(find.descendant(of: bar, matching: find.byType(SoftScrim)), findsNothing);
+    expect(find.byWidgetPredicate((w) => w is ChromeVeil), findsWidgets);
   });
 }

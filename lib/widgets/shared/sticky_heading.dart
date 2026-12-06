@@ -74,18 +74,15 @@ class RenderSliverChromeInset extends RenderSliver {
 /// words alone: [HeadingLegibility] gives them a soft shade of the page's
 /// colour, close around the text. Any band behind it - even a veil - ran the
 /// width of the page and read as a bar across a wide screen. In its place in
-/// the page it has no shade: there it sits on the page anyway. [backing]
-/// false for a heading that brings its own (a library group's pill).
+/// the page it has no shade: there it sits on the page anyway.
 class SliverStickyHeading extends StatelessWidget {
-  const SliverStickyHeading({required this.heading, required this.sliver, this.backing = true, super.key});
+  const SliverStickyHeading({required this.heading, required this.sliver, super.key});
 
   final Widget heading;
   final Widget sliver;
-  final bool backing;
 
   @override
   Widget build(BuildContext context) {
-    if (!backing) return SliverStickyHeader(header: heading, sliver: sliver);
     return SliverStickyHeader.builder(
       sliver: sliver,
       builder: (context, state) => TweenAnimationBuilder<double>(
@@ -167,33 +164,73 @@ class SoftScrim extends StatelessWidget {
   }
 }
 
-/// The soft shade of the page's colour behind the buttons that float over the
-/// top of a page - a detail page's corner buttons, an overview's - so they
-/// stay readable over artwork: [strength] at the top edge, nothing at the
-/// bottom, no solid part. The buttons carry their own panes; a solid band of
-/// the page's colour read as a dark lid over the rows (in a light theme, a
-/// hard white slab).
+/// The light shade of the page's colour at the very top of a page with
+/// chrome floating over it - a detail page's corner buttons, an overview's,
+/// a library's search row - the same on every page and at every size:
+/// [strength] over the status bar (or the window's title bar), fading out
+/// [fade] below it, whatever the chrome under it is. Nothing is behind the
+/// buttons and fields further down but their own panes, and the artwork
+/// shows between them. A shade the chrome's height read as a bar: on a phone
+/// a library's search row and chips made it a dark slab over the grid, and a
+/// solid band of the page's colour read as a lid (in a light theme, a hard
+/// white slab).
+///
+/// Painted in [child]'s box, from its top: it may be taller than the shade.
 class ChromeVeil extends StatelessWidget {
-  const ChromeVeil({this.child, super.key});
+  const ChromeVeil({this.child, super.key}) : _sized = false;
+
+  /// Takes only the shade's own height, for a header whose box is taller.
+  const ChromeVeil.top({super.key}) : child = null, _sized = true;
 
   final Widget? child;
+  final bool _sized;
 
   static const double strength = 0.55;
 
+  /// How far the shade fades out below the top inset.
+  static const double fade = 40;
+
   @override
   Widget build(BuildContext context) {
-    final surface = Theme.of(context).colorScheme.surface;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [surface.withValues(alpha: strength), surface.withValues(alpha: 0)],
-        ),
-      ),
+    final inset = MediaQuery.paddingOf(context).top;
+    final veil = CustomPaint(
+      painter: _VeilPainter(color: Theme.of(context).colorScheme.surface, inset: inset),
       child: child,
     );
+    return _sized ? IgnorePointer(child: SizedBox(height: inset + fade, width: double.infinity, child: veil)) : veil;
   }
+}
+
+class _VeilPainter extends CustomPainter {
+  const _VeilPainter({required this.color, required this.inset});
+
+  final Color color;
+  final double inset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final height = math.min(size.height, inset + ChromeVeil.fade);
+    if (height <= 0) return;
+    final rect = Offset.zero & Size(size.width, height);
+    final end = inset + ChromeVeil.fade;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: [0, inset / end, 1],
+          colors: [
+            color.withValues(alpha: ChromeVeil.strength),
+            color.withValues(alpha: ChromeVeil.strength * 0.6),
+            color.withValues(alpha: 0),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, end)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_VeilPainter oldDelegate) => oldDelegate.color != color || oldDelegate.inset != inset;
 }
 
 /// The height of the sticky heading [target] scrolls under, if it sits in a

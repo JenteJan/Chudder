@@ -407,24 +407,29 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
     required Widget sliver,
   }) {
     return SliverStickyHeading(
-      // The pill is its own backing; the bar above the page hides what
-      // scrolls past it.
-      backing: false,
-      heading: Container(
-        height: 50,
+      heading: Align(
         alignment: Alignment.centerLeft,
         child: Transform.translate(
           offset: const Offset(-20, 0),
-          child: Container(
-            decoration: BoxDecoration(
-              color: context.colors.surface.withValues(alpha: 0.9),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text(
-                header,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          // Pinned, the pill stands over the covers and titles scrolling up
+          // under it: solid, the heading's full height - a title showed in
+          // the strip below a pill half its height, cut through by the
+          // words - and in the soft shade a pinned heading wears (see
+          // [HeadingLegibility]), so what passes under fades out at its edge.
+          child: HeadingLegibility(
+            child: Builder(
+              builder: (context) => Container(
+                height: 50,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: context.colors.surface.withValues(alpha: 0.9 + 0.1 * HeadingPinned.of(context)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  header,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
               ),
             ),
           ),
