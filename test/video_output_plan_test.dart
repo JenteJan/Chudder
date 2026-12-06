@@ -57,6 +57,17 @@ void main() {
       expect(_plan(television: true, layerActive: true).usesTexture, isFalse);
     });
 
+    test('frames that go straight to the screen are timed by a smoothed audio clock', () {
+      // A television's mediacodec_embed: in the layer and through the texture.
+      expect(_plan(television: true, layerActive: true).audioClockSmoothing, 100);
+      expect(_plan(television: true).audioClockSmoothing, 100);
+      // Where mpv draws, mpv's default: every reading as it comes.
+      expect(_plan().audioClockSmoothing, 0);
+      expect(_plan(layerActive: true).audioClockSmoothing, 0);
+      expect(_plan(television: true, hardwareAccel: false).audioClockSmoothing, 0);
+      expect(VideoOutputPlan.plain.audioClockSmoothing, 0);
+    });
+
     test('a television without hardware decoding has neither the embed nor the layer', () {
       expect(_plan(television: true, hardwareAccel: false, layerActive: true), VideoOutputPlan.plain);
     });

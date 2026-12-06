@@ -101,6 +101,23 @@ class VideoOutputPlan {
   /// rather than the decoder handing frames straight to the screen.
   bool get mpvDraws => textureVo != 'mediacodec_embed';
 
+  /// How much mpv smooths the audio clock it times the frames by (its
+  /// `autosync`; 0 takes each reading as it comes).
+  ///
+  /// Where the decoder hands frames straight to the screen, a frame goes up
+  /// on the refresh after the moment mpv lets it go, and that moment is
+  /// worked out afresh for every frame from how much sound is still queued.
+  /// The output does not always say that smoothly: for passed-through
+  /// sound (IEC 61937) mpv reads the AudioTrack's play head, which moves in
+  /// whole bursts of tens of milliseconds, so frames went out early and late
+  /// by that much - two in one refresh, one dropped, the refresh before
+  /// showing the last frame again. Simulated on a Chromecast HD (32 ms
+  /// steps, 24 fps on a 24 Hz screen): 36% of the frames held twice
+  /// without smoothing, none at 100. The film's own sync still follows the
+  /// sound: a step in it is taken in over some 100 frames (four seconds),
+  /// and after a seek the first frame is placed exactly again.
+  int get audioClockSmoothing => mpvDraws ? 0 : 100;
+
   /// Whether the texture is made at all: not when the picture is in the layer.
   bool get usesTexture => !layer;
 

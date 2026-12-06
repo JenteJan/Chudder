@@ -480,6 +480,10 @@ class LibMPV extends BasePlayer {
     await nativePlayer.setProperty('stream-buffer-size', '4M');
     await nativePlayer.setProperty('prefetch-playlist', 'yes');
 
+    // The frames' timing steadied against a jumpy audio clock where they go
+    // straight to the screen (see VideoOutputPlan.audioClockSmoothing).
+    await nativePlayer.setProperty('autosync', '${_plan.audioClockSmoothing}');
+
     if (defaultTargetPlatform == TargetPlatform.android) {
       await nativePlayer.setProperty('ao', 'audiotrack');
       await _trustSystemCertificates(nativePlayer);
