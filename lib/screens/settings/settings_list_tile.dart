@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -12,6 +14,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 
 class SettingsListTileCheckbox extends StatelessWidget {
   final Widget label;
@@ -206,7 +209,12 @@ class SettingsListTile extends StatelessWidget {
     // A selected entry is the one a press from the page beside it lands on.
     return DpadPaneEntry(
       current: selected,
-      child: LayoutBuilder(builder: (context, constraints) {
+      // The row's width is needed only for how wide its value may run - half
+      // the row - and that in steps of 32 pixels: built from the width
+      // itself, every row was built again on every step of a window resize.
+      child: LayoutSelect<double>(
+        select: (constraints) => (constraints.maxWidth * 0.5 / 32).floorToDouble() * 32,
+        builder: (context, trailingMaxWidth) {
       return Container(
         // Classic keeps its open-ended highlight, which meets the pane beside
         // it; the other looks mark the selected row their own way.
@@ -229,7 +237,7 @@ class SettingsListTile extends StatelessWidget {
                   data: IconThemeData(color: ink),
                   child: DefaultTextStyle.merge(
                     style: TextStyle(color: ink),
-                    child: Builder(builder: (context) => _content(context, constraints, iconWidget, classic)),
+                    child: Builder(builder: (context) => _content(context, trailingMaxWidth, iconWidget, classic)),
                   ),
                 );
               })
@@ -247,14 +255,15 @@ class SettingsListTile extends StatelessWidget {
                     context.ensureVisible();
                   }
                 },
-                child: Builder(builder: (context) => _content(context, constraints, iconWidget, classic)),
+                child: Builder(builder: (context) => _content(context, trailingMaxWidth, iconWidget, classic)),
               ),
       );
-      }),
+        },
+      ),
     );
   }
 
-  Widget _content(BuildContext context, BoxConstraints constraints, Widget? iconWidget, bool classic) {
+  Widget _content(BuildContext context, double trailingMaxWidth, Widget? iconWidget, bool classic) {
     // What the look gave the content (dark on a lit row), for the
     // label, the icon and the hint line alike.
     final content = DefaultTextStyle.of(context).style.color ?? Theme.of(context).colorScheme.onSurface;
@@ -353,7 +362,7 @@ class SettingsListTile extends StatelessWidget {
               ),
             if (trailing != null && !trailingInlineWithLabel)
               ConstrainedBox(
-                constraints: BoxConstraints(minWidth: 50, maxWidth: constraints.maxWidth * 0.5),
+                constraints: BoxConstraints(minWidth: 50, maxWidth: math.max(50, trailingMaxWidth)),
                 child: ExcludeFocusTraversal(
                   excluding: onTap != null,
                   child: Padding(
