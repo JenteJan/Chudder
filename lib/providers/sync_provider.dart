@@ -689,7 +689,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
         case SeasonModel _ || SeriesModel _:
           final response = await api
               .showsSeriesIdEpisodesGet(
-                seriesId: item is SeasonModel ? item.seriesId : item.id,
+                seriesId: item is SeasonModel ? item.showId : item.id,
                 seasonId: item is SeasonModel ? item.id : null,
                 isMissing: false,
                 fields: [ItemFields.mediasources],

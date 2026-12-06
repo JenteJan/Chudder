@@ -80,7 +80,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
   Future<List<ItemBaseModel>> _collapseEpisodesToSeries(List<ItemBaseModel> items) async {
     String? seriesIdOf(ItemBaseModel item) => switch (item) {
           EpisodeModel episode => episode.parentId,
-          SeasonModel season => season.seriesId.isNotEmpty ? season.seriesId : season.parentId,
+          SeasonModel season => season.showId,
           _ => null,
         };
     final orderedIds = <String>[];

@@ -269,7 +269,7 @@ class ItemBaseModel with ItemBaseModelMappable {
         context.router.push(DetailsRoute(id: model.parentId ?? id, item: this, tag: tag));
         break;
       case SeasonModel model:
-        context.router.push(DetailsRoute(id: model.seriesId, item: this, tag: tag));
+        context.router.push(DetailsRoute(id: model.showId, item: this, tag: tag));
         break;
       case BookModel _:
       case MovieModel _:

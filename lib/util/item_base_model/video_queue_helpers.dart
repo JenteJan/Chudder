@@ -34,7 +34,7 @@ extension VideoQueueing on ItemBaseModel {
     final api = ref.read(jellyApiProvider);
     final episodes = switch (this) {
       SeriesModel series => await api.fetchEpisodeFromShow(seriesId: series.id),
-      SeasonModel season => await api.fetchEpisodeFromShow(seriesId: season.seriesId, seasonId: season.id),
+      SeasonModel season => await api.fetchEpisodeFromShow(seriesId: season.showId, seasonId: season.id),
       _ => [this],
     };
     if (episodes.length == 1) return episodes;

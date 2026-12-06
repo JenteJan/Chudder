@@ -114,13 +114,21 @@ class SeasonModel extends ItemBaseModel with SeasonModelMappable {
           ? PartiallyPlayed(userData.unPlayedItemCount!.toString())
           : const Unplayed();
 
+  /// The show this season belongs to. Its parent is not that: Jellyfin 12
+  /// leaves ParentId out of a show's seasons unless asked for it, and may
+  /// give a season a parent other than the show. The series it builds had
+  /// an empty id then, and syncing a season - which looks the show up by that
+  /// id - failed with "something went wrong". The parent is only what is left
+  /// for a season stored without a show.
+  String get showId => seriesId.isNotEmpty ? seriesId : (parentId ?? "");
+
   @override
   SeriesModel get parentBaseModel => SeriesModel(
         originalTitle: '',
         sortName: '',
         status: "",
         name: seriesName,
-        id: parentId ?? "",
+        id: showId,
         playlistId: playlistId,
         overview: overview,
         parentId: parentId,

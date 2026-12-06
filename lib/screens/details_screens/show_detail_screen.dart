@@ -85,7 +85,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
   /// The show this page is, whichever of its parts we were handed.
   late final String seriesId = switch (widget.item) {
     SeriesModel series => series.id,
-    SeasonModel season => season.seriesId,
+    SeasonModel season => season.showId,
     EpisodeModel episode => episode.parentId ?? episode.id,
     final item => item.parentId ?? item.id,
   };
