@@ -43,17 +43,6 @@ class MediaStreamsModel {
   List<AudioStreamModel> get audioStreams => currentVersionStream?.audioStreams ?? [];
   List<SubStreamModel> get subStreams => currentVersionStream?.subStreams ?? [];
 
-  bool get isNull {
-    return defaultAudioStreamIndex == null ||
-        defaultSubStreamIndex == null ||
-        audioStreams.isEmpty ||
-        subStreams.isEmpty;
-  }
-
-  bool get isNotEmpty {
-    return audioStreams.isNotEmpty && subStreams.isNotEmpty;
-  }
-
   /// Only -1 means somebody turned the audio off. No index at all means the
   /// server never said which track is the default - a film whose tracks carry
   /// no default flag and no language the account asks for - and that is the

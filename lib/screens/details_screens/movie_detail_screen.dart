@@ -240,9 +240,12 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                     // An empty one while the film is still on its way, so a
                     // phone holds the pickers' line rather than having them
                     // turn up under the play button and push the page down.
-                    mediaStreamHelper: !details.mediaStreams.isNotEmpty && loading
+                    // Any version at all brings the streams: asking for audio
+                    // and subtitles both left a film without subtitles with
+                    // no version or audio picker and no quality on its line.
+                    mediaStreamHelper: details.mediaStreams.versionStreams.isEmpty && loading
                         ? MediaStreamHelper(mediaStream: details.mediaStreams, pending: true)
-                        : details.mediaStreams.isNotEmpty
+                        : details.mediaStreams.versionStreams.isNotEmpty
                         ? MediaStreamHelper(
                             mediaStream: details.mediaStreams,
                             onItemChanged: (changed) {
