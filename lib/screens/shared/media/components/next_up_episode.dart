@@ -61,7 +61,7 @@ onPlay: () => nextEpisode.play(context, ref),
                   ),
                   const SizedBox(height: 16),
                   if (nextEpisode.overview.summary.isNotEmpty)
-                    SafeHtml(
+                    SafeHtml.overview(
                       episodeSummary,
                       textStyle: Theme.of(context).textTheme.titleMedium,
                     ),
@@ -99,7 +99,7 @@ onPlay: () => nextEpisode.play(context, ref),
                         ),
                         const SizedBox(height: 12),
                         if (nextEpisode.overview.summary.isNotEmpty)
-                          SafeHtml(episodeSummary, textStyle: Theme.of(context).textTheme.titleMedium),
+                          SafeHtml.overview(episodeSummary, textStyle: Theme.of(context).textTheme.titleMedium),
                       ],
                     ),
                   ),

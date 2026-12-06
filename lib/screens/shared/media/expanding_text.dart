@@ -74,9 +74,11 @@ class _ExpandingTextState extends ConsumerState<ExpandingText> {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ),
-            SafeHtml(
-              widget.text.substring(0, !expanded ? maxLength.clamp(0, widget.text.length) : widget.text.length - 1) +
-                  (!expanded && canExpand ? ' ....' : ''),
+            // All of it when open: the open text used to stop one character
+            // short, which cut an HTML overview's last tag or a Markdown
+            // one's closing asterisk in half.
+            SafeHtml.overview(
+              expanded || !canExpand ? widget.text : '${widget.text.substring(0, maxLength)} ....',
               textStyle: Theme.of(context).textTheme.bodyLarge,
             ),
             if (canExpand && !useFlatButton)
