@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -283,6 +284,49 @@ double posterCardRatioForWidth(
   int maxLines = 2,
 }) =>
     width / (width / artRatio + posterTextBlockHeight(context, maxLines: maxLines));
+
+/// A grid of poster cards [crossAxisCount] across: each card the picture
+/// whole at the column's width, with [textBlockHeight] of text under it.
+///
+/// The column's width is worked out when the grid is laid out, not when it
+/// is built: built from it, as a ratio, the grid and every card's wrappers
+/// were built again on every step of a window being resized, where now only
+/// the layout changes until a column comes or goes.
+class PosterGridDelegate extends SliverGridDelegate {
+  const PosterGridDelegate({
+    required this.crossAxisCount,
+    required this.artRatio,
+    required this.textBlockHeight,
+    this.spacing = 8,
+  });
+
+  final int crossAxisCount;
+  final double artRatio;
+  final double textBlockHeight;
+  final double spacing;
+
+  @override
+  SliverGridLayout getLayout(SliverConstraints constraints) {
+    final usable = constraints.crossAxisExtent - spacing * (crossAxisCount - 1);
+    final itemWidth = (usable / crossAxisCount).clamp(0.0, double.infinity);
+    final itemHeight = itemWidth / artRatio + textBlockHeight;
+    return SliverGridRegularTileLayout(
+      crossAxisCount: crossAxisCount,
+      mainAxisStride: itemHeight + spacing,
+      crossAxisStride: itemWidth + spacing,
+      childMainAxisExtent: itemHeight,
+      childCrossAxisExtent: itemWidth,
+      reverseCrossAxis: axisDirectionIsReversed(constraints.crossAxisDirection),
+    );
+  }
+
+  @override
+  bool shouldRelayout(PosterGridDelegate oldDelegate) =>
+      oldDelegate.crossAxisCount != crossAxisCount ||
+      oldDelegate.artRatio != artRatio ||
+      oldDelegate.textBlockHeight != textBlockHeight ||
+      oldDelegate.spacing != spacing;
+}
 
 /// The same card, for a row [height] tall.
 double posterCardRatioForHeight(

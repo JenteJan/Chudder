@@ -85,6 +85,7 @@ import 'package:chudder/widgets/shared/scroll_position.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 
 @RoutePage()
 class LibrarySearchScreen extends ConsumerStatefulWidget {
@@ -940,9 +941,14 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                           ),
                                         ),
                                 ),
-                              SliverPadding(
-                                  padding: EdgeInsets.only(
-                                      bottom: MediaQuery.sizeOf(context).height * 0.20 + padding.bottom))
+                              // The window's height read down here, not in this
+                              // builder: that rebuilt the whole grid on every
+                              // step of a window resize.
+                              MediaSizeSelect<double>(
+                                select: (size) => size.height * 0.20,
+                                builder: (context, gap) =>
+                                    SliverPadding(padding: EdgeInsets.only(bottom: gap + padding.bottom)),
+                              ),
                             ],
                           );
                         },
@@ -1020,9 +1026,19 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
 
   @override
   Widget build(BuildContext context) {
+    // Whether the window is narrow, and not its width: read here as a width,
+    // the whole bar was built again on every step of a window resize while
+    // a search was being typed.
+    return MediaSizeSelect<bool>(
+      select: (size) => size.width < 700,
+      builder: _buildBar,
+    );
+  }
+
+  Widget _buildBar(BuildContext context, bool narrow) {
     // Typing in a narrow row: the field needs the width more than its
     // neighbours do, and they are all one tap away again once it is done.
-    final hideExtras = _searching && MediaQuery.sizeOf(context).width < 700;
+    final hideExtras = _searching && narrow;
     // SyncPlay and Cast are in the menu on a phone - see the screen's
     // menuActions - where the field had a third of the row left to it.
     final cornerPairInRow = AdaptiveLayout.viewSizeOf(context) != ViewSize.phone;

@@ -26,6 +26,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 /// The widest the suggestions get: the field's own width up to this, so the
 /// list lines up under the field rather than hanging off its start.
 const double _suggestionsMaxWidth = 720;
@@ -221,7 +222,9 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
     if (!mounted || textEditingController.text != query) return const [];
     // Three where the screen is short - a television at its usual 960 x 540 -
     // so the keys keep their room.
-    final limit = MediaQuery.sizeOf(context).height >= 800 ? 5 : 3;
+    // The size now, not subscribed to: from a callback, sizeOf left the field
+    // built again on every step of every window resize after it.
+    final limit = mediaSizeNow(context).height >= 800 ? 5 : 3;
     final items = await ref.read(librarySearchProvider(widget.key!).notifier).fetchSuggestions(query, limit: limit);
     if (!mounted) return const [];
     return [
@@ -247,6 +250,15 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
     // No backing of its own: the field is the look's surface. A square
     // surfaceContainerLow slab sat behind the pill, the one opaque block in
     // glass's search row.
+    // The panel's limit in steps of forty pixels, so a window being resized
+    // builds the field again only now and then rather than on every step.
+    return MediaSizeSelect<double>(
+      select: (size) => ((size.height * 0.6) / 40).floorToDouble() * 40,
+      builder: (context, panelMaxHeight) => _field(context, panelMaxHeight),
+    );
+  }
+
+  Widget _field(BuildContext context, double panelMaxHeight) {
     return TypeAheadField<ItemBaseModel>(
         // It was held in a Debouncer nothing ever called, so every keystroke
         // went straight to the server on the field's own default.
@@ -264,7 +276,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
         suggestionsController: suggestionsBoxController,
         // Never further down than most of the window, scrolling inside
         // itself: it ran on to the window's bottom edge, with no end to it.
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+        constraints: BoxConstraints(maxHeight: panelMaxHeight),
         // The look's own floating surface - glass's frosted pane and hairline,
         // spotlight's container, classic's raised one - at the field's start
         // and no wider than a list of titles needs: it spanned the whole

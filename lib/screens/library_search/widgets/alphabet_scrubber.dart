@@ -6,6 +6,7 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 
 /// The letters of the alphabet down the edge of a grid: pick one and the grid
 /// narrows to titles that start with it.
@@ -147,14 +148,16 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
     final onlyWhileScrolling = isPhone && input == InputDevice.touch;
     final visible = !onlyWhileScrolling || _revealed || widget.selected != null || _dragging != null;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Every letter gets an equal share of the height left once the strip's
-        // own padding and border have had theirs, never taller than a
-        // comfortable tap and never so short the label stops being readable.
-        final count = AlphabetScrubber.letters.length;
-        const chrome = 2 * (_stripPadding + _stripBorder);
-        final itemHeight = ((constraints.maxHeight - chrome) / count).clamp(11.0, 22.0);
+    // Every letter gets an equal share of the height left once the strip's
+    // own padding and border have had theirs, never taller than a comfortable
+    // tap and never so short the label stops being readable. Only that share
+    // is taken from the room, in whole pixels: built from the room itself,
+    // the whole strip was built again on every step of a window resize.
+    final count = AlphabetScrubber.letters.length;
+    const chrome = 2 * (_stripPadding + _stripBorder);
+    return LayoutSelect<double>(
+      select: (constraints) => ((constraints.maxHeight - chrome) / count).floorToDouble().clamp(11.0, 22.0),
+      builder: (context, itemHeight) {
         final fontSize = (itemHeight * 0.62).clamp(8.0, 12.5);
         final compact = itemHeight < 16;
         final stripHeight = itemHeight * count;
