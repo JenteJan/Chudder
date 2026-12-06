@@ -227,6 +227,27 @@ Future<String?> subtitleTrackIdByTitle(Future<String> Function(String name) prop
   return null;
 }
 
+/// How many megabytes of film mpv keeps ahead of the picture and behind it,
+/// for a machine with [totalBytes] of memory (null where that cannot be read)
+/// and the buffer setting [bufferSizeMb].
+///
+/// Ahead: 150 MB where the machine can spare it. On a 1.4 GB television box
+/// that much of a remux, on top of the app, is what sends it into swap, so a
+/// fortieth of the memory there - never below the buffer setting, which may
+/// itself be set above 150.
+///
+/// Behind: the buffer setting (what media_kit gave it), but no more than an
+/// eightieth of the memory, and 16 MB at least. Seeking back a little stays
+/// in memory everywhere; a television no longer keeps as much behind the
+/// picture as ahead of it, nor a buffer setting of 256 MB in both directions.
+({int ahead, int back}) demuxerCacheMegabytes({required int? totalBytes, required int bufferSizeMb}) {
+  if (totalBytes == null || totalBytes <= 0) return (ahead: 150, back: bufferSizeMb);
+  final totalMb = totalBytes >> 20;
+  final ahead = math.max(bufferSizeMb, math.min(totalMb ~/ 40, 150));
+  final back = math.min(bufferSizeMb, math.max(totalMb ~/ 80, 16));
+  return (ahead: ahead, back: back);
+}
+
 /// What a load that has not come in after a while does next.
 enum LoadRetry { giveUp, keepWaiting, reopen }
 
@@ -487,10 +508,10 @@ class LibMPV extends BasePlayer {
     await nativePlayer.setProperty('force-seekable', 'yes');
     await nativePlayer.setProperty('gapless-audio', 'yes');
     await nativePlayer.setProperty('cache', 'yes');
-    // 150 MB ahead, where the machine can spare it: on a 1.4 GB television
-    // box that much of a remux, on top of the app, is what sends it into
-    // swap. A fortieth of the memory, no less than the buffer setting.
-    await nativePlayer.setProperty('demuxer-max-bytes', '${_demuxerMegabytes(_settings)}M');
+    // Sized by the machine's memory, see [demuxerCacheMegabytes].
+    final cache = demuxerCacheMegabytes(totalBytes: SystemMemory.machineTotal(), bufferSizeMb: _settings.bufferSize);
+    await nativePlayer.setProperty('demuxer-max-bytes', '${cache.ahead}M');
+    await nativePlayer.setProperty('demuxer-max-back-bytes', '${cache.back}M');
     await nativePlayer.setProperty('network-timeout', '60');
     await nativePlayer.setProperty('stream-buffer-size', '4M');
     await nativePlayer.setProperty('prefetch-playlist', 'yes');
@@ -503,13 +524,6 @@ class LibMPV extends BasePlayer {
       await nativePlayer.setProperty('ao', 'audiotrack');
       await _trustSystemCertificates(nativePlayer);
     }
-  }
-
-  static int _demuxerMegabytes(VideoPlayerSettingsModel settings) {
-    final total = SystemMemory.machineTotal();
-    if (total == null || total <= 0) return 150;
-    // Never below the buffer setting, which may itself be set above 150.
-    return math.max(settings.bufferSize, math.min((total >> 20) ~/ 40, 150));
   }
 
   /// Dithering, and debanding when the user has it on.
