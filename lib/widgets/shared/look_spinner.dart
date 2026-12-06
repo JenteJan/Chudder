@@ -48,6 +48,32 @@ class _LookSpinnerState extends State<LookSpinner> with SingleTickerProviderStat
   }
 }
 
+/// [child] with a [LookSpinner] in its middle while [loading]: for a page
+/// that loads in place, under what it already shows, rather than behind a
+/// pull-to-refresh indicator dropping over its top. The spinner takes no
+/// taps, so the page stays usable while it turns.
+class LookSpinnerOverlay extends StatelessWidget {
+  const LookSpinnerOverlay({required this.loading, required this.child, super.key});
+
+  final bool loading;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        child,
+        if (loading)
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: Center(child: LookSpinner()),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// On a 24 grid: a ring of radius 9 and a quarter of it drawn over, both 2.5
 /// wide (thinner, relatively, as the spinner grows: a page loader is not a
 /// fat ring).

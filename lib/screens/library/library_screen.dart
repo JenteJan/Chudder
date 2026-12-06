@@ -37,6 +37,7 @@ import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
@@ -55,6 +56,44 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
   final GlobalKey<RefreshIndicatorState>? refreshKey = GlobalKey();
 
   bool refreshing = false;
+
+  /// A library picked for the first time is loading, and has been for
+  /// longer than [kRefreshIndicatorDelay]: the page's own spinner shows.
+  bool _showLibrarySpinner = false;
+  Timer? _librarySpinnerTimer;
+
+  @override
+  void dispose() {
+    _librarySpinnerTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Loads the rows of a library picked for the first time.
+  ///
+  /// It went through the pull-to-refresh indicator, which drops from the top
+  /// of the page - right over the picker card's label the choice was just
+  /// made on. Nobody pulled: the page dims as for a refresh, and the app's
+  /// spinner shows in the middle of it, once the load has taken long enough
+  /// to be worth saying so.
+  Future<void> _loadPickedLibrary() async {
+    if (refreshing) return;
+    setState(() => refreshing = true);
+    _librarySpinnerTimer = Timer(kRefreshIndicatorDelay, () {
+      if (mounted && refreshing) setState(() => _showLibrarySpinner = true);
+    });
+    try {
+      await ref.read(libraryScreenProvider.notifier).fetchAllLibraries();
+    } finally {
+      _librarySpinnerTimer?.cancel();
+      _librarySpinnerTimer = null;
+      if (mounted) {
+        setState(() {
+          refreshing = false;
+          _showLibrarySpinner = false;
+        });
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -141,196 +180,199 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
             }
           }
         },
-        child: (context) => AnimatedOpacity(
-          opacity: refreshing ? 0.75 : 1.0,
-          duration: const Duration(milliseconds: 175),
-          child: SizedBox.expand(
-            child: CustomScrollView(
-              scrollCacheExtent: posterCacheExtent(ref),
-              controller: AdaptiveLayout.scrollOf(context, HomeTabs.library),
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                const DefaultSliverTopBadding(),
-                if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone)
-                  NestedSliverAppBar(
-                    route: LibrarySearchRoute(),
-                    parent: context,
-                  ),
-                if (views.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: LibraryRow(
-                      padding: padding,
-                      views: views,
-                      selectedView: libraryScreenState.selectedViewModel,
-                      onSelected: (view) {
-                        if (refreshing) return;
-                        final library = ref.read(libraryScreenProvider.notifier);
-                        // A library shown before comes back with its rows at
-                        // once, and catches up behind them without the spinner
-                        // or the dimmed page: there is something to look at.
-                        final remembered = library.remembers(view);
-                        library.selectLibrary(view);
-                        if (remembered) {
-                          library.fetchAllLibraries().ignore();
-                        } else {
-                          refreshKey?.currentState?.show();
-                        }
-                      },
+        child: (context) => LookSpinnerOverlay(
+          loading: _showLibrarySpinner,
+          child: AnimatedOpacity(
+            opacity: refreshing ? 0.75 : 1.0,
+            duration: const Duration(milliseconds: 175),
+            child: SizedBox.expand(
+              child: CustomScrollView(
+                scrollCacheExtent: posterCacheExtent(ref),
+                controller: AdaptiveLayout.scrollOf(context, HomeTabs.library),
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  const DefaultSliverTopBadding(),
+                  if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone)
+                    NestedSliverAppBar(
+                      route: LibrarySearchRoute(),
+                      parent: context,
                     ),
-                  ),
-                if (selectedView != null)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 24, bottom: 16),
-                      child: SizedBox(
-                        height: 40,
-                        child: ListView(
-                          padding: padding,
-                          shrinkWrap: true,
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            if (!offline) ...[
-                              LookButton(
-                                role: LookRole.secondary,
-                                onTap: () => context.pushRoute(LibrarySearchRoute(parentId: [selectedView.id])),
-                                icon: const Icon(IconsaxPlusLinear.search_normal_1),
-                                child: Text("${context.localized.search} ${selectedView.name}..."),
+                  if (views.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: LibraryRow(
+                        padding: padding,
+                        views: views,
+                        selectedView: libraryScreenState.selectedViewModel,
+                        onSelected: (view) {
+                          if (refreshing) return;
+                          final library = ref.read(libraryScreenProvider.notifier);
+                          // A library shown before comes back with its rows at
+                          // once, and catches up behind them without the spinner
+                          // or the dimmed page: there is something to look at.
+                          final remembered = library.remembers(view);
+                          library.selectLibrary(view);
+                          if (remembered) {
+                            library.fetchAllLibraries().ignore();
+                          } else {
+                            _loadPickedLibrary();
+                          }
+                        },
+                      ),
+                    ),
+                  if (selectedView != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 24, bottom: 16),
+                        child: SizedBox(
+                          height: 40,
+                          child: ListView(
+                            padding: padding,
+                            shrinkWrap: true,
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              if (!offline) ...[
+                                LookButton(
+                                  role: LookRole.secondary,
+                                  onTap: () => context.pushRoute(LibrarySearchRoute(parentId: [selectedView.id])),
+                                  icon: const Icon(IconsaxPlusLinear.search_normal_1),
+                                  child: Text("${context.localized.search} ${selectedView.name}..."),
+                                ),
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 4.0),
+                                  child: VerticalDivider(),
+                                ),
+                              ],
+                              ExpressiveButtonGroup(
+                                multiSelection: true,
+                                options: LibraryViewType.values
+                                    .map((element) => ButtonGroupOption(
+                                        value: element,
+                                        icon: Icon(element.icon),
+                                        selected: Icon(element.iconSelected),
+                                        child: Text(
+                                          element.label(context),
+                                        )))
+                                    .toList(),
+                                selectedValues: viewTypes,
+                                onSelected: (value) => ref.read(libraryScreenProvider.notifier).setViewType(value),
                               ),
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 4.0),
-                                child: VerticalDivider(),
-                              ),
+                              if (!offline && canScan) ...[
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 4.0),
+                                  child: VerticalDivider(),
+                                ),
+                                LookButton(
+                                  role: LookRole.secondary,
+                                  onTap: () => showRefreshPopup(context, selectedView.id, selectedView.name),
+                                  icon: const Icon(IconsaxPlusLinear.refresh),
+                                  child: Text(context.localized.scanLibrary),
+                                ),
+                              ],
+                              // Files from this device, played as library items.
+                              if (!kIsWeb) ...[
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 4.0),
+                                  child: VerticalDivider(),
+                                ),
+                                LookButton(
+                                  role: LookRole.secondary,
+                                  onTap: () => context.pushRoute(const LocalMediaRoute()),
+                                  icon: const Icon(IconsaxPlusLinear.video_square),
+                                  child: Text(context.localized.localFilesTitle),
+                                ),
+                              ],
                             ],
-                            ExpressiveButtonGroup(
-                              multiSelection: true,
-                              options: LibraryViewType.values
-                                  .map((element) => ButtonGroupOption(
-                                      value: element,
-                                      icon: Icon(element.icon),
-                                      selected: Icon(element.iconSelected),
-                                      child: Text(
-                                        element.label(context),
-                                      )))
-                                  .toList(),
-                              selectedValues: viewTypes,
-                              onSelected: (value) => ref.read(libraryScreenProvider.notifier).setViewType(value),
-                            ),
-                            if (!offline && canScan) ...[
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 4.0),
-                                child: VerticalDivider(),
-                              ),
-                              LookButton(
-                                role: LookRole.secondary,
-                                onTap: () => showRefreshPopup(context, selectedView.id, selectedView.name),
-                                icon: const Icon(IconsaxPlusLinear.refresh),
-                                child: Text(context.localized.scanLibrary),
-                              ),
-                            ],
-                            // Files from this device, played as library items.
-                            if (!kIsWeb) ...[
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 4.0),
-                                child: VerticalDivider(),
-                              ),
-                              LookButton(
-                                role: LookRole.secondary,
-                                onTap: () => context.pushRoute(const LocalMediaRoute()),
-                                icon: const Icon(IconsaxPlusLinear.video_square),
-                                child: Text(context.localized.localFilesTitle),
-                              ),
-                            ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                // Nothing downloaded, so no stand-in libraries either: a page
-                // blank below its bar.
-                if (offline && views.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: OfflineEmptyState(body: context.localized.offlineLibraryBody),
-                  )
-                else if (viewTypes.isEmpty)
-                  SliverFillRemaining(
-                    child: Center(child: Text(context.localized.noResults)),
-                  )
-                else
-                  // Built as they come into view. Each row was its own
-                  // SliverToBoxAdapter, which is not lazy: a library with forty
-                  // genres laid all forty out on the first frame and set every
-                  // one of their pictures loading. The rows carry a hundred
-                  // items now, so it counts for more than it did.
-                  DashboardRows(
-                    spacing: sectionSpacing,
-                    // The picker above holds the selection; a row taking it
-                    // would drop the pad down the page on arrival.
-                    autoFocusFirst: false,
-                    rows: [
-                      if (viewTypes.contains(LibraryViewType.recommended))
-                        ...recommendations.where((element) => element.posters.isNotEmpty).map(
-                              (element) => PosterRow(
-                                key: ValueKey('lib-rec-${element.name.label(context.localized)}-${element.type}'),
-                                contentPadding: padding,
-                                posters: element.posters,
-                                wideArt: continueWide && (element.name is Continue || element.name is NextUp),
-                                // Not primaryPosters: that swaps each poster for
-                                // the item's own image, which for an episode is a
-                                // wide still, so the Continue row came out as short
-                                // wide tiles among rows of posters. The dashboard's
-                                // Continue row has always used posters.
-                                // Named the way Home names the same rows: what kind
-                                // of row first, then the title it was drawn from.
-                                label: element.name is Continue && combineContinue
-                                    ? context.localized.dashboardContinueWatching
-                                    : element.type != null
-                                        ? "${element.type?.label(context.localized)} - ${element.name.label(context.localized)}"
-                                        : element.name.label(context.localized),
+                  // Nothing downloaded, so no stand-in libraries either: a page
+                  // blank below its bar.
+                  if (offline && views.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: OfflineEmptyState(body: context.localized.offlineLibraryBody),
+                    )
+                  else if (viewTypes.isEmpty)
+                    SliverFillRemaining(
+                      child: Center(child: Text(context.localized.noResults)),
+                    )
+                  else
+                    // Built as they come into view. Each row was its own
+                    // SliverToBoxAdapter, which is not lazy: a library with forty
+                    // genres laid all forty out on the first frame and set every
+                    // one of their pictures loading. The rows carry a hundred
+                    // items now, so it counts for more than it did.
+                    DashboardRows(
+                      spacing: sectionSpacing,
+                      // The picker above holds the selection; a row taking it
+                      // would drop the pad down the page on arrival.
+                      autoFocusFirst: false,
+                      rows: [
+                        if (viewTypes.contains(LibraryViewType.recommended))
+                          ...recommendations.where((element) => element.posters.isNotEmpty).map(
+                                (element) => PosterRow(
+                                  key: ValueKey('lib-rec-${element.name.label(context.localized)}-${element.type}'),
+                                  contentPadding: padding,
+                                  posters: element.posters,
+                                  wideArt: continueWide && (element.name is Continue || element.name is NextUp),
+                                  // Not primaryPosters: that swaps each poster for
+                                  // the item's own image, which for an episode is a
+                                  // wide still, so the Continue row came out as short
+                                  // wide tiles among rows of posters. The dashboard's
+                                  // Continue row has always used posters.
+                                  // Named the way Home names the same rows: what kind
+                                  // of row first, then the title it was drawn from.
+                                  label: element.name is Continue && combineContinue
+                                      ? context.localized.dashboardContinueWatching
+                                      : element.type != null
+                                          ? "${element.type?.label(context.localized)} - ${element.name.label(context.localized)}"
+                                          : element.name.label(context.localized),
+                                ),
+                              ),
+                        if (viewTypes.contains(LibraryViewType.favourites) && favourites.isNotEmpty)
+                          PosterRow(
+                            key: const ValueKey('lib-favourites'),
+                            contentPadding: padding,
+                            onLabelClick: () => context.pushRoute(
+                              LibrarySearchRoute(
+                                parentId: [libraryScreenState.selectedViewModel?.id ?? ""],
+                              ).withFilter(
+                                const LibraryFilterModel(
+                                  favourites: true,
+                                  recursive: true,
+                                ),
                               ),
                             ),
-                      if (viewTypes.contains(LibraryViewType.favourites) && favourites.isNotEmpty)
-                        PosterRow(
-                          key: const ValueKey('lib-favourites'),
-                          contentPadding: padding,
-                          onLabelClick: () => context.pushRoute(
-                            LibrarySearchRoute(
-                              parentId: [libraryScreenState.selectedViewModel?.id ?? ""],
-                            ).withFilter(
-                              const LibraryFilterModel(
-                                favourites: true,
-                                recursive: true,
-                              ),
-                            ),
+                            posters: favourites,
+                            label: context.localized.favorites,
                           ),
-                          posters: favourites,
-                          label: context.localized.favorites,
-                        ),
-                      if (viewTypes.contains(LibraryViewType.genres))
-                        ...genres.where((element) => element.posters.isNotEmpty).map(
-                              (element) => PosterRow(
-                                key: ValueKey('lib-genre-${element.name.label(context.localized)}'),
-                                contentPadding: padding,
-                                posters: element.posters,
-                                onLabelClick: () => context.pushRoute(
-                                  LibrarySearchRoute(
-                                    parentId: [libraryScreenState.selectedViewModel?.id ?? ""],
-                                  ).withFilter(
-                                    LibraryFilterModel(
-                                      recursive: true,
-                                      genres: {(element.name as Other).customLabel: true},
+                        if (viewTypes.contains(LibraryViewType.genres))
+                          ...genres.where((element) => element.posters.isNotEmpty).map(
+                                (element) => PosterRow(
+                                  key: ValueKey('lib-genre-${element.name.label(context.localized)}'),
+                                  contentPadding: padding,
+                                  posters: element.posters,
+                                  onLabelClick: () => context.pushRoute(
+                                    LibrarySearchRoute(
+                                      parentId: [libraryScreenState.selectedViewModel?.id ?? ""],
+                                    ).withFilter(
+                                      LibraryFilterModel(
+                                        recursive: true,
+                                        genres: {(element.name as Other).customLabel: true},
+                                      ),
                                     ),
                                   ),
+                                  label: element.type != null
+                                      ? "${element.type?.label(context.localized)} - ${element.name.label(context.localized)}"
+                                      : element.name.label(context.localized),
                                 ),
-                                label: element.type != null
-                                    ? "${element.type?.label(context.localized)} - ${element.name.label(context.localized)}"
-                                    : element.name.label(context.localized),
                               ),
-                            ),
-                    ],
-                  ),
-                const DefaultSliverBottomPadding(),
-              ],
+                      ],
+                    ),
+                  const DefaultSliverBottomPadding(),
+                ],
+              ),
             ),
           ),
         ),
