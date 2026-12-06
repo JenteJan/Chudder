@@ -11,6 +11,7 @@ import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/screens/details_screens/artist_detail_screen.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 part 'artist_model.mapper.dart';
 
@@ -55,7 +56,11 @@ class ArtistModel extends ItemBaseModel with ArtistModelMappable {
   String get title => name;
 
   @override
-  String? get subText => overview.summary.isNotEmpty ? overview.summary : null;
+  String? get subText {
+    // A line under the name: the overview's words, not its marks and tags.
+    final summary = OverviewReading.plain(overview.summary);
+    return summary.isNotEmpty ? summary : null;
+  }
 
   factory ArtistModel.fromBaseDto(dto.BaseItemDto item, Ref? ref) {
     return ArtistModel(

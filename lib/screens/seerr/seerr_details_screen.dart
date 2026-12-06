@@ -36,6 +36,7 @@ import 'package:chudder/util/widget_extensions.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 @RoutePage()
 class SeerrDetailsScreen extends ConsumerWidget {
@@ -532,7 +533,7 @@ class _EpisodeCard extends StatelessWidget {
                     ],
                   ),
                   if (episode.overview != null && episode.overview!.isNotEmpty)
-                    Text(
+                    OverviewText(
                       episode.overview!,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                             color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.8),

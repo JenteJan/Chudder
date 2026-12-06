@@ -26,6 +26,7 @@ import 'package:chudder/widgets/shared/filled_button_await.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 Future<void> openSeerrRequestPopup(
   BuildContext context,
@@ -275,7 +276,7 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
                                   }).toList(),
                                 ),
                               SelectableText(
-                                model.overview.trim().isEmpty ? context.localized.noOverviewAvailable : model.overview,
+                                model.overview.trim().isEmpty ? context.localized.noOverviewAvailable : OverviewReading.plain(model.overview),
                                 style: Theme.of(context).textTheme.bodyMedium,
                                 maxLines: 4,
                               ),

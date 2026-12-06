@@ -158,4 +158,33 @@ void main() {
     expect(cut, '<p>Some <b>bold...</b></p>');
     expect(OverviewReading.cutHtml('Short **one**', 100), OverviewReading.html('Short **one**'));
   });
+
+  // Markdown inside an HTML block is left as it is, as web leaves it, so its
+  // marks are words to the cut: a fold in the middle showed "**bold" with no
+  // close.
+  testWidgets('the fold never splits a mark the parser left in the words', (tester) async {
+    final filler = 'A long overview of the film. ' * 6;
+    await pumpDpad(
+      tester,
+      child: ExpandingText(text: '<div>\n$filler and then **a bold stretch that runs past the fold** and on.\n</div>'),
+    );
+    final all = drawnText(tester);
+    expect(all, contains('and then ....'));
+    expect(all, isNot(contains('*')));
+
+    expect(
+      OverviewReading.cutHtml('<div>\nSome words __then a long marked stretch__ after\n</div>', 25),
+      '<div> Some words...</div>',
+    );
+    // snake_case is no mark: the cut stays in its words.
+    expect(OverviewReading.cutHtml('<div>\nRun a_b and then c_d here\n</div>', 16), '<div> Run a_b and...</div>');
+  });
+
+  // A cut in the first word of a bold stretch or a link kept its first letters.
+  test('a cut in the first word of a stretch goes back to before it', () {
+    expect(OverviewReading.cutHtml('Plain words and **more bold words** after', 17), '<p>Plain words and...</p>');
+    expect(OverviewReading.cutHtml('Plain words and [a link](https://example.org) after', 16), '<p>Plain words and...</p>');
+    // Within one word across stretches there is nothing to go back to.
+    expect(OverviewReading.cutHtml('Plain wor**ds** after', 10), '<p>Plain wor<strong>d...</strong></p>');
+  });
 }

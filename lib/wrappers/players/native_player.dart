@@ -12,6 +12,7 @@ import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/src/video_player_helper.g.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 
@@ -148,7 +149,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
           id: tvModel.channel.id,
           title: tvModel.channel.name,
           subTitle: tvModel.playingProgram?.name,
-          overview: tvModel.playingProgram?.overview ?? tvModel.channel.overview.summary,
+          overview: OverviewReading.plain(tvModel.playingProgram?.overview ?? tvModel.channel.overview.summary),
           logoUrl: tvModel.channel.getPosters?.logo?.path ?? tvModel.channel.images?.logo?.path,
           primaryPoster: tvModel.playingProgram?.images?.primary?.path ?? tvModel.channel.images?.primary?.path ?? "",
         ),
@@ -158,7 +159,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     final playableData = PlayableData(
       currentItem: nativeCurrentItem,
       startPosition: startPosition.inMilliseconds,
-      description: model.item.overview.summary,
+      description: OverviewReading.plain(model.item.overview.summary),
       defaultAudioTrack: model.mediaStreams?.defaultAudioStreamIndex ?? 1,
       nextVideo: model.nextVideo?.toSimpleItem(context),
       previousVideo: model.previousVideo?.toSimpleItem(context),

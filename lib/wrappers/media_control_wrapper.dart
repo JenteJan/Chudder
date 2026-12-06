@@ -40,6 +40,7 @@ import 'package:chudder/src/video_player_helper.g.dart' hide PlaybackState;
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/cast_player.dart';
@@ -1986,7 +1987,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
               startMs: p.startDate.millisecondsSinceEpoch,
               endMs: p.endDate.millisecondsSinceEpoch,
               primaryPoster: p.images?.primary?.path,
-              overview: p.overview,
+              overview: p.overview == null ? null : OverviewReading.plain(p.overview!),
               subTitle: context != null ? p.subLabel(context.localized) : null,
             ))
         .toList();

@@ -198,6 +198,11 @@ abstract final class OverviewReading {
   static bool _cutTree(dom.Node root, int budget, String ellipsis) {
     var left = budget;
     var cut = false;
+    // The last text with words in it, and whether a word ended where the
+    // words so far end: a cut in the first word of a bold stretch or a link
+    // goes back to before it, not into it.
+    dom.Text? lastWords;
+    var atBoundary = true;
     void visit(dom.Node node) {
       for (final child in node.nodes.toList()) {
         if (cut) {
@@ -208,24 +213,86 @@ abstract final class OverviewReading {
           final words = child.text.replaceAll(_space, ' ');
           if (words.length <= left) {
             left -= words.length;
+            if (words.trim().isNotEmpty) lastWords = child;
+            if (words.isNotEmpty) atBoundary = words.endsWith(' ');
             continue;
           }
-          var kept = words.substring(0, left);
-          // Back to the last whole word, when one ends within 20 characters.
-          final space = kept.lastIndexOf(' ');
-          if (space > kept.length - 20 && space > 0) kept = kept.substring(0, space);
-          child.text = '${kept.trimRight()}$ellipsis';
           cut = true;
+          final kept = _keptOf(words, left, atBoundary);
+          final previous = lastWords;
+          if (kept.trim().isEmpty && previous != null) {
+            // With the bold stretch or the link it opened, left empty.
+            var emptied = child.parentNode;
+            child.remove();
+            while (emptied is dom.Element && emptied != root && emptied.nodes.isEmpty) {
+              final parent = emptied.parentNode;
+              emptied.remove();
+              emptied = parent;
+            }
+            previous.text = '${previous.text.trimRight()}$ellipsis';
+          } else {
+            child.text = '${(kept.trim().isEmpty ? words.substring(0, left) : kept).trimRight()}$ellipsis';
+          }
         } else if (child is dom.Element && _skipped(child)) {
           continue;
         } else {
+          final block = child is dom.Element && _blocks.contains(child.localName);
+          if (block) atBoundary = true;
           visit(child);
+          if (block) atBoundary = true;
         }
       }
     }
 
     visit(root);
     return cut;
+  }
+
+  /// What stays of [words] cut after [left] characters: never inside a mark
+  /// the parser left as it is (one inside an HTML block, which Markdown does
+  /// not read) with its other half dropped, and back to the start of the word
+  /// it falls in when that is within 20 characters. [boundaryBefore] says a
+  /// word ended just before [words], so a cut in its first word may keep none.
+  static String _keptOf(String words, int left, bool boundaryBefore) {
+    var end = _beforeOpenMark(words, left);
+    bool letter(int i) => i >= 0 && i < words.length && words[i] != ' ';
+    if (letter(end) && letter(end - 1)) {
+      final space = words.lastIndexOf(' ', end - 1);
+      if (space >= 0) {
+        if (space > end - 20) end = space;
+      } else if (boundaryBefore && end <= 20) {
+        end = 0;
+      }
+    }
+    return words.substring(0, end);
+  }
+
+  static final _mark = RegExp(r'\*\*|__|~~|\*|_|`');
+  static final _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+  /// [cut], or where a mark opens whose close lies after [cut].
+  static int _beforeOpenMark(String words, int cut) {
+    final open = <String, int>{};
+    var end = cut;
+    for (final match in _mark.allMatches(words)) {
+      if (match.start >= cut && open.isEmpty) break;
+      final mark = match[0]!;
+      // A_name_like_this has no marks in it.
+      if (mark.startsWith('_') &&
+          match.start > 0 &&
+          match.end < words.length &&
+          _wordChar.hasMatch(words[match.start - 1]) &&
+          _wordChar.hasMatch(words[match.end])) {
+        continue;
+      }
+      final start = open.remove(mark);
+      if (start == null) {
+        if (match.start < cut) open[mark] = match.start;
+      } else if (match.end > cut && start < end) {
+        end = start;
+      }
+    }
+    return end;
   }
 }
 

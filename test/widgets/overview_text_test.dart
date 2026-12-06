@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/models/items/artist_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -123,5 +124,25 @@ void main() {
       expect(all, isNot(contains(mark)), reason: mark);
     }
     expect(drawnStyleOf(tester, 'Welcome')?.fontWeight, FontWeight.bold);
+  });
+
+  // An artist's line under its name in lists and banners is its overview, and
+  // the native player's title card shows an item's overview as plain text:
+  // both printed the marks and the tags.
+  test('an artist line and the native player read the overview as words', () {
+    const artist = ArtistModel(
+      name: 'Artist',
+      id: 'artist',
+      overview: OverviewModel(summary: _marked),
+      parentId: null,
+      playlistId: null,
+      images: null,
+      childCount: null,
+      primaryRatio: null,
+      userData: UserData(),
+    );
+    expect(artist.subText, 'Bold start, tagged middle & a link end.');
+    expect(artist.toSimpleItem(null).overview, 'Bold start, tagged middle & a link end.');
+    expect(_episode(1, '').toSimpleItem(null).overview, '');
   });
 }

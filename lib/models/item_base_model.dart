@@ -45,6 +45,7 @@ import 'package:chudder/screens/photo_viewer/photo_viewer_screen.dart';
 import 'package:chudder/src/video_player_helper.g.dart' show SimpleItemModel;
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/string_extensions.dart';
+import 'package:chudder/widgets/shared/safe_html.dart';
 
 part 'item_base_model.mapper.dart';
 
@@ -327,7 +328,8 @@ class ItemBaseModel with ItemBaseModelMappable {
       id: id,
       title: title,
       subTitle: context != null ? label(context.localized) : null,
-      overview: overview.summary,
+      // The native player shows it as plain text.
+      overview: OverviewReading.plain(overview.summary),
       logoUrl: getPosters?.logo?.path ?? images?.logo?.path,
       primaryPoster: images?.primary?.path ?? getPosters?.primary?.path ?? "",
     );
