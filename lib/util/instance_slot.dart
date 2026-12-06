@@ -47,3 +47,13 @@ Future<void> claimInstanceSlot() async {
 /// copy, with the slot after it for any other.
 String deviceIdForThisInstance(String deviceId) =>
     instanceSlot == 0 || deviceId.isEmpty ? deviceId : '$deviceId-${instanceSlot + 1}';
+
+/// Which copy and process wrote a log line, on a computer, where copies of
+/// the app share one log file; null on a phone or a television, which run one.
+///
+/// Without it two windows' lines interleaved with nothing to tell them apart:
+/// a join answered in one window read as the other's.
+String? get instanceLogTag {
+  if (kIsWeb || !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) return null;
+  return 'copy ${instanceSlot + 1} pid $pid';
+}

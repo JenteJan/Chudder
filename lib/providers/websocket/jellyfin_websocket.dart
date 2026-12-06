@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'package:chudder/providers/websocket/websocket_connect.dart';
 import 'package:chudder/providers/websocket/websocket_log.dart';
 
 /// WebSocket connection state.
@@ -82,11 +83,19 @@ class JellyfinWebSocket {
     required this.serverUrl,
     required this.token,
     required this.deviceId,
+    this.headers = const {},
   });
 
   final String serverUrl;
   final String token;
   final String deviceId;
+
+  /// The same Authorization header the app's requests carry. The server ties
+  /// the socket to a session by the DeviceId in it; without it, the socket
+  /// went to the device the token was issued to, so a second window - which
+  /// calls itself `<id>-2` - had its SyncPlay group in one session and its
+  /// socket in another, and never heard a word from the group.
+  final Map<String, String> headers;
 
   WebSocketChannel? _channel;
   Timer? _keepAliveTimer;
@@ -128,6 +137,9 @@ class JellyfinWebSocket {
         // server ignores whichever parameter it does not know.
         'api_key': token,
         'ApiKey': token,
+        // The server ignores this (measured on Jellyfin 12: the Authorization
+        // header decides, see [headers]); kept for the web, which cannot send
+        // headers and only ever runs as the first copy.
         'deviceId': deviceId,
       },
     );
@@ -152,7 +164,7 @@ class JellyfinWebSocket {
 
     try {
       log('WebSocket: Connecting to $_redactedUri');
-      _channel = WebSocketChannel.connect(_webSocketUri);
+      _channel = connectWebSocket(_webSocketUri, headers: headers);
       await _channel!.ready;
 
       _updateState(WebSocketConnectionState.connected);

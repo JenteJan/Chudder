@@ -65,7 +65,7 @@ final class JellyfinWebSocketControllerProvider
 }
 
 String _$jellyfinWebSocketControllerHash() =>
-    r'147570ed4152c8e3d4b2eceb2af1706e9e21fe52';
+    r'92faae6640ce9f4395b31063f2101916018bada2';
 
 /// App-level shared Jellyfin WebSocket.
 ///

@@ -171,6 +171,15 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
     return file;
   }
 
+  /// One record as a line of cast_log.txt. [instance] names the copy of the
+  /// app that wrote it, where several share the file (see [instanceLogTag]).
+  @visibleForTesting
+  static String castLogLine(LogRecord rec, {String? instance}) =>
+      '${rec.time.toIso8601String()} ${instance != null ? '[$instance] ' : ''}[${rec.level.name}] ${rec.loggerName}: '
+      '${rec.message}'
+      '${rec.error != null ? ' | ${rec.error}' : ''}'
+      '${rec.stackTrace != null ? '\n${rec.stackTrace}' : ''}';
+
   void _scheduleSave() {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounceDuration, () {
@@ -199,10 +208,7 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
             rec.loggerName == 'Playback')) {
       // Users share this file in bug reports; library error text quotes
       // token-bearing URLs (see redactSecrets).
-      _castBuffer.add(redactSecrets('${rec.time.toIso8601String()} [${rec.level.name}] ${rec.loggerName}: '
-          '${rec.message}'
-          '${rec.error != null ? ' | ${rec.error}' : ''}'
-          '${rec.stackTrace != null ? '\n${rec.stackTrace}' : ''}'));
+      _castBuffer.add(redactSecrets(castLogLine(rec, instance: instanceLogTag)));
       _castFlushTimer ??= Timer(_debounceDuration, _flushCastLog);
     }
     if (rec.level > Level.INFO) {

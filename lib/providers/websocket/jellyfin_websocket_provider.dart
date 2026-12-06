@@ -186,6 +186,7 @@ class JellyfinWebSocketController extends _$JellyfinWebSocketController {
 
     final token = next.credentials.token;
     final deviceId = next.credentials.serverDeviceId;
+    final headers = next.credentials.header(ref);
 
     _enqueueSocketOp(() async {
       // Re-evaluate against the live socket at execution time (a prior
@@ -202,16 +203,17 @@ class JellyfinWebSocketController extends _$JellyfinWebSocketController {
       }
 
       log('JellyfinWebSocket: (re)building socket for $serverUrl');
-      await _rebuildSocket(serverUrl, token, deviceId);
+      await _rebuildSocket(serverUrl, token, deviceId, headers);
     });
   }
 
-  Future<void> _rebuildSocket(String serverUrl, String token, String deviceId) async {
+  Future<void> _rebuildSocket(String serverUrl, String token, String deviceId, Map<String, String> headers) async {
     await _teardownSocket();
     final socket = JellyfinWebSocket(
       serverUrl: serverUrl,
       token: token,
       deviceId: deviceId,
+      headers: headers,
     );
     _socket = socket;
     _socketStateSub = socket.connectionState.listen((s) {
@@ -238,7 +240,8 @@ class JellyfinWebSocketController extends _$JellyfinWebSocketController {
     if (!_stateController.isClosed) {
       _stateController.add(WebSocketConnectionState.disconnected);
     }
-    state = WebSocketConnectionState.disconnected;
+    // Also run from onDispose, where the provider takes no more state.
+    if (ref.mounted) state = WebSocketConnectionState.disconnected;
   }
 
   Future<void> _disposeAll() async {

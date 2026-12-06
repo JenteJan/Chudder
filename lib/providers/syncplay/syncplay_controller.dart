@@ -789,7 +789,9 @@ class SyncPlayController {
 
   /// Whether the server lists this user as a participant of [groupId].
   ///
-  /// The authority on membership, used when the WebSocket does not say.
+  /// The authority on membership, used when the WebSocket does not say. It
+  /// lists users, not sessions: the same user on another device, or in
+  /// another window here, counts as well, so a yes cannot tell those apart.
   Future<bool> _isParticipant(String groupId) async {
     try {
       final userName = _ref.read(userProvider)?.name;
@@ -866,8 +868,9 @@ class SyncPlayController {
           final joined = _state.isInGroup && _state.groupId == groupId;
           log('SyncPlay: GroupJoined not received within timeout; '
               'local isInGroup=$joined for $groupId');
-          syncplay_log.problem('join-unanswered', 'no answer to the join of $groupId in 12s; a second Chudder with '
-              'this device id takes the answers (look for PROBLEM second-instance)');
+          syncplay_log.problem('join-unanswered', 'no answer to the join of $groupId in 12s; the server sends it '
+              'to the session the join came from, so the socket is in another one (compare the deviceId the '
+              'socket connected with, and look for another copy of the app in the log\'s [copy N pid N] tags)');
           return joined;
         },
       );
