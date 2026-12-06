@@ -469,6 +469,15 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.debanding),
               ),
           ],
+          // Both players: mpv falls back to the processor, the native player
+          // to the system's software decoders.
+          if (SettingFields.softwareDecoding.appliesHere)
+            SettingsListTile(
+              label: Text(context.localized.settingsPlayerSoftwareDecodingTitle),
+              subLabel: Text(context.localized.settingsPlayerSoftwareDecodingDesc),
+              onTap: () => provider.setAllowSoftwareDecoding(!videoSettings.softwareDecodingAllowed),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.softwareDecodingAllowed),
+            ),
           if (currentPlayer == PlayerOptions.nativePlayer)
             SettingsListTile(
               label: Text(context.localized.mediaTunnelingTitle),

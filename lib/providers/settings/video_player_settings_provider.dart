@@ -98,6 +98,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   }
 
   void setHardwareAccel(bool? value) => state = state.copyWith(hardwareAccel: value ?? true);
+  void setAllowSoftwareDecoding(bool value) => state = state.copyWith(allowSoftwareDecoding: value);
   void setUseLibass(bool? value) => state = state.copyWith(useLibass: value ?? false);
   void setSubtitleDelayStep(int milliseconds) => state = state.copyWith(subtitleDelayStepMs: milliseconds);
   void setMediaTunneling(bool? value) => state = state.copyWith(enableTunneling: value ?? false);

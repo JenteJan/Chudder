@@ -894,6 +894,8 @@
     "videoUnderAppDesc": "Het beeld gaat direct naar het scherm in plaats van via de app: gelijkmatige beweging, en HDR komt bij de tv aan.",
     "videoUnderAppRestart": "Werkt zodra Chudder opnieuw start.",
     "videoUnderAppHandheldDesc": "Het beeld gaat direct naar het scherm in plaats van via de app, voor gelijkmatige beweging: op volledig scherm, in de minispeler en in beeld-in-beeld. Ambient blur staat uit zolang dit aan staat.",
+    "settingsPlayerSoftwareDecodingTitle": "Softwaredecodering toestaan",
+    "settingsPlayerSoftwareDecodingDesc": "Speel films die de hardware niet kan decoderen, zoals 4K of AV1 op een 1080p-box, af door ze op de processor te decoderen. Uit zet de server ze om naar een formaat dat de hardware afspeelt, zodat ze vloeiend lopen.",
     "matchRefreshRateTitle": "Scherm afstemmen op de video",
     "matchRefreshRateDesc": "Zet de tv tijdens het afspelen op de beeldfrequentie van de film, zodat beweging gelijkmatig loopt. Het scherm is even zwart tijdens het omschakelen.",
     "playerSettingsBackendTitle": "Videospeler",

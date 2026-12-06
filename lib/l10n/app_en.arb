@@ -1595,6 +1595,8 @@
   "videoUnderAppDesc": "The picture goes straight to the screen instead of through the app: even motion, and HDR reaches the TV.",
   "videoUnderAppRestart": "Takes effect when Chudder next starts.",
   "videoUnderAppHandheldDesc": "The picture goes straight to the screen instead of through the app, for even motion: full screen, in the mini player and in picture-in-picture alike. Ambient blur is off while it is on.",
+  "settingsPlayerSoftwareDecodingTitle": "Allow software decoding",
+  "settingsPlayerSoftwareDecodingDesc": "Play films the hardware cannot decode, such as 4K or AV1 on a 1080p box, by decoding them on the processor. Off, the server converts them to a format the hardware plays, so they play smoothly.",
   "matchRefreshRateTitle": "Match the screen to the video",
   "matchRefreshRateDesc": "Switches the TV to the film's own refresh rate while it plays, so motion is even. The screen goes black for a moment as it switches.",
   "playerSettingsBackendTitle": "Video player",
