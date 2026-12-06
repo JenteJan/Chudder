@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "decoder_channel.h"
 #include "hdr_channel.h"
 #include "win32_window.h"
 
@@ -32,6 +33,9 @@ class FlutterWindow : public Win32Window {
 
   // Switches the window between SDR and HDR swap chains for HDR video.
   std::unique_ptr<HdrChannel> hdr_channel_;
+
+  // What the graphics card's video decoder takes, for the server profile.
+  std::unique_ptr<DecoderChannel> decoder_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

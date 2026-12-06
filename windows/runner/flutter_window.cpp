@@ -4,6 +4,7 @@
 
 #include "desktop_multi_window/desktop_multi_window_plugin.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "decoder_channel.h"
 #include "hdr_channel.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -36,6 +37,8 @@ bool FlutterWindow::OnCreate() {
   });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   hdr_channel_ = std::make_unique<HdrChannel>(flutter_controller_->engine());
+  decoder_channel_ = std::make_unique<DecoderChannel>(
+      flutter_controller_->engine(), GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -63,6 +66,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               LPARAM const lparam) noexcept {
   if (hdr_channel_) {
     hdr_channel_->OnWindowMessage(hwnd, message);
+  }
+  if (decoder_channel_) {
+    decoder_channel_->OnWindowMessage(hwnd, message);
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

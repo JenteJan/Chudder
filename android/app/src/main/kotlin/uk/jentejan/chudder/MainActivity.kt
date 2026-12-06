@@ -45,6 +45,7 @@ import io.flutter.plugin.common.MethodChannel
 import uk.jentejan.chudder.objects.PlayerSettingsObject
 import uk.jentejan.chudder.objects.TranslationsMessenger
 import uk.jentejan.chudder.objects.VideoPlayerObject
+import uk.jentejan.chudder.utility.DecoderCapabilities
 import uk.jentejan.chudder.utility.DisplayModeMatch
 import uk.jentejan.chudder.utility.PassthroughFormats
 import uk.jentejan.chudder.utility.CaBundle
@@ -421,6 +422,30 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                     "describe" -> result.success(PassthroughFormats.describe(this))
                     // Not audio, but mpv's too: its TLS needs the trusted authorities.
                     "caBundle" -> Thread { val path = CaBundle.path(this); runOnUiThread { result.success(path) } }.start()
+                    else -> result.notImplemented()
+                }
+            }
+
+        // What the video decoders take, for the profile sent to the server
+        // (see DecoderCapabilities). The display's HDR formats are asked each
+        // time: the box may have moved to another TV.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/decoders")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "capabilities" -> {
+                        val displayHdr = DisplayModeMatch.hdrTypes(this)
+                        Thread {
+                            val report = try {
+                                org.json.JSONObject(DecoderCapabilities.read(applicationContext))
+                                    .put("displayHdr", org.json.JSONArray(displayHdr))
+                                    .toString()
+                            } catch (error: Exception) {
+                                Log.w("DecoderCapabilities", "query failed: $error")
+                                null
+                            }
+                            runOnUiThread { result.success(report) }
+                        }.start()
+                    }
                     else -> result.notImplemented()
                 }
             }

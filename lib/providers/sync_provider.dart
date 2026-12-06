@@ -1166,8 +1166,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     final deviceProfile = isAudioItem
         ? (effectiveMusicTranscodeModel.enabled
             ? effectiveMusicTranscodeModel.deviceProfile
-            : ref.read(videoProfileProvider))
-        : (effectiveTranscodeModel.enabled ? effectiveTranscodeModel.deviceProfile : ref.read(videoProfileProvider));
+            : await loadVideoProfile(ref))
+        : (effectiveTranscodeModel.enabled ? effectiveTranscodeModel.deviceProfile : await loadVideoProfile(ref));
 
     final playbackResponse = await FladderSnack.showResponse(
       api

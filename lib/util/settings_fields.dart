@@ -57,6 +57,10 @@ class SettingField {
 
 bool _notTelevision() => !leanBackMode;
 
+/// Where the device's decoders can be asked (see DecoderCapabilities).
+bool _decodersKnown() =>
+    !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.windows);
+
 /// A phone or a tablet: the screen turns, the app is left for others.
 bool _handheld() =>
     !kIsWeb &&
@@ -144,6 +148,13 @@ abstract final class SettingFields {
     'hardwareAccel',
     scope: SettingScope.device,
     appliesWhere: _notWeb,
+  );
+  /// What the processor keeps up with is this machine's.
+  static const softwareDecoding = SettingField(
+    SettingsSection.player,
+    'allowSoftwareDecoding',
+    scope: SettingScope.device,
+    appliesWhere: _decodersKnown,
   );
   static const libass = SettingField(SettingsSection.player, 'useLibass', scope: SettingScope.device);
   static const debanding = SettingField(SettingsSection.player, 'debanding', scope: SettingScope.device);
@@ -341,6 +352,7 @@ abstract final class SettingFields {
     audioDevice,
     volume,
     hardwareDecoding,
+    softwareDecoding,
     libass,
     debanding,
     tunneling,

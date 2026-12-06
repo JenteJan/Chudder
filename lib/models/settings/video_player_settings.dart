@@ -95,6 +95,10 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(BoxFit.contain) BoxFit videoFit,
     @Default(false) bool fillScreen,
     @Default(true) bool hardwareAccel,
+    /// Films the hardware cannot decode still played directly, decoded on the
+    /// processor; null for this kind of device's default (see
+    /// [softwareDecodingAllowed]).
+    bool? allowSoftwareDecoding,
     // Off by default: libass renders heavily-styled ASS subs (missing
     // PlayRes headers / substituted fonts) at wild sizes on some releases,
     // while the app's own overlay is always readable. Enthusiasts who want
@@ -199,6 +203,19 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     if (!pinned) return internalVolume;
     return internalVolume > 100 ? internalVolume : 100;
   }
+
+  /// Whether a film the hardware cannot decode still goes to the player as
+  /// it is: off on Android, where a television box or a phone decoding 4K HEVC
+  /// on its processor stutters and the server transcodes instead; on for a
+  /// computer, whose processor keeps up.
+  bool get softwareDecodingAllowed => allowSoftwareDecoding ?? softwareDecodingByDefault;
+
+  static bool get softwareDecodingByDefault => kIsWeb || defaultTargetPlatform != TargetPlatform.android;
+
+  /// Whether [player] may decode on the processor: mpv with its hardware
+  /// decoding switched off does so for everything anyway.
+  bool softwareDecodingFor(PlayerOptions player) =>
+      softwareDecodingAllowed || (player == PlayerOptions.libMPV && !hardwareAccel);
 
   factory VideoPlayerSettingsModel.fromJson(Map<String, dynamic> json) => _$VideoPlayerSettingsModelFromJson(json);
 

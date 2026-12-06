@@ -23,6 +23,7 @@ void main() {
       SettingFields.stayingHere(SettingsSection.player),
       containsAll([
         'hardwareAccel',
+        'allowSoftwareDecoding',
         'useLibass',
         'debanding',
         'enableTunneling',

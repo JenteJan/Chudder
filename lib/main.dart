@@ -18,6 +18,7 @@ import 'package:chudder/bootstrap/platform/platform_app_wrapper.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/localization_delegates.dart';
 import 'package:chudder/perf_bench/perf_bench.dart';
+import 'package:chudder/profiles/decoder_capabilities.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/crash_log_provider.dart';
 import 'package:chudder/providers/low_memory_provider.dart';
@@ -48,6 +49,9 @@ void main(List<String> args) async {
   PerfBench.startIfRequested(args);
   WidgetsFlutterBinding.ensureInitialized();
   installWebNavigationGuard();
+  // The video decoders, for the profile the first film is asked with: from
+  // the platform's cache after the first run, so ready well before then.
+  unawaited(DecoderCapabilities.load());
 
   // Before anything talks to the server: a second window goes by its own id.
   await claimInstanceSlot();
