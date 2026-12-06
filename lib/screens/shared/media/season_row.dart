@@ -20,6 +20,7 @@ import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/focus_hero.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
+import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/status_card.dart';
 
 class SeasonsRow extends ConsumerWidget {
@@ -107,6 +108,17 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
 
   void _updateHighlight() => _highlight.value = _hovered || _focused;
 
+  /// The season's menu. On its show's page, where [onTap] picks the season
+  /// in place, "Open parent" and "Show details" both pushed that same show
+  /// page again on top of itself: a copy that read as the page being
+  /// replaced, with the stack under it one page deeper than it looked. The
+  /// show page's own menu leaves them out for the same reason.
+  List<ItemAction> _actions(BuildContext context) => season.generateActions(
+        context,
+        ref,
+        exclude: onTap != null ? const {ItemActions.openParent, ItemActions.details} : const {},
+      );
+
   @override
   void dispose() {
     _highlight.dispose();
@@ -183,7 +195,7 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                         ),
                       ),
                       onSecondaryTapDown: (details) async {
-                        await showItemActionsSheet(context, ref, season, actions: season.generateActions(context, ref));
+                        await showItemActionsSheet(context, ref, season, actions: _actions(context));
                       },
                       onTap: onTap ??
                           () async {
@@ -193,7 +205,7 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                           },
                       onLongPress: AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch
                           ? () {
-                              showItemActionsSheet(context, ref, season, actions: season.generateActions(context, ref));
+                              showItemActionsSheet(context, ref, season, actions: _actions(context));
                             }
                           : null,
                       // No name on the show's poster standing in for the
@@ -259,7 +271,7 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                                   context,
                                   ref,
                                   season,
-                                  actions: season.generateActions(context, ref),
+                                  actions: _actions(context),
                                 ),
                               ),
                             ),
