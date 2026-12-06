@@ -76,7 +76,11 @@ enum ScreenSize {
 
   /// An ultrawide desktop window, where anything that spans the page shows
   /// as a bar. Only when asked for, by a test's sizes or SCREENS_RENDER_SIZES.
-  wide(Size(2560, 1080), TargetPlatform.windows, InputDevice.pointer);
+  wide(Size(2560, 1080), TargetPlatform.windows, InputDevice.pointer),
+
+  /// A desktop window dragged tall and narrow: wider than a phone, so the
+  /// tablet layout, but portrait-shaped. Only when asked for, as [wide].
+  narrow(Size(720, 1200), TargetPlatform.windows, InputDevice.pointer);
 
   const ScreenSize(this.size, this.platform, this.input);
 
@@ -93,7 +97,11 @@ enum ScreenSize {
     ScreenSize.desktop => ViewSize.tablet,
     ScreenSize.tv => ViewSize.television,
     ScreenSize.wide => ViewSize.desktop,
+    ScreenSize.narrow => ViewSize.tablet,
   };
+
+  /// Sizes a render only gets when its test names them.
+  bool get onlyWhenAsked => this == ScreenSize.wide || this == ScreenSize.narrow;
 
   LayoutMode get layoutMode => size.width < 960 && !isTv ? LayoutMode.single : LayoutMode.dual;
 }
@@ -108,7 +116,7 @@ List<ButtonLook> get renderLooks {
 /// The sizes to render at: all, or a comma list in SCREENS_RENDER_SIZES.
 List<ScreenSize> get renderSizes {
   const only = String.fromEnvironment('SCREENS_RENDER_SIZES');
-  if (only.isEmpty) return ScreenSize.values.where((size) => size != ScreenSize.wide).toList();
+  if (only.isEmpty) return ScreenSize.values.where((size) => !size.onlyWhenAsked).toList();
   final names = only.split(',');
   return ScreenSize.values.where((s) => names.contains(s.name)).toList();
 }
@@ -218,8 +226,12 @@ class ScreenRender {
 
   /// Pumps the app opened at [path] and lets it load. [signedIn] false opens
   /// with nobody signed in (the login screen); [seerr] signs in to Seerr too.
+  /// [devicePixelRatio] and [statusBar] stand in for a real phone's screen
+  /// density and status bar height (24 by default) where those matter.
   Future<void> open(
     String path, {
+    double devicePixelRatio = 1,
+    double? statusBar,
     bool signedIn = true,
     bool seerr = false,
     List<Override> overrides = const [],
@@ -232,8 +244,8 @@ class ScreenRender {
     FocusManager.instance.highlightStrategy = size.isTv
         ? FocusHighlightStrategy.alwaysTraditional
         : FocusHighlightStrategy.automatic;
-    tester.view.physicalSize = size.size;
-    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size.size * devicePixelRatio;
+    tester.view.devicePixelRatio = devicePixelRatio;
     addTearDown(tester.view.reset);
 
     final onError = _previousOnError = FlutterError.onError;
@@ -336,13 +348,13 @@ class ScreenRender {
       controller: const {},
       sideBarWidth: 0,
       topBarHeight: 0,
-      statusBarHeight: size.isDesktop || size.isTv ? 0 : 24,
+      statusBarHeight: size.isDesktop || size.isTv ? 0 : statusBar ?? 24,
     );
     final padding = size.isDesktop
         ? const EdgeInsets.only(top: defaultTitleBarHeight, bottom: 16)
         : size.isTv
         ? const EdgeInsets.only(top: 4, bottom: 16)
-        : const EdgeInsets.only(top: 24, bottom: 16);
+        : EdgeInsets.only(top: statusBar ?? 24, bottom: 16);
 
     // One instance for the life of the render, as the app's own const Main
     // below its AdaptiveLayoutBuilder: a window resize then reaches only what
@@ -543,9 +555,9 @@ void renderScreen(
 }) {
   for (final look in renderLooks) {
     for (final size in sizes ?? renderSizes) {
-      // The wide window runs when its test names it, unless the sizes were
+      // The wide and narrow windows run when their test names them, unless the sizes were
       // narrowed on the command line.
-      final asked = sizes != null && size == ScreenSize.wide && const String.fromEnvironment('SCREENS_RENDER_SIZES').isEmpty;
+      final asked = sizes != null && size.onlyWhenAsked && const String.fromEnvironment('SCREENS_RENDER_SIZES').isEmpty;
       if (!asked && !renderSizes.contains(size)) continue;
       testWidgets('$screen ${look.name} ${size.name}', skip: skip, timeout: const Timeout(Duration(minutes: 2)), (
         tester,

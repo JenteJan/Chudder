@@ -55,8 +55,10 @@ Future<void> lookCapture(WidgetTester tester, String name) async {
   }
   await tester.runAsync(() async {
     final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
-    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
-    final image = await layer.toImage(Offset.zero & size, pixelRatio: 1);
+    // The root layer already scales by the window's pixel ratio, so its
+    // bounds are in physical pixels: a render at a phone's density comes out
+    // at the phone's own resolution, not its top-left corner.
+    final image = await layer.toImage(Offset.zero & tester.view.physicalSize, pixelRatio: 1);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     Directory(dir).createSync(recursive: true);
     File('$dir/${name.replaceAll(RegExp(r'[^\w.-]+'), '_')}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
