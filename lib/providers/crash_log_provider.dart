@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:chudder/util/diagnostic_log.dart';
 import 'package:chudder/util/instance_slot.dart';
 import 'package:chudder/models/error_log_model.dart';
+import 'package:chudder/util/process_exit_reasons.dart';
 import 'package:chudder/util/redact_secrets.dart';
 
 final crashLogProvider = StateNotifierProvider<CrashLogNotifier, List<ErrorLogModel>>((ref) => CrashLogNotifier());
@@ -40,6 +42,11 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
   static const _castLogMaxBytes = 4 * 1024 * 1024;
   static const _castLogKeepBytes = 3 * 1024 * 1024;
 
+  /// The log that survives a crash, a kill or a restart of the device (see
+  /// [DiagnosticLog]); null until its folder is known, and on the web.
+  DiagnosticLog? diagnosticLog;
+  final List<LogRecord> _earlyDiagnostics = [];
+
   void init() async {
     logger = Logger.root;
     logger.level = Level.ALL;
@@ -62,10 +69,76 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
     }
   }
 
+  /// On Android the app's files folder, which the system leaves alone when
+  /// it clears caches for space; elsewhere beside crash_logs.json.
+  Future<void> _initializeDiagnosticLog(Directory cacheDirectory) async {
+    final directory = Platform.isAndroid ? await getApplicationSupportDirectory() : cacheDirectory;
+    final log = DiagnosticLog(RotatingLogFile('${directory.path}/diagnostics.log'));
+    diagnosticLog = log;
+    for (final rec in _earlyDiagnostics) {
+      log.add(diagnosticLogLine(rec), urgent: rec.level >= Level.SEVERE);
+    }
+    _earlyDiagnostics.clear();
+    await _recordStart(log, File('${directory.path}/diagnostics_state.json'));
+  }
+
+  /// A line for this start, and on Android why the earlier runs ended,
+  /// each once (see [describeExitReport]).
+  Future<void> _recordStart(DiagnosticLog log, File stateFile) async {
+    final diagnostics = Logger('Diagnostics');
+    diagnostics.info('Started: pid $pid, ${Platform.operatingSystem} ${Platform.operatingSystemVersion}');
+    if (!Platform.isAndroid) return;
+    try {
+      final previous = DiagnosticsState.decode(await stateFile.exists() ? await stateFile.readAsString() : null);
+      final report = await ProcessExitReasons.read(since: previous.lastExit);
+      if (report == null) return;
+      final described = describeExitReport(report, previous);
+      for (final entry in described.lines) {
+        final summary = entry.line.split('\n').first;
+        if (entry.failure) {
+          // In the error log as well; the trace only in the file.
+          diagnostics.warning(summary);
+        } else {
+          diagnostics.info(summary);
+        }
+        if (entry.line.length > summary.length) log.add(entry.line.substring(summary.length + 1));
+      }
+      await stateFile.writeAsString(described.state.encode(), flush: true);
+    } catch (e) {
+      diagnostics.warning('Could not read why the last run ended: $e');
+    }
+  }
+
+  /// One record as a line of the diagnostic log.
+  static String diagnosticLogLine(LogRecord rec) => castLogLine(rec, instance: instanceLogTag);
+
+  /// Writes the diagnostic log and why earlier runs ended into one text file
+  /// to share: on Android in the app's folder on shared storage, which a
+  /// computer reads over adb without root; elsewhere in the temp folder.
+  /// Null where there is no log (the web).
+  Future<File?> exportDiagnostics({String? header}) async {
+    final log = diagnosticLog;
+    if (log == null) return null;
+    final directory = await _sessionLogDirectory() ?? await getTemporaryDirectory();
+    final body = await log.read();
+    final text = [
+      'Chudder diagnostics, exported ${DateTime.now().toIso8601String()}',
+      ?header,
+      '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+      '',
+      body.isEmpty ? '(nothing logged yet)' : body,
+    ].join('\n');
+    final file = File('${directory.path}/chudder-diagnostics.txt');
+    // Lines from before the masking reached this file get it here too.
+    await file.writeAsString(await compute(logSafeText, text), flush: true);
+    return file;
+  }
+
   Future<void> _initializeLogFile() async {
     final directory = await getApplicationCacheDirectory();
     logFilePath = '${directory.path}/crash_logs.json';
     castLogPath = '${(await _sessionLogDirectory() ?? directory).path}/cast_log.txt';
+    await _initializeDiagnosticLog(directory);
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) await _noteThisInstance(directory);
   }
 
@@ -211,6 +284,15 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
       _castBuffer.add(redactSecrets(castLogLine(rec, instance: instanceLogTag)));
       _castFlushTimer ??= Timer(_debounceDuration, _flushCastLog);
     }
+    if (!kIsWeb && DiagnosticLog.wants(rec)) {
+      final log = diagnosticLog;
+      if (log == null) {
+        // Before the folder is known: written once it is.
+        if (_earlyDiagnostics.length < 200) _earlyDiagnostics.add(rec);
+      } else {
+        log.add(diagnosticLogLine(rec), urgent: rec.level >= Level.SEVERE);
+      }
+    }
     if (rec.level > Level.INFO) {
       state = [ErrorLogModel.fromLogRecord(rec), ...state];
       if (state.length >= maxLength) {
@@ -250,6 +332,7 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    diagnosticLog?.dispose();
     super.dispose();
   }
 }

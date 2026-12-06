@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:chudder/models/error_log_model.dart';
 import 'package:chudder/providers/crash_log_provider.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/application_info.dart';
 import 'package:chudder/util/clipboard_helper.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -55,6 +56,11 @@ class CrashScreen extends ConsumerWidget {
                     await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
                   },
                   icon: const Icon(Icons.cast_rounded),
+                ),
+                LookIconButton(
+                  tooltip: context.localized.crashExportDiagnostics,
+                  onTap: () => _exportDiagnostics(context, ref),
+                  icon: const Icon(Icons.monitor_heart_outlined),
                 ),
                 LookButton(
                   role: LookRole.secondary,
@@ -142,5 +148,27 @@ class CrashScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// The diagnostic log in one file, offered to the share sheet; where it
+  /// was saved is shown too, since a television may have nothing to share
+  /// to (on Android the folder is readable over adb without root).
+  Future<void> _exportDiagnostics(BuildContext context, WidgetRef ref) async {
+    final info = ref.read(applicationInfoProvider);
+    final file = await ref
+        .read(crashLogProvider.notifier)
+        .exportDiagnostics(header: '${info.name} ${info.versionAndPlatform} #${info.buildNumber}');
+    if (!context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (file == null) {
+      messenger.showSnackBar(SnackBar(content: Text(context.localized.crashNoDiagnostics)));
+      return;
+    }
+    messenger.showSnackBar(SnackBar(content: Text(context.localized.crashDiagnosticsSaved(file.path))));
+    try {
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+    } catch (_) {
+      // Nothing to share to; the snack bar says where the file is.
+    }
   }
 }

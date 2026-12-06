@@ -49,8 +49,34 @@ String logSafeUrl(String url, {bool reveal = kDebugMode}) {
   if (reveal) return url;
   final uri = Uri.tryParse(url);
   if (uri == null || uri.host.isEmpty) return '<server>';
-  return '${uri.scheme}://server-${_fingerprint(uri.host)}${uri.hasPort ? ':${uri.port}' : ''}';
+  return '${uri.scheme}://${_maskedHost(uri.host)}${uri.hasPort ? ':${uri.port}' : ''}';
 }
+
+/// [text] as a file that outlives the app may keep it, debug build or not:
+/// secrets masked (see [redactSecrets]), and every address in it masked the
+/// way [logSafeUrl] masks one - a URL's scheme and host (its path stays), the
+/// host dart:io names in a failed lookup or socket error, and a bare IPv4
+/// address such as a cast device's.
+String logSafeText(String text) {
+  if (text.isEmpty) return text;
+  return redactSecrets(text)
+      .replaceAllMapped(_urlOrigin, (m) => logSafeUrl(m[0]!, reveal: false))
+      .replaceAllMapped(_namedHost, (m) => '${m[1]}${_maskedHost(m[2]!)}')
+      .replaceAllMapped(_ipv4, (m) => _maskedHost(m[0]!));
+}
+
+/// A URL up to the end of its host and port.
+final _urlOrigin = RegExp(r'\b[a-z][a-z0-9+.-]*://[^/\s?#"' "'" r'<>()\[\]]+', caseSensitive: false);
+
+/// `Failed host lookup: 'host'`, `address = host`, `Host: host`.
+final _namedHost = RegExp(
+  r"""(host lookup: '|address = |\bhost: )([a-z0-9-]+(?:\.[a-z0-9-]+)+)""",
+  caseSensitive: false,
+);
+
+final _ipv4 = RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}\b');
+
+String _maskedHost(String host) => 'server-${_fingerprint(host)}';
 
 /// Four hex digits of FNV-1a over [text]: stable from one run to the next,
 /// which String.hashCode does not promise.

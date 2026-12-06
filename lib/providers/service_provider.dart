@@ -874,6 +874,7 @@ class JellyService {
 
   Future<Response> sessionsPlayingPost({required PlaybackStartInfo? body}) async {
     if (ref.read(incognitoProvider)) return Response(http.Response("", 200), null);
+    _playbackLog.info('Playback start reported for ${body?.itemId}');
     return _reported('start', body?.itemId, api.sessionsPlayingPost(body: body));
   }
 
@@ -887,6 +888,8 @@ class JellyService {
           .read(syncProvider.notifier)
           .updatePlaybackPosition(itemId: body?.itemId, position: Duration(milliseconds: positionTicks ~/ 10000));
     }
+    _playbackLog.info('Playback stop reported for ${body?.itemId} at '
+        '${positionTicks == null ? '-' : Duration(microseconds: positionTicks ~/ 10)}');
     return _reported('stop', body?.itemId, api.sessionsPlayingStoppedPost(body: body));
   }
 

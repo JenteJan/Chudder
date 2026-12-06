@@ -48,6 +48,7 @@ import uk.jentejan.chudder.objects.VideoPlayerObject
 import uk.jentejan.chudder.utility.DisplayModeMatch
 import uk.jentejan.chudder.utility.PassthroughFormats
 import uk.jentejan.chudder.utility.CaBundle
+import uk.jentejan.chudder.utility.ProcessExitReasons
 import uk.jentejan.chudder.utility.leanBackEnabled
 import androidx.core.net.toUri
 import uk.jentejan.chudder.wallpaper.WallpaperApi
@@ -420,6 +421,21 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                     "describe" -> result.success(PassthroughFormats.describe(this))
                     // Not audio, but mpv's too: its TLS needs the trusted authorities.
                     "caBundle" -> Thread { val path = CaBundle.path(this); runOnUiThread { result.success(path) } }.start()
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Why the earlier runs ended, for the diagnostic log (see ProcessExitReasons).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/diagnostics")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "exitReasons" -> {
+                        val since = (call.arguments as? Number)?.toLong() ?: 0L
+                        Thread {
+                            val report = ProcessExitReasons.read(applicationContext, since)
+                            runOnUiThread { result.success(report) }
+                        }.start()
+                    }
                     else -> result.notImplemented()
                 }
             }
