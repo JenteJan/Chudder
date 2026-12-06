@@ -1013,7 +1013,7 @@ class SyncPlayController {
       if (!sent) _adoptedWhilePaused = false;
       return;
     }
-    final myDeviceId = _ref.read(userProvider)?.credentials.deviceId;
+    final myDeviceId = _ref.read(userProvider)?.credentials.serverDeviceId;
     final names = _state.participants.toSet();
     try {
       final sessions = (await _api.sessionsGet()).body ?? const <SessionInfoDto>[];

@@ -137,7 +137,7 @@ class SharedHelper {
         url: normalizeUrl(credentials.url),
         authorization: ref != null
             ? credentials.header(ref!)['authorization']!
-            : 'MediaBrowser Token="${credentials.token}", DeviceId="${credentials.deviceId}"',
+            : 'MediaBrowser Token="${credentials.token}", DeviceId="${credentials.serverDeviceId}"',
       );
       if (!await _revokeToken(pending)) {
         log('Could not end the session on the server; retrying on next start');

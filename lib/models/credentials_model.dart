@@ -8,6 +8,7 @@ import 'package:xid/xid.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/util/application_info.dart';
+import 'package:chudder/util/instance_slot.dart';
 import 'package:chudder/util/string_extensions.dart';
 
 part 'credentials_model.freezed.dart';
@@ -28,6 +29,11 @@ abstract class CredentialsModel with _$CredentialsModel {
 
   factory CredentialsModel.createNewCredentials() => CredentialsModel.internal(deviceId: Xid().toString());
 
+  /// The device id this copy of the app goes by on the server: the stored one,
+  /// or a second window's own (see [instanceSlot]). Everything that tells the
+  /// server who this is, or picks this device out of its sessions, uses it.
+  String get serverDeviceId => deviceIdForThisInstance(deviceId);
+
   Map<String, String> header(Ref ref) {
     final application = ref.read(applicationInfoProvider);
     final leanbackMode = ref.read(argumentsStateProvider).leanBackMode;
@@ -39,7 +45,7 @@ abstract class CredentialsModel with _$CredentialsModel {
     };
     final headers = {
       'authorization':
-          'MediaBrowser Token="$token", Client="${application.name}", Device="$os", DeviceId="$deviceId", Version="${application.version}"'
+          'MediaBrowser Token="$token", Client="${application.name}", Device="$os", DeviceId="$serverDeviceId", Version="${application.version}"'
     };
     return headers;
   }

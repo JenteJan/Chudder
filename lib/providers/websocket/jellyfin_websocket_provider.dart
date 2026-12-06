@@ -185,7 +185,7 @@ class JellyfinWebSocketController extends _$JellyfinWebSocketController {
     }
 
     final token = next.credentials.token;
-    final deviceId = next.credentials.deviceId;
+    final deviceId = next.credentials.serverDeviceId;
 
     _enqueueSocketOp(() async {
       // Re-evaluate against the live socket at execution time (a prior

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:auto_route/auto_route.dart' show DeepLink;
 
+import 'package:chudder/util/instance_slot.dart';
 import 'package:chudder/widgets/shared/frozen_frost.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/providers/navigation_history_provider.dart';
@@ -46,7 +47,20 @@ void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   installWebNavigationGuard();
 
+  // Before anything talks to the server: a second window goes by its own id.
+  await claimInstanceSlot();
   final bootstrap = await bootstrapApplication(args);
+
+  // A television has no touch screen: the selection is always marked.
+  // Flutter decides by the last input, and since 3.47 takes no key from
+  // Android's virtual keyboard as a reason to mark it - the device a phone's
+  // TV-remote app and adb both send their keys from. Every button's mark went
+  // missing with them.
+  // A computer started as a media centre (--htpc) is steered the same way,
+  // from the sofa with a remote, keyboard or game pad.
+  if (bootstrap.argumentsModel.leanBackMode || bootstrap.argumentsModel.htpcMode) {
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+  }
 
   runApp(
     ProviderScope(
@@ -111,6 +125,7 @@ class _FladderApp extends ConsumerWidget {
         child: MaterialApp.router(
           onNavigationNotification: keepBackInApp,
           theme: lightTheme,
+          // Dragging the page with a mouse, as with a finger, when asked for.
           scrollBehavior: scrollBehaviour.copyWith(
             dragDevices: {
               ...scrollBehaviour.dragDevices,

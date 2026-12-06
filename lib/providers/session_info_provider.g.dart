@@ -61,7 +61,7 @@ final class SessionInfoProvider
   }
 }
 
-String _$sessionInfoHash() => r'51e14304fe35e96af3c7d3a66e142c481ffcf941';
+String _$sessionInfoHash() => r'415491036a5707b92572e86b12439f530ef51c90';
 
 abstract class _$SessionInfo extends $Notifier<SessionInfoModel> {
   SessionInfoModel build();

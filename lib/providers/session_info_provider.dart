@@ -30,7 +30,7 @@ class SessionInfo extends _$SessionInfo {
   }
 
   Future<void> _fetchData() async {
-    final deviceId = ref.read(userProvider)?.credentials.deviceId;
+    final deviceId = ref.read(userProvider)?.credentials.serverDeviceId;
     if (deviceId == null) {
       state = SessionInfoModel();
       return;

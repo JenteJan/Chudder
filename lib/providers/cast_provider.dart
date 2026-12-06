@@ -733,7 +733,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           session.$Client == 'Chromecast' &&
           session.deviceName == deviceName &&
           session.userId == user?.id &&
-          session.deviceId != user?.credentials.deviceId &&
+          session.deviceId != user?.credentials.serverDeviceId &&
           session.nowPlayingItem != null,
     );
   }
@@ -825,7 +825,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     final String name;
     try {
       final sessions = (await ref.read(jellyApiProvider).sessions()).body ?? const <SessionInfoDto>[];
-      final running = runningCastOf(sessions, userId: user.id, ownDeviceId: user.credentials.deviceId);
+      final running = runningCastOf(sessions, userId: user.id, ownDeviceId: user.credentials.serverDeviceId);
       if (running == null) return;
       // Left to play on there by the user: not taken back on the next return
       // to the app. Something else playing there since is joined again.
@@ -1079,7 +1079,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       serverAddress: credentials.url,
       accessToken: credentials.token,
       userId: userId,
-      deviceId: credentials.deviceId,
+      deviceId: credentials.serverDeviceId,
       serverId: credentials.serverId,
       serverVersion: '',
       itemStub: item == null
