@@ -65,6 +65,15 @@ void main() {
       expect(focused, isNotNull);
       expect(find.ancestor(of: find.byWidget(focused!.widget), matching: find.byType(Dialog)), findsWidgets);
     }
+    if (r.size.isDesktop) {
+      // Home draws its own title bar, inside the navigator and so under the
+      // barrier. A press on its maximise button is still the button's, not
+      // the barrier's.
+      final maximise = find.descendant(of: find.byType(DefaultTitleBar).first, matching: find.byType(IconButton)).at(1);
+      await r.tester.tapAt(r.tester.getCenter(maximise));
+      await r.settle();
+      expect(find.text('A dialog'), findsOneWidget, reason: 'the dialog stays open');
+    }
     final rail = find.byKey(const Key('navigation_rail'));
     if (rail.evaluate().isNotEmpty && !r.size.isTv) {
       // A press on the dimmed side bar is a press beside the dialog: it closes it.
@@ -99,6 +108,12 @@ void main() {
       }
 
       expect(result.path.any((entry) => entry.target is RenderObject && under(entry.target as RenderObject)), isTrue);
+
+      // A press on the maximise button is the button's, not the barrier's.
+      final maximise = find.descendant(of: titleBar, matching: find.byType(IconButton)).at(1);
+      await r.tester.tap(maximise);
+      await r.settle();
+      expect(find.text('A dialog'), findsOneWidget, reason: 'the dialog stays open');
     }
   });
 }

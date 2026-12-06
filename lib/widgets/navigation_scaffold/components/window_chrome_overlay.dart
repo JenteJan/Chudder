@@ -20,6 +20,16 @@ const _routesWithOwnTitleBar = {
   PhotoViewerRoute.name,
 };
 
+/// Of those, the ones whose bar is the plain one at the top of the window,
+/// where this one would sit exactly on it. Their bar is inside the navigator,
+/// under a dialog's barrier, so while a dialog is up this one is drawn over
+/// it: the window's buttons have to keep working over a dialog on Home and
+/// every page on Home's tabs as well, and pressing them closed the dialog.
+const _plainOwnTitleBar = {
+  HomeRoute.name,
+  LoginRoute.name,
+};
+
 /// The window's own buttons - minimise, maximise, close - and the drag area
 /// beside them, over every root page that does not draw them itself.
 ///
@@ -48,10 +58,14 @@ class WindowChromeOverlay extends ConsumerWidget {
     // the one thing in the picture that jumped.
     final playerOpen = ref.watch(isVideoPlayerRouteOpenProvider);
 
+    final dim = ref.watch(modalDimProvider);
     return ListenableBuilder(
-      listenable: router,
+      listenable: Listenable.merge([router, dim]),
       builder: (context, _) {
-        if (_routesWithOwnTitleBar.contains(router.current.name)) return const SizedBox.shrink();
+        final name = router.current.name;
+        if (_routesWithOwnTitleBar.contains(name) && !(dim.value > 0 && _plainOwnTitleBar.contains(name))) {
+          return const SizedBox.shrink();
+        }
         return Align(
           alignment: Alignment.topCenter,
           child: SizedBox(
