@@ -169,6 +169,10 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   /// caret and whatever keyboard the platform brings.
   void focus() {
     if (!mounted) return;
+    // Not on a page that is out of sight under another: nothing there is
+    // being asked to type into, and the platform's keyboard came up over
+    // the page on top.
+    if (ModalRoute.isCurrentOf(context) == false) return;
     final useCustomKeyboard = !widget.typeDirectly &&
         AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
         ref.read(clientSettingsProvider.select((value) => !value.useSystemIME));
@@ -228,6 +232,9 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   @override
   Widget build(BuildContext context) {
     final isPasswordField = widget.keyboardType == TextInputType.visiblePassword;
+    // Under another page of its navigator. Read here so the field is built
+    // again as that changes. See the ExcludeFocus below.
+    final covered = ModalRoute.isCurrentOf(context) == false;
     final useCustomKeyboard = !widget.typeDirectly &&
         AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
         ref.watch(clientSettingsProvider.select((value) => !value.useSystemIME));
@@ -397,7 +404,18 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                       }
                     }
                   },
-                  child: widget.typeDirectly ? lineField : ExcludeFocusTraversal(child: lineField),
+                  // The text can only be focused while its page is the one
+                  // on top. A page another opened over keeps its last focus,
+                  // to hand back once it is on top again - and a field it
+                  // handed back opened the keyboard: a phone's came up over
+                  // the film opened from a search, and again on the way back
+                  // to the search. Shut out while covered, the field is let
+                  // go of and dropped from that memory; the box round it
+                  // (a remote's stop) is not.
+                  child: ExcludeFocus(
+                    excluding: covered,
+                    child: widget.typeDirectly ? lineField : ExcludeFocusTraversal(child: lineField),
+                  ),
                 ),
               ),
             ),

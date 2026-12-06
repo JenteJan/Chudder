@@ -1050,6 +1050,14 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                         ),
                       ),
                   Expanded(
+                    // The field is the one thing in the row that must outlive
+                    // the others coming and going: the back arrow before it
+                    // shows only while there is a page to go back to, and the
+                    // buttons after it step aside while typing. Unkeyed, any
+                    // change to those built a new field - one that ran its
+                    // first-build focus again, so the keyboard came up on the
+                    // way back to the search - and dropped its suggestions.
+                    key: const ValueKey('library-search-field'),
                     child: Focus(
                       // Fires for the field inside too, so this is "the search
                       // field has focus" rather than "this Focus node does".

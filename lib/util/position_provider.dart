@@ -41,6 +41,10 @@ extension PositionProviderExtension on List<Widget> {
 
     return mapIndexed(
       (index, e) => PositionProvider(
+          // A keyed child keeps its key among the row's children, where it
+          // counts: wrapped without it, a row whose children came and went
+          // matched it up by place, and built it again from nothing.
+          key: e.key == null ? null : ValueKey(e.key),
           position: length == 1
               ? PositionContext.single
               : index == firstIndex
