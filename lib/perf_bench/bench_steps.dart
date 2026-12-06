@@ -190,11 +190,13 @@ class BenchStepRunner {
         });
 
       case 'set_up_profile':
+        // Full volume unless the step says otherwise: a profile set up silent
+        // played every film at 0, and an audio check in it heard nothing.
+        final volume = ((step['volume'] as num?) ?? 100).toDouble();
         return PreparedStep(() async {
-          // Quiet and constant: no update checks against GitHub from dozens of
-          // runs, and no sound from the play scenarios.
+          // Constant: no update checks against GitHub from dozens of runs.
           ref.read(clientSettingsProvider.notifier).update((value) => value.copyWith(checkForUpdates: false));
-          ref.read(videoPlayerSettingsProvider.notifier).setVolume(0);
+          ref.read(videoPlayerSettingsProvider.notifier).setVolume(volume);
           return Performed(condition: _expectRoute(step));
         });
 
@@ -439,6 +441,9 @@ class BenchStepRunner {
   /// Playback is ready when the player is playing and its position moves on
   /// at the pace of the clock: the first picture is up and running. Jumps -
   /// the seek to a resume point - do not count as moving.
+  ///
+  /// Measured, playback stops once a second has played; `stop: false` on the
+  /// step leaves it playing for the steps after it.
   Future<Performed> _tapAndWaitForPlayer(RenderBox box, Map<String, dynamic> step, {Offset? at}) async {
     final player = ref.read(videoPlayerProvider);
     int? firstPlayingUs;
