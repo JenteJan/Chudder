@@ -113,19 +113,25 @@ class _PictureSubtitlesState extends ConsumerState<PictureSubtitles> {
     final offset = ref.watch(subtitleSettingsProvider.select((settings) => settings.verticalOffset));
     final padding = MediaQuery.paddingOf(context);
     final controls = widget.showOverlay ? (_menuHeight ?? MediaQuery.sizeOf(context).height * 0.15) : 0.0;
-    return LayoutBuilder(
-      builder: (context, constraints) => PgsSubtitleView(
-        timeline: timeline,
-        position: _position,
-        videoRect: VideoPictureAreas.rectIn,
-        videoRectChanges: VideoPictureAreas.changes,
-        lift: constraints.maxHeight.isFinite
-            ? (offset - SubtitlePositionCalculator.pictureRestOffset) * constraints.maxHeight
-            : 0,
-        keepClearBottom: controls <= 0
-            ? 0
-            : math.max(0.0, controls + SubtitlePositionCalculator.controlsGap - padding.bottom),
-        padding: padding,
+    final keepClear =
+        controls <= 0 ? 0.0 : math.max(0.0, controls + SubtitlePositionCalculator.controlsGap - padding.bottom);
+    // Up with the controls and back down with them, as the app's text moves.
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: keepClear),
+      duration: SubtitlePositionCalculator.liftDuration,
+      curve: SubtitlePositionCalculator.liftCurve,
+      builder: (context, keepClear, _) => LayoutBuilder(
+        builder: (context, constraints) => PgsSubtitleView(
+          timeline: timeline,
+          position: _position,
+          videoRect: VideoPictureAreas.rectIn,
+          videoRectChanges: VideoPictureAreas.changes,
+          lift: constraints.maxHeight.isFinite
+              ? (offset - SubtitlePositionCalculator.pictureRestOffset) * constraints.maxHeight
+              : 0,
+          keepClearBottom: keepClear,
+          padding: padding,
+        ),
       ),
     );
   }

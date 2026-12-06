@@ -234,52 +234,63 @@ class SubtitleText extends ConsumerWidget {
               (desiredPosition - safeTextHeight / 2).isFinite ? (desiredPosition - safeTextHeight / 2) : 0.0;
 
           position = position.clamp(0.0, maxPosition);
-          position = (position +
-                  SubtitlePositionCalculator.liftForControls(
-                    restBottom: position + _inset,
-                    controlsHeight: controlsHeight,
-                  ))
-              .clamp(0.0, maxPosition);
+          final lift = (position +
+                      SubtitlePositionCalculator.liftForControls(
+                        restBottom: position + _inset,
+                        controlsHeight: controlsHeight,
+                      ))
+                  .clamp(0.0, maxPosition) -
+              position;
 
           return Visibility(
             visible: text.isEmpty ? false : true,
             child: IgnorePointer(
-              child: Stack(
-                alignment: Alignment.bottomCenter,
-                children: [
-                  Positioned(
-                    bottom: position,
-                    child: Container(
-                      constraints: BoxConstraints(maxWidth: constraints.maxWidth, maxHeight: constraints.maxHeight),
-                      decoration: BoxDecoration(
-                        color: subModel.backGroundColor,
-                        borderRadius: BorderRadius.circular(clampDouble(textScale / 10, 2, 12)),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          text,
-                          style: subModel.edgeStyle(textScale),
-                          textAlign: TextAlign.center,
+              // Up with the controls and back down with them, rather than a
+              // jump the moment they are called. Only the move animates: the
+              // lines are laid out once, and a new line simply takes the
+              // place the move has reached.
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: lift),
+                duration: SubtitlePositionCalculator.liftDuration,
+                curve: SubtitlePositionCalculator.liftCurve,
+                builder: (context, lift, child) => Transform.translate(offset: Offset(0, -lift), child: child),
+                child: Stack(
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    Positioned(
+                      bottom: position,
+                      child: Container(
+                        constraints: BoxConstraints(maxWidth: constraints.maxWidth, maxHeight: constraints.maxHeight),
+                        decoration: BoxDecoration(
+                          color: subModel.backGroundColor,
+                          borderRadius: BorderRadius.circular(clampDouble(textScale / 10, 2, 12)),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            text,
+                            style: subModel.edgeStyle(textScale),
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Positioned(
-                    bottom: position,
-                    child: Container(
-                      constraints: BoxConstraints(maxWidth: constraints.maxWidth, maxHeight: constraints.maxHeight),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          text,
-                          style: subModel.style.copyWith(fontSize: textScale),
-                          textAlign: TextAlign.center,
+                    Positioned(
+                      bottom: position,
+                      child: Container(
+                        constraints: BoxConstraints(maxWidth: constraints.maxWidth, maxHeight: constraints.maxHeight),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            text,
+                            style: subModel.style.copyWith(fontSize: textScale),
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ),
-                    ),
-                  )
-                ],
+                    )
+                  ],
+                ),
               ),
             ),
           );

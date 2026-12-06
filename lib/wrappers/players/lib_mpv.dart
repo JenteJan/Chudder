@@ -256,6 +256,10 @@ class LibMPV extends BasePlayer {
   int? _appliedSubtitlePosition;
   double? _appliedSubtitleBlur;
 
+  /// How far up the player's controls reach while they are up, as a share of
+  /// the window's height; 0 while they are away (see [_liftTextSubtitles]).
+  double _controlsLift = 0;
+
   final StreamController<PlayerState> _stateController = StreamController.broadcast();
   @override
   Stream<PlayerState> get stateStream => _stateController.stream;
@@ -1543,6 +1547,8 @@ class LibMPV extends BasePlayer {
       return -1;
     }
     _currentSubtitleCodec = wantedSubtitle.codec;
+    // A picture track libass does not draw is not lifted, a text one is.
+    unawaited(_applyTextSubtitlePosition());
 
     final container = containerSubtitleStreams(playbackModel.subStreams);
     final containerIndex = containerIndexOf(container, wantedSubtitle);
@@ -1779,10 +1785,46 @@ class LibMPV extends BasePlayer {
     try {
       final style = mpvTextSubtitleStyle(_subtitleSettings, fontsDir: bundledSubtitleFontsDir());
       for (final MapEntry(:key, :value) in style.entries) {
+        // Where the lines sit, with the controls taken into account, below.
+        if (key == 'sub-pos') continue;
         await setMpvProperty(platform, key, value);
       }
     } catch (e) {
       log('subtitle look could not be handed to mpv: $e');
+    }
+    _appliedSubtitlePosition = null;
+    await _applyTextSubtitlePosition(target);
+  }
+
+  /// The controls came up, went away or changed height: libass's bottom
+  /// lines move above them and back, as the app's own text does. mpv knows
+  /// nothing of the controls, and a line in the black bar under the picture
+  /// sat under the seek bar while they were up. Called once each time the
+  /// controls' reach changes (see [_VideoSubtitles]), never per frame.
+  void _liftTextSubtitles(double controlsFraction) {
+    if (controlsFraction == _controlsLift) return;
+    _controlsLift = controlsFraction;
+    unawaited(_applyTextSubtitlePosition());
+  }
+
+  /// `sub-pos` for libass: the position setting's, lifted over the controls
+  /// while they are up ([SubtitlePositionCalculator.mpvLiftedPosition]). A
+  /// picture track mpv draws with libass on (VobSub, DVB) is not lifted: mpv
+  /// moves a picture by the whole shift wherever on the frame it sits.
+  Future<void> _applyTextSubtitlePosition([mpv.Player? target]) async {
+    if (!libassDraws(_settings)) return;
+    final platform = (target ?? _player)?.platform;
+    if (platform is! mpv.NativePlayer) return;
+    final rest = SubtitlePositionCalculator.mpvSubtitlePosition(_subtitleSettings.verticalOffset);
+    final position = isBitmapSubtitleCodec(_currentSubtitleCodec)
+        ? rest
+        : SubtitlePositionCalculator.mpvLiftedPosition(rest, _controlsLift);
+    if (position == _appliedSubtitlePosition) return;
+    try {
+      await setMpvProperty(platform, 'sub-pos', '$position');
+      _appliedSubtitlePosition = position;
+    } catch (e) {
+      log('subtitle position could not be handed to mpv: $e');
     }
   }
 
@@ -1855,6 +1897,9 @@ class LibMPV extends BasePlayer {
               controlsKey: controlsKey,
               currentSubtitleCodec: _currentSubtitleCodec,
               plainAss: _plainAss,
+              // Only the player's own controls lift the lines: a floating
+              // window's copy has none, and would put them back down.
+              onControlsLift: controlsKey == null ? null : _liftTextSubtitles,
             )
           : null;
 
@@ -1890,12 +1935,18 @@ class _VideoSubtitles extends ConsumerStatefulWidget {
   /// With libass on, whether the current ASS track is drawn here anyway.
   final ValueListenable<bool>? plainAss;
 
+  /// Told how far up the controls reach, as a share of the subtitle area's
+  /// height (0 while they are away), each time that changes: for libass,
+  /// which draws inside mpv and cannot be moved from here.
+  final ValueChanged<double>? onControlsLift;
+
   const _VideoSubtitles({
     required this.player,
     this.showOverlay = false,
     this.controlsKey,
     this.currentSubtitleCodec = '',
     this.plainAss,
+    this.onControlsLift,
   });
 
   @override
@@ -1909,6 +1960,9 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
   StreamSubscription<List<String>>? subscription;
 
   double? _cachedMenuHeight;
+
+  /// The share last handed to [_VideoSubtitles.onControlsLift].
+  double _sentLift = 0;
 
   @override
   void initState() {
@@ -1944,6 +1998,8 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
   void dispose() {
     widget.plainAss?.removeListener(_onPlainAss);
     subscription?.cancel();
+    // Gone with the controls' screen: nothing is left to lift the lines for.
+    if (_sentLift != 0) widget.onControlsLift?.call(0);
     super.dispose();
   }
 
@@ -2022,6 +2078,22 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
           _cachedMenuHeight = newHeight;
         });
       }
+      _reportLift();
     });
+  }
+
+  /// Hands libass how far up the controls reach, when that has changed by a
+  /// whole percent of the area - all mpv's position takes - so a new line or
+  /// a reach that moves by a pixel sends nothing.
+  void _reportLift() {
+    final report = widget.onControlsLift;
+    if (report == null) return;
+    final area = context.findRenderObject();
+    if (area is! RenderBox || !area.hasSize || area.size.height <= 0) return;
+    final controls = _controlsHeight(context);
+    final lift = controls <= 0 ? 0.0 : (controls + SubtitlePositionCalculator.controlsGap) / area.size.height;
+    if ((lift * 100).ceil() == (_sentLift * 100).ceil()) return;
+    _sentLift = lift;
+    report(lift);
   }
 }

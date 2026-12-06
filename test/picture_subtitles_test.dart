@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +14,7 @@ import 'package:chudder/screens/video_player/components/flying_video.dart';
 import 'package:chudder/screens/video_player/components/picture_subtitles.dart';
 import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
 import 'package:chudder/screens/video_player/components/video_picture_area.dart';
+import 'package:chudder/util/subtitle_position_calculator.dart';
 
 /// A disc's line: 600x60 at (660, 960) on a 1920x1080 canvas - in what is
 /// the bottom black bar of a 2.39:1 film.
@@ -63,6 +63,7 @@ void main() {
     WidgetTester tester, {
     EdgeInsets padding = EdgeInsets.zero,
     double offset = SubtitlePositionDefaults.offset,
+    ValueListenable<bool>? controlsUp,
   }) async {
     tester.view.physicalSize = const Size(1600, 900);
     tester.view.devicePixelRatio = 1;
@@ -89,7 +90,12 @@ void main() {
                   child: const ColoredBox(color: Colors.black),
                 ),
               ),
-              const Positioned.fill(child: SubtitleLayer(playerSubtitles: null, showOverlay: false)),
+              Positioned.fill(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: controlsUp ?? ValueNotifier(false),
+                  builder: (context, up, _) => SubtitleLayer(playerSubtitles: null, showOverlay: up),
+                ),
+              ),
             ],
           ),
         ),
@@ -142,6 +148,30 @@ void main() {
     final render = await pump(tester, offset: SubtitlePositionDefaults.offset + 0.1);
     // A tenth of the screen up.
     expect(render.placedRects().single.top, closeTo(800 - 90, 1e-6));
+  });
+
+  // Up with the controls and back down with them, as the app's text moves,
+  // rather than a jump the moment they are called.
+  testWidgets('the controls lift the line in step with them', (tester) async {
+    final controlsUp = ValueNotifier(false);
+    addTearDown(controlsUp.dispose);
+    final render = await pump(tester, controlsUp: controlsUp);
+    final rest = render.placedRects().single.bottom;
+
+    controlsUp.value = true;
+    await tester.pump();
+    await tester.pump(SubtitlePositionCalculator.liftDuration ~/ 2);
+    final halfway = render.placedRects().single.bottom;
+    expect(halfway, lessThan(rest - 1));
+    await tester.pumpAndSettle();
+    final lifted = render.placedRects().single.bottom;
+    expect(lifted, lessThan(halfway));
+    // Before they are measured the controls are taken as a sixth of the screen.
+    expect(lifted, closeTo(900 - 900 * 0.15 - SubtitlePositionCalculator.controlsGap, 1));
+
+    controlsUp.value = false;
+    await tester.pumpAndSettle();
+    expect(render.placedRects().single.bottom, closeTo(rest, 1e-6));
   });
 }
 

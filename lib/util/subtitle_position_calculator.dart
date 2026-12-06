@@ -7,10 +7,18 @@ import 'package:flutter/widgets.dart';
 /// Text moves for the controls only as far as the controls would cover it,
 /// and not at all where they stay clear of it. It used to jump to the top of
 /// the controls whenever those were up, even when it already sat above them.
-/// A picture subtitle - drawn by mpv - does not move for them at all.
+/// A picture subtitle mpv draws (VobSub, DVB) does not move for them at all;
+/// the lines libass draws move by [mpvLiftedPosition].
 class SubtitlePositionCalculator {
   /// Space kept between the controls and a subtitle they pushed up.
   static const double controlsGap = 8;
+
+  /// How long a subtitle takes to move up for the controls or back down: in
+  /// step with their fade, rather than a jump the moment they are called.
+  static const Duration liftDuration = Duration(milliseconds: 250);
+
+  /// The easing of that move.
+  static const Curve liftCurve = Curves.easeOutCubic;
 
   /// How far up a subtitle whose bottom sits [restBottom] pixels above the
   /// bottom edge must move to clear controls [controlsHeight] tall.
@@ -34,6 +42,22 @@ class SubtitlePositionCalculator {
     final top = controls.localToGlobal(Offset.zero).dy;
     final bottom = area.localToGlobal(Offset(0, area.size.height)).dy;
     return math.max(0.0, bottom - top);
+  }
+
+  /// [restPosition] - mpv's `sub-pos` with the controls away - moved up for
+  /// controls reaching [controlsFraction] of the window's height up from its
+  /// bottom edge (0 while they are away).
+  ///
+  /// libass moves a bottom line by that share of the distance from where the
+  /// line sits to the top of the window, which is less than the whole window
+  /// by the line's own margin; asking for the controls' share of the whole
+  /// window plus [controlsGap] therefore always clears them, and never by
+  /// more than the line's margin. Lines placed anywhere else - top lines,
+  /// signs with their own position - stay where they are.
+  static int mpvLiftedPosition(int restPosition, double controlsFraction) {
+    if (controlsFraction <= 0) return restPosition;
+    final lift = (controlsFraction.clamp(0.0, 1.0) * 100).ceil();
+    return (restPosition - lift).clamp(0, 100);
   }
 
   /// The subtitle position setting a picture subtitle is left where the disc
