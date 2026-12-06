@@ -9,6 +9,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/perf_bench/perf_bench_io.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/auth_provider.dart';
@@ -203,6 +204,18 @@ class BenchStepRunner {
           ref.read(isVideoPlayerRouteOpenProvider.notifier).state = false;
           unawaited(ref.read(videoPlayerProvider).stop());
           unawaited(root?.maybePopTop());
+          return Performed(condition: _expectRoute(step));
+        });
+
+      case 'minimize_player':
+        // What the player's minimize button does: the film plays on in the
+        // floating window (or the bar), and the player's route goes.
+        return PreparedStep(() async {
+          ref.read(isVideoPlayerRouteOpenProvider.notifier).state = false;
+          ref.read(mediaPlaybackProvider.notifier).update(
+                (state) => state.copyWith(state: VideoPlayerState.minimized),
+              );
+          unawaited(root?.navigatorKey.currentState?.maybePop());
           return Performed(condition: _expectRoute(step));
         });
 
