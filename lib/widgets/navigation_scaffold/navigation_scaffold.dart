@@ -335,6 +335,10 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
                 currentIndex: currentIndex,
               )
             : null,
+        // Only the hamburger opens it. A swipe in from the left edge is
+        // Android's back gesture on almost every phone, so the two fought over
+        // the same stroke and the drawer came out when the user meant back.
+        drawerEnableOpenDragGesture: false,
         bottomNavigationBar: AnimatedVisibility(
           visible: showsPhoneBar,
           hiddenHeight: calculatedBottomViewPadding,
