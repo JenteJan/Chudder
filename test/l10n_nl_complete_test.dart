@@ -91,6 +91,7 @@ const _sameInDutch = {
   'timeOut',
   'trending',
   'trickplay',
+  'upscalingContentFilm',
   'url',
   'userAgent',
   'volumeIndicator',
