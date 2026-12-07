@@ -40,7 +40,7 @@ void main() {
   });
 
   test('without a compressor, a Dolby track uses its own night profile and others get nothing', () {
-    const windows = {'equalizer'};
+    const windows = <String>{};
     expect(_sound(_ac3, night: true, filters: windows), const MpvSound(ac3drc: 1));
     expect(_sound(const SoundTrack(codec: 'eac3', channels: 6), night: true, filters: windows).ac3drc, 1);
     expect(_sound(_dts, night: true, filters: windows), MpvSound.none);
@@ -50,10 +50,10 @@ void main() {
 
   test('dialogue boost raises the centre and lowers the fronts on surround, with headroom', () {
     final low = _sound(_ac3, boost: DialogueBoost.low);
-    expect(low.af, 'lavfi=[equalizer=f=1500:t=o:w=4:g=3:c=FC,equalizer=f=1500:t=o:w=4:g=-2:c=FL|FR]');
+    expect(low.af, 'lavfi=[equalizer=f=1500:t=o:w=4:g=3:c=FC,equalizer=f=1500:t=o:w=4:g=-2:c=FL+FR]');
     expect(low.gainDb, -1.5);
     final high = _sound(_dts, boost: DialogueBoost.high);
-    expect(high.af, 'lavfi=[equalizer=f=1500:t=o:w=4:g=6:c=FC,equalizer=f=1500:t=o:w=4:g=-4:c=FL|FR]');
+    expect(high.af, 'lavfi=[equalizer=f=1500:t=o:w=4:g=6:c=FC,equalizer=f=1500:t=o:w=4:g=-4:c=FL+FR]');
     expect(high.gainDb, -3);
   });
 
@@ -83,7 +83,9 @@ void main() {
   });
 
   test('only the filters each platform\'s libmpv carries', () {
-    expect(mpvAudioFilters(TargetPlatform.windows), {'equalizer'});
+    // Windows' equalizer is there and changes nothing: not counted.
+    expect(mpvAudioFilters(TargetPlatform.windows), isEmpty);
+    expect(mpvAudioFilters(TargetPlatform.linux), {'equalizer', 'acompressor'});
     // Android's depends on the libmpv built in (CHUDDER_LIBMPV); without it, none.
     expect(mpvAudioFilters(TargetPlatform.android), isEmpty);
     expect(mpvAudioFilters(TargetPlatform.iOS), isEmpty);

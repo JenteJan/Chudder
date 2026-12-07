@@ -155,6 +155,7 @@ void main() {
     expect(find.byKey(const Key('sound-night-mode')), findsNothing);
   });
 
+  // Linux: its libmpv has the filters dialogue boost needs (Windows' does not).
   testWidgets('the settings page: night mode and dialogue boost by remote', (tester) async {
     await pumpDpad(tester, overrides: await _overrides(), child: const PlayerSettingsPage());
     final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
@@ -167,7 +168,7 @@ void main() {
     expect(find.text('Reduce loud sounds'), findsOneWidget);
     expect(find.text('Dialogue boost'), findsOneWidget);
     expect(find.text('Same volume across films'), findsOneWidget);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('the audio delay: earlier and later beside its row by remote, kept for the output', (tester) async {
     SoundNow.abilities.value = SoundAbilities.of(

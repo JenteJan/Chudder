@@ -9,8 +9,12 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 ///
 /// Measured (chudder-lab/bench/sound_filters/which_filters.py) and read from
 /// the build scripts:
-/// - Windows: media-kit's libmpv-2.dll has `equalizer` and no other audio
-///   filter - no compressor, no volume, no pan.
+/// - Windows: media-kit's libmpv-2.dll (md5 5a49df87) has no audio filter
+///   that works. Its `equalizer` is taken, and the sound comes out of it
+///   unchanged (levels.py: +6 dB asked, 0 dB measured; the same FFmpeg 9.1
+///   built with the filters, bench/sound_filters/build-win64.sh, gives the
+///   +6). No compressor, no volume, no pan. Night mode works there through
+///   the Dolby night profile only, until a libmpv with the filters ships.
 /// - Android with Chudder's own libmpv: equalizer, acompressor, dynaudnorm,
 ///   loudnorm (buildscripts ffmpeg.sh). media-kit's stock one: unknown, so
 ///   none.
@@ -19,7 +23,6 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 Set<String> mpvAudioFilters([TargetPlatform? platform]) {
   if (kIsWeb) return const {};
   return switch (platform ?? defaultTargetPlatform) {
-    TargetPlatform.windows => const {'equalizer'},
     TargetPlatform.android =>
       const bool.fromEnvironment('CHUDDER_LIBMPV') ? const {'equalizer', 'acompressor'} : const {},
     TargetPlatform.linux => const {'equalizer', 'acompressor'},
@@ -165,7 +168,7 @@ const nightCompressor =
 /// and effects that cover the voices. One wide peaking filter each (375 Hz to
 /// 6 kHz, around 1.5 kHz): two biquads on three channels, next to nothing.
 String _centreBoost(double up, double down) =>
-    'equalizer=f=1500:t=o:w=4:g=${_db(up)}:c=FC,equalizer=f=1500:t=o:w=4:g=${_db(-down)}:c=FL|FR';
+    'equalizer=f=1500:t=o:w=4:g=${_db(up)}:c=FC,equalizer=f=1500:t=o:w=4:g=${_db(-down)}:c=FL+FR';
 
 /// On stereo and mono, where the voices are not apart from the rest: the
 /// presence band (around 2.5 kHz) raised, and at high the low rumble under
