@@ -9,21 +9,39 @@ import 'package:chudder/profiles/default_profile.dart';
 void main() {
   TranscodingProfile hlsOf(PlayerOptions player) => defaultProfile(player).transcodingProfiles!.single;
 
-  test('mpv takes HEVC before H.264, and surround up to 5.1', () {
+  test('mpv takes HEVC before H.264, in fMP4 segments', () {
     final hls = hlsOf(PlayerOptions.libMPV);
     expect(hls.protocol, MediaStreamProtocol.hls);
-    expect(hls.container, 'ts');
+    expect(hls.container, 'mp4');
     expect(hls.videoCodec, 'hevc,h264');
-    expect(hls.audioCodec!.split(','), containsAll(['aac', 'mp3', 'mp2', 'ac3', 'eac3']));
-    expect(hls.maxAudioChannels, '6');
   });
 
-  test('the native player takes the same audio, but H.264 video only', () {
+  test('mpv keeps lossless and object audio as it is, up to 7.1', () {
+    // Jellyfin copies these into fMP4 segments when the picture alone has
+    // to be encoded; MPEG-TS carries none of TrueHD, DTS or FLAC.
+    final hls = hlsOf(PlayerOptions.libMPV);
+    expect(hls.audioCodec!.split(','), containsAll(['truehd', 'dts', 'eac3', 'ac3', 'flac']));
+    expect(hls.maxAudioChannels, '8');
+  });
+
+  test('audio mpv has to have encoded is AAC, never a lossless codec', () {
+    // The server encodes to the first codec it can when a track is not
+    // copied (a TrueHD track over the audio bitrate it allows).
+    final codecs = hlsOf(PlayerOptions.libMPV).audioCodec!.split(',');
+    expect(codecs.first, 'aac');
+    // Only what Jellyfin puts in an fMP4 segment: it drops the rest anyway.
+    expect(codecs, everyElement(isIn(['aac', 'ac3', 'eac3', 'mp3', 'alac', 'flac', 'opus', 'dts', 'truehd'])));
+  });
+
+  test('the native player keeps MPEG-TS, surround up to 5.1 and H.264 video', () {
     // Its video goes through the device's own decoders, which may have no
-    // HEVC; its audio through FFmpeg, which has everything listed.
+    // HEVC; its audio through FFmpeg, which has everything listed. Its MP4
+    // reader is not known to take TrueHD or DTS, so it stays on TS.
     final hls = hlsOf(PlayerOptions.nativePlayer);
+    expect(hls.container, 'ts');
     expect(hls.videoCodec, 'h264');
-    expect(hls.audioCodec, hlsOf(PlayerOptions.libMPV).audioCodec);
+    expect(hls.audioCodec!.split(','), containsAll(['aac', 'mp3', 'mp2', 'ac3', 'eac3']));
+    expect(hls.audioCodec!.split(','), isNot(contains('truehd')));
     expect(hls.maxAudioChannels, '6');
   });
 

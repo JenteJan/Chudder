@@ -79,7 +79,21 @@ DeviceProfile defaultProfile(
   );
 }
 
-/// What the server transcodes to for [player]: HLS in MPEG-TS.
+/// Audio taken in an MPEG-TS segment; the server sends no lossless audio
+/// there.
+const tsAudioCodecs = 'aac,mp3,mp2,ac3,eac3';
+
+/// Audio the server may send in an fMP4 segment, first the one it encodes
+/// to when the track cannot go as it is.
+///
+/// Jellyfin (10.9 on, DTS from 10.10) stream-copies each of these into fMP4
+/// HLS, lossless and object audio included: TrueHD (Atmos rides inside it),
+/// DTS with its HD and DTS:X extensions, E-AC-3 with JOC. In TS segments the
+/// server encodes TrueHD and DTS to AAC.
+const fmp4AudioCodecs = 'aac,mp3,ac3,eac3,dts,truehd,flac,alac,opus';
+
+/// What the server transcodes to for [player]: HLS, in fMP4 segments for
+/// mpv and MPEG-TS for the native player.
 ///
 /// HEVC comes first where the device decodes it in hardware at 1080p or more
 /// (see [DecodePolicy.transcodeVideoCodecs]): a source in HEVC whose audio
@@ -90,16 +104,26 @@ DeviceProfile defaultProfile(
 /// only goes through the device's own decoders, so without knowing them it
 /// stays on H.264, which every one of them has.
 ///
-/// Surround stays surround up to 5.1 (AC-3 and E-AC-3 as they are, AAC
-/// encoded in six channels) instead of being mixed down to stereo AAC on the
-/// server; mpv mixes it down itself for a stereo output, and hands it on
-/// untouched with passthrough. The native player decodes the audio with
-/// FFmpeg too (Jellyfin's media3 decoder), so it takes the same audio.
-TranscodingProfile hlsTranscodingProfile(PlayerOptions player, {DecodePolicy? policy}) => TranscodingProfile(
-  audioCodec: 'aac,mp3,mp2,ac3,eac3',
-  container: 'ts',
-  maxAudioChannels: '6',
-  protocol: MediaStreamProtocol.hls,
-  type: DlnaProfileType.video,
-  videoCodec: (policy ?? DecodePolicy(player: player)).transcodeVideoCodecs,
-);
+/// mpv gets fMP4 segments so that a film whose picture has to be encoded
+/// keeps its sound exactly as it is: TrueHD, DTS(-HD) and FLAC are copied
+/// bit for bit next to the new picture, up to 7.1, and passthrough hands
+/// them to the receiver as before. The server only copies a track whose
+/// bitrate fits what it sets aside for audio, which for TrueHD usually takes
+/// a quality setting above 20 Mbps; under that it encodes AAC, as in TS.
+/// Audio that is encoded stays surround (AAC in as many channels, AC-3 and
+/// E-AC-3 up to 5.1); mpv mixes it down itself for a stereo output.
+///
+/// The native player keeps MPEG-TS and 5.1: its own MP4 reader is not known
+/// to take TrueHD or DTS in fMP4. It decodes the audio with FFmpeg too
+/// (Jellyfin's media3 decoder), so it takes the same TS audio.
+TranscodingProfile hlsTranscodingProfile(PlayerOptions player, {DecodePolicy? policy}) {
+  final fmp4 = player == PlayerOptions.libMPV;
+  return TranscodingProfile(
+    audioCodec: fmp4 ? fmp4AudioCodecs : tsAudioCodecs,
+    container: fmp4 ? 'mp4' : 'ts',
+    maxAudioChannels: fmp4 ? '8' : '6',
+    protocol: MediaStreamProtocol.hls,
+    type: DlnaProfileType.video,
+    videoCodec: (policy ?? DecodePolicy(player: player)).transcodeVideoCodecs,
+  );
+}
