@@ -39,6 +39,7 @@ import 'package:chudder/wrappers/players/windows_hdr.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
+import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
@@ -547,24 +548,49 @@ class LibMPV extends BasePlayer {
   /// are gone, and "fruit" leaves less pattern behind than "ordered".
   ///
   /// Debanding is separate: it smooths steps that are already in the file
-  /// (8-bit encodes), and costs real GPU time, so it is the user's choice.
+  /// (8-bit encodes), and costs real GPU time, so it is the user's choice -
+  /// and used only on the pictures it is for (see [debandsPicture]).
   Future<void> _applyPictureSettings() async {
     if (_player?.platform is! mpv.NativePlayer) return;
     final native = _player!.platform as dynamic;
     try {
       await native.setProperty('dither', 'fruit');
       await native.setProperty('dither-depth', 'auto');
-      await native.setProperty('deband', _settings.debanding ? 'yes' : 'no');
+      for (final MapEntry(:key, :value) in mpvDebandOptions.entries) {
+        await native.setProperty(key, value);
+      }
     } catch (error) {
       log('Unable to apply dithering/debanding: $error');
+    }
+    // Possibly a new context, which knows nothing of what was set before.
+    _debandApplied = null;
+    await _applyDeband();
+  }
+
+  /// Whether the picture playing is one to deband (see [debandsPicture]);
+  /// null until mpv has said what it is.
+  bool? _debandablePicture;
+
+  /// What mpv's `deband` was last set to.
+  bool? _debandApplied;
+
+  Future<void> _applyDeband() async {
+    if (_player?.platform is! mpv.NativePlayer) return;
+    final wanted = _settings.debanding && _debandablePicture == true;
+    if (wanted == _debandApplied) return;
+    _debandApplied = wanted;
+    try {
+      await (_player!.platform as dynamic).setProperty('deband', wanted ? 'yes' : 'no');
+    } catch (error) {
+      _debandApplied = null;
+      log('Unable to apply debanding: $error');
     }
   }
 
   @override
   Future<void> setDebanding(bool enabled) async {
     _settings = _settings.copyWith(debanding: enabled);
-    if (_player?.platform is! mpv.NativePlayer) return;
-    await (_player!.platform as dynamic).setProperty('deband', enabled ? 'yes' : 'no');
+    await _applyDeband();
   }
 
   @override
@@ -618,6 +644,15 @@ class LibMPV extends BasePlayer {
     unawaited(_matchRefreshRate());
     final width = params.dw ?? 0, height = params.dh ?? 0;
     if (width > 0 && height > 0) _videoSize.value = Size(width.toDouble(), height.toDouble());
+    final debandable = debandsPicture(
+      pixelFormat: params.pixelformat,
+      hwPixelFormat: params.hwPixelformat,
+      gamma: params.gamma,
+    );
+    if (debandable != null && debandable != _debandablePicture) {
+      _debandablePicture = debandable;
+      unawaited(_applyDeband());
+    }
     final gamma = params.gamma;
     if (gamma == null || gamma.isEmpty) return;
     _hdrContent = gamma == 'pq' || gamma == 'hlg';
