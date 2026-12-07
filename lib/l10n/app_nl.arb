@@ -2781,7 +2781,7 @@
     "@audioPassthroughTitle": {},
     "audioPassthroughDesc": "Surround-geluid gaat ongewijzigd naar de tv, soundbar of receiver, die het zelf decodeert: alleen zo komen Dolby Atmos en DTS:X aan. Het volume regel je dan op de receiver. Formaten die de geluidsuitgang niet aankan, spelen gewoon af.",
     "@audioPassthroughDesc": {},
-    "audioPassthroughExclusive": "Neemt het geluidsapparaat over zolang het speelt.",
+    "audioPassthroughExclusive": "Op deze computer neemt een film waarvan het geluid wordt doorgegeven het geluidsapparaat over: andere apps zijn stil tot hij stopt.",
     "@audioPassthroughExclusive": {},
     "screensaverStyle": "Screensaver-weergave",
     "screensaverStyleDesc": "Wat het scherm overneemt als de screensaver begint",

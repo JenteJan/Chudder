@@ -56,13 +56,19 @@ void main() {
     expect(SettingFields.cardPreviews.appliesHere, isTrue);
   });
 
-  test('passthrough takes the device: TrueHD and DTS-HD MA on Windows, everything on macOS', () {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    expect(['ac3', 'truehd', 'dts-hd'].where(passthroughTakesDevice), ['truehd', 'dts-hd']);
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    expect(['ac3', 'eac3'].every(passthroughTakesDevice), isTrue);
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    expect(['truehd'].any(passthroughTakesDevice), isFalse);
+  // mpv opens WASAPI (Windows) and CoreAudio (macOS) exclusively for every
+  // format it passes through, not only TrueHD and DTS-HD: ao_wasapi_utils.c
+  // takes exclusive mode for any non-PCM format, ao_coreaudio redirects it to
+  // coreaudio_exclusive.
+  test('passthrough takes the device for every format on Windows and macOS, nowhere else', () {
+    for (final platform in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(
+        passthroughTakesDevice(),
+        platform == TargetPlatform.windows || platform == TargetPlatform.macOS,
+        reason: platform.name,
+      );
+    }
   });
 
   group('subtitles mpv draws take the settings\' look', () {

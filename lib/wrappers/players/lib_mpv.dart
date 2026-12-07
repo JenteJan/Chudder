@@ -175,12 +175,13 @@ extension on double {
   String times(double factor) => (this * factor).toStringAsFixed(1);
 }
 
-/// Whether passing [format] through takes the sound device for mpv alone:
-/// TrueHD and DTS-HD MA on Windows (WASAPI exclusive), every format on
-/// macOS. Nothing else plays sound while it does.
-bool passthroughTakesDevice(String format, [TargetPlatform? platform]) => switch (platform ?? defaultTargetPlatform) {
-      TargetPlatform.windows => format == 'truehd' || format == 'dts-hd',
-      TargetPlatform.macOS => true,
+/// Whether passing sound through takes the sound device for mpv alone, on
+/// [platform]: on Windows and macOS mpv opens the device exclusively for
+/// every format it does not decode (WASAPI exclusive mode; CoreAudio's
+/// exclusive output), whatever audio-exclusive says. Nothing else plays sound
+/// while such a track does.
+bool passthroughTakesDevice([TargetPlatform? platform]) => switch (platform ?? defaultTargetPlatform) {
+      TargetPlatform.windows || TargetPlatform.macOS => true,
       _ => false,
     };
 
@@ -197,8 +198,11 @@ bool passthroughTakesDevice(String format, [TargetPlatform? platform]) => switch
 Map<String, String> mpvPassthroughOptions(List<String> formats, TargetPlatform platform) => {
       'audio-spdif': formats.join(','),
       'gapless-audio': formats.isEmpty ? 'yes' : 'weak',
-      if (platform == TargetPlatform.windows || platform == TargetPlatform.macOS)
-        'audio-exclusive': formats.any((format) => passthroughTakesDevice(format, platform)) ? 'yes' : 'no',
+      // Decoded sound shares the device with other apps: mpv takes it only
+      // for a passed through track, by itself (see [passthroughTakesDevice]).
+      // With audio-exclusive=yes every film had the device to itself, a
+      // stereo one too, once TrueHD or DTS-HD was among the formats.
+      if (passthroughTakesDevice(platform)) 'audio-exclusive': 'no',
     };
 
 /// Whether mpv draws the picture with [settings]: not where a television
@@ -694,9 +698,9 @@ class LibMPV extends BasePlayer {
   /// Bluetooth headset - since the last.
   ///
   /// On Android only what the output says it takes; elsewhere the formats
-  /// chosen, and mpv decodes a format the device refuses itself. TrueHD and
-  /// DTS-HD MA need the device to themselves on Windows (WASAPI exclusive),
-  /// every format does on macOS.
+  /// chosen: mpv asks the device for each passed through track as it opens
+  /// it (WASAPI exclusive mode on Windows, CoreAudio's on macOS) and decodes
+  /// a format the device refuses itself.
   Future<void> _applyPassthrough() async {
     final platform = _player?.platform;
     if (kIsWeb || platform is! mpv.NativePlayer) return;

@@ -4698,7 +4698,7 @@
   "@audioPassthroughTitle": {},
   "audioPassthroughDesc": "Surround sound goes to the TV, soundbar or receiver as it is, for it to decode: Dolby Atmos and DTS:X only arrive that way. The volume is then set on the receiver. Formats the sound output can't take play as usual.",
   "@audioPassthroughDesc": {},
-  "audioPassthroughExclusive": "Takes the sound device to itself while it plays.",
+  "audioPassthroughExclusive": "On this computer a film with its sound passed through takes the sound device to itself: other apps are silent until it stops.",
   "@audioPassthroughExclusive": {},
   "screensaverStyle": "Screensaver look",
   "@screensaverStyle": {"description": "Settings: what the screensaver shows"},

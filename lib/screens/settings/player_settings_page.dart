@@ -565,7 +565,11 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               show: videoSettings.audioPassthrough,
               parent: SettingsListTile(
                 label: Text(context.localized.audioPassthroughTitle),
-                subLabel: Text(context.localized.audioPassthroughDesc),
+                subLabel: Text(
+                  passthroughTakesDevice()
+                      ? '${context.localized.audioPassthroughDesc} ${context.localized.audioPassthroughExclusive}'
+                      : context.localized.audioPassthroughDesc,
+                ),
                 onTap: () => provider.setAudioPassthrough(!videoSettings.audioPassthrough),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.audioPassthrough),
               ),
@@ -573,7 +577,6 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 for (final (format, name) in _passthroughFormats)
                   SettingsListTile(
                     label: Text(name),
-                    subLabel: passthroughTakesDevice(format) ? Text(context.localized.audioPassthroughExclusive) : null,
                     onTap: () => provider.togglePassthroughFormat(format),
                     trailing: LookStateMark(
                       kind: LookMarkKind.toggle,

@@ -34,39 +34,18 @@ void main() {
       );
     }
 
-    test(
-      'passes the formats on and takes the device only where they need it',
-      () {
-        expect(
-          mpvPassthroughOptions(const [
-            'ac3',
-            'truehd',
-          ], TargetPlatform.windows),
-          {
-            'audio-spdif': 'ac3,truehd',
-            'gapless-audio': 'weak',
-            'audio-exclusive': 'yes',
-          },
-        );
-        expect(
-          mpvPassthroughOptions(const [
-            'ac3',
-          ], TargetPlatform.windows)['audio-exclusive'],
-          'no',
-        );
-        expect(
-          mpvPassthroughOptions(const [
-            'ac3',
-          ], TargetPlatform.macOS)['audio-exclusive'],
-          'yes',
-        );
-        expect(
-          mpvPassthroughOptions(const [
-            'ac3',
-          ], TargetPlatform.android).containsKey('audio-exclusive'),
-          isFalse,
-        );
-      },
-    );
+    // mpv takes the device by itself for a passed through track; with
+    // audio-exclusive=yes a decoded stereo film took it too, and every other
+    // app went silent (Windows, once TrueHD or DTS-HD was chosen).
+    test('passes the formats on and leaves decoded sound shared', () {
+      for (final platform in [TargetPlatform.windows, TargetPlatform.macOS]) {
+        expect(mpvPassthroughOptions(const ['ac3', 'truehd', 'dts-hd'], platform), {
+          'audio-spdif': 'ac3,truehd,dts-hd',
+          'gapless-audio': 'weak',
+          'audio-exclusive': 'no',
+        }, reason: platform.name);
+      }
+      expect(mpvPassthroughOptions(const ['ac3'], TargetPlatform.android).containsKey('audio-exclusive'), isFalse);
+    });
   });
 }
