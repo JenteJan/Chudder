@@ -62,6 +62,7 @@ import 'package:chudder/screens/video_player/components/video_player_chapters.da
 import 'package:chudder/screens/video_player/components/video_player_episodes.dart';
 import 'package:chudder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:chudder/screens/video_player/components/remember_languages_prompt.dart';
+import 'package:chudder/screens/video_player/components/sound_controls.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
 import 'package:chudder/screens/video_player/components/video_subtitle_controls.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
@@ -1471,6 +1472,9 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
                   );
                 },
               ),
+            // Night mode and dialogue boost, under what plays and where:
+            // there while mpv plays a film (it fills SoundNow).
+            if (!player.isCasting) const SoundControls(),
           ],
         );
       },

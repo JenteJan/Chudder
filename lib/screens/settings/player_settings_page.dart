@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/wrappers/players/audio_output.dart';
+import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 import 'package:chudder/wrappers/players/android_video_surface.dart';
@@ -586,6 +587,28 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               ],
             ),
           ],
+          // Night mode: mpv's compressor where its libmpv has one, else the
+          // Dolby tracks' own night profile, which every mpv has.
+          if (currentPlayer == PlayerOptions.libMPV && !kIsWeb)
+            SettingsListTile(
+              label: Text(context.localized.nightModeTitle),
+              subLabel: Text([
+                context.localized.nightModeDesc,
+                if (!mpvAudioFilters().contains('acompressor')) context.localized.nightModeDolbyOnly,
+              ].join(' · ')),
+              onTap: () => provider.setNightMode(!videoSettings.nightMode),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.nightMode),
+            ),
+          if (currentPlayer == PlayerOptions.libMPV && mpvAudioFilters().contains('equalizer'))
+            SettingsListTileEnum.choice(
+              context,
+              label: Text(context.localized.dialogueBoostTitle),
+              subLabel: Text(context.localized.dialogueBoostDesc),
+              value: videoSettings.dialogueBoost,
+              choices: DialogueBoost.values,
+              labelOf: (context, boost) => boost.label(context),
+              onChanged: provider.setDialogueBoost,
+            ),
           if (currentPlayer == PlayerOptions.libMPV && VideoPlayerSettingsModel.volumeBoostSupported)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

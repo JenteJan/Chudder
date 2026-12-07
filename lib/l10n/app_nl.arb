@@ -3084,5 +3084,15 @@
     "trackColumnPlays": "Gespeeld",
     "trackColumnDuration": "Duur",
     "seerrSelectServer": "Kies een server",
-    "threadCountAuto": "Automatisch"
+    "threadCountAuto": "Automatisch",
+    "soundSectionTitle": "Geluid",
+    "nightModeTitle": "Harde geluiden dempen",
+    "nightModeDesc": "Brengt explosies en muziek dichter bij het niveau van de stemmen, voor 's avonds laat of zacht kijken.",
+    "nightModeDolbyOnly": "Op dit apparaat alleen bij Dolby Digital-sporen",
+    "dialogueBoostTitle": "Dialoog versterken",
+    "dialogueBoostDesc": "Tilt de stemmen boven muziek en effecten uit: het middenkanaal van een surround-spoor, het stembereik van een stereospoor.",
+    "dialogueBoostLow": "Laag",
+    "dialogueBoostHigh": "Hoog",
+    "soundPassedThrough": "Uit zolang dit spoor ongewijzigd naar de receiver gaat (doorgeven)",
+    "soundNotForTrack": "Niet beschikbaar voor dit spoor op dit apparaat"
 }

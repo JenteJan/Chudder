@@ -164,6 +164,11 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(false) bool audioPassthrough,
     /// Which of them, as mpv names them: ac3, eac3, dts, dts-hd, truehd.
     @Default(['ac3', 'eac3', 'dts']) List<String> passthroughFormats,
+    /// "Reduce loud sounds": the loud parts of a film brought closer to the
+    /// quiet ones (see mpvSoundFor), for late evenings.
+    @Default(false) bool nightMode,
+    /// The voices lifted over music and effects (see mpvSoundFor).
+    @JsonKey(unknownEnumValue: DialogueBoost.off) @Default(DialogueBoost.off) DialogueBoost dialogueBoost,
   }) = _VideoPlayerSettingsModel;
 
   /// The furthest [volumeLimit] goes.
@@ -347,6 +352,22 @@ enum Screensaver {
         Screensaver.time => context.localized.screensaverTime,
         Screensaver.black => context.localized.screensaverBlack,
       };
+}
+
+/// How much the voices are lifted over the rest of the film.
+enum DialogueBoost {
+  off,
+  low,
+  high;
+
+  String label(BuildContext context) => switch (this) {
+        DialogueBoost.off => context.localized.off,
+        DialogueBoost.low => context.localized.dialogueBoostLow,
+        DialogueBoost.high => context.localized.dialogueBoostHigh,
+      };
+
+  /// The next one along, for a row that steps through them.
+  DialogueBoost get next => DialogueBoost.values[(index + 1) % DialogueBoost.values.length];
 }
 
 /// How bright an HDR film is shown, by where its paper white (BT.2408

@@ -40,6 +40,7 @@ import 'package:chudder/wrappers/players/video_output_plan.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
+import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
@@ -329,7 +330,6 @@ class LibMPV extends BasePlayer {
   @override
   Stream<PlayerState> get stateStream => _stateController.stream;
 
-  bool _replayGainFallbackLogged = false;
   VideoPlayerSettingsModel _settings = VideoPlayerSettingsModel();
 
   RestartableTimer? _retryTimer;
@@ -605,6 +605,62 @@ class LibMPV extends BasePlayer {
   }
 
   @override
+  Future<void> applySoundSettings(VideoPlayerSettingsModel settings) async {
+    _settings = _settings.copyWith(nightMode: settings.nightMode, dialogueBoost: settings.dialogueBoost);
+    await _applySound();
+  }
+
+  /// Night mode and dialogue boost for [soundTrack], as [mpvSoundFor] puts
+  /// them, set where they differ from what is set: a change of `af` rebuilds
+  /// only the filters (measured: no sound lost, the output stays open), one
+  /// of the DRC level reopens the decoder, the gain is free.
+  Future<void> _applySound([MpvSound? wanted]) async {
+    final player = _player;
+    final sound = wanted ??
+        mpvSoundFor(
+          track: soundTrack,
+          nightMode: _settings.nightMode,
+          dialogueBoost: _settings.dialogueBoost,
+          passthrough: _passthroughInEffect,
+          filters: mpvAudioFilters(),
+        );
+    final track = soundTrack;
+    SoundNow.abilities.value =
+        track == null ? null : SoundAbilities.of(track, _passthroughInEffect, mpvAudioFilters());
+    if (player == null || player.platform is! mpv.NativePlayer || sound == _soundApplied) return;
+    final native = player.platform as dynamic;
+    final was = _soundApplied.properties;
+    _soundApplied = sound;
+    for (final MapEntry(:key, :value) in sound.properties.entries) {
+      if (was[key] == value) continue;
+      try {
+        await native.setProperty(key, value);
+      } catch (error) {
+        _log.warning('sound: $key=$value not set: $error');
+      }
+    }
+    _log.info('sound: $sound');
+  }
+
+  /// Switches to the audio track [next] by [switchTrack], with the sound
+  /// settings changed on the side where no track meets a filter it cannot
+  /// take: taken off before the switch to a track that is passed through,
+  /// put on after the one from it.
+  Future<void> _switchSound(SoundTrack? next, Future<void> Function() switchTrack) async {
+    soundTrack = next;
+    final sound = mpvSoundFor(
+      track: next,
+      nightMode: _settings.nightMode,
+      dialogueBoost: _settings.dialogueBoost,
+      passthrough: _passthroughInEffect,
+      filters: mpvAudioFilters(),
+    );
+    if (sound.af.isEmpty) await _applySound(sound);
+    await switchTrack();
+    if (sound.af.isNotEmpty) await _applySound(sound);
+  }
+
+  @override
   Future<void> setAudioOutput(String? name) async {
     _settings = _settings.copyWith(audioDevice: name);
     await _applyAudioOutput();
@@ -714,6 +770,7 @@ class LibMPV extends BasePlayer {
         _log.warning('passthrough: the output could not be asked: $error');
       }
     }
+    _passthroughInEffect = formats;
     try {
       for (final MapEntry(:key, :value) in mpvPassthroughOptions(formats, defaultTargetPlatform).entries) {
         await native.setProperty(key, value);
@@ -833,6 +890,8 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> dispose() async {
     unawaited(_audioSession?.setActive(false));
+    SoundNow.abilities.value = null;
+    _soundApplied = MpvSound.none;
     _clearRefreshRate();
     final layer = _layer;
     _layer = null;
@@ -1129,6 +1188,9 @@ class LibMPV extends BasePlayer {
     // every page after.
     await _layer?.attach();
     await _applyPassthrough();
+    // Before the file opens: a filter left on for a track that is passed
+    // through opened it with no sound at all.
+    await _applySound();
     await _applyAudioOutput();
     await _prepareVideoSurface();
     await _applyStartTracks();
@@ -1222,6 +1284,9 @@ class LibMPV extends BasePlayer {
   /// Apply ReplayGain normalization for the given [item] before loading it.
   /// Call this before [loadVideo] when starting an audio queue item.
   Future<void> applyReplayGainForItem(ItemBaseModel? item) async {
+    // Music: night mode and dialogue boost are for films.
+    soundTrack = null;
+    await _applySound();
     double? gainDb;
     if (item is AudioModel) {
       final gain = item.normalizationGain;
@@ -1244,14 +1309,7 @@ class LibMPV extends BasePlayer {
 
     final nativePlayer = player!.platform as dynamic;
 
-    if (!_settings.enableReplayGain) {
-      try {
-        await nativePlayer.setProperty('af', '');
-      } catch (_) {
-        // Best effort clear.
-      }
-      return;
-    }
+    if (!_settings.enableReplayGain) return;
 
     final replayGainOffsetDb = clampReplayGainDb(_replayGainVolumeOffsetDb);
     final replayGainFallbackDb = _settings.replayGainVolumeLevel.adjustedReplayGainDb(trackGainDb);
@@ -1261,20 +1319,11 @@ class LibMPV extends BasePlayer {
       await nativePlayer.setProperty('replaygain-clip', 'yes');
       await nativePlayer.setProperty('replaygain-fallback', '$replayGainFallbackDb');
       await nativePlayer.setProperty('replaygain-preamp', '$replayGainOffsetDb');
-      await nativePlayer.setProperty('af', '');
-      _replayGainFallbackLogged = false;
-    } catch (error, stackTrace) {
-      if (!_replayGainFallbackLogged) {
-        log('ReplayGain unsupported by current mpv backend, falling back to loudnorm. $error\n$stackTrace');
-      }
-      _replayGainFallbackLogged = true;
-
-      try {
-        final gainFilter = ',volume=${replayGainFallbackDb}dB';
-        await nativePlayer.setProperty('af', 'format=stereo,loudnorm$gainFilter');
-      } catch (fallbackError, fallbackStackTrace) {
-        log('Unable to set loudnorm fallback filter. $fallbackError\n$fallbackStackTrace');
-      }
+    } catch (error) {
+      // mpv has had these since 0.13. The audio filters are the sound
+      // settings' (see [_applySound]); the loudnorm once put there in place
+      // of these is in no libmpv the app ships on Windows.
+      log('ReplayGain not set: $error');
     }
   }
 
@@ -1651,7 +1700,7 @@ class LibMPV extends BasePlayer {
       // audio track: choosing it again rebuilds the audio output, which on
       // a phone is half a second at the front of every start.
       if (audioTrack != null && await _property('aid') != audioTrack.id) {
-        await _player?.setAudioTrack(audioTrack);
+        await _switchSound(SoundTrack.of(wantedAudioStream), () async => _player?.setAudioTrack(audioTrack));
       } else if (audioTrack == null && _openedOn.aid != 'auto') {
         // Opened on a track the file turned out not to have: mpv's own
         // choice over no sound at all.
@@ -1833,6 +1882,16 @@ class LibMPV extends BasePlayer {
   /// The tracks the next [loadVideo] opens its file on (see [MpvStartTracks]);
   /// each load takes it, and one without leaves the choice to mpv.
   MpvStartTracks? startTracks;
+
+  /// The audio track the next [loadVideo] starts on, for the sound settings
+  /// (see [mpvSoundFor]); null for music and anything else they are not for.
+  SoundTrack? soundTrack;
+
+  /// The formats passed through for the file playing (see [_applyPassthrough]).
+  List<String> _passthroughInEffect = const [];
+
+  /// What the sound settings last set on mpv.
+  MpvSound _soundApplied = MpvSound.none;
 
   /// What the file playing now was opened on.
   MpvStartTracks _openedOn = MpvStartTracks.auto;

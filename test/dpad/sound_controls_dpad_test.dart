@@ -1,0 +1,164 @@
+// The sound settings under the audio tracks: night mode and dialogue boost
+// by remote, and greyed with the reason when the track is passed through.
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/items/movie_model.dart';
+import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'package:chudder/screens/video_player/components/player_side_panel.dart';
+import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
+import 'package:chudder/wrappers/players/mpv_sound.dart';
+
+import 'dpad_fakes.dart';
+import 'dpad_walk.dart';
+
+final _audio = AudioStreamModel(
+  displayTitle: 'English - AC3 - 5.1',
+  name: '',
+  codec: 'ac3',
+  isDefault: true,
+  isExternal: false,
+  index: 1,
+  language: 'eng',
+  channelLayout: '5.1',
+  sampleRate: null,
+  channels: 6,
+  bitRate: null,
+  bitDepth: null,
+  profile: null,
+  spatialFormat: null,
+);
+
+PlaybackModel get _playing {
+  final streams = MediaStreamsModel(
+    defaultAudioStreamIndex: 1,
+    defaultSubStreamIndex: -1,
+    versionStreams: [
+      VersionStreamModel(
+        name: 'main',
+        index: 0,
+        id: 'source',
+        defaultAudioStreamIndex: 1,
+        defaultSubStreamIndex: -1,
+        videoStreams: const [],
+        audioStreams: [_audio],
+        subStreams: const [],
+      ),
+    ],
+  );
+  return DirectPlaybackModel(
+    item: MovieModel(
+      originalTitle: 'Film',
+      premiereDate: DateTime(2019),
+      sortName: 'Film',
+      status: '',
+      name: 'Film',
+      id: 'film',
+      overview: const OverviewModel(),
+      userData: const UserData(),
+      parentId: null,
+      playlistId: null,
+      images: null,
+      childCount: null,
+      primaryRatio: null,
+      parentImages: null,
+      mediaStreams: streams,
+      canDownload: null,
+      canDelete: null,
+    ),
+    media: const Media(url: 'film'),
+    mediaStreams: streams,
+  );
+}
+
+Future<List<Override>> _overrides() async {
+  SharedPreferences.setMockInitialValues({});
+  return [
+    ...playerFakes,
+    sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+    playBackModel.overrideWith((ref) => _playing),
+  ];
+}
+
+ProviderContainer _container(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(PlayerSidePanel)));
+
+Future<void> _press(WidgetTester tester, Key row) async {
+  focusNodeIn(find.byKey(row)).requestFocus();
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  tearDown(() => SoundNow.abilities.value = null);
+
+  testWidgets('night mode and dialogue boost are reached and set by remote', (tester) async {
+    SoundNow.abilities.value = SoundAbilities.of(
+      const SoundTrack(codec: 'ac3', channels: 6, channelLayout: '5.1'),
+      const [],
+      const {'equalizer', 'acompressor'},
+    );
+    await openDpad(tester, (context) => showAudioSelection(context), overrides: await _overrides());
+    final panel = find.byType(PlayerSidePanel);
+    expect(find.text('Sound'), findsOneWidget);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: panel);
+
+    await _press(tester, const Key('sound-night-mode'));
+    expect(_container(tester).read(videoPlayerSettingsProvider).nightMode, isTrue);
+
+    await _press(tester, const Key('sound-dialogue-boost'));
+    expect(_container(tester).read(videoPlayerSettingsProvider).dialogueBoost, DialogueBoost.low);
+    expect(find.text('Low'), findsOneWidget);
+    await _press(tester, const Key('sound-dialogue-boost'));
+    expect(_container(tester).read(videoPlayerSettingsProvider).dialogueBoost, DialogueBoost.high);
+  });
+
+  testWidgets('passed through: both greyed, saying why, and a press changes nothing', (tester) async {
+    SoundNow.abilities.value = SoundAbilities.of(
+      const SoundTrack(codec: 'ac3', channels: 6, channelLayout: '5.1'),
+      const ['ac3'],
+      const {'equalizer', 'acompressor'},
+    );
+    await openDpad(tester, (context) => showAudioSelection(context), overrides: await _overrides());
+    expect(find.text('Off while this track goes to the receiver as it is (passthrough)'), findsNWidgets(2));
+    await tester.tap(find.byKey(const Key('sound-night-mode')), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(_container(tester).read(videoPlayerSettingsProvider).nightMode, isFalse);
+  });
+
+  testWidgets('nothing about sound while mpv plays no film', (tester) async {
+    await openDpad(tester, (context) => showAudioSelection(context), overrides: await _overrides());
+    expect(find.text('Sound'), findsNothing);
+    expect(find.byKey(const Key('sound-night-mode')), findsNothing);
+  });
+
+  testWidgets('the settings page: night mode and dialogue boost by remote', (tester) async {
+    await pumpDpad(tester, overrides: await _overrides(), child: const PlayerSettingsPage());
+    final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+    container.read(videoPlayerSettingsProvider.notifier).state = container
+        .read(videoPlayerSettingsProvider)
+        .copyWith(playerOptions: PlayerOptions.libMPV);
+    await tester.pumpAndSettle();
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+    expect(find.text('Reduce loud sounds'), findsOneWidget);
+    expect(find.text('Dialogue boost'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+}

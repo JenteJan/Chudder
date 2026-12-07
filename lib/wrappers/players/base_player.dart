@@ -48,6 +48,10 @@ abstract class BasePlayer {
   /// draws the picture itself; the other backends ignore it.
   Future<void> setDebanding(bool enabled) async {}
 
+  /// Night mode and dialogue boost as [settings] have them, on what plays
+  /// now. Only mpv filters the sound; the other backends ignore it.
+  Future<void> applySoundSettings(VideoPlayerSettingsModel settings) async {}
+
   /// Plays on the sound device mpv calls [name] (none: automatic). Only mpv
   /// can be pointed at one; the other backends play where the system says.
   Future<void> setAudioOutput(String? name) async {}

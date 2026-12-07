@@ -29,6 +29,8 @@ void main() {
         'enableTunneling',
         'audioPassthrough',
         'passthroughFormats',
+        'nightMode',
+        'dialogueBoost',
         'matchRefreshRate',
         'enableCrossfade',
         'crossfadeDurationMs',

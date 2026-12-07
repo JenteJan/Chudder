@@ -87,6 +87,14 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
           ?.map((e) => e as String)
           .toList() ??
       const ['ac3', 'eac3', 'dts'],
+  nightMode: json['nightMode'] as bool? ?? false,
+  dialogueBoost:
+      $enumDecodeNullable(
+        _$DialogueBoostEnumMap,
+        json['dialogueBoost'],
+        unknownValue: DialogueBoost.off,
+      ) ??
+      DialogueBoost.off,
 );
 
 Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
@@ -137,6 +145,8 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'matchRefreshRate': instance.matchRefreshRate,
   'audioPassthrough': instance.audioPassthrough,
   'passthroughFormats': instance.passthroughFormats,
+  'nightMode': instance.nightMode,
+  'dialogueBoost': _$DialogueBoostEnumMap[instance.dialogueBoost]!,
 };
 
 const _$BoxFitEnumMap = {
@@ -248,4 +258,10 @@ const _$ReplayGainVolumeLevelEnumMap = {
   ReplayGainVolumeLevel.quiet: 'quiet',
   ReplayGainVolumeLevel.normal: 'normal',
   ReplayGainVolumeLevel.loud: 'loud',
+};
+
+const _$DialogueBoostEnumMap = {
+  DialogueBoost.off: 'off',
+  DialogueBoost.low: 'low',
+  DialogueBoost.high: 'high',
 };

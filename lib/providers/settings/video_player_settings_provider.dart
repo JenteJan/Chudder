@@ -310,6 +310,18 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     ref.read(videoPlayerProvider).setDebanding(value);
   }
 
+  /// Night mode ("reduce loud sounds"), on the playing film at once.
+  void setNightMode(bool value) {
+    state = state.copyWith(nightMode: value);
+    ref.read(videoPlayerProvider).applySoundSettings(state);
+  }
+
+  /// Dialogue boost, on the playing film at once.
+  void setDialogueBoost(DialogueBoost value) {
+    state = state.copyWith(dialogueBoost: value);
+    ref.read(videoPlayerProvider).applySoundSettings(state);
+  }
+
   /// The sound device by mpv's [name], "automatic" for none; the playing
   /// film moves to it at once.
   void setAudioOutput(String? name) {

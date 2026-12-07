@@ -51,6 +51,7 @@ import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/native_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -633,6 +634,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           subStreams: model.subStreams,
           wantedSub: model.defaultSubStream,
         );
+        activePlayer.soundTrack = SoundTrack.of(model.defaultAudioStream);
       }
       try {
         await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
@@ -1874,6 +1876,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Future<void> setDebanding(bool enabled) async => _player?.setDebanding(enabled);
 
   Future<void> setAudioOutput(String? name) async => _player?.setAudioOutput(name);
+
+  Future<void> applySoundSettings(VideoPlayerSettingsModel settings) async => _player?.applySoundSettings(settings);
 
   void forgetLoadedSubtitles() => _player?.forgetLoadedSubtitles();
 

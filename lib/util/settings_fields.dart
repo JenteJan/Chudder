@@ -165,6 +165,9 @@ abstract final class SettingFields {
     'passthroughFormats',
     scope: SettingScope.device,
   );
+  /// Night mode and dialogue boost: what suits the room and the speakers.
+  static const nightMode = SettingField(SettingsSection.player, 'nightMode', scope: SettingScope.device);
+  static const dialogueBoost = SettingField(SettingsSection.player, 'dialogueBoost', scope: SettingScope.device);
   static const matchRefreshRate = SettingField(
     SettingsSection.player,
     'matchRefreshRate',
@@ -358,6 +361,8 @@ abstract final class SettingFields {
     tunneling,
     passthrough,
     passthroughFormats,
+    nightMode,
+    dialogueBoost,
     matchRefreshRate,
     crossfade,
     crossfadeDuration,
