@@ -609,6 +609,13 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               labelOf: (context, boost) => boost.label(context),
               onChanged: provider.setDialogueBoost,
             ),
+          if (currentPlayer == PlayerOptions.libMPV && SettingFields.matchFilmLoudness.appliesHere)
+            SettingsListTile(
+              label: Text(context.localized.matchFilmLoudnessTitle),
+              subLabel: Text(context.localized.matchFilmLoudnessDesc),
+              onTap: () => provider.setMatchFilmLoudness(!videoSettings.matchFilmLoudness),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.matchFilmLoudness),
+            ),
           if (currentPlayer == PlayerOptions.libMPV && VideoPlayerSettingsModel.volumeBoostSupported)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

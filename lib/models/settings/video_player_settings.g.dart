@@ -95,6 +95,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
         unknownValue: DialogueBoost.off,
       ) ??
       DialogueBoost.off,
+  matchFilmLoudness: json['matchFilmLoudness'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
@@ -147,6 +148,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'passthroughFormats': instance.passthroughFormats,
   'nightMode': instance.nightMode,
   'dialogueBoost': _$DialogueBoostEnumMap[instance.dialogueBoost]!,
+  'matchFilmLoudness': instance.matchFilmLoudness,
 };
 
 const _$BoxFitEnumMap = {

@@ -322,6 +322,9 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     ref.read(videoPlayerProvider).applySoundSettings(state);
   }
 
+  /// Films at the loudness the server measured, from the next film on.
+  void setMatchFilmLoudness(bool value) => state = state.copyWith(matchFilmLoudness: value);
+
   /// The sound device by mpv's [name], "automatic" for none; the playing
   /// film moves to it at once.
   void setAudioOutput(String? name) {

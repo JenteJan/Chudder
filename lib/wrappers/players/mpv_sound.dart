@@ -191,6 +191,7 @@ MpvSound mpvSoundFor({
   required DialogueBoost dialogueBoost,
   required List<String> passthrough,
   required Set<String> filters,
+  double? loudnessGainDb,
 }) {
   if (track == null || track.passedThrough(passthrough)) return MpvSound.none;
   final chain = <String>[];
@@ -219,7 +220,22 @@ MpvSound mpvSoundFor({
         break;
     }
   }
-  return MpvSound(af: chain.isEmpty ? '' : 'lavfi=[${chain.join(',')}]', ac3drc: drc, gainDb: gain);
+  gain += loudnessGain(loudnessGainDb);
+  return MpvSound(
+    af: chain.isEmpty ? '' : 'lavfi=[${chain.join(',')}]',
+    ac3drc: drc,
+    gainDb: gain.clamp(-96.0, 12.0).toDouble(),
+  );
+}
+
+/// The gain that brings an item to the loudness every other one is at:
+/// Jellyfin's NormalizationGain, measured against -18 LUFS. Lowering goes as
+/// far as it says (to -15 dB); raising stops at +6 dB. Films sit well under
+/// -18 LUFS and peak near full scale, and mpv clips what a gain pushes past
+/// it: +6 is what a film's headroom takes without the explosions breaking up.
+double loudnessGain(double? normalizationGain) {
+  if (normalizationGain == null || !normalizationGain.isFinite) return 0;
+  return normalizationGain.clamp(-15.0, 6.0).toDouble();
 }
 
 /// What the sound settings can do on the track playing now, for the

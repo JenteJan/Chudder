@@ -1,5 +1,6 @@
 // The sound settings under the audio tracks: night mode and dialogue boost
-// by remote, and greyed with the reason when the track is passed through.
+// by remote, and greyed with the reason when the track is passed through;
+// in the settings, those and "same volume across films".
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -160,5 +161,6 @@ void main() {
     walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
     expect(find.text('Reduce loud sounds'), findsOneWidget);
     expect(find.text('Dialogue boost'), findsOneWidget);
+    expect(find.text('Same volume across films'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

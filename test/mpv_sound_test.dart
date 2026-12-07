@@ -125,4 +125,33 @@ void main() {
     expect(DialogueBoost.low.next, DialogueBoost.high);
     expect(DialogueBoost.high.next, DialogueBoost.off);
   });
+
+  test('same volume across films: the gain the server measured, raising no more than 6 dB', () {
+    expect(loudnessGain(null), 0);
+    expect(loudnessGain(double.nan), 0);
+    expect(loudnessGain(-7.25), -7.25);
+    expect(loudnessGain(-40), -15);
+    expect(loudnessGain(11), 6);
+    MpvSound loud(SoundTrack? track, {List<String> passthrough = const [], DialogueBoost boost = DialogueBoost.off}) =>
+        mpvSoundFor(
+          track: track,
+          nightMode: false,
+          dialogueBoost: boost,
+          passthrough: passthrough,
+          filters: _all,
+          loudnessGainDb: 4,
+        );
+    expect(loud(_ac3), const MpvSound(gainDb: 4));
+    // On top of a boost's headroom.
+    expect(loud(_ac3, boost: DialogueBoost.high).gainDb, 1);
+    // Nothing to scale in a bitstream, and music has its own (ReplayGain).
+    expect(loud(_ac3, passthrough: ['ac3']), MpvSound.none);
+    expect(loud(null), MpvSound.none);
+  });
+
+  test('same volume across films is off unless chosen, and stored', () {
+    expect(VideoPlayerSettingsModel().matchFilmLoudness, isFalse);
+    final saved = VideoPlayerSettingsModel(matchFilmLoudness: true).toJson();
+    expect(VideoPlayerSettingsModel.fromJson(saved).matchFilmLoudness, isTrue);
+  });
 }

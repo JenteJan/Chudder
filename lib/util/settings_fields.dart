@@ -168,6 +168,9 @@ abstract final class SettingFields {
   /// Night mode and dialogue boost: what suits the room and the speakers.
   static const nightMode = SettingField(SettingsSection.player, 'nightMode', scope: SettingScope.device);
   static const dialogueBoost = SettingField(SettingsSection.player, 'dialogueBoost', scope: SettingScope.device);
+
+  /// A matter of taste, and mpv's (the web player has no gain).
+  static const matchFilmLoudness = SettingField(SettingsSection.player, 'matchFilmLoudness', appliesWhere: _notWeb);
   static const matchRefreshRate = SettingField(
     SettingsSection.player,
     'matchRefreshRate',
@@ -363,6 +366,7 @@ abstract final class SettingFields {
     passthroughFormats,
     nightMode,
     dialogueBoost,
+    matchFilmLoudness,
     matchRefreshRate,
     crossfade,
     crossfadeDuration,

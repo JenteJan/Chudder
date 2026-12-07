@@ -623,6 +623,7 @@ class LibMPV extends BasePlayer {
           dialogueBoost: _settings.dialogueBoost,
           passthrough: _passthroughInEffect,
           filters: mpvAudioFilters(),
+          loudnessGainDb: _loudnessGainDb,
         );
     final track = soundTrack;
     SoundNow.abilities.value =
@@ -654,6 +655,7 @@ class LibMPV extends BasePlayer {
       dialogueBoost: _settings.dialogueBoost,
       passthrough: _passthroughInEffect,
       filters: mpvAudioFilters(),
+      loudnessGainDb: _loudnessGainDb,
     );
     if (sound.af.isEmpty) await _applySound(sound);
     await switchTrack();
@@ -1892,6 +1894,17 @@ class LibMPV extends BasePlayer {
 
   /// What the sound settings last set on mpv.
   MpvSound _soundApplied = MpvSound.none;
+
+  /// The server's NormalizationGain for the film playing, when "same volume
+  /// across films" is on and the server measured it (see [loudnessGain]).
+  double? _loudnessGainDb;
+
+  /// Brings the film playing to the loudness of the others by [db] (none:
+  /// as it is), on top of the user's own volume, at once.
+  Future<void> setLoudnessGain(double? db) async {
+    _loudnessGainDb = db;
+    await _applySound();
+  }
 
   /// What the file playing now was opened on.
   MpvStartTracks _openedOn = MpvStartTracks.auto;

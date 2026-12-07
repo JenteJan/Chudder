@@ -635,6 +635,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           wantedSub: model.defaultSubStream,
         );
         activePlayer.soundTrack = SoundTrack.of(model.defaultAudioStream);
+        await activePlayer.setLoudnessGain(null);
+        _loudnessFor = model.item.id;
+        if (ref.read(videoPlayerSettingsProvider).matchFilmLoudness) {
+          unawaited(_applyLoudness(activePlayer, model.item.id));
+        }
       }
       try {
         await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
@@ -653,6 +658,24 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       }
     } finally {
       _isStopped = false;
+    }
+  }
+
+  /// The item the last film load was for, for [_applyLoudness].
+  String? _loudnessFor;
+
+  /// The server's measured loudness (NormalizationGain) for item [id], on
+  /// [player] once it comes, if that item still plays. Asked apart from the
+  /// item the player opens with, so the film does not wait for it; a gain
+  /// changes the volume as it plays, without a gap.
+  Future<void> _applyLoudness(LibMPV player, String id) async {
+    try {
+      final item = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGetBaseItem(itemId: id);
+      final gain = item.body?.normalizationGain;
+      if (gain == null || !identical(_player, player) || _loudnessFor != id) return;
+      await player.setLoudnessGain(gain);
+    } catch (error) {
+      log('loudness of $id not known: $error');
     }
   }
 

@@ -169,6 +169,10 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(false) bool nightMode,
     /// The voices lifted over music and effects (see mpvSoundFor).
     @JsonKey(unknownEnumValue: DialogueBoost.off) @Default(DialogueBoost.off) DialogueBoost dialogueBoost,
+    /// Films played at the loudness the server measured for them
+    /// (NormalizationGain), so one is not much louder than the next. Off by
+    /// default: Jellyfin measures music only, and films rarely carry it.
+    @Default(false) bool matchFilmLoudness,
   }) = _VideoPlayerSettingsModel;
 
   /// The furthest [volumeLimit] goes.

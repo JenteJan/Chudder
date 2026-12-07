@@ -4893,5 +4893,9 @@
   "soundPassedThrough": "Off while this track goes to the receiver as it is (passthrough)",
   "@soundPassedThrough": {"description": "Why a sound control is greyed out"},
   "soundNotForTrack": "Not available for this track on this device",
-  "@soundNotForTrack": {"description": "Why a sound control is greyed out"}
+  "@soundNotForTrack": {"description": "Why a sound control is greyed out"},
+  "matchFilmLoudnessTitle": "Same volume across films",
+  "@matchFilmLoudnessTitle": {},
+  "matchFilmLoudnessDesc": "Plays each film at the loudness your server measured for it, so one is not much louder than the next. Jellyfin measures music; films only have it where the server measured them.",
+  "@matchFilmLoudnessDesc": {}
 }
