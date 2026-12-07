@@ -83,16 +83,45 @@ void main() {
   });
 
   test('only the filters each platform\'s libmpv carries', () {
-    // Windows' equalizer is there and changes nothing: not counted.
-    expect(mpvAudioFilters(TargetPlatform.windows), isEmpty);
+    addTearDown(() => MpvAudioFilters.probed.value = null);
     expect(mpvAudioFilters(TargetPlatform.linux), {'equalizer', 'acompressor'});
-    // Android's depends on the libmpv built in (CHUDDER_LIBMPV); without it, none.
+    // Android's depends on the libmpv built in (CHUDDER_LIBMPV); without it, what a probe found.
     expect(mpvAudioFilters(TargetPlatform.android), isEmpty);
     expect(mpvAudioFilters(TargetPlatform.iOS), isEmpty);
     expect(mpvAudioFilters(TargetPlatform.macOS), isEmpty);
+    // Windows: none until the probe has run, then what it found.
+    expect(mpvAudioFilters(TargetPlatform.windows), isEmpty);
+    MpvAudioFilters.probed.value = const {'equalizer', 'acompressor'};
+    expect(mpvAudioFilters(TargetPlatform.windows), {'equalizer', 'acompressor'});
+    expect(nightModeWay(_dts, const [], mpvAudioFilters(TargetPlatform.windows)), NightModeWay.compressor);
     // Without the equalizer there is no dialogue boost.
     expect(_sound(_ac3, boost: DialogueBoost.high, filters: const {}), MpvSound.none);
     expect(dialogueBoostWorks(_ac3, const [], const {}), isFalse);
+  });
+
+  group('probe verdict', () {
+    test('a filter that plays the tone and does its part passes', () {
+      expect(filtersPassing(0.25, {'acompressor': 0.25, 'equalizer': 0.499}), {'acompressor', 'equalizer'});
+    });
+
+    test('a missing filter leaves no sound and fails', () {
+      // media-kit's Windows DLL: no compressor.
+      expect(filtersPassing(0.25, {'acompressor': null, 'equalizer': 0.499}), {'equalizer'});
+    });
+
+    test('an equalizer that leaves the tone as it was fails', () {
+      // media-kit's Windows DLL: the equalizer is taken, the sound unchanged.
+      expect(filtersPassing(0.25, {'acompressor': 0.25, 'equalizer': 0.25}), {'acompressor'});
+    });
+
+    test('nothing passes when the plain tone did not play', () {
+      expect(filtersPassing(null, {'acompressor': 0.25, 'equalizer': 0.5}), isEmpty);
+      expect(filtersPassing(0, {'acompressor': 0.25, 'equalizer': 0.5}), isEmpty);
+    });
+
+    test('a filter that changes the tone where it should not fails', () {
+      expect(filtersPassing(0.25, {'acompressor': 0.1, 'equalizer': 1.0}), isEmpty);
+    });
   });
 
   test('a centre channel is told from the layout, else from the count', () {

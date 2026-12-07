@@ -483,6 +483,9 @@ class LibMPV extends BasePlayer {
       WindowsHdr.paperWhiteNits.addListener(_onPaperWhite);
       WindowsHdr.display.removeListener(_updateHdr);
       WindowsHdr.display.addListener(_updateHdr);
+      // The probe may answer after the film has started.
+      MpvAudioFilters.probed.removeListener(_onAudioFilters);
+      MpvAudioFilters.probed.addListener(_onAudioFilters);
       _setupPlayerStreams(_player!);
     }
 
@@ -1000,6 +1003,8 @@ class LibMPV extends BasePlayer {
 
   /// The HDR brightness setting changed: the output keeps the level while
   /// SDR and applies it at once while HDR.
+  void _onAudioFilters() => unawaited(_applySound());
+
   void _onPaperWhite() {
     final controller = _controller;
     if (controller == null) return;
@@ -1049,6 +1054,7 @@ class LibMPV extends BasePlayer {
     if (layer != null) unawaited(layer.detach());
     WindowsHdr.paperWhiteNits.removeListener(_onPaperWhite);
     WindowsHdr.display.removeListener(_updateHdr);
+    MpvAudioFilters.probed.removeListener(_onAudioFilters);
     _stopHdr();
     _hwdecCheck?.cancel();
     _hwdecFellBack = false;

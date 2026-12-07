@@ -66,9 +66,13 @@ class PlayerSettingsPage extends ConsumerStatefulWidget {
 class _PlayerSettingsPageState extends ConsumerState<PlayerSettingsPage> {
   @override
   Widget build(BuildContext context) {
-    return SettingsScaffold(
-      label: context.localized.settingsPlayerTitle,
-      items: buildPlayerSettingsItems(context, ref),
+    // Night mode and dialogue boost read what the libmpv was found to carry.
+    return ValueListenableBuilder(
+      valueListenable: MpvAudioFilters.probed,
+      builder: (context, _, _) => SettingsScaffold(
+        label: context.localized.settingsPlayerTitle,
+        items: buildPlayerSettingsItems(context, ref),
+      ),
     );
   }
 }

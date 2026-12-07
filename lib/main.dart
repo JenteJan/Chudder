@@ -43,6 +43,7 @@ import 'package:chudder/widgets/screensaver/screensaver.dart';
 import 'package:chudder/widgets/shared/adaptive_color.dart';
 import 'package:chudder/widgets/shared/modal_dim.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
+import 'package:chudder/wrappers/players/mpv_filter_probe.dart';
 
 void main(List<String> args) async {
   // Does nothing without --perf-bench; must precede the binding.
@@ -58,6 +59,9 @@ void main(List<String> args) async {
   // Before any player is made: mpv contexts an earlier isolate of this
   // process left behind would call into it and abort the process.
   await MpvContexts.releaseLeftovers();
+  // Which sound filters this libmpv has, for night mode and dialogue boost:
+  // a few milliseconds on a background isolate, done before any film starts.
+  unawaited(probeMpvAudioFilters());
   final bootstrap = await bootstrapApplication(args);
 
   // A television has no touch screen: the selection is always marked.

@@ -4,30 +4,76 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 
 /// The libavfilter audio filters the app's libmpv carries on [platform],
-/// by FFmpeg's names. Only these may go into `af`: mpv given a filter its
-/// FFmpeg lacks opens the file with no sound at all.
+/// by FFmpeg's names, that do what they are asked. Only these may go into
+/// `af`: mpv given a filter its FFmpeg lacks opens the file with no sound at
+/// all.
 ///
-/// Measured (chudder-lab/bench/sound_filters/which_filters.py) and read from
-/// the build scripts:
-/// - Windows: media-kit's libmpv-2.dll (md5 5a49df87) has no audio filter
-///   that works. Its `equalizer` is taken, and the sound comes out of it
-///   unchanged (levels.py: +6 dB asked, 0 dB measured; the same FFmpeg 9.1
-///   built with the filters, bench/sound_filters/build-win64.sh, gives the
-///   +6). No compressor, no volume, no pan. Night mode works there through
-///   the Dolby night profile only, until a libmpv with the filters ships.
+/// Where the libmpv is the app's own and fixed, the set is known from its
+/// build scripts:
 /// - Android with Chudder's own libmpv: equalizer, acompressor, dynaudnorm,
-///   loudnorm (buildscripts ffmpeg.sh). media-kit's stock one: unknown, so
-///   none.
+///   loudnorm (buildscripts ffmpeg.sh).
 /// - Linux plays on the system's libmpv, whose FFmpeg has them all.
-/// - Apple and the web: none known.
+///
+/// Elsewhere it is what [MpvAudioFilters.probed] found by playing a tone
+/// through each filter (none until it has, and none on the web). On Windows
+/// that tells the libmpv apart: media-kit's DLL (md5 5a49df87) has no
+/// compressor, and its `equalizer` is taken but leaves the sound unchanged
+/// (+6 dB asked, 0 dB measured); Chudder's own build of 2026-12-07 has both,
+/// working.
 Set<String> mpvAudioFilters([TargetPlatform? platform]) {
   if (kIsWeb) return const {};
   return switch (platform ?? defaultTargetPlatform) {
-    TargetPlatform.android =>
-      const bool.fromEnvironment('CHUDDER_LIBMPV') ? const {'equalizer', 'acompressor'} : const {},
+    TargetPlatform.android when const bool.fromEnvironment('CHUDDER_LIBMPV') => const {'equalizer', 'acompressor'},
     TargetPlatform.linux => const {'equalizer', 'acompressor'},
-    _ => const {},
+    _ => MpvAudioFilters.probed.value ?? const {},
   };
+}
+
+/// One filter's test: [chain] played over a sine at [MpvFilterTest.tone]
+/// Hz, and the gain on its peak that shows the filter at work.
+@immutable
+class MpvFilterTest {
+  const MpvFilterTest(this.name, this.chain, {required this.minGain, required this.maxGain});
+
+  /// FFmpeg's name, as [mpvAudioFilters] lists it.
+  final String name;
+
+  /// What goes inside `lavfi=[...]`.
+  final String chain;
+
+  /// The range the output peak over the unfiltered one must fall in.
+  final double minGain;
+  final double maxGain;
+
+  /// The test tone's pitch: where the equalizer test lifts.
+  static const tone = 1500;
+
+  /// Taken while the libmpv plays it, and unchanged: the filter is there.
+  /// Raised 6 dB (twice the peak): the equalizer works, which on media-kit's
+  /// Windows DLL it does not.
+  static const all = [
+    MpvFilterTest('acompressor', 'acompressor=ratio=1', minGain: 0.8, maxGain: 1.25),
+    MpvFilterTest('equalizer', 'equalizer=f=$tone:t=o:w=2:g=6', minGain: 1.6, maxGain: 2.5),
+  ];
+}
+
+/// The filters that passed their [MpvFilterTest], from the output peaks a
+/// probe measured: [plain] with no filter, [peaks] by filter name (null:
+/// no sound came out). Nothing passes when the plain tone did not play.
+Set<String> filtersPassing(double? plain, Map<String, double?> peaks) {
+  if (plain == null || plain <= 0) return const {};
+  return {
+    for (final test in MpvFilterTest.all)
+      if (peaks[test.name] case final peak? when peak / plain >= test.minGain && peak / plain <= test.maxGain)
+        test.name,
+  };
+}
+
+/// What the libmpv was found to carry, where that is not known beforehand
+/// (see [mpvAudioFilters]).
+abstract final class MpvAudioFilters {
+  /// The filters that passed the probe; null until it has run.
+  static final probed = ValueNotifier<Set<String>?>(null);
 }
 
 /// The audio track playing, as far as the sound settings care: its codec
