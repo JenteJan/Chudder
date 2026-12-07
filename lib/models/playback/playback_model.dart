@@ -1341,6 +1341,29 @@ class PlaybackModelHelper {
     return false;
   }
 
+  /// Plays on at [quality], where the film is: the quality picker's choice,
+  /// or a step of adaptive quality. A cast receiver is handed the new cap
+  /// and builds its own stream. The model played at it, or null when there
+  /// is nothing playing to switch.
+  Future<PlaybackModel?> switchQuality(Bitrate quality) async {
+    final playbackModel = ref.read(playBackModel);
+    if (playbackModel == null) return null;
+    final newModel = await playbackModel.setQualityOption(
+      playbackModel.bitRateOptions.map((key, value) => MapEntry(key, key == quality)),
+    );
+    ref.read(playBackModel.notifier).update((state) => newModel);
+    if (newModel == null) return null;
+    final player = ref.read(videoPlayerProvider);
+    if (player.isCasting) {
+      // The receiver negotiates its own stream; hand it the new bitrate cap
+      // instead of rebuilding a local stream.
+      await player.applyCastQuality(newModel);
+    } else {
+      await shouldReload(newModel);
+    }
+    return newModel;
+  }
+
   Future<void> shouldReload(
     PlaybackModel playbackModel, {
     bool isLocalTrackSwitch = false,

@@ -46,20 +46,7 @@ class _QualityOptions extends ConsumerWidget {
             title: qualityLabel(context, entry.key),
             selected: entry.value,
             onTap: () async {
-              final newModel = await playbackModel?.setQualityOption(
-                qualityOptions.map((key, value) => MapEntry(key, key == entry.key)),
-              );
-              ref.read(playBackModel.notifier).update((state) => newModel);
-              if (newModel != null) {
-                final player = ref.read(videoPlayerProvider);
-                if (player.isCasting) {
-                  // The receiver negotiates its own stream; hand it the new
-                  // bitrate cap instead of rebuilding a local stream.
-                  await player.applyCastQuality(newModel);
-                } else {
-                  await ref.read(playbackModelHelper).shouldReload(newModel);
-                }
-              }
+              await ref.read(playbackModelHelper).switchQuality(entry.key);
               // The await above (esp. a cast reload) can outlast the picker;
               // close only the picker, and only if it is still there.
               if (picker != null && picker.isActive) {
