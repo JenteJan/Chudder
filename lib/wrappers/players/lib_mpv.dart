@@ -42,6 +42,7 @@ import 'package:chudder/wrappers/players/video_output_plan.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
+import 'package:chudder/wrappers/players/mpv_file_opening.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
@@ -499,6 +500,7 @@ class LibMPV extends BasePlayer {
       MpvAudioFilters.probed.removeListener(_onAudioFilters);
       MpvAudioFilters.probed.addListener(_onAudioFilters);
       _setupPlayerStreams(_player!);
+      await _watchFileOpening(_player!);
     }
 
     if (_player != null) await _configurePlayer(_player!);
@@ -1087,6 +1089,33 @@ class LibMPV extends BasePlayer {
     if (player != null) unawaited(MpvContexts.dispose(player));
     _retryTimer?.cancel();
     _retryTimer = null;
+    _opening.release();
+  }
+
+  /// Whether mpv has opened the file being loaded; the track picks wait for
+  /// it (see [MpvFileOpening]).
+  final _opening = MpvFileOpening();
+
+  /// Marks the players whose `start-file` and `file-loaded` reach
+  /// [_opening]. On one that is not marked (the web's) nothing waits.
+  final _openingWatched = Expando<bool>('file opening watched');
+
+  /// Has [player]'s opening of a file followed in [_opening] while it is the
+  /// player: a player a crossfade fades in counts from when it takes over.
+  Future<void> _watchFileOpening(mpv.Player player) async {
+    if (player.platform is! mpv.NativePlayer) return;
+    final native = player.platform as dynamic;
+    try {
+      await native.observeEvent(mpvEventStartFile, (_) async {
+        if (identical(player, _player)) _opening.startFile();
+      });
+      await native.observeEvent(mpvEventFileLoaded, (_) async {
+        if (identical(player, _player)) _opening.fileLoaded();
+      });
+      _openingWatched[player] = true;
+    } catch (error) {
+      log('LibMPV: file opening not followed: $error');
+    }
   }
 
   void setState(PlayerState state) {
@@ -1147,6 +1176,7 @@ class LibMPV extends BasePlayer {
 
     final incomingPlayer = _newPlayer();
     await _configurePlayer(incomingPlayer);
+    await _watchFileOpening(incomingPlayer);
     if (incomingPlayer.platform is mpv.NativePlayer) {
       await (incomingPlayer.platform as dynamic).setProperty('start', '${startPosition.inMilliseconds / 1000}');
     }
@@ -1336,6 +1366,7 @@ class LibMPV extends BasePlayer {
     _audioPick++;
     _subtitlePick++;
     _loggedTrackLists = false;
+    if (_player != null && _openingWatched[_player!] == true) _opening.begin();
 
     await _restoreHwdec();
     _invalidTimestampWarnings = 0;
@@ -1871,6 +1902,8 @@ class LibMPV extends BasePlayer {
     if (wantedAudioStream.index == AudioStreamModel.no().index) {
       _log.info('Audio off: the model asked for no track '
           '(model index ${playbackModel.mediaStreams?.defaultAudioStreamIndex})');
+      await _opening.untilOpened();
+      if (pick != _audioPick) return wantedAudioStream.index;
       await _player?.setAudioTrack(mpv.AudioTrack.no());
     } else {
       // The model's list carries an "off" entry first, so its position is one
@@ -1882,6 +1915,7 @@ class LibMPV extends BasePlayer {
         return wantedAudioStream.index;
       }
       await _awaitTrack(index, (tracks) => tracks.audio.length);
+      await _opening.untilOpened();
       if (pick != _audioPick) return wantedAudioStream.index;
       final internalTracks = audioTracks.getRange(2, audioTracks.length).toList();
       final audioTrack = internalTracks.elementAtOrNull(index);
@@ -1936,12 +1970,15 @@ class LibMPV extends BasePlayer {
   /// held media_kit's lock for all of that, and every player call behind it
   /// waited: the audio pick, the volume, a seek, a pause - and a group's Ready,
   /// which waits for the picks. The file is added next to that lock instead,
-  /// and selected once it is in, if it is still the pick by then.
+  /// while mpv opens the film, and selected once it is in and the film is
+  /// open, if it is still the pick by then.
   Future<void> _selectExternalSubtitle(SubStreamModel stream, int pick) async {
     final tag = loadedSubtitleTag(stream, generation: _subtitleGeneration);
     final loaded = subTracks.firstWhereOrNull((track) => track.title == tag);
     final player = _player;
     if (loaded != null) {
+      await _opening.untilOpened();
+      if (pick != _subtitlePick || !identical(player, _player)) return;
       await player?.setSubtitleTrack(loaded);
       return;
     }
@@ -1954,6 +1991,10 @@ class LibMPV extends BasePlayer {
     final adding = _loadingSubtitles[tag] ??=
         _addSubtitleFile(native, stream.url!, tag).whenComplete(() => _loadingSubtitles.remove(tag));
     final id = await adding;
+    // In before mpv had read the film, the file is only remembered as the
+    // pick, and opening the film can set that back to mpv's own (see
+    // [MpvFileOpening]): a television played on with no subtitle.
+    await _opening.untilOpened();
     if (pick != _subtitlePick || !identical(player, _player) || id == null) return;
     await native.setProperty('sid', id);
   }
@@ -1984,6 +2025,8 @@ class LibMPV extends BasePlayer {
     final wantedSubtitle = model ?? playbackModel.defaultSubStream;
     final pick = ++_subtitlePick;
     if (wantedSubtitle == null || wantedSubtitle.index == SubStreamModel.no().index) {
+      await _opening.untilOpened();
+      if (pick != _subtitlePick) return -1;
       await _player?.setSubtitleTrack(mpv.SubtitleTrack.no());
       await _applyBitmapSubtitleRendering('');
       await _applyPlainAssRendering('', pick);
@@ -1997,6 +2040,9 @@ class LibMPV extends BasePlayer {
     final containerIndex = containerIndexOf(container, wantedSubtitle);
     if (containerIndex >= 0) {
       await _awaitTrack(containerIndex, (tracks) => _containerSubTracks(tracks.subtitle).length + 2);
+      // A file next to the film is fetched while mpv opens the film, and
+      // waits for it only once it is in (see [_selectExternalSubtitle]).
+      await _opening.untilOpened();
     }
     if (pick != _subtitlePick) return wantedSubtitle.index;
 
