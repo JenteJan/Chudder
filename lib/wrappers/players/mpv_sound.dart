@@ -23,8 +23,7 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 Set<String> mpvAudioFilters([TargetPlatform? platform]) {
   if (kIsWeb) return const {};
   return switch (platform ?? defaultTargetPlatform) {
-    TargetPlatform.android when const bool.fromEnvironment('CHUDDER_LIBMPV') => const {'equalizer', 'acompressor'},
-    TargetPlatform.linux => const {'equalizer', 'acompressor'},
+    TargetPlatform.android || TargetPlatform.linux => const {'equalizer', 'acompressor'},
     _ => MpvAudioFilters.probed.value ?? const {},
   };
 }

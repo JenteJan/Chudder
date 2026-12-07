@@ -95,16 +95,11 @@ bool isPlainAssHeader(String header) {
 
 /// Whether this build's mpv can pass surround sound through as it is.
 ///
-/// Not with media-kit's stock Android libmpv: its FFmpeg has no spdif muxer,
-/// so mpv's passthrough decoder failed without a word and the film never
-/// started (and the reused mpv stayed stuck until the app restarted); its
-/// audio output also squeezed every format into 48 kHz stereo. Only a build
-/// with Chudder's own libmpv (spdif muxer, patched ao_audiotrack,
-/// --dart-define=CHUDDER_LIBMPV=true) offers it.
-bool get passthroughSupported =>
-    !kIsWeb &&
-    (defaultTargetPlatform != TargetPlatform.android || const bool.fromEnvironment('CHUDDER_LIBMPV')) &&
-    defaultTargetPlatform != TargetPlatform.iOS;
+/// On Android this takes Chudder's own libmpv, which the media_kit fork
+/// ships: media-kit's stock build has no spdif muxer, so mpv's passthrough
+/// decoder failed without a word and the film never started, and its audio
+/// output squeezed every format into 48 kHz stereo.
+bool get passthroughSupported => !kIsWeb && defaultTargetPlatform != TargetPlatform.iOS;
 
 /// The subtitle settings as mpv's options, for the text mpv draws when
 /// libass is on: text tracks (SRT, WebVTT) that mpv turns into its own plain

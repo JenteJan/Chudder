@@ -85,8 +85,8 @@ void main() {
   test('only the filters each platform\'s libmpv carries', () {
     addTearDown(() => MpvAudioFilters.probed.value = null);
     expect(mpvAudioFilters(TargetPlatform.linux), {'equalizer', 'acompressor'});
-    // Android's depends on the libmpv built in (CHUDDER_LIBMPV); without it, what a probe found.
-    expect(mpvAudioFilters(TargetPlatform.android), isEmpty);
+    // Android's libmpv is Chudder's own, from the media_kit fork.
+    expect(mpvAudioFilters(TargetPlatform.android), {'equalizer', 'acompressor'});
     expect(mpvAudioFilters(TargetPlatform.iOS), isEmpty);
     expect(mpvAudioFilters(TargetPlatform.macOS), isEmpty);
     // Windows: none until the probe has run, then what it found.
