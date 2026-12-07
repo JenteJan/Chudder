@@ -18,6 +18,7 @@ import 'package:chudder/screens/video_player/components/syncplay_command_indicat
 import 'package:chudder/screens/video_player/components/video_playback_information.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/screens/video_player/components/video_player_quality_controls.dart';
+import 'package:chudder/screens/video_player/components/video_player_scaling_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_player_screenshot_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_player_seek_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_player_volume_indicator.dart';
@@ -159,6 +160,8 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                   const VideoPlayerSeekIndicator(),
                   const VideoPlayerVolumeIndicator(),
                   const VideoPlayerScreenshotIndicator(),
+                  // A computer started as a media centre (--htpc) plays here.
+                  if (VideoHotKeys.cycleUpscaling.appliesHere) const VideoPlayerScalingIndicator(),
                   SubtitleTimingBar(controlsVisible: showOverlay),
                   const SyncPlayCommandIndicator(),
                 ],

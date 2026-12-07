@@ -2,6 +2,7 @@
 // it and fold away when it is off; settings with no meaning on a television
 // are not offered there. All by remote.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -123,6 +124,26 @@ Future<void> _downTo(WidgetTester tester, String text) async {
   fail('never reached "$text"');
 }
 
+/// Presses down until something in the row named [text] has the focus: a
+/// shortcut's key button, beside its name.
+Future<void> _downToRowOf(WidgetTester tester, String text) async {
+  for (var i = 0; i < 200; i++) {
+    final row = find.ancestor(of: find.text(text), matching: find.byType(Row)).evaluate().firstOrNull;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    var inRow = false;
+    if (row != null && focused is Element) {
+      focused.visitAncestorElements((element) {
+        inRow = element == row;
+        return !inRow;
+      });
+    }
+    if (inRow) return;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+  }
+  fail('never reached the row of "$text"');
+}
+
 Future<void> _press(WidgetTester tester, String text) async {
   await _downTo(tester, text);
   await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -176,6 +197,20 @@ void main() {
       walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
     }, variant: windows);
   });
+
+  testWidgets('the shortcuts open by remote, the sharper scaling one on Windows only', (tester) async {
+    await _playerSettings(tester);
+    await _press(tester, 'Keyboard shortcuts');
+    // Its rows by remote: the key buttons beside the names.
+    await _downToRowOf(tester, 'Subtitles later');
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      await _downToRowOf(tester, 'Next sharper scaling');
+    } else {
+      expect(find.text('Next sharper scaling'), findsNothing);
+    }
+    final walk = await walkDpad(tester, maxStops: 400);
+    walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.macOS}));
 
   testWidgets('on a television: no speed boost, no keyboard shortcuts, no orientation', (tester) async {
     leanBackMode = true;

@@ -254,6 +254,7 @@ const _$VideoHotKeysEnumMap = {
   VideoHotKeys.toggleSubtitles: 'toggleSubtitles',
   VideoHotKeys.subtitlesEarlier: 'subtitlesEarlier',
   VideoHotKeys.subtitlesLater: 'subtitlesLater',
+  VideoHotKeys.cycleUpscaling: 'cycleUpscaling',
   VideoHotKeys.exit: 'exit',
 };
 

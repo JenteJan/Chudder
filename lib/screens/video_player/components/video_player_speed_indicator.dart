@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/screens/video_player/components/player_notice_pill.dart';
 import 'package:chudder/util/localization_helper.dart';
 
 class VideoPlayerSpeedIndicator extends ConsumerStatefulWidget {
@@ -45,41 +46,13 @@ class _VideoPlayerSpeedIndicatorState extends ConsumerState<VideoPlayerSpeedIndi
         timer.reset();
       },
     );
-    return IgnorePointer(
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 250),
-        opacity: showIndicator ? 1 : 0,
-        child: Center(
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 12,
-                children: [
-                  Transform.rotate(
-                    angle: currentSpeed < 1 ? pi : 0,
-                    child: Icon(
-                      speedIcon(currentSpeed),
-                      color: Colors.white,
-                    ),
-                  ),
-                  Text(
-                    context.localized.speedIndicator(currentSpeed),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Colors.white,
-                        ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+    return PlayerNoticePill(
+      visible: showIndicator,
+      icon: Transform.rotate(
+        angle: currentSpeed < 1 ? pi : 0,
+        child: Icon(speedIcon(currentSpeed)),
       ),
+      text: context.localized.speedIndicator(currentSpeed),
     );
   }
 }

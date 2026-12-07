@@ -39,6 +39,7 @@ enum VideoHotKeys {
   toggleSubtitles,
   subtitlesEarlier,
   subtitlesLater,
+  cycleUpscaling,
   exit;
 
   const VideoHotKeys();
@@ -68,9 +69,17 @@ enum VideoHotKeys {
       VideoHotKeys.toggleSubtitles => context.localized.toggleSubtitles,
       VideoHotKeys.subtitlesEarlier => context.localized.subtitleTimingEarlier,
       VideoHotKeys.subtitlesLater => context.localized.subtitleTimingLater,
+      VideoHotKeys.cycleUpscaling => context.localized.cycleUpscaling,
       VideoHotKeys.exit => context.localized.exit,
     };
   }
+
+  /// Whether the shortcut does anything here, to be listed in the settings:
+  /// sharper scaling is on Windows only.
+  bool get appliesHere => switch (this) {
+    VideoHotKeys.cycleUpscaling => SettingFields.upscaling.appliesHere,
+    _ => true,
+  };
 }
 
 @Freezed(copyWith: true)
@@ -401,6 +410,10 @@ enum VideoUpscaling {
         VideoUpscaling.sharp => context.localized.upscalingSharp,
         VideoUpscaling.best => context.localized.upscalingBest,
       };
+
+  /// The tier after this one, round from Best to Off: what the shortcut
+  /// steps to.
+  VideoUpscaling get next => values[(index + 1) % values.length];
 }
 
 /// What [VideoUpscaling.best] tunes its shader for: the item's genres decide
@@ -515,6 +528,8 @@ Map<VideoHotKeys, KeyCombination> get _defaultVideoHotKeys => {
             KeyCombination(key: LogicalKeyboardKey.keyG, altKey: LogicalKeyboardKey.keyZ),
           VideoHotKeys.subtitlesLater =>
             KeyCombination(key: LogicalKeyboardKey.keyH, altKey: LogicalKeyboardKey.keyX),
+          // U for upscaling; mpv and VLC have nothing on it.
+          VideoHotKeys.cycleUpscaling => KeyCombination(key: LogicalKeyboardKey.keyU),
           VideoHotKeys.exit => KeyCombination(key: LogicalKeyboardKey.escape),
         },
     };

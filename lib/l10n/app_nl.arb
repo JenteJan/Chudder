@@ -3121,5 +3121,6 @@
     "upscalingContentAuto": "Automatisch",
     "upscalingContentAutoIs": "Automatisch ({kind})",
     "upscalingContentFilm": "Film",
-    "upscalingContentAnimation": "Animatie"
+    "upscalingContentAnimation": "Animatie",
+    "cycleUpscaling": "Volgende stand van scherper schalen"
 }

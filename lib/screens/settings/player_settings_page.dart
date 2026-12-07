@@ -359,6 +359,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             children: VideoHotKeys.values
+                .where((entry) => entry.appliesHere)
                 .map(
                   (entry) => Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

@@ -4949,5 +4949,7 @@
   "upscalingContentFilm": "Film",
   "@upscalingContentFilm": {"description": "Upscale for: live-action film"},
   "upscalingContentAnimation": "Animation",
-  "@upscalingContentAnimation": {"description": "Upscale for: animation and anime"}
+  "@upscalingContentAnimation": {"description": "Upscale for: animation and anime"},
+  "cycleUpscaling": "Next sharper scaling",
+  "@cycleUpscaling": {"description": "Player keyboard shortcut (Windows): steps sharper scaling from Off to Sharp to Best and round, for comparing them on the film playing"}
 }
