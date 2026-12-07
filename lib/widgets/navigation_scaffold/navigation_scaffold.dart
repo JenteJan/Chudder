@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
-import 'package:flutter/services.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +27,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/destination_model
 import 'package:chudder/widgets/navigation_scaffold/components/fladder_app_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/home_back_scope.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_drawer.dart';
@@ -377,37 +377,13 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
           )
         : const SizedBox.shrink();
 
-    // Back means "go to the first tab" only while we are ON a tab. A details
-    // screen, settings or the player is not a destination, so currentIndex is
-    // -1 there - and treating that as "not the first tab" turned every back
-    // gesture on those screens into a navigate() to the Dashboard. auto_route
-    // then reshuffled the stack to surface it, deleting the tab routes
-    // underneath; a few pops later the stack no longer matched anything the
-    // navigation knew, which is what took the drawer away with it.
-    // Back only reaches here once the tab has nothing left of its own to
-    // pop: the pages opened on a tab are on the tab's own navigator, and
-    // back takes those off first. That leaves two cases.
-    //  - on a later tab: go to the first tab rather than closing the app.
-    //  - already on the first tab: close the app.
-    //
-    // Closing used to be left to the navigator. Every tab's navigator has a
-    // say in whether Home may be popped, though, and a tab further along
-    // that still holds pages says no - so it is done here, out loud.
-    return PopScope(
-      canPop: !showAudioOverlay && currentIndex == 0,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        if (showAudioOverlay) {
-          return;
-        }
-        if (currentIndex != 0) {
-          widget.destinations.first.action!();
-          return;
-        }
-        if (widget.atTabRoot && !kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-          SystemNavigator.pop();
-        }
-      },
+    // Back once the tab has nothing left of its own: the first tab, or out.
+    return HomeBackScope(
+      onFirstTab: currentIndex == 0,
+      atTabRoot: widget.atTabRoot,
+      backTakenOver: showAudioOverlay,
+      pageKey: widget.pageKey,
+      toFirstTab: () => widget.destinations.first.action!(),
       child: Stack(
         alignment: Alignment.bottomCenter,
         children: [

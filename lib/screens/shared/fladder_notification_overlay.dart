@@ -47,7 +47,10 @@ class FladderSnack {
   /// [tag] names what the notice is about: a notice with the same tag that is
   /// still up is taken down for this one, so news that keeps coming (settings
   /// arriving from another device) says the latest once rather than stacking.
-  static void show(
+  ///
+  /// The handle takes it down early, for a notice that stops being true
+  /// before its time is up.
+  static FladderSnackHandle show(
     String message, {
     BuildContext? context,
     Duration? duration,
@@ -57,7 +60,7 @@ class FladderSnack {
     bool showCloseButton = false,
     Object? tag,
   }) {
-    _insert(
+    return _insert(
       ValueNotifier(message),
       context: context,
       duration: duration,
@@ -663,7 +666,8 @@ class _MessageText extends StatelessWidget {
       );
 }
 
-/// A notice from [FladderSnack.showLive], to change and take down.
+/// A notice from [FladderSnack.show] or [FladderSnack.showLive], to change
+/// and take down.
 class FladderSnackHandle {
   FladderSnackHandle._(this._message, this._close);
 

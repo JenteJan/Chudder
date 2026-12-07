@@ -4951,5 +4951,7 @@
   "upscalingContentAnimation": "Animation",
   "@upscalingContentAnimation": {"description": "Upscale for: animation and anime"},
   "cycleUpscaling": "Next sharper scaling",
-  "@cycleUpscaling": {"description": "Player keyboard shortcut (Windows): steps sharper scaling from Off to Sharp to Best and round, for comparing them on the film playing"}
+  "@cycleUpscaling": {"description": "Player keyboard shortcut (Windows): steps sharper scaling from Off to Sharp to Best and round, for comparing them on the film playing"},
+  "pressBackAgainToClose": "Press back again to close",
+  "@pressBackAgainToClose": {"description": "TV notice after the first back on the home screen's first page: a second back within two seconds closes the app"}
 }
