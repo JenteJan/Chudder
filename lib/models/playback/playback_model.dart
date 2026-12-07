@@ -393,6 +393,12 @@ class PlaybackModelHelper {
   /// [finishedCurrent] is for going on from the next-up card: whoever takes
   /// the next one from there is done with this one, wherever its credits
   /// start and whatever share of it is left.
+  ///
+  /// Where the new item starts: going on by itself after the end of this one
+  /// ([finishedCurrent]) starts it from the top, as a show plays on. Picked by
+  /// hand - from the episodes panel, the queue, or the next and previous
+  /// buttons - it starts where it was left, as a play anywhere else does; a
+  /// played one from the top. See [startOfNewVideo].
   Future<PlaybackModel?> loadNewVideo(ItemBaseModel newItem, {bool finishedCurrent = false}) async {
     // When SyncPlay is active, route the next/previous episode through
     // the group queue using the lightweight NextItem/PreviousItem
@@ -483,9 +489,10 @@ class PlaybackModelHelper {
       if (next == null) return null;
       ref.read(videoPlayerProvider).pause();
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: true));
+      final start = await startOfNewVideo(next, finishedCurrent: finishedCurrent);
       unawaited(ref
           .read(videoPlayerProvider.notifier)
-          .loadPlaybackItem(next, Duration.zero, previousFinished: finishedCurrent)
+          .loadPlaybackItem(next, start, previousFinished: finishedCurrent)
           .then((loaded) => loaded ? ref.read(localPlaybackHelper).fillTracks(next) : null));
       return next;
     }
@@ -493,13 +500,24 @@ class PlaybackModelHelper {
     ref.read(videoPlayerProvider).pause();
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: true));
     final currentModel = ref.read(playBackModel);
-    final prepared = await _takePreparedNext(currentModel, newItem)?.catchError((Object _) => null);
+    var prepared = await _takePreparedNext(currentModel, newItem)?.catchError((Object _) => null);
+    // A transcode is set up on the server for where it starts, and the one
+    // set up ahead started at the item's resume point. A direct play's stream
+    // starts anywhere.
+    if (prepared is TranscodePlaybackModel &&
+        await startOfNewVideo(prepared, finishedCurrent: finishedCurrent) !=
+            (await prepared.startDuration() ?? Duration.zero)) {
+      prepared = null;
+    }
     if (prepared != null) log('Playback: going on to ${newItem.name}, set up ahead');
     final newModel = prepared ??
         (await createPlaybackModel(
           null,
           newItem,
           oldModel: currentModel,
+          // The top is known ahead; a resume point is the fresh one the
+          // model is built with.
+          startPosition: finishedCurrent ? Duration.zero : null,
           // Watching a download goes on with the next download, rather than
           // switching to the stream for the next episode because the server
           // happens to be in reach.
@@ -519,10 +537,18 @@ class PlaybackModelHelper {
     // playing and re-loads it from the start.
     final advancedQueue = currentModel?.playbackQueue.advanceFromCurrentTo(currentModel.item.id, newItem.id);
     final modelToLoad = advancedQueue != null ? newModel.updatePlaybackQueue(advancedQueue) : newModel;
-    ref
-        .read(videoPlayerProvider.notifier)
-        .loadPlaybackItem(modelToLoad, Duration.zero, previousFinished: finishedCurrent);
+    final start = await startOfNewVideo(modelToLoad, finishedCurrent: finishedCurrent);
+    ref.read(videoPlayerProvider.notifier).loadPlaybackItem(modelToLoad, start, previousFinished: finishedCurrent);
     return modelToLoad;
+  }
+
+  /// Where [loadNewVideo] starts [model]: from the top when the item before it
+  /// was finished ([finishedCurrent]) or this one is played, and otherwise at
+  /// its resume point - the user data the model was built with, fetched with
+  /// the full item, not the list entry it was picked from.
+  static Future<Duration> startOfNewVideo(PlaybackModel model, {required bool finishedCurrent}) async {
+    if (finishedCurrent || model.item.userData.played) return Duration.zero;
+    return await model.startDuration() ?? Duration.zero;
   }
 
   Future<void> loadTVChannel(ChannelModel? channel) async {
