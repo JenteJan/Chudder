@@ -256,6 +256,7 @@ flutter:
     - assets/mp-font.ttf
     - assets/
     - assets/thumbbar/
+    - assets/mpv_shaders/
 
   fonts:
     - family: Rubik

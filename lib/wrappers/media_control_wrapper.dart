@@ -51,6 +51,7 @@ import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/native_player.dart';
@@ -635,6 +636,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           wantedSub: model.defaultSubStream,
         );
         activePlayer.soundTrack = SoundTrack.of(model.defaultAudioStream);
+        // Each item by its own genres, the last one's override gone.
+        ref.read(upscalingSubjectProvider.notifier).state = UpscalingSubject(
+          genresSayAnimation: genresSayAnimation(model.item.overview.genres),
+        );
+        _upscalingFor = model.item;
+        _upscalingGenresAsked = false;
+        await applyUpscaling();
         await activePlayer.setLoudnessGain(null);
         _loudnessFor = model.item.id;
         if (ref.read(videoPlayerSettingsProvider).matchFilmLoudness) {
@@ -658,6 +666,47 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       }
     } finally {
       _isStopped = false;
+    }
+  }
+
+  /// The item the last film load was for, for [_askUpscalingGenres].
+  ItemBaseModel? _upscalingFor;
+
+  /// Whether its genres were asked of the server already.
+  bool _upscalingGenresAsked = false;
+
+  /// Sharper scaling as set, for the film playing as its genres or the
+  /// person have it (see [upscalingSubjectProvider]).
+  Future<void> applyUpscaling() async {
+    final tier = ref.read(videoPlayerSettingsProvider).upscaling;
+    if (tier == VideoUpscaling.best) unawaited(_askUpscalingGenres());
+    await _player?.setUpscaling(tier, animation: ref.read(upscalingSubjectProvider).animation);
+  }
+
+  /// An item opened from a list may come without its genres, and an
+  /// episode seldom has any of its own: asked of the server - the item, then
+  /// its series - only when the Best tier needs them, once per item.
+  Future<void> _askUpscalingGenres() async {
+    final item = _upscalingFor;
+    if (item == null || _upscalingGenresAsked || item.overview.genres.isNotEmpty) return;
+    _upscalingGenresAsked = true;
+    final player = _player;
+    try {
+      final api = ref.read(jellyApiProvider);
+      var genres = (await api.usersUserIdItemsItemIdGetBaseItem(itemId: item.id)).body?.genres ?? const <String>[];
+      final seriesId = item is EpisodeModel ? item.parentId : null;
+      if (genres.isEmpty && seriesId != null) {
+        genres = (await api.usersUserIdItemsItemIdGetBaseItem(itemId: seriesId)).body?.genres ?? const <String>[];
+      }
+      if (!identical(_upscalingFor, item) || !identical(_player, player)) return;
+      final subject = ref.read(upscalingSubjectProvider.notifier);
+      subject.state = subject.state.copyWith(genresSayAnimation: genresSayAnimation(genres));
+      await _player?.setUpscaling(
+        ref.read(videoPlayerSettingsProvider).upscaling,
+        animation: subject.state.animation,
+      );
+    } catch (error) {
+      log('genres of ${item.id} not known: $error');
     }
   }
 

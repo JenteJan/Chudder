@@ -48,6 +48,11 @@ abstract class BasePlayer {
   /// draws the picture itself; the other backends ignore it.
   Future<void> setDebanding(bool enabled) async {}
 
+  /// Sharper scaling at [tier] for the video that is playing, with the
+  /// animation shader when [animation]. Only mpv on Windows does it; the
+  /// other backends ignore it.
+  Future<void> setUpscaling(VideoUpscaling tier, {required bool animation}) async {}
+
   /// Night mode and dialogue boost as [settings] have them, on what plays
   /// now. Only mpv filters the sound; the other backends ignore it.
   Future<void> applySoundSettings(VideoPlayerSettingsModel settings) async {}

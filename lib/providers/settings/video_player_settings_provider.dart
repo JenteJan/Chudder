@@ -16,6 +16,7 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
+import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 
 final videoPlayerSettingsProvider =
@@ -24,6 +25,10 @@ final videoPlayerSettingsProvider =
 });
 
 final playbackRateProvider = StateProvider<double>((ref) => 1.0);
+
+/// What the film playing is upscaled as (see [UpscalingSubject]): set anew
+/// for each item the player opens.
+final upscalingSubjectProvider = StateProvider<UpscalingSubject>((ref) => const UpscalingSubject());
 
 class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSettingsModel> {
   VideoPlayerSettingsProviderNotifier(this.ref) : super(_sanitizeCrossfade(VideoPlayerSettingsModel())) {
@@ -310,6 +315,20 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   void setDebanding(bool value) {
     state = state.copyWith(debanding: value);
     ref.read(videoPlayerProvider).setDebanding(value);
+  }
+
+  /// Sharper scaling, on the playing film at once.
+  void setUpscaling(VideoUpscaling value) {
+    state = state.copyWith(upscaling: value);
+    ref.read(videoPlayerProvider).applyUpscaling();
+  }
+
+  /// Film or animation for [VideoUpscaling.best], for the film playing only:
+  /// the next item goes by its own genres again.
+  void setUpscalingContent(UpscalingContent value) {
+    final subject = ref.read(upscalingSubjectProvider.notifier);
+    subject.state = subject.state.copyWith(choice: value);
+    ref.read(videoPlayerProvider).applyUpscaling();
   }
 
   /// Night mode ("reduce loud sounds"), on the playing film at once.

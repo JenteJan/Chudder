@@ -41,6 +41,7 @@ import 'package:chudder/wrappers/players/video_output_plan.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
+import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
@@ -476,6 +477,8 @@ class LibMPV extends BasePlayer {
     if (_player != null) {
       _hdrOutput = false;
       _hdrContent = false;
+      // A new context: mpv's own scaling, whatever the last one had.
+      _scalingApplied = null;
       WindowsHdr.paperWhiteNits.removeListener(_onPaperWhite);
       WindowsHdr.paperWhiteNits.addListener(_onPaperWhite);
       WindowsHdr.display.removeListener(_updateHdr);
@@ -603,6 +606,50 @@ class LibMPV extends BasePlayer {
     // Possibly a new context, which knows nothing of what was set before.
     _debandApplied = null;
     await _applyDeband();
+    await _applyScaling();
+  }
+
+  /// Whether the film playing is upscaled with the animation shader (see
+  /// [setUpscaling]).
+  bool _upscaleAnimation = false;
+
+  /// What [mpvScalingOptions] last set on this context; null while it has
+  /// mpv's own scaling, as a new context does.
+  Map<String, String>? _scalingApplied;
+
+  /// Whether the video playing is 4K or larger (see [isLargeVideo]).
+  bool _largeVideo = false;
+
+  /// Scaling changes run one after another, each on the latest state.
+  Future<void> _scalingUpdates = Future.value();
+
+  /// Sets what the scaling tier asks for, only the properties that change:
+  /// with sharper scaling never switched on, mpv is not touched at all.
+  Future<void> _applyScaling() => _scalingUpdates = _scalingUpdates.then((_) async {
+        if (_player?.platform is! mpv.NativePlayer || !SettingFields.upscaling.appliesHere) return;
+        final wanted = mpvScalingOptions(
+          _settings.upscaling,
+          animation: _upscaleAnimation,
+          hdr: _hdrContent,
+          large: _largeVideo,
+          shaderDir: mpvShaderDir(),
+        );
+        final native = _player!.platform as dynamic;
+        try {
+          for (final MapEntry(:key, :value) in mpvScalingChanges(_scalingApplied, wanted).entries) {
+            await native.setProperty(key, value);
+          }
+          _scalingApplied = wanted;
+        } catch (error) {
+          log('Unable to apply scaling: $error');
+        }
+      });
+
+  @override
+  Future<void> setUpscaling(VideoUpscaling tier, {required bool animation}) async {
+    _settings = _settings.copyWith(upscaling: tier);
+    _upscaleAnimation = animation;
+    await _applyScaling();
   }
 
   /// Whether the picture playing is one to deband (see [debandsPicture]);
@@ -799,7 +846,14 @@ class LibMPV extends BasePlayer {
   void _onVideoParams(mpv.VideoParams params) {
     unawaited(_matchRefreshRate());
     final width = params.dw ?? 0, height = params.dh ?? 0;
-    if (width > 0 && height > 0) _videoSize.value = Size(width.toDouble(), height.toDouble());
+    if (width > 0 && height > 0) {
+      _videoSize.value = Size(width.toDouble(), height.toDouble());
+      final large = isLargeVideo(width.toDouble(), height.toDouble());
+      if (large != _largeVideo) {
+        _largeVideo = large;
+        unawaited(_applyScaling());
+      }
+    }
     final debandable = debandsPicture(
       pixelFormat: params.pixelformat,
       hwPixelFormat: params.hwPixelformat,
@@ -811,7 +865,12 @@ class LibMPV extends BasePlayer {
     }
     final gamma = params.gamma;
     if (gamma == null || gamma.isEmpty) return;
-    _hdrContent = gamma == 'pq' || gamma == 'hlg';
+    final hdrContent = gamma == 'pq' || gamma == 'hlg';
+    if (hdrContent != _hdrContent) {
+      _hdrContent = hdrContent;
+      // HDR films get no shader (see mpvScalingOptions).
+      unawaited(_applyScaling());
+    }
     if (_layerHdr) {
       unawaited(_updateLayerHdr(gamma));
       return;

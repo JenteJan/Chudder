@@ -140,6 +140,9 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// mpv smooths out the steps (banding) that compression leaves in dark
     /// areas and skies. Costs GPU time and softens fine grain a little.
     @Default(false) bool debanding,
+    /// How mpv enlarges a video smaller than the window, on Windows (see
+    /// mpvScalingOptions). Off is mpv's own default, as before.
+    @JsonKey(unknownEnumValue: VideoUpscaling.off) @Default(VideoUpscaling.off) VideoUpscaling upscaling,
     @Default(true) bool enableEdgeGestures,
     @Default(true) bool enablePictureInPicture,
 
@@ -380,6 +383,38 @@ enum DialogueBoost {
 
   /// The next one along, for a row that steps through them.
   DialogueBoost get next => DialogueBoost.values[(index + 1) % DialogueBoost.values.length];
+}
+
+/// "Sharper scaling": how a video smaller than the window is enlarged.
+enum VideoUpscaling {
+  /// mpv's default filters, as Chudder always had.
+  off,
+
+  /// mpv's own sharper filter: little GPU time.
+  sharp,
+
+  /// A trained upscaler shader, one for film and one for animation.
+  best;
+
+  String label(BuildContext context) => switch (this) {
+        VideoUpscaling.off => context.localized.off,
+        VideoUpscaling.sharp => context.localized.upscalingSharp,
+        VideoUpscaling.best => context.localized.upscalingBest,
+      };
+}
+
+/// What [VideoUpscaling.best] tunes its shader for: the item's genres decide
+/// by themselves, or the person does, for the film playing.
+enum UpscalingContent {
+  auto,
+  film,
+  animation;
+
+  String label(BuildContext context) => switch (this) {
+        UpscalingContent.auto => context.localized.upscalingContentAuto,
+        UpscalingContent.film => context.localized.upscalingContentFilm,
+        UpscalingContent.animation => context.localized.upscalingContentAnimation,
+      };
 }
 
 /// How bright an HDR film is shown, by where its paper white (BT.2408

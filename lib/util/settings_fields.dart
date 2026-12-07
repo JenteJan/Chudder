@@ -71,6 +71,10 @@ bool _androidTelevision() => !kIsWeb && leanBackMode && defaultTargetPlatform ==
 
 bool _notWeb() => !kIsWeb;
 
+/// The Windows app: where mpv draws through Direct3D 11 and its user
+/// shaders were measured (see mpvScalingOptions).
+bool _windowsApp() => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
 /// The app on a computer, a television box running it (`--htpc`) included:
 /// where mpv can be pointed at one sound device or another.
 bool _desktopApp() =>
@@ -158,6 +162,14 @@ abstract final class SettingFields {
   );
   static const libass = SettingField(SettingsSection.player, 'useLibass', scope: SettingScope.device);
   static const debanding = SettingField(SettingsSection.player, 'debanding', scope: SettingScope.device);
+  /// What this machine's graphics card has time for, and only measured on
+  /// Windows.
+  static const upscaling = SettingField(
+    SettingsSection.player,
+    'upscaling',
+    scope: SettingScope.device,
+    appliesWhere: _windowsApp,
+  );
   static const tunneling = SettingField(SettingsSection.player, 'enableTunneling', scope: SettingScope.device);
   static const passthrough = SettingField(SettingsSection.player, 'audioPassthrough', scope: SettingScope.device);
   static const passthroughFormats = SettingField(
@@ -365,6 +377,7 @@ abstract final class SettingFields {
     softwareDecoding,
     libass,
     debanding,
+    upscaling,
     tunneling,
     passthrough,
     passthroughFormats,

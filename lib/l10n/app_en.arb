@@ -4928,5 +4928,26 @@
   "audioOutputHeadphones": "Headphones",
   "@audioOutputHeadphones": {"description": "Wired headphones as an audio output"},
   "audioOutputThisDevice": "This device",
-  "@audioOutputThisDevice": {"description": "An audio output of unknown kind"}
+  "@audioOutputThisDevice": {"description": "An audio output of unknown kind"},
+  "upscalingTitle": "Sharper scaling",
+  "@upscalingTitle": {"description": "Player setting (Windows): how a video smaller than the window is enlarged"},
+  "upscalingDesc": "How a video smaller than the window is enlarged. Sharp uses a crisper filter at little cost. Best uses a trained upscaler, one for film and one for animation, chosen by the genres; it needs a capable graphics card. Video as large as the window, 4K on most screens, is left as it is, and HDR video gets Sharp.",
+  "@upscalingDesc": {"description": "Under the sharper scaling setting"},
+  "upscalingSharp": "Sharp",
+  "@upscalingSharp": {"description": "Sharper scaling: mpv's own sharper filter"},
+  "upscalingBest": "Best",
+  "@upscalingBest": {"description": "Sharper scaling: a trained upscaler shader"},
+  "upscalingContentTitle": "Upscale for",
+  "@upscalingContentTitle": {"description": "Player option: whether the Best upscaler treats the video playing as film or animation"},
+  "upscalingContentAuto": "Automatic",
+  "@upscalingContentAuto": {"description": "Upscale for: decided by the item's genres"},
+  "upscalingContentAutoIs": "Automatic ({kind})",
+  "@upscalingContentAutoIs": {
+    "description": "Upscale for, decided by the genres, with what they decided",
+    "placeholders": {"kind": {"type": "String", "example": "Animation"}}
+  },
+  "upscalingContentFilm": "Film",
+  "@upscalingContentFilm": {"description": "Upscale for: live-action film"},
+  "upscalingContentAnimation": "Animation",
+  "@upscalingContentAnimation": {"description": "Upscale for: animation and anime"}
 }

@@ -3112,5 +3112,14 @@
     "adaptiveQualityLowered": "Lagere kwaliteit omdat de verbinding traag is",
     "adaptiveQualityLoweredRemote": "Lagere kwaliteit omdat de verbinding traag is. Met Kwaliteit in de opties ga je terug.",
     "adaptiveQualityRestore": "Kwaliteit herstellen",
-    "adaptiveQualityGroupHint": "De verbinding is traag. Blijft het afspelen stoppen, verlaag dan de kwaliteit in de opties."
+    "adaptiveQualityGroupHint": "De verbinding is traag. Blijft het afspelen stoppen, verlaag dan de kwaliteit in de opties.",
+    "upscalingTitle": "Scherper schalen",
+    "upscalingDesc": "Hoe een video die kleiner is dan het venster wordt vergroot. Scherp gebruikt een scherper filter dat weinig kost. Beste gebruikt een getrainde upscaler, een voor film en een voor animatie, gekozen op de genres; daarvoor is een stevige videokaart nodig. Video die al zo groot is als het venster, op de meeste schermen 4K, blijft zoals hij is, en HDR-video krijgt Scherp.",
+    "upscalingSharp": "Scherp",
+    "upscalingBest": "Beste",
+    "upscalingContentTitle": "Opschalen voor",
+    "upscalingContentAuto": "Automatisch",
+    "upscalingContentAutoIs": "Automatisch ({kind})",
+    "upscalingContentFilm": "Film",
+    "upscalingContentAnimation": "Animatie"
 }

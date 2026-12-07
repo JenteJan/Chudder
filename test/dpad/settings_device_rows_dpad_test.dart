@@ -270,6 +270,28 @@ void main() {
       expect(container.read(videoPlayerSettingsProvider).audioDevice, 'wasapi/{headset}');
     }, variant: _windows);
 
+    testWidgets('a Windows computer picks sharper scaling by remote, off until it does', (tester) async {
+      final container = await _playerSettings(tester);
+      final row = find.widgetWithText(SettingsListTileEnum, _english.upscalingTitle);
+      await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+      expect(find.descendant(of: row, matching: find.text(_english.off)), findsOneWidget);
+      await _open(tester, _english.upscalingTitle);
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(
+        within: find.ancestor(of: find.text(_english.upscalingBest), matching: find.byType(ListView)).first,
+      );
+      await _pick(tester, _english.upscalingSharp);
+      expect(container.read(videoPlayerSettingsProvider).upscaling, VideoUpscaling.sharp);
+      await _saved(tester);
+    }, variant: _windows);
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.macOS, TargetPlatform.linux]) {
+      testWidgets('no sharper scaling on ${platform.name}', (tester) async {
+        await _playerSettings(tester);
+        expect((await _everything(tester)).contains(_english.upscalingTitle), isFalse);
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+
     testWidgets('no sound device choice on a phone', (tester) async {
       await _playerSettings(tester, mpv: false);
       expect((await _everything(tester)).contains(_english.audioOutputTitle), isFalse);

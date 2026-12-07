@@ -65,6 +65,13 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
       $enumDecodeNullable(_$HdrBrightnessEnumMap, json['hdrBrightness']) ??
       HdrBrightness.asMastered,
   debanding: json['debanding'] as bool? ?? false,
+  upscaling:
+      $enumDecodeNullable(
+        _$VideoUpscalingEnumMap,
+        json['upscaling'],
+        unknownValue: VideoUpscaling.off,
+      ) ??
+      VideoUpscaling.off,
   enableEdgeGestures: json['enableEdgeGestures'] as bool? ?? true,
   enablePictureInPicture: json['enablePictureInPicture'] as bool? ?? true,
   playVideoInBackground: json['playVideoInBackground'] as bool? ?? false,
@@ -138,6 +145,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'enableDoubleTapSeek': instance.enableDoubleTapSeek,
   'hdrBrightness': _$HdrBrightnessEnumMap[instance.hdrBrightness]!,
   'debanding': instance.debanding,
+  'upscaling': _$VideoUpscalingEnumMap[instance.upscaling]!,
   'enableEdgeGestures': instance.enableEdgeGestures,
   'enablePictureInPicture': instance.enablePictureInPicture,
   'playVideoInBackground': instance.playVideoInBackground,
@@ -262,6 +270,12 @@ const _$HdrBrightnessEnumMap = {
   HdrBrightness.brighter: 'brighter',
   HdrBrightness.muchBrighter: 'muchBrighter',
   HdrBrightness.daylight: 'daylight',
+};
+
+const _$VideoUpscalingEnumMap = {
+  VideoUpscaling.off: 'off',
+  VideoUpscaling.sharp: 'sharp',
+  VideoUpscaling.best: 'best',
 };
 
 const _$ReplayGainVolumeLevelEnumMap = {

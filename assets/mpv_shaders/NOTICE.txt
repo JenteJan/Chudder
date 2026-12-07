@@ -1,0 +1,12 @@
+mpv user shaders for "Sharper scaling" (Windows). Third-party files, bundled unchanged.
+
+FSRCNNX_x2_8-0-4-1.glsl
+  FSRCNNX x2 upscaler, 8 filters. Copyright (C) 2017-2021 igv.
+  https://github.com/igv/FSRCNN-TensorFlow (release 1.1)
+  GNU Lesser General Public License, version 3 or later: see LICENSE-LGPL-3.0.txt
+  (the LGPL adds to the GNU GPL version 3, the licence of Chudder itself: see LICENSE).
+
+Anime4K_Upscale_CNN_x2_S.glsl
+  Anime4K v3.2 small x2 CNN upscaler. Copyright (c) 2019-2021 bloc97.
+  https://github.com/bloc97/Anime4K (glsl/Upscale)
+  MIT License: see LICENSE-Anime4K-MIT.txt

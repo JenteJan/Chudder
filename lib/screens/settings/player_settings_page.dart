@@ -475,6 +475,16 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 onTap: () => provider.setDebanding(!videoSettings.debanding),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.debanding),
               ),
+            if (!kIsWeb && mpvDrawsPicture(videoSettings) && SettingFields.upscaling.appliesHere)
+              SettingsListTileEnum.choice(
+                context,
+                label: Text(context.localized.upscalingTitle),
+                subLabel: Text(context.localized.upscalingDesc),
+                value: videoSettings.upscaling,
+                choices: VideoUpscaling.values,
+                labelOf: (context, value) => value.label(context),
+                onChanged: provider.setUpscaling,
+              ),
           ],
           // Both players: mpv falls back to the processor, the native player
           // to the system's software decoders.

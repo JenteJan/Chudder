@@ -84,6 +84,7 @@ import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsPicture;
+import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 
 /// The player's ⋯ menu (spec "The ⋯ menu"): a grid of the settings that have
@@ -346,6 +347,9 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         videoSettings.wantedPlayer == PlayerOptions.libMPV &&
         !player.isCasting &&
         mpvDrawsPicture(videoSettings);
+    // Measured on Windows only (see mpvScalingOptions).
+    final showUpscaling = showDebanding && SettingFields.upscaling.appliesHere;
+    final upscalingSubject = ref.watch(upscalingSubjectProvider);
 
     final playbackSummary = playbackModel == null
         ? null
@@ -423,6 +427,21 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
                     ),
                   ),
           ),
+        ],
+        if (showUpscaling) ...[
+          LookActionRow(
+            leading: const PlayerOptionGlyph(PlayerOptionIcon.upscale),
+            title: localized.upscalingTitle,
+            value: videoSettings.upscaling.label(context),
+            onTap: () => _then((host) => _showUpscalingPicker(host, anchorKey: anchorKey)),
+          ),
+          if (videoSettings.upscaling == VideoUpscaling.best)
+            LookActionRow(
+              leading: const PlayerOptionGlyph(PlayerOptionIcon.upscaleSubject),
+              title: localized.upscalingContentTitle,
+              value: upscalingContentLabel(context, upscalingSubject, upscalingSubject.choice),
+              onTap: () => _then((host) => _showUpscalingContentPicker(host, anchorKey: anchorKey)),
+            ),
         ],
         if (widget.showVolume && !ref.watch(castVolumeFixedProvider))
           _SliderRow(
@@ -1599,17 +1618,26 @@ Future<void> showScalePicker(BuildContext context, {GlobalKey? anchorKey}) {
   );
 }
 
-/// Where an HDR film's paper white sits, while the picture is in HDR.
-Future<void> _showHdrBrightnessPicker(BuildContext context, {GlobalKey? anchorKey}) {
-  final level = ProviderScope.containerOf(context, listen: false).read(videoPlayerSettingsProvider).hdrBrightness;
+/// One of [values] for a player setting, in the side panel: [selected] is
+/// where it stands, [onPick] sets it, and a pick closes the picker.
+Future<void> _showValuePicker<T>(
+  BuildContext context, {
+  required String title,
+  required List<T> values,
+  required ProviderListenable<T> selected,
+  required String Function(BuildContext context, T value) labelOf,
+  required void Function(WidgetRef ref, T value) onPick,
+  GlobalKey? anchorKey,
+}) {
+  final now = ProviderScope.containerOf(context, listen: false).read(selected);
   return _showPicker(
     context,
-    title: context.localized.hdrBrightnessTitle,
-    subtitle: level.label(context),
+    title: title,
+    subtitle: labelOf(context, now),
     anchorKey: anchorKey,
     builder: (context) => Consumer(
       builder: (context, ref, child) {
-        final current = ref.watch(videoPlayerSettingsProvider.select((value) => value.hdrBrightness));
+        final current = ref.watch(selected);
         final picker = ModalRoute.of(context);
         return ListView(
           // Every row built, not only those in sight: the chosen one is where
@@ -1618,12 +1646,12 @@ Future<void> _showHdrBrightnessPicker(BuildContext context, {GlobalKey? anchorKe
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
-            for (final value in HdrBrightness.values)
+            for (final value in values)
               LookChoiceRow(
-                title: value.label(context),
+                title: labelOf(context, value),
                 selected: current == value,
                 onTap: () {
-                  ref.read(videoPlayerSettingsProvider.notifier).setHdrBrightness(value);
+                  onPick(ref, value);
                   _closeChoice(context, picker);
                 },
               ),
@@ -1632,6 +1660,49 @@ Future<void> _showHdrBrightnessPicker(BuildContext context, {GlobalKey? anchorKe
       },
     ),
   );
+}
+
+/// Where an HDR film's paper white sits, while the picture is in HDR.
+Future<void> _showHdrBrightnessPicker(BuildContext context, {GlobalKey? anchorKey}) => _showValuePicker(
+      context,
+      title: context.localized.hdrBrightnessTitle,
+      values: HdrBrightness.values,
+      selected: videoPlayerSettingsProvider.select((value) => value.hdrBrightness),
+      labelOf: (context, value) => value.label(context),
+      onPick: (ref, value) => ref.read(videoPlayerSettingsProvider.notifier).setHdrBrightness(value),
+      anchorKey: anchorKey,
+    );
+
+/// Sharper scaling: off, mpv's sharper filter, or the trained upscaler.
+Future<void> _showUpscalingPicker(BuildContext context, {GlobalKey? anchorKey}) => _showValuePicker(
+      context,
+      title: context.localized.upscalingTitle,
+      values: VideoUpscaling.values,
+      selected: videoPlayerSettingsProvider.select((value) => value.upscaling),
+      labelOf: (context, value) => value.label(context),
+      onPick: (ref, value) => ref.read(videoPlayerSettingsProvider.notifier).setUpscaling(value),
+      anchorKey: anchorKey,
+    );
+
+/// Film or animation for the trained upscaler, for the film playing.
+Future<void> _showUpscalingContentPicker(BuildContext context, {GlobalKey? anchorKey}) {
+  final subject = ProviderScope.containerOf(context, listen: false).read(upscalingSubjectProvider);
+  return _showValuePicker(
+    context,
+    title: context.localized.upscalingContentTitle,
+    values: UpscalingContent.values,
+    selected: upscalingSubjectProvider.select((value) => value.choice),
+    labelOf: (context, value) => upscalingContentLabel(context, subject, value),
+    onPick: (ref, value) => ref.read(videoPlayerSettingsProvider.notifier).setUpscalingContent(value),
+    anchorKey: anchorKey,
+  );
+}
+
+/// [choice] by name; Automatic with what the genres of [subject] decided.
+String upscalingContentLabel(BuildContext context, UpscalingSubject subject, UpscalingContent choice) {
+  if (choice != UpscalingContent.auto) return choice.label(context);
+  final kind = subject.genresSayAnimation ? UpscalingContent.animation : UpscalingContent.film;
+  return context.localized.upscalingContentAutoIs(kind.label(context));
 }
 
 /// The item's chapters, to jump to one. Their own list, in the side panel:

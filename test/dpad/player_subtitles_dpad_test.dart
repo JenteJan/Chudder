@@ -35,6 +35,7 @@ import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/wrappers/players/mpv_scaling.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -467,6 +468,60 @@ void main() {
     walk.expectStartsInside(panel);
     walk.expectAllReachable(within: panel);
   });
+
+  testWidgets('sharper scaling on Windows: by remote from the menu, and Best asks film or animation', (tester) async {
+    final overrides = await _withPreferences();
+    late BuildContext page;
+    await openDpad(tester, (context) {
+      page = context;
+      showVideoPlayerOptions(context, () {});
+    }, overrides: overrides);
+    final container = ProviderScope.containerOf(page);
+    expect(find.text('Sharper scaling'), findsOneWidget);
+    expect(find.text('Upscale for'), findsNothing, reason: 'only the trained upscaler asks');
+    (await walkDpad(tester)).expectAllReachable(within: find.byType(VideoOptions));
+
+    // OK on the row opens the tiers in the menu's place; a tier takes.
+    final row = find.ancestor(of: find.text('Sharper scaling'), matching: find.byType(FocusButton)).first;
+    await tester.ensureVisible(row);
+    focusNodeIn(row).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final panel = find.byType(PlayerSidePanel);
+    for (final tier in ['Off', 'Sharp', 'Best']) {
+      expect(find.widgetWithText(LookChoiceRow, tier), findsOneWidget, reason: tier);
+    }
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(panel);
+    walk.expectAllReachable(within: panel);
+    await tester.tap(find.widgetWithText(LookChoiceRow, 'Best'));
+    await tester.pumpAndSettle();
+    expect(container.read(videoPlayerSettingsProvider).upscaling, VideoUpscaling.best);
+
+    // Back in the menu: film or animation, the genres' answer shown.
+    container.read(upscalingSubjectProvider.notifier).state = const UpscalingSubject(genresSayAnimation: true);
+    showVideoPlayerOptions(page, () {});
+    await tester.pumpAndSettle();
+    expect(find.text('Upscale for'), findsOneWidget);
+    expect(find.text('Automatic (Animation)'), findsOneWidget);
+    (await walkDpad(tester)).expectAllReachable(within: find.byType(VideoOptions));
+    await tester.tap(find.text('Upscale for'));
+    await tester.pumpAndSettle();
+    final subjects = await walkDpad(tester);
+    subjects.expectStartsInside(panel);
+    subjects.expectAllReachable(within: panel);
+    await tester.tap(find.widgetWithText(LookChoiceRow, 'Film'));
+    await tester.pumpAndSettle();
+    expect(container.read(upscalingSubjectProvider).choice, UpscalingContent.film);
+    expect(container.read(upscalingSubjectProvider).animation, isFalse, reason: 'the person goes before the genres');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('no sharper scaling in the menu elsewhere', (tester) async {
+    await _openOptions(tester);
+    expect(find.text('Reduce banding'), findsOneWidget);
+    expect(find.text('Sharper scaling'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   test('debanding is stored, and settings from before it read as off', () {
     final saved = VideoPlayerSettingsModel(debanding: true).toJson();
