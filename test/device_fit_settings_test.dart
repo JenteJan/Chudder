@@ -108,13 +108,23 @@ void main() {
       // libass sizes by Open Sans's whole height, 1.44 em.
       expect(double.parse(style['sub-font-size']!), closeTo(40 * 1.442, 0.1));
       // 16 + 1048 x 0.1 - half of a 1.4 x 60 line, at two thirds.
-      expect(double.parse(style['sub-margin-y']!), closeTo((16 + 104.8 - 42) * 2 / 3, 0.1));
+      expect(double.parse(style['sub-margin-y']!), closeTo((16 + 104.8 - 42) * 2 / 3, 0.5));
       expect(style['sub-use-margins'], 'yes');
       expect(style['sub-scale-with-window'], 'yes');
 
       final higher = mpvTextSubtitleStyle(const SubtitleSettingsModel(verticalOffset: 0.3), fontsDir: '/app/fonts');
       expect(double.parse(higher['sub-margin-y']!), greaterThan(double.parse(style['sub-margin-y']!)));
       expect(mpvTextSubtitleStyle(const SubtitleSettingsModel()).containsKey('sub-font'), isFalse);
+    });
+
+    test('the margins are whole numbers, as mpv only takes integers there', () {
+      for (final offset in [0.0, 0.05, 0.1, 0.27, 0.5, 1.0]) {
+        for (final size in [30.0, 47.0, 60.0, 90.0]) {
+          final style = mpvTextSubtitleStyle(SubtitleSettingsModel(verticalOffset: offset, fontSize: size));
+          expect(int.tryParse(style['sub-margin-y']!), isNotNull, reason: 'margin-y ${style['sub-margin-y']}');
+          expect(int.tryParse(style['sub-margin-x']!), isNotNull, reason: 'margin-x ${style['sub-margin-x']}');
+        }
+      }
     });
   });
 

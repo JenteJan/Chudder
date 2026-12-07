@@ -159,8 +159,10 @@ Map<String, String> mpvTextSubtitleStyle(SubtitleSettingsModel style, {String? f
     // picture: into the black bars when there are some.
     'sub-scale-with-window': 'yes',
     'sub-use-margins': 'yes',
-    'sub-margin-y': math.max(0.0, foot).times(scale),
-    'sub-margin-x': (inset + 16).times(scale),
+    // Whole numbers: mpv's margins are integers, and it refused "52.5", which
+    // left the text on mpv's default margins instead.
+    'sub-margin-y': math.max(0.0, foot).timesWhole(scale),
+    'sub-margin-x': (inset + 16).timesWhole(scale),
     // A picture subtitle (PGS) moves by this; text sits on its margin, which
     // is always above where this would put it.
     'sub-pos': '${SubtitlePositionCalculator.mpvSubtitlePosition(style.verticalOffset)}',
@@ -177,6 +179,7 @@ const _openSansAssHeight = (2302 + 651) / 2048;
 
 extension on double {
   String times(double factor) => (this * factor).toStringAsFixed(1);
+  String timesWhole(double factor) => '${(this * factor).round()}';
 }
 
 /// Whether passing sound through takes the sound device for mpv alone, on
