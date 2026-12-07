@@ -526,6 +526,13 @@ class LibMPV extends BasePlayer {
     // The frames' timing steadied against a jumpy audio clock where they go
     // straight to the screen (see VideoOutputPlan.audioClockSmoothing).
     await nativePlayer.setProperty('autosync', '${_plan.audioClockSmoothing}');
+    // Each of those frames on a refresh of its own (see
+    // VideoOutputPlan.timedRelease). Not in every libmpv: without it, as before.
+    if (_plan.timedRelease) {
+      try {
+        await nativePlayer.setProperty('vo-mediacodec-embed-timed', 'yes');
+      } catch (_) {}
+    }
 
     if (defaultTargetPlatform == TargetPlatform.android) {
       await nativePlayer.setProperty('ao', 'audiotrack');

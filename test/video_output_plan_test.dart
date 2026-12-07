@@ -68,6 +68,17 @@ void main() {
       expect(VideoOutputPlan.plain.audioClockSmoothing, 0);
     });
 
+    test('frames that go straight to the screen go timed to a refresh of their own', () {
+      // A television's mediacodec_embed: in the layer and through the texture.
+      expect(_plan(television: true, layerActive: true).timedRelease, isTrue);
+      expect(_plan(television: true).timedRelease, isTrue);
+      // Where mpv draws, its own swap chain paces the frames.
+      expect(_plan().timedRelease, isFalse);
+      expect(_plan(layerActive: true).timedRelease, isFalse);
+      expect(_plan(television: true, hardwareAccel: false).timedRelease, isFalse);
+      expect(VideoOutputPlan.plain.timedRelease, isFalse);
+    });
+
     test('a television without hardware decoding has neither the embed nor the layer', () {
       expect(_plan(television: true, hardwareAccel: false, layerActive: true), VideoOutputPlan.plain);
     });

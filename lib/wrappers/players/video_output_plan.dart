@@ -118,6 +118,20 @@ class VideoOutputPlan {
   /// and after a seek the first frame is placed exactly again.
   int get audioClockSmoothing => mpvDraws ? 0 : 100;
 
+  /// Whether the decoder's frames go to the screen a little ahead, each with
+  /// a presentation time on the display's vsync (libmpv's
+  /// `vo-mediacodec-embed-timed`), instead of each one let go untimed when
+  /// its moment comes.
+  ///
+  /// The screen keeps only the newest frame at each refresh, so two frames
+  /// let go within one refresh show the first never and the one before it
+  /// twice. With the screen matched to the film and frames going out close
+  /// to a refresh, that happened all the time: a Chromecast HD at 24 Hz held
+  /// 25-31% of the frames twice in about one start in five. Timed, each
+  /// frame waits for a refresh of its own. A libmpv without the option keeps
+  /// letting frames go untimed.
+  bool get timedRelease => !mpvDraws;
+
   /// Whether the texture is made at all: not when the picture is in the layer.
   bool get usesTexture => !layer;
 
