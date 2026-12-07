@@ -203,6 +203,7 @@ abstract final class SettingFields {
   /// What the connection at home and away carries is this device's.
   static const homeQuality = SettingField(SettingsSection.player, 'maxHomeBitrate', scope: SettingScope.device);
   static const internetQuality = SettingField(SettingsSection.player, 'maxInternetBitrate', scope: SettingScope.device);
+  static const adaptiveQuality = SettingField(SettingsSection.player, 'adaptiveQuality', scope: SettingScope.device);
 
   // ---- Phones. ----
 
@@ -381,6 +382,7 @@ abstract final class SettingFields {
     replayGainLevel,
     homeQuality,
     internetQuality,
+    adaptiveQuality,
     pictureInPicture,
     backgroundPlayback,
     orientation,

@@ -305,6 +305,8 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   void setHdrBrightness(HdrBrightness value) => state = state.copyWith(hdrBrightness: value);
 
+  void setAdaptiveQuality(bool value) => state = state.copyWith(adaptiveQuality: value);
+
   void setDebanding(bool value) {
     state = state.copyWith(debanding: value);
     ref.read(videoPlayerProvider).setDebanding(value);

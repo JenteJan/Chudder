@@ -287,6 +287,12 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           onChanged: (bitrate) => ref.read(videoPlayerSettingsProvider.notifier).state =
               videoSettings.copyWith(maxInternetBitrate: bitrate),
         ),
+        SettingsListTile(
+          label: Text(context.localized.adaptiveQualityTitle),
+          subLabel: Text(context.localized.adaptiveQualityDesc),
+          onTap: () => provider.setAdaptiveQuality(!videoSettings.adaptiveQuality),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.adaptiveQuality),
+        ),
       ],
     ),
     const SizedBox(height: 12),

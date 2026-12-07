@@ -21,6 +21,7 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/util/adaptive_quality.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/system_memory.dart';
 import 'package:chudder/wrappers/players/android_video_surface.dart';
@@ -1732,6 +1733,25 @@ class LibMPV extends BasePlayer {
     } catch (_) {
       return null;
     }
+  }
+
+  /// What mpv says about the network side of the stream at [at], for
+  /// adaptive quality; null when it cannot be asked.
+  Future<NetworkSample?> networkSample(DateTime at) async {
+    final stalled = await _property('paused-for-cache');
+    if (stalled == null) return null;
+    final paused = await _property('pause');
+    final seeking = await _property('seeking');
+    final speed = int.tryParse(await _property('cache-speed') ?? '') ?? 0;
+    final ahead = double.tryParse(await _property('demuxer-cache-duration') ?? '') ?? 0;
+    return NetworkSample(
+      at: at,
+      stalled: stalled == 'yes',
+      paused: paused == 'yes',
+      seeking: seeking == 'yes',
+      cacheSpeed: speed,
+      cachedAhead: Duration(milliseconds: (ahead * 1000).round()),
+    );
   }
 
   /// Bumped by every pick and every load, so a pick still waiting for a track

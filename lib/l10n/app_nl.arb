@@ -3106,5 +3106,11 @@
     "audioDelayReset": "Terugzetten",
     "audioOutputSpeaker": "Luidspreker",
     "audioOutputHeadphones": "Koptelefoon",
-    "audioOutputThisDevice": "Dit apparaat"
+    "audioOutputThisDevice": "Dit apparaat",
+    "adaptiveQualityTitle": "Kwaliteit automatisch aanpassen",
+    "adaptiveQualityDesc": "Verlaagt de kwaliteit als het afspelen steeds stopt om te laden, en verhoogt die weer zodra de verbinding herstelt. Een film die zoals hij is van een server thuis speelt, blijft ongemoeid.",
+    "adaptiveQualityLowered": "Lagere kwaliteit omdat de verbinding traag is",
+    "adaptiveQualityLoweredRemote": "Lagere kwaliteit omdat de verbinding traag is. Met Kwaliteit in de opties ga je terug.",
+    "adaptiveQualityRestore": "Kwaliteit herstellen",
+    "adaptiveQualityGroupHint": "De verbinding is traag. Blijft het afspelen stoppen, verlaag dan de kwaliteit in de opties."
 }

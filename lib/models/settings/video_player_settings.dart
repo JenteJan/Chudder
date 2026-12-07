@@ -121,6 +121,10 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(true) bool recommendNextItem,
     @Default(Bitrate.original) Bitrate maxHomeBitrate,
     @Default(Bitrate.original) Bitrate maxInternetBitrate,
+    /// Steps a stream that keeps stalling down a quality, and back up once
+    /// the network recovers (see AdaptiveQualityJudge). A film played as it
+    /// is from a server on this network is never touched.
+    @Default(true) bool adaptiveQuality,
     /// The sound device mpv plays on, by mpv's name for it; none is
     /// "automatic" (see [audioOutputToUse]).
     String? audioDevice,

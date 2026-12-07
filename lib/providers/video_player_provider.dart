@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:io';
 import 'package:clock/clock.dart';
 
+import 'package:chudder/providers/adaptive_quality_provider.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
@@ -56,6 +57,8 @@ final videoPlayerProvider = StateNotifierProvider<VideoPlayerNotifier, MediaCont
   videoPlayer.init();
   // Tallies the languages of what plays, for the language pickers.
   ref.read(watchedLanguagesProvider);
+  // Steps a stalling stream's quality down and back up.
+  ref.read(adaptiveQualityProvider);
   return videoPlayer;
 });
 

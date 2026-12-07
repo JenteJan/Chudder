@@ -37,6 +37,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   maxInternetBitrate:
       $enumDecodeNullable(_$BitrateEnumMap, json['maxInternetBitrate']) ??
       Bitrate.original,
+  adaptiveQuality: json['adaptiveQuality'] as bool? ?? true,
   audioDevice: json['audioDevice'] as String?,
   segmentSkipSettings:
       (json['segmentSkipSettings'] as Map<String, dynamic>?)?.map(
@@ -123,6 +124,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'recommendNextItem': instance.recommendNextItem,
   'maxHomeBitrate': _$BitrateEnumMap[instance.maxHomeBitrate]!,
   'maxInternetBitrate': _$BitrateEnumMap[instance.maxInternetBitrate]!,
+  'adaptiveQuality': instance.adaptiveQuality,
   'audioDevice': instance.audioDevice,
   'segmentSkipSettings': instance.segmentSkipSettings.map(
     (k, e) => MapEntry(_$MediaSegmentTypeEnumMap[k]!, _$SegmentSkipEnumMap[e]!),
