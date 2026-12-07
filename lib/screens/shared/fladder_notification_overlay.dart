@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -43,6 +44,9 @@ class FladderSnack {
 
   int get _notificationCount => _notifications.length;
 
+  /// [tag] names what the notice is about: a notice with the same tag that is
+  /// still up is taken down for this one, so news that keeps coming (settings
+  /// arriving from another device) says the latest once rather than stacking.
   static void show(
     String message, {
     BuildContext? context,
@@ -51,6 +55,7 @@ class FladderSnack {
     String? actionLabel,
     VoidCallback? onActionPressed,
     bool showCloseButton = false,
+    Object? tag,
   }) {
     _insert(
       ValueNotifier(message),
@@ -60,6 +65,7 @@ class FladderSnack {
       actionLabel: actionLabel,
       onActionPressed: onActionPressed,
       showCloseButton: showCloseButton,
+      tag: tag,
     );
   }
 
@@ -93,6 +99,12 @@ class FladderSnack {
         onActionPressed: onActionPressed,
       );
 
+  /// How long the fade out may take before the notice is taken down anyway.
+  /// The fade runs on the notice's ticker, and a ticker that is muted or
+  /// thrown away midway never finishes: waiting on it alone left notices up
+  /// for good.
+  static const _dismissGrace = Duration(milliseconds: 600);
+
   static FladderSnackHandle _insert(
     ValueNotifier<String> message, {
     BuildContext? context,
@@ -102,6 +114,7 @@ class FladderSnack {
     VoidCallback? onActionPressed,
     bool showCloseButton = false,
     ValueListenable<bool>? busy,
+    Object? tag,
   }) {
     final effectiveContext = context ?? _storedContext;
     if (effectiveContext == null || !effectiveContext.mounted) {
@@ -111,27 +124,37 @@ class FladderSnack {
 
     final overlay = Overlay.of(effectiveContext);
     final instance = FladderSnack();
+    if (tag != null) {
+      for (final open in instance._notifications.where((entry) => entry.tag == tag).toList()) {
+        open.close(animate: false);
+      }
+    }
     final id = instance._nextId++;
 
     final effectiveDuration = duration ?? const Duration(seconds: 5);
 
     late OverlayEntry overlayEntry;
-    Timer? timer;
     final widgetKey = GlobalKey<_NotificationOverlayWidgetState>();
     late final FladderSnackHandle handle;
+    late final _NotificationEntry entry;
+    var closing = false;
 
-    void removeNotification() async {
+    // Once: a timer, a swipe and the handle can all ask at about the same time.
+    Future<void> removeNotification({bool animate = true}) async {
+      if (closing) return;
+      closing = true;
       handle._open = false;
+      entry.timer?.cancel();
+      instance._notifications.remove(entry);
       final state = widgetKey.currentState;
-      if (state != null && state.mounted) {
-        await state.dismiss();
+      if (animate && state != null && state.mounted) {
+        await state.dismiss().timeout(_dismissGrace, onTimeout: () {});
       }
-
-      if (overlayEntry.mounted) {
-        overlayEntry.remove();
-      }
-      timer?.cancel();
-      instance._notifications.removeWhere((entry) => entry.id == id);
+      // Whether or not it was ever built. A notice whose time ran out before
+      // its first frame - put up while the app was in the background, where
+      // no frames are drawn - was not "mounted" yet, so it was left in the
+      // overlay with its timer spent, and stayed up from the next frame on.
+      overlayEntry.remove();
       instance._updatePositions();
     }
 
@@ -141,6 +164,15 @@ class FladderSnack {
         id: id,
         message: message,
         onDismiss: removeNotification,
+        onSwiped: () => removeNotification(animate: false),
+        onShown: () {
+          // The time it stays counts from when it can be seen, not from when
+          // it was asked for: one put up in the background still says its
+          // piece when the app comes back.
+          if (permanent || closing || entry.timer != null) return;
+          entry.timer = Timer(effectiveDuration, removeNotification);
+        },
+        tapToDismiss: actionLabel == null && busy == null,
         actionLabel: actionLabel,
         onActionPressed: onActionPressed,
         showCloseButton: showCloseButton,
@@ -148,25 +180,12 @@ class FladderSnack {
       ),
     );
 
-    final entry = _NotificationEntry(
-      id: id,
-      overlayEntry: overlayEntry,
-      timer: timer,
-    );
+    entry = _NotificationEntry(id: id, tag: tag, overlayEntry: overlayEntry, close: removeNotification);
 
     instance._notifications.add(entry);
     overlay.insert(overlayEntry);
 
-    if (!permanent) {
-      timer = Timer(effectiveDuration, removeNotification);
-      entry.timer = timer;
-    }
-    var removed = false;
-    return handle = FladderSnackHandle._(message, () {
-      if (removed) return;
-      removed = true;
-      removeNotification();
-    });
+    return handle = FladderSnackHandle._(message, removeNotification);
   }
 
   static void showException(
@@ -220,14 +239,14 @@ class FladderSnack {
   }
 
   void clearAll() {
-    for (final entry in _notifications) {
-      entry.timer?.cancel();
-      if (entry.overlayEntry.mounted) {
-        entry.overlayEntry.remove();
-      }
+    for (final entry in _notifications.toList()) {
+      entry.close(animate: false);
     }
-    _notifications.clear();
   }
+
+  /// The notices up now, for tests.
+  @visibleForTesting
+  static int get openCount => FladderSnack()._notifications.length;
 
   void _updatePositions() {
     for (var i = 0; i < _notifications.length; i++) {
@@ -241,13 +260,18 @@ class FladderSnack {
 
 class _NotificationEntry {
   final int id;
+  final Object? tag;
   final OverlayEntry overlayEntry;
+  final Future<void> Function({bool animate}) close;
+
+  /// Started once the notice is first built; none for a permanent one.
   Timer? timer;
 
   _NotificationEntry({
     required this.id,
+    required this.tag,
     required this.overlayEntry,
-    this.timer,
+    required this.close,
   });
 }
 
@@ -256,6 +280,15 @@ class _NotificationOverlayWidget extends StatefulWidget {
   final ValueListenable<String> message;
   final ValueListenable<bool>? busy;
   final VoidCallback onDismiss;
+
+  /// Swiped away: taken down at once, its own slide having been the way out.
+  final VoidCallback onSwiped;
+
+  /// First built, and so on the screen.
+  final VoidCallback onShown;
+
+  /// A tap anywhere on it takes it down: for a notice with nothing to press.
+  final bool tapToDismiss;
   final String? actionLabel;
   final VoidCallback? onActionPressed;
   final bool showCloseButton;
@@ -265,6 +298,9 @@ class _NotificationOverlayWidget extends StatefulWidget {
     required this.id,
     required this.message,
     required this.onDismiss,
+    required this.onSwiped,
+    required this.onShown,
+    this.tapToDismiss = false,
     this.actionLabel,
     this.onActionPressed,
     this.showCloseButton = false,
@@ -296,6 +332,7 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
     );
 
     _animationController.forward();
+    widget.onShown();
   }
 
   Future<void> dismiss() async {
@@ -353,6 +390,8 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
                   message: widget.message,
                   busy: widget.busy,
                   onDismiss: widget.onDismiss,
+                  onSwiped: widget.onSwiped,
+                  tapToDismiss: widget.tapToDismiss,
                   actionLabel: widget.actionLabel,
                   onActionPressed: () {
                     if (inputDevice == InputDevice.dPad && widget.onActionPressed != null) {
@@ -414,11 +453,19 @@ class _NotificationOverlayWidgetState extends State<_NotificationOverlayWidget> 
       maxWidth: maxWidth,
       slideOffset: const Offset(0, -1),
       padding: EdgeInsets.only(
-        top: MediaQuery.paddingOf(context).top + 12,
+        top: _topInset(context) + 12,
         left: 12,
         right: 12,
       ),
     );
+  }
+
+  /// Clear of the status bar: the app's own top padding, or the system's for
+  /// the window where a layer of the app has taken that padding over (or off).
+  static double _topInset(BuildContext context) {
+    final view = View.maybeOf(context);
+    final system = view == null ? 0.0 : view.padding.top / view.devicePixelRatio;
+    return math.max(MediaQuery.paddingOf(context).top, system);
   }
 }
 
@@ -447,6 +494,8 @@ class _NotificationCard extends StatelessWidget {
   final ValueListenable<String> message;
   final ValueListenable<bool>? busy;
   final VoidCallback onDismiss;
+  final VoidCallback onSwiped;
+  final bool tapToDismiss;
   final String? actionLabel;
   final VoidCallback? onActionPressed;
   final bool showCloseButton;
@@ -457,6 +506,8 @@ class _NotificationCard extends StatelessWidget {
     required this.message,
     this.busy,
     required this.onDismiss,
+    required this.onSwiped,
+    this.tapToDismiss = false,
     this.actionLabel,
     this.onActionPressed,
     this.showCloseButton = false,
@@ -482,10 +533,10 @@ class _NotificationCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final foregroundColor = scheme.onSurface;
 
-    return Dismissible(
+    final card = Dismissible(
       key: ValueKey(id),
       direction: dismissDirection,
-      onDismissed: (_) => onDismiss(),
+      onDismissed: (_) => onSwiped(),
       child: _SnackSurface(
         radius: radius,
         child: Padding(
@@ -523,6 +574,10 @@ class _NotificationCard extends StatelessWidget {
         ),
       ),
     );
+    if (!tapToDismiss) return card;
+    // A pointer's tap only: nothing here takes the selection, so a remote
+    // never lands on a passing notice and is never held by one.
+    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onDismiss, child: card);
   }
 }
 

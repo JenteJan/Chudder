@@ -852,6 +852,8 @@ class _SettingsSyncHostState extends ConsumerState<SettingsSyncHost> with Widget
     FladderSnack.show(
       by.isEmpty ? context.localized.syncTakenNoDevice(parts) : context.localized.syncTaken(by.join(', '), parts),
       context: context,
+      // The latest in place of one still up, never a stack of them.
+      tag: SettingsSyncHost,
     );
   });
 
