@@ -38,6 +38,24 @@ void main() {
       },
     );
 
+    test(
+      'off after another tier is the off a film starts with: media_kit\'s bilinear, not mpv\'s lanczos',
+      () {
+        expect(mpvDefaultScaling['scale'], 'bilinear');
+        expect(mpvDefaultScaling['dscale'], 'bilinear');
+        final sharp = _options(VideoUpscaling.sharp);
+        expect(
+          mpvScalingChanges(null, sharp).keys,
+          unorderedEquals(['scale', 'cscale']),
+          reason: 'Sharp leaves a picture made smaller as it was',
+        );
+        expect(mpvScalingChanges(sharp, _options(VideoUpscaling.off)), {
+          'scale': 'bilinear',
+          'cscale': '',
+        });
+      },
+    );
+
     test('Sharp: mpv\'s sharper filter for enlarging only, no shader', () {
       final options = _options(VideoUpscaling.sharp);
       expect(options['scale'], 'ewa_lanczossharp');

@@ -38,12 +38,18 @@ String mpvShaderDir() => p.join(
   p.joinAll(mpvShaderAssetDir.split('/')),
 );
 
-/// mpv's own values for what [mpvScalingOptions] sets: Chudder as it always
-/// was. Set back only after another tier was on.
+/// What a new context has for what [mpvScalingOptions] sets: Chudder as it
+/// always was. Set back only after another tier was on.
+///
+/// Not mpv's own defaults (lanczos and hermite): media_kit sets `scale` and
+/// `dscale` to bilinear on every context it makes, and `cscale` follows
+/// `scale` while unset. With mpv's values here, Off after another tier was
+/// a dearer filter than the Off a film starts with, and Sharp changed how a
+/// picture made smaller is drawn.
 const mpvDefaultScaling = {
-  'scale': 'lanczos',
+  'scale': 'bilinear',
   'cscale': '',
-  'dscale': 'hermite',
+  'dscale': 'bilinear',
   'glsl-shaders': '',
 };
 
