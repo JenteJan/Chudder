@@ -33,6 +33,14 @@ void main() {
     expect(codecs, everyElement(isIn(['aac', 'ac3', 'eac3', 'mp3', 'alac', 'flac', 'opus', 'dts', 'truehd'])));
   });
 
+  test('the audio list fits the 40 characters Jellyfin takes in a stream address', () {
+    // When the server encodes the audio it puts the whole list in the
+    // playlist's AudioCodec, and answers 400 to one any longer.
+    for (final player in PlayerOptions.values) {
+      expect(hlsOf(player).audioCodec!.length, lessThanOrEqualTo(40), reason: '$player');
+    }
+  });
+
   test('the native player keeps MPEG-TS, surround up to 5.1 and H.264 video', () {
     // Its video goes through the device's own decoders, which may have no
     // HEVC; its audio through FFmpeg, which has everything listed. Its MP4

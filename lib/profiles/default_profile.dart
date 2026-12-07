@@ -90,7 +90,12 @@ const tsAudioCodecs = 'aac,mp3,mp2,ac3,eac3';
 /// HLS, lossless and object audio included: TrueHD (Atmos rides inside it),
 /// DTS with its HD and DTS:X extensions, E-AC-3 with JOC. In TS segments the
 /// server encodes TrueHD and DTS to AAC.
-const fmp4AudioCodecs = 'aac,mp3,ac3,eac3,dts,truehd,flac,alac,opus';
+///
+/// The list goes into the stream's address as it is whenever the server
+/// encodes the audio, and Jellyfin turns away an AudioCodec over 40
+/// characters (400 on the playlist, so the film does not start): ALAC, the
+/// rarest, is left out to keep it under.
+const fmp4AudioCodecs = 'aac,ac3,eac3,dts,truehd,flac,opus,mp3';
 
 /// What the server transcodes to for [player]: HLS, in fMP4 segments for
 /// mpv and MPEG-TS for the native player.
