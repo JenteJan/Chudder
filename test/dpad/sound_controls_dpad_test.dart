@@ -21,8 +21,10 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
+import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 
 import 'dpad_fakes.dart';
@@ -107,7 +109,10 @@ Future<void> _press(WidgetTester tester, Key row) async {
 }
 
 void main() {
-  tearDown(() => SoundNow.abilities.value = null);
+  tearDown(() {
+    SoundNow.abilities.value = null;
+    CurrentAudioOutput.key.value = null;
+  });
 
   testWidgets('night mode and dialogue boost are reached and set by remote', (tester) async {
     SoundNow.abilities.value = SoundAbilities.of(
@@ -162,5 +167,54 @@ void main() {
     expect(find.text('Reduce loud sounds'), findsOneWidget);
     expect(find.text('Dialogue boost'), findsOneWidget);
     expect(find.text('Same volume across films'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('the audio delay: earlier and later beside its row by remote, kept for the output', (tester) async {
+    SoundNow.abilities.value = SoundAbilities.of(
+      const SoundTrack(codec: 'ac3', channels: 6, channelLayout: '5.1'),
+      const ['ac3'],
+      const {'equalizer'},
+    );
+    CurrentAudioOutput.key.value = 'hdmi:LG TV';
+    await openDpad(tester, (context) => showAudioSelection(context), overrides: await _overrides());
+    expect(find.text('Saved for LG TV (HDMI)'), findsOneWidget);
+    // Passed through, and still there: mpv delays a bitstream too.
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(PlayerSidePanel));
+    await expectPress(
+      tester,
+      from: find.byKey(const Key('sound-audio-delay')),
+      key: LogicalKeyboardKey.arrowRight,
+      to: find.byKey(const Key('sound-audio-delay-earlier')),
+    );
+    await _press(tester, const Key('sound-audio-delay-later'));
+    await _press(tester, const Key('sound-audio-delay-later'));
+    expect(_container(tester).read(videoPlayerSettingsProvider).audioDelays, {'hdmi:LG TV': 50});
+    expect(find.text('+50 ms'), findsOneWidget);
+    await _press(tester, const Key('sound-audio-delay-earlier'));
+    expect(_container(tester).read(videoPlayerSettingsProvider).audioDelays, {'hdmi:LG TV': 25});
+    // The row itself: back to none, and forgotten.
+    await _press(tester, const Key('sound-audio-delay'));
+    expect(_container(tester).read(videoPlayerSettingsProvider).audioDelays, isEmpty);
+  });
+
+  testWidgets('the settings page lists the saved delays, each reset by remote', (tester) async {
+    await pumpDpad(tester, overrides: await _overrides(), child: const PlayerSettingsPage());
+    final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+    container.read(videoPlayerSettingsProvider.notifier).state = container
+        .read(videoPlayerSettingsProvider)
+        .copyWith(playerOptions: PlayerOptions.libMPV, audioDelays: const {'device:Speakers (Realtek)': -75});
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Speakers (Realtek)'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Speakers (Realtek)'), findsOneWidget);
+    expect(find.text('-75 ms'), findsOneWidget);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+    final row = find.ancestor(of: find.text('Speakers (Realtek)'), matching: find.byType(SettingsListTile));
+    focusNodeIn(row).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(container.read(videoPlayerSettingsProvider).audioDelays, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

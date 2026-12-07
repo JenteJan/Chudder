@@ -31,6 +31,7 @@ void main() {
         'passthroughFormats',
         'nightMode',
         'dialogueBoost',
+        'audioDelays',
         'matchRefreshRate',
         'enableCrossfade',
         'crossfadeDurationMs',

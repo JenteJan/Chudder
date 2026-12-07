@@ -48,6 +48,7 @@ import uk.jentejan.chudder.objects.VideoPlayerObject
 import uk.jentejan.chudder.utility.DecoderCapabilities
 import uk.jentejan.chudder.utility.DisplayModeMatch
 import uk.jentejan.chudder.utility.PassthroughFormats
+import uk.jentejan.chudder.utility.AudioRoute
 import uk.jentejan.chudder.utility.CaBundle
 import uk.jentejan.chudder.utility.ProcessExitReasons
 import uk.jentejan.chudder.utility.leanBackEnabled
@@ -415,10 +416,15 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
             }
 
         // Which surround formats can go to the receiver as they are (see PassthroughFormats).
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/audio_output")
+        val audioOutputChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/audio_output")
+        // An output come or gone: the player looks again where the sound goes
+        // (the audio delay is kept per output).
+        AudioRoute.listen(applicationContext) { audioOutputChannel.invokeMethod("outputChanged", null) }
+        audioOutputChannel
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "passthroughFormats" -> result.success(PassthroughFormats.read(this))
+                    "currentOutput" -> result.success(AudioRoute.current(this))
                     "describe" -> result.success(PassthroughFormats.describe(this))
                     // Not audio, but mpv's too: its TLS needs the trusted authorities.
                     "caBundle" -> Thread { val path = CaBundle.path(this); runOnUiThread { result.success(path) } }.start()

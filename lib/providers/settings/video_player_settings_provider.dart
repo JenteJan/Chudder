@@ -322,6 +322,13 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     ref.read(videoPlayerProvider).applySoundSettings(state);
   }
 
+  /// The sound [ms] later (earlier when negative) on [output], kept for it;
+  /// on the playing film at once when that is where it plays.
+  void setAudioDelay(String output, int ms) {
+    state = state.copyWith(audioDelays: withAudioDelay(state.audioDelays, output, ms));
+    ref.read(videoPlayerProvider).applySoundSettings(state);
+  }
+
   /// Films at the loudness the server measured, from the next film on.
   void setMatchFilmLoudness(bool value) => state = state.copyWith(matchFilmLoudness: value);
 

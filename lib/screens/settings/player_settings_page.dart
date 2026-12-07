@@ -616,6 +616,21 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               onTap: () => provider.setMatchFilmLoudness(!videoSettings.matchFilmLoudness),
               trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.matchFilmLoudness),
             ),
+          // Set in the player's audio menu; here what is saved, per output,
+          // each a press away from none.
+          if (currentPlayer == PlayerOptions.libMPV && !kIsWeb) ...[
+            SettingsListTile(
+              label: Text(context.localized.audioDelayTitle),
+              subLabel: Text(context.localized.audioDelayDesc),
+            ),
+            for (final MapEntry(key: output, value: ms) in videoSettings.audioDelays.entries)
+              SettingsListTile(
+                label: Text(audioDelayOutputLabel(context, output)),
+                subLabel: Text(audioDelayText(ms)),
+                onTap: () => provider.setAudioDelay(output, 0),
+                trailing: Text(context.localized.audioDelayReset),
+              ),
+          ],
           if (currentPlayer == PlayerOptions.libMPV && VideoPlayerSettingsModel.volumeBoostSupported)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

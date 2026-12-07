@@ -468,6 +468,7 @@ class LibMPV extends BasePlayer {
       }
 
       setupAudioSession();
+      _watchOutputs();
     }
 
     if (_plan.layer && _player?.platform is mpv.NativePlayer) {
@@ -606,8 +607,67 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> applySoundSettings(VideoPlayerSettingsModel settings) async {
-    _settings = _settings.copyWith(nightMode: settings.nightMode, dialogueBoost: settings.dialogueBoost);
+    _settings = _settings.copyWith(
+      nightMode: settings.nightMode,
+      dialogueBoost: settings.dialogueBoost,
+      audioDelays: settings.audioDelays,
+    );
     await _applySound();
+    await _applyAudioDelay();
+  }
+
+  /// The player whose audio delay follows the output (see [_watchOutputs]).
+  static LibMPV? _outputWatcher;
+
+  /// The audio delay last set on mpv, in milliseconds.
+  int _audioDelayApplied = 0;
+
+  /// On Android the system says when an output comes or goes (a headset
+  /// switched on, a TV on HDMI turned off); the delay then follows where
+  /// the sound now goes. On a computer mpv's device list does that
+  /// ([_onAudioDevices]).
+  void _watchOutputs() {
+    _outputWatcher = this;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    _audioOutput.setMethodCallHandler((call) async {
+      if (call.method == 'outputChanged') await _outputWatcher?._findOutput();
+    });
+  }
+
+  /// Where the sound goes now (see [audioDelayOutput]), and its delay set.
+  Future<void> _findOutput() async {
+    String? key;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final route = await _audioOutput.invokeMapMethod<String, String>('currentOutput');
+        if (route != null) key = audioDelayOutput(kind: route['kind'], name: route['name']);
+      } catch (error) {
+        _log.warning('audio output not known: $error');
+      }
+    } else if (SettingFields.audioDevice.appliesHere) {
+      final wanted = audioOutputToUse(_settings.audioDevice, AudioOutputs.listed.value);
+      final device = AudioOutputs.listed.value.firstWhereOrNull((output) => output.name == wanted);
+      key = audioDelayOutput(device: device ?? const AudioOutput(automaticAudioOutput, ''));
+    }
+    CurrentAudioOutput.key.value = key ?? automaticAudioOutput;
+    await _applyAudioDelay();
+  }
+
+  /// The current output's own delay on mpv. It moves the sound only: a
+  /// passed-through track is moved as well.
+  Future<void> _applyAudioDelay() async {
+    final player = _player;
+    if (player == null || player.platform is! mpv.NativePlayer) return;
+    final key = CurrentAudioOutput.key.value;
+    final ms = key == null ? 0 : _settings.audioDelays[key] ?? 0;
+    if (ms == _audioDelayApplied) return;
+    _audioDelayApplied = ms;
+    try {
+      await (player.platform as dynamic).setProperty('audio-delay', (ms / 1000).toStringAsFixed(3));
+      _log.info('audio delay $ms ms for $key');
+    } catch (error) {
+      _log.warning('audio delay not set: $error');
+    }
   }
 
   /// Night mode and dialogue boost for [soundTrack], as [mpvSoundFor] puts
@@ -666,6 +726,7 @@ class LibMPV extends BasePlayer {
   Future<void> setAudioOutput(String? name) async {
     _settings = _settings.copyWith(audioDevice: name);
     await _applyAudioOutput();
+    await _findOutput();
   }
 
   /// mpv lists the sound devices when it starts and again as one comes or
@@ -673,7 +734,7 @@ class LibMPV extends BasePlayer {
   /// whenever it is among them.
   void _onAudioDevices(List<mpv.AudioDevice> devices) {
     AudioOutputs.listed.value = audioOutputChoices(devices);
-    unawaited(_applyAudioOutput());
+    unawaited(_applyAudioOutput().then((_) => _findOutput()));
   }
 
   /// Points [target] (the playing mpv by default) at the chosen device, or
@@ -894,6 +955,9 @@ class LibMPV extends BasePlayer {
     unawaited(_audioSession?.setActive(false));
     SoundNow.abilities.value = null;
     _soundApplied = MpvSound.none;
+    CurrentAudioOutput.key.value = null;
+    _audioDelayApplied = 0;
+    if (identical(_outputWatcher, this)) _outputWatcher = null;
     _clearRefreshRate();
     final layer = _layer;
     _layer = null;
@@ -1194,6 +1258,7 @@ class LibMPV extends BasePlayer {
     // through opened it with no sound at all.
     await _applySound();
     await _applyAudioOutput();
+    await _findOutput();
     await _prepareVideoSurface();
     await _applyStartTracks();
     if (!await _playPreopenedNext(url, mediaStart, play)) {

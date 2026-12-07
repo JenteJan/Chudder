@@ -59,6 +59,65 @@ String audioOutputToUse(String? chosen, Iterable<AudioOutput> available) {
   return available.any((output) => output.name == chosen) ? chosen : automaticAudioOutput;
 }
 
+/// The output the sound goes to now, by the key its audio delay is kept
+/// under (see [audioDelayOutput]); null while nothing plays through mpv.
+abstract final class CurrentAudioOutput {
+  static final key = ValueNotifier<String?>(null);
+}
+
+/// The kinds of output Android names (AudioRoute on the Android side).
+const _androidKinds = {'hdmi', 'bluetooth', 'usb', 'headphones', 'speaker', 'other'};
+
+/// The key an output's audio delay is kept under:
+/// - "auto" for mpv's automatic choice on a computer, which is whatever the
+///   system's default device is at the time;
+/// - "device:" and its name on a computer ("Speakers (Realtek(R) Audio)"):
+///   the name, not mpv's id, so it reads in the settings, and is the same
+///   after a driver update gives the device a new id;
+/// - the kind and the name Android gives on a phone or a television
+///   ("hdmi:LG TV", "bluetooth:WH-1000XM4", "speaker:").
+String audioDelayOutput({String? kind, String? name, AudioOutput? device}) {
+  if (device != null) return device.isAutomatic ? automaticAudioOutput : 'device:${device.description}';
+  final known = _androidKinds.contains(kind) ? kind! : 'other';
+  return '$known:${name?.trim() ?? ''}';
+}
+
+/// What [key] (see [audioDelayOutput]) is called on screen.
+String audioDelayOutputLabel(BuildContext context, String key) {
+  final localized = context.localized;
+  if (key == automaticAudioOutput) return localized.audioOutputAutomatic;
+  if (key.startsWith('device:')) return key.substring('device:'.length);
+  final split = key.indexOf(':');
+  final kind = split < 0 ? key : key.substring(0, split);
+  final name = split < 0 ? '' : key.substring(split + 1);
+  final kindName = switch (kind) {
+    'hdmi' => 'HDMI',
+    'bluetooth' => 'Bluetooth',
+    'usb' => 'USB',
+    'headphones' => localized.audioOutputHeadphones,
+    'speaker' => localized.audioOutputSpeaker,
+    _ => localized.audioOutputThisDevice,
+  };
+  return name.isEmpty ? kindName : '$name ($kindName)';
+}
+
+/// The audio delay steps, and how far it goes either way.
+const audioDelayStepMs = 25;
+const audioDelayMaxMs = 2000;
+
+/// [delays] with [output]'s delay set to [ms] (none: forgotten).
+Map<String, int> withAudioDelay(Map<String, int> delays, String output, int ms) {
+  final clamped = ms.clamp(-audioDelayMaxMs, audioDelayMaxMs);
+  return {
+    for (final MapEntry(:key, :value) in delays.entries)
+      if (key != output) key: value,
+    if (clamped != 0) output: clamped,
+  };
+}
+
+/// [ms] as the delay reads: "+120 ms" for sound later, "-80 ms" earlier.
+String audioDelayText(int ms) => ms > 0 ? '+$ms ms' : '$ms ms';
+
 /// The outputs mpv last listed, for the settings and the player's audio
 /// picker. The playing mpv keeps it up to date, as devices come and go; with
 /// none playing, [probe] asks a quiet one of its own.

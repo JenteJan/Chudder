@@ -173,6 +173,10 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// (NormalizationGain), so one is not much louder than the next. Off by
     /// default: Jellyfin measures music only, and films rarely carry it.
     @Default(false) bool matchFilmLoudness,
+    /// The sound moved against the picture, in milliseconds (later when
+    /// positive), for each output by its key (see audioDelayOutput): a TV
+    /// over HDMI and a Bluetooth headset each lag their own amount.
+    @Default({}) Map<String, int> audioDelays,
   }) = _VideoPlayerSettingsModel;
 
   /// The furthest [volumeLimit] goes.

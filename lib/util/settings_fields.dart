@@ -169,6 +169,9 @@ abstract final class SettingFields {
   static const nightMode = SettingField(SettingsSection.player, 'nightMode', scope: SettingScope.device);
   static const dialogueBoost = SettingField(SettingsSection.player, 'dialogueBoost', scope: SettingScope.device);
 
+  /// The lag of this device's own outputs.
+  static const audioDelays = SettingField(SettingsSection.player, 'audioDelays', scope: SettingScope.device);
+
   /// A matter of taste, and mpv's (the web player has no gain).
   static const matchFilmLoudness = SettingField(SettingsSection.player, 'matchFilmLoudness', appliesWhere: _notWeb);
   static const matchRefreshRate = SettingField(
@@ -367,6 +370,7 @@ abstract final class SettingFields {
     nightMode,
     dialogueBoost,
     matchFilmLoudness,
+    audioDelays,
     matchRefreshRate,
     crossfade,
     crossfadeDuration,
