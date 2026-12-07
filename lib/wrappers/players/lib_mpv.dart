@@ -256,6 +256,29 @@ Future<String?> subtitleTrackIdByTitle(Future<String> Function(String name) prop
   return (ahead: ahead, back: back);
 }
 
+/// Options only some libmpv builds know, set with any error ignored so a
+/// libmpv without them (the stock Windows DLL) plays as before.
+///
+/// `demuxer-cache-unselected-audio` (chudder-lab's mpv-audio-switch patch,
+/// in the Android libmpv) keeps the other audio tracks' packets in the
+/// cache, so switching audio tracks continues from memory instead of a
+/// refresh seek that reads the file again over the network.
+const mpvOptionalOptions = {'demuxer-cache-unselected-audio': 'yes'};
+
+/// Sets each of [options] through [setProperty], carrying on past one the
+/// libmpv refuses.
+@visibleForTesting
+Future<void> setOptionalMpvOptions(
+  Map<String, String> options,
+  Future<void> Function(String name, String value) setProperty,
+) async {
+  for (final MapEntry(:key, :value) in options.entries) {
+    try {
+      await setProperty(key, value);
+    } catch (_) {}
+  }
+}
+
 /// Whether mpv's `demuxer-cache-state` ([state], as mpv writes it out) says
 /// the read-ahead has reached the end of the file.
 @visibleForTesting
@@ -528,6 +551,8 @@ class LibMPV extends BasePlayer {
     await nativePlayer.setProperty('network-timeout', '60');
     await nativePlayer.setProperty('stream-buffer-size', '4M');
     await nativePlayer.setProperty('prefetch-playlist', 'yes');
+    // Audio track switches from the cache where the libmpv can (see [mpvOptionalOptions]).
+    await setOptionalMpvOptions(mpvOptionalOptions, (name, value) async => await nativePlayer.setProperty(name, value));
 
     // The frames' timing steadied against a jumpy audio clock where they go
     // straight to the screen (see VideoOutputPlan.audioClockSmoothing).
