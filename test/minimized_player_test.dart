@@ -188,7 +188,7 @@ class _SeekRecorder extends VideoPlayerNotifier {
   Duration? lastSeek;
 
   @override
-  Future<void> userSeek(Duration position) async => lastSeek = position;
+  Future<void> userSeek(Duration position, {bool scrub = false}) async => lastSeek = position;
 }
 
 Object? _overrideTarget(Object override) {

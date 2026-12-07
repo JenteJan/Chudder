@@ -1885,10 +1885,16 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   void _seek(WidgetRef ref, int seconds) {
     final mediaPlayback = ref.read(mediaPlaybackProvider);
     resetTimer();
-    final newPosition = (mediaPlayback.position.inSeconds + seconds).clamp(0, mediaPlayback.duration.inSeconds);
+    // Pressed again and again, the skips are a run of seeks that the player
+    // paces: each step counts from where the run is heading, not from the
+    // keyframe the picture shows on the way.
+    final from = ref.read(videoPlayerProvider).scrubTarget ?? mediaPlayback.position;
+    final newPosition = (from.inSeconds + seconds).clamp(0, mediaPlayback.duration.inSeconds);
     // A skip never offers an undo of its own, but one inside a run of jumps
     // carries the run on.
-    ref.read(seekUndoProvider).seek(Duration(seconds: newPosition), context: context, opensUndo: false);
+    ref
+        .read(seekUndoProvider)
+        .seek(Duration(seconds: newPosition), context: context, opensUndo: false, scrub: true);
   }
 
   void stepBack(WidgetRef ref) {

@@ -64,7 +64,7 @@ class _CountingPlayer extends VideoPlayerNotifier {
   static final seeks = <Duration>[];
 
   @override
-  Future<void> userSeek(Duration position) async {
+  Future<void> userSeek(Duration position, {bool scrub = false}) async {
     seeks.add(position);
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
   }

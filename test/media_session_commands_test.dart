@@ -104,4 +104,18 @@ void main() {
       expect(logged, contains('Media key: fast forward (source: media session) → seeking forward'));
     });
   });
+
+  test('a held fast-forward key moves on by every press, not by those that had landed', () {
+    playing((async, phone, session, logged) {
+      phone.sim.lastState = phone.sim.lastState.update(position: const Duration(minutes: 5));
+      // A remote's key repeat: a press every 50 ms, quicker than a seek lands.
+      for (var i = 0; i < 6; i++) {
+        session.fastForward();
+        async.elapse(const Duration(milliseconds: 50));
+      }
+      async.elapse(const Duration(seconds: 2));
+      // Six steps of 30 s, counted from where the run was heading each time.
+      expect(phone.sim.lastState.position.inSeconds, closeTo(300 + 6 * 30, 3));
+    });
+  });
 }

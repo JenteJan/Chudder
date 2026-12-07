@@ -33,6 +33,7 @@ import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/mpv_properties.dart'
     if (dart.library.html) 'package:chudder/stubs/web/mpv_properties_web.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
+import 'package:chudder/wrappers/players/scrub_seeker.dart';
 import 'package:chudder/wrappers/players/seek_stall_judge.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
@@ -795,6 +796,7 @@ class LibMPV extends BasePlayer {
     _stopHdr();
     _hwdecCheck?.cancel();
     _hwdecFellBack = false;
+    _scrubber.cancel();
     _seekStallPoll?.cancel();
     _fadeTimer?.cancel();
     _fadeTimer = null;
@@ -1039,6 +1041,7 @@ class LibMPV extends BasePlayer {
     // the item before, and SyncPlay threw away the resume meant to start it
     // as one it had already carried out.
     _musicPaused = !play;
+    _scrubber.cancel();
     _seekTarget = null;
     _seekStallPoll?.cancel();
     // A new file starts at the volume the user set. A pause fades mpv's own
@@ -1326,16 +1329,60 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> seek(Duration position) async {
-    _seekTarget = position;
+    _scrubber.cancel();
+    await _sendSeek(position, SeekPrecision.exact);
+  }
+
+  /// Paces quick runs of seeks (see [ScrubSeeker]); a plain [seek] ends one.
+  late final ScrubSeeker _scrubber = ScrubSeeker(send: _sendSeek, landed: _waitLanded);
+
+  @override
+  Future<void> scrubTo(Duration position) async => _scrubber.scrub(position);
+
+  @override
+  Duration? get scrubTarget => _scrubber.target;
+
+  Future<void> _sendSeek(Duration position, SeekPrecision precision) async {
+    // A keyframe seek lands wherever the keyframe is: nothing to compare.
+    _seekTarget = precision == SeekPrecision.exact ? position : null;
     // Back into the film, away from its end: the next item is not about to
     // come, and the film gets its full read-ahead back.
     final duration = _player?.state.duration ?? Duration.zero;
     if (_nextUrl != null && duration - position > nextPreopenWindow + const Duration(seconds: 30)) {
       await dropPreopenedNext();
     }
-    await _player?.seek(position);
+    if (precision == SeekPrecision.keyframe && _player?.platform is mpv.NativePlayer) {
+      await (_player!.platform as dynamic)
+          .command(['seek', (position.inMilliseconds / 1000).toStringAsFixed(3), 'absolute+keyframes']);
+    } else {
+      await _player?.seek(position);
+    }
     if (_musicPaused) _watchPausedBuffering();
     _watchSeekStall(position);
+  }
+
+  /// Waits until mpv has shown the picture a seek to [target] went for - as
+  /// [_landed], but a keyframe seek is done wherever it landed - or
+  /// [abandoned] says it no longer matters.
+  Future<void> _waitLanded(Duration target, SeekPrecision precision, bool Function() abandoned) async {
+    final player = _player;
+    if (player == null || player.platform is! mpv.NativePlayer) return;
+    final native = player.platform as dynamic;
+    final clock = Stopwatch()..start();
+    var seen = false;
+    while (!abandoned() && identical(_player, player)) {
+      try {
+        final seeking = await native.getProperty('seeking') as String == 'yes';
+        seen = seen || seeking;
+        // Asked straight after the command mpv may not have begun on it yet.
+        if (!seeking && (seen || clock.elapsed > const Duration(milliseconds: 150))) {
+          if (precision == SeekPrecision.keyframe || await _landed(native)) return;
+        }
+      } catch (_) {
+        return;
+      }
+      await Future.delayed(const Duration(milliseconds: 30));
+    }
   }
 
   Timer? _seekStallPoll;

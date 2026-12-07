@@ -41,6 +41,7 @@ import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
+import 'package:chudder/wrappers/players/scrub_seeker.dart';
 
 import 'sim_server.dart';
 
@@ -155,6 +156,19 @@ class SimPlayer extends BasePlayer {
       _emit();
     });
   }
+
+  /// Quick runs of seeks paced as LibMPV paces them; here every seek takes
+  /// [seekTime] to land, whatever its precision.
+  late final ScrubSeeker _scrubber = ScrubSeeker(
+    send: (target, _) => seek(target),
+    landed: (target, precision, abandoned) => Future.delayed(seekTime),
+  );
+
+  @override
+  Future<void> scrubTo(Duration position) async => _scrubber.scrub(position);
+
+  @override
+  Duration? get scrubTarget => _scrubber.target;
 
   @override
   Future<void> play() async {

@@ -1230,9 +1230,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     final step = forward
         ? (settings?.skipForwardDuration ?? const Duration(seconds: 30))
         : (settings?.skipBackDuration ?? const Duration(seconds: 10));
-    final position = _player?.lastState.position ?? Duration.zero;
-    final target = position + (forward ? step : -step);
-    await seek(target < Duration.zero ? Duration.zero : target);
+    // A held fast-forward key repeats: a run of seeks, each step from where
+    // the last one was heading.
+    final target = seekBase + (forward ? step : -step);
+    await scrubTo(target < Duration.zero ? Duration.zero : target);
   }
 
   @override
@@ -1929,6 +1930,27 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
     return super.seek(position);
   }
+
+  /// A seek that is one of a quick run (see [BasePlayer.scrubTo]). In a
+  /// group it is an ordinary, exact seek of the group's: every member has to
+  /// land on the same frame.
+  Future<void> scrubTo(Duration position) {
+    if (_groupOwnsTransport) return _playerNotifier.userSeek(position);
+    final player = _player;
+    if (player == null) return seek(position);
+    unawaited(player.scrubTo(position));
+    if (player.lastState.playing == false) {
+      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
+    }
+    return super.seek(position);
+  }
+
+  /// Where a run of quick seeks is heading, while one is going on.
+  Duration? get scrubTarget => _player?.scrubTarget;
+
+  /// Where a run of quick seeks is heading, or where the film is: what the
+  /// next skip counts from.
+  Duration get seekBase => scrubTarget ?? _player?.lastState.position ?? Duration.zero;
 
   @override
   Future<void> setSpeed(double speed) {

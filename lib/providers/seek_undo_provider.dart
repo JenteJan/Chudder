@@ -15,6 +15,7 @@ final seekUndoProvider = Provider<SeekUndo>((ref) {
   final undo = SeekUndo(
     position: () => ref.read(mediaPlaybackProvider).position,
     seekTo: (target) => ref.read(videoPlayerProvider.notifier).userSeek(target),
+    scrubTo: (target) => ref.read(videoPlayerProvider.notifier).userSeek(target, scrub: true),
     itemId: () => ref.read(playBackModel)?.item.id,
   );
   ref.onDispose(undo.clear);
@@ -30,13 +31,17 @@ final seekUndoProvider = Provider<SeekUndo>((ref) {
 /// moves the same toast on to the new place. Undo returns to where the run
 /// began, in one go.
 class SeekUndo {
-  SeekUndo({required this.position, required this.seekTo, required this.itemId});
+  SeekUndo({required this.position, required this.seekTo, this.scrubTo, required this.itemId});
 
   /// Where the film is now.
   final Duration Function() position;
 
   /// Seeks the film, as the person asking for it.
   final void Function(Duration target) seekTo;
+
+  /// Seeks the film as one of a quick run of seeks (the skip buttons), which
+  /// the player paces; [seekTo] where not given.
+  final void Function(Duration target)? scrubTo;
 
   /// The item playing, so a way back is never offered into another film.
   final String? Function() itemId;
@@ -63,9 +68,11 @@ class SeekUndo {
   ///
   /// [context] is for the toast: its words, and whether a remote is in hand,
   /// where Back is the way back rather than a button nobody can reach.
-  void seek(Duration target, {BuildContext? context, bool opensUndo = true}) {
+  ///
+  /// [scrub]: one of a quick run of seeks (see [scrubTo]).
+  void seek(Duration target, {BuildContext? context, bool opensUndo = true, bool scrub = false}) {
     final from = position();
-    seekTo(target);
+    (scrub ? scrubTo ?? seekTo : seekTo)(target);
     _record(from: from, to: target, context: context, opensUndo: opensUndo);
   }
 

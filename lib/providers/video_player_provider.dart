@@ -1121,8 +1121,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
   }
 
-  /// User-initiated seek - routes through SyncPlay if active
-  Future<void> userSeek(Duration position) async {
+  /// User-initiated seek - routes through SyncPlay if active. [scrub]: one
+  /// of a quick run of seeks, which the player may pace (see
+  /// MediaControlsWrapper.scrubTo); a group's seeks are always exact.
+  Future<void> userSeek(Duration position, {bool scrub = false}) async {
     final wasPlaying = playbackState.playing;
     if (_isSyncPlayActive) {
       // Apply the seek locally immediately so the UI/slider does not snap
@@ -1138,7 +1140,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       final positionTicks = secondsToTicks(position.inMilliseconds / 1000);
       await ref.read(syncPlayProvider.notifier).requestSeek(positionTicks);
     } else {
-      await state.seek(position);
+      await (scrub ? state.scrubTo(position) : state.seek(position));
       if (wasPlaying && !playbackState.playing) {
         await state.play();
       }

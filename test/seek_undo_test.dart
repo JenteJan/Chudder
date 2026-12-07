@@ -74,6 +74,21 @@ void main() {
     });
   });
 
+  test('a skip goes to the player as one of a run of seeks, a jump as an exact seek', () {
+    final exact = <Duration>[];
+    final paced = <Duration>[];
+    final undo = SeekUndo(
+      position: () => const Duration(minutes: 10),
+      seekTo: exact.add,
+      scrubTo: paced.add,
+      itemId: () => 'film',
+    );
+    undo.seek(const Duration(minutes: 10, seconds: 30), opensUndo: false, scrub: true);
+    undo.seek(const Duration(minutes: 40));
+    expect(paced, [const Duration(minutes: 10, seconds: 30)]);
+    expect(exact, [const Duration(minutes: 40)]);
+  });
+
   testWidgets('one toast for the run, moved on and taken down by Undo', (tester) async {
     final film = _Film();
     final undo = film.undo();

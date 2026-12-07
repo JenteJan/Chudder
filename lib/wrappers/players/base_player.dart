@@ -75,6 +75,16 @@ abstract class BasePlayer {
   Future<void> open(BuildContext context);
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero});
   Future<void> seek(Duration position);
+
+  /// Seeks to [position] as one of a quick run of seeks - a skip pressed
+  /// again and again, a fast-forward key held - which mpv paces (see
+  /// ScrubSeeker). The other players seek as usual.
+  Future<void> scrubTo(Duration position) => seek(position);
+
+  /// Where a run of [scrubTo] seeks is heading while one is going on: the
+  /// next step of the run counts from here, not from wherever the picture
+  /// is on the way.
+  Duration? get scrubTarget => null;
   Future<void> play();
   Future<void> setVolume(double volume);
   Future<void> setSpeed(double speed);

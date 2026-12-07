@@ -626,18 +626,19 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
     }
   }
 
-  void seekBack(WidgetRef ref, {int seconds = 15}) {
-    final mediaPlayback = ref.read(mediaPlaybackProvider);
-    resetTimer();
-    final newPosition = (mediaPlayback.position.inSeconds - seconds).clamp(0, mediaPlayback.duration.inSeconds);
-    ref.read(videoPlayerProvider).seek(Duration(seconds: newPosition));
-  }
+  void seekBack(WidgetRef ref, {int seconds = 15}) => _skip(ref, -seconds);
 
-  void seekForward(WidgetRef ref, {int seconds = 15}) {
+  void seekForward(WidgetRef ref, {int seconds = 15}) => _skip(ref, seconds);
+
+  /// Pressed again and again, the skips are a run of seeks the player paces,
+  /// each counted from where the run is heading.
+  void _skip(WidgetRef ref, int seconds) {
     final mediaPlayback = ref.read(mediaPlaybackProvider);
     resetTimer();
-    final newPosition = (mediaPlayback.position.inSeconds + seconds).clamp(0, mediaPlayback.duration.inSeconds);
-    ref.read(videoPlayerProvider).seek(Duration(seconds: newPosition));
+    final player = ref.read(videoPlayerProvider);
+    final from = player.scrubTarget ?? mediaPlayback.position;
+    final newPosition = (from.inSeconds + seconds).clamp(0, mediaPlayback.duration.inSeconds);
+    player.scrubTo(Duration(seconds: newPosition));
   }
 
   void toggleOverlay({bool? value}) {
