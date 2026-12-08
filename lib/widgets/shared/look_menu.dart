@@ -3,6 +3,7 @@ import 'dart:ui' show SemanticsRole;
 import 'package:flutter/material.dart';
 
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/global_rect.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
@@ -123,7 +124,7 @@ class _LookMenuRoute<T> extends PopupRoute<T> {
       delegate = _LookMenuLayout(position, Directionality.of(context), media.padding);
     } else {
       final overlay = navigator?.overlay?.context.findRenderObject();
-      final origin = overlay is RenderBox && overlay.hasSize ? overlay.localToGlobal(Offset.zero) : Offset.zero;
+      final origin = globalOffsetOf(overlay) ?? Offset.zero;
       delegate = _AnchoredMenuLayout(
         AnchoredLayout(
           anchor: anchor.shift(-origin),

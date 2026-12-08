@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/global_rect.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -160,9 +161,7 @@ class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProv
   }
 
   Rect? _anchorRect() {
-    final box = context.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
+    return globalRectOf(context.findRenderObject());
   }
 
   /// Room above and below the anchor, clear of the bars and the keyboard.
@@ -404,9 +403,7 @@ class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProv
   static Rect? _liveRect(FocusNode node) {
     final context = node.context;
     if (context is! Element || !context.mounted) return null;
-    final box = context.renderObject;
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
+    return globalRectOf(context.renderObject);
   }
 
   Future<bool> _onBack() async {

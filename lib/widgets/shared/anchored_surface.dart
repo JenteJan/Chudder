@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/global_rect.dart';
 import 'package:chudder/widgets/shared/anchored_popover.dart' show PopoverInitialFocus;
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -45,9 +46,7 @@ abstract final class SurfaceAnchor {
   /// [context]'s box on the screen, or null when it is not laid out.
   static Rect? rectOf(BuildContext? context) {
     if (context == null || !context.mounted) return null;
-    final box = context.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
+    return globalRectOf(context.findRenderObject());
   }
 
   /// Runs [action] - a control's tap - with the control at [context] as
@@ -273,7 +272,7 @@ class AnchoredSurfaceRoute<T> extends PopupRoute<T> {
     // The anchor is global; the overlay this is laid out in may not start at
     // the screen's corner (a nested navigator).
     final overlay = navigator?.overlay?.context.findRenderObject();
-    final origin = overlay is RenderBox && overlay.hasSize ? overlay.localToGlobal(Offset.zero) : Offset.zero;
+    final origin = globalOffsetOf(overlay) ?? Offset.zero;
     final padding = MediaQuery.paddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return MediaQuery.removePadding(
