@@ -11,6 +11,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:chudder/bootstrap/app_bootstrap.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 
 import 'package:chudder/models/item_base_model.dart';
@@ -197,7 +198,8 @@ class BenchStepRunner {
           final at = (step['at'] as List?)?.cast<num>();
           final point = at == null ? null : Offset(at[0].toDouble(), at[1].toDouble());
           if (step['ready'] == 'player') return _tapAndWaitForPlayer(box, step, at: point);
-          _tap(box, at: point);
+          final covered = benchTap(box, at: point);
+          if (covered != null) return Performed(error: covered);
           return Performed(condition: _expectRoute(step));
         });
 
@@ -435,29 +437,6 @@ class BenchStepRunner {
     return found;
   }
 
-  /// A mouse click in the middle of [box] - or at [at], fractions of its width
-  /// and height - dispatched to the app's own gesture system. The pointer is
-  /// added and removed around it so it does not stay hovering over the page.
-  void _tap(RenderBox box, {Offset? at}) {
-    final local = at == null ? box.size.center(Offset.zero) : Offset(box.size.width * at.dx, box.size.height * at.dy);
-    final center = box.localToGlobal(local);
-    final viewId = WidgetsBinding.instance.platformDispatcher.views.first.viewId;
-    const device = 9001;
-    const pointer = 9001;
-    final gestures = GestureBinding.instance;
-    gestures.handlePointerEvent(PointerAddedEvent(viewId: viewId, device: device, position: center));
-    gestures.handlePointerEvent(PointerHoverEvent(viewId: viewId, device: device, position: center));
-    gestures.handlePointerEvent(PointerDownEvent(
-      viewId: viewId,
-      pointer: pointer,
-      device: device,
-      position: center,
-      buttons: kPrimaryMouseButton,
-    ));
-    gestures.handlePointerEvent(PointerUpEvent(viewId: viewId, pointer: pointer, device: device, position: center));
-    gestures.handlePointerEvent(PointerRemovedEvent(viewId: viewId, device: device, position: center));
-  }
-
   /// Playback is ready when the player is playing and its position moves on
   /// at the pace of the clock: the first picture is up and running. Jumps -
   /// the seek to a resume point - do not count as moving.
@@ -497,7 +476,11 @@ class BenchStepRunner {
         if (!done.isCompleted) done.complete();
       }
     });
-    _tap(box, at: at);
+    final covered = benchTap(box, at: at);
+    if (covered != null) {
+      await subscription.cancel();
+      return Performed(error: covered);
+    }
     await done.future.timeout(bench.config.stepTimeout, onTimeout: () {});
     await subscription.cancel();
     final detectedUs = Timeline.now;
@@ -514,4 +497,47 @@ class BenchStepRunner {
       },
     );
   }
+}
+
+/// A mouse click in the middle of [box] - or at [at], fractions of its width
+/// and height - dispatched to the app's own gesture system. The pointer is
+/// added and removed around it so it does not stay hovering over the page.
+///
+/// A mouse on a desktop and a finger elsewhere, as a person would use: the
+/// events' kind used to be left at its default, a touch, and the app's
+/// input detector took the first tap of a run for a touch screen and
+/// switched the whole app to it.
+///
+/// Nothing is sent, and the reason is returned, when something else lies
+/// over the point - an overlay, a sheet - which the click would land on
+/// instead.
+String? benchTap(RenderBox box, {Offset? at}) {
+  final local = at == null ? box.size.center(Offset.zero) : Offset(box.size.width * at.dx, box.size.height * at.dy);
+  final center = box.localToGlobal(local);
+  final viewId = WidgetsBinding.instance.platformDispatcher.views.first.viewId;
+  final hit = HitTestResult();
+  WidgetsBinding.instance.hitTestInView(hit, center, viewId);
+  if (!hit.path.any((entry) => identical(entry.target, box))) {
+    final over = hit.path.map((entry) => entry.target).whereType<RenderObject>().firstOrNull;
+    return 'the tap point is covered by ${over?.debugCreator ?? over?.runtimeType}';
+  }
+  final kind = isDesktopPlatform ? PointerDeviceKind.mouse : PointerDeviceKind.touch;
+  const device = 9001;
+  const pointer = 9001;
+  final gestures = GestureBinding.instance;
+  gestures.handlePointerEvent(PointerAddedEvent(viewId: viewId, device: device, position: center, kind: kind));
+  gestures.handlePointerEvent(PointerHoverEvent(viewId: viewId, device: device, position: center, kind: kind));
+  gestures.handlePointerEvent(PointerDownEvent(
+    viewId: viewId,
+    pointer: pointer,
+    device: device,
+    position: center,
+    kind: kind,
+    buttons: kPrimaryMouseButton,
+  ));
+  gestures.handlePointerEvent(
+    PointerUpEvent(viewId: viewId, pointer: pointer, device: device, position: center, kind: kind),
+  );
+  gestures.handlePointerEvent(PointerRemovedEvent(viewId: viewId, device: device, position: center, kind: kind));
+  return null;
 }
