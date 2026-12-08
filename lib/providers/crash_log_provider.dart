@@ -9,6 +9,7 @@ import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:chudder/util/diagnostic_log.dart';
+import 'package:chudder/util/error_bursts.dart';
 import 'package:chudder/util/instance_slot.dart';
 import 'package:chudder/models/error_log_model.dart';
 import 'package:chudder/util/process_exit_reasons.dart';
@@ -314,22 +315,34 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
   /// thumbnails emits one 404 per image, and a single browse can produce
   /// dozens. Persisting them fills the [maxLength] ring buffer and evicts the
   /// records worth keeping, so they are printed in debug but never stored.
-  static bool _isImageLoadFailure(FlutterErrorDetails details) {
+  static bool _isImageLoadFailure(FlutterErrorDetails details, String description) {
     if (details.library == 'image resource service') return true;
-    final description = details.exception.toString();
     return description.contains('CachedNetworkImageProvider') ||
         description.contains('Failed to load network image') ||
         (description.contains('Invalid statusCode') && description.contains('/Images/'));
   }
 
+  /// The same error over and over - every frame of a window being resized,
+  /// say - is logged once and then counted (see [ErrorBursts]): each one
+  /// logged was the list copied, the diagnostic log written and the file
+  /// saved again.
+  late final ErrorBursts _errorBursts = ErrorBursts(
+    onRepeats: (message, repeats) => logger.warning('Repeated $repeats more times in the last '
+        '${_errorBursts.window.inSeconds} s: $message'),
+  );
+
   void logFile(FlutterErrorDetails details) {
-    if (_isImageLoadFailure(details)) {
+    final description = details.exception.toString();
+    if (_isImageLoadFailure(details, description)) {
       if (kDebugMode) {
-        print('Image load failed: ${details.exception}');
+        print('Image load failed: $description');
       }
       return;
     }
-    logger.severe('Flutter error: ${details.exception}', details.exception, details.stack);
+    final message = 'Flutter error: $description';
+    final signature = ErrorBursts.signatureOf(details.exception, details.stack, description: description);
+    if (!_errorBursts.admit(signature, message.split('\n').first)) return;
+    logger.severe(message, details.exception, details.stack);
     if (details.stack != null && kDebugMode) {
       print('${details.stack}');
     }
@@ -338,6 +351,7 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    _errorBursts.dispose();
     diagnosticLog?.dispose();
     super.dispose();
   }
