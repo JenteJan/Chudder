@@ -94,9 +94,22 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   Animation<double>? _routeAnimation;
   Animation<double>? _coveredAnimation;
 
+  /// Which type-ahead this is: a new one, once the suggestions it showed are
+  /// done with (see [_retireShutSuggestions]).
+  int _typeAheadGeneration = 0;
+
+  /// Whether the current type-ahead has shown its suggestions.
+  bool _suggestionsShown = false;
+
+  /// The field itself, carried over from one type-ahead to the next with its
+  /// state - the text, the selection, the first-build focus already run.
+  final GlobalKey _fieldKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
+    suggestionsBoxController.addListener(_retireShutSuggestions);
+    focusNode.addListener(_retireShutSuggestions);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       textEditingController.text =
           ref.read(librarySearchProvider(widget.key!).select((value) => value.filters.searchQuery));
@@ -135,6 +148,36 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
     }
   }
 
+  /// Swaps the type-ahead for a new one once its suggestions are shut and
+  /// the field has let go of the selection.
+  ///
+  /// The type-ahead draws its suggestions in an overlay that it never takes
+  /// down again: shut, the list is empty, but the overlay stays, and it still
+  /// works out where to sit - asking where the field is on screen - whenever
+  /// the window's size changes. That went on with the search page out of
+  /// sight, under a page opened from it or behind another tab, on every step
+  /// of every window resize; and where an ancestor of the field was built
+  /// anew in that frame (a page's transition, as the window crossed into the
+  /// phone layout) the question threw. A type-ahead that has never opened has
+  /// no overlay up, so the field goes on in a new one. Not while the field
+  /// has the selection: a focused field opens its suggestions as it is built.
+  void _retireShutSuggestions() {
+    if (suggestionsBoxController.isOpen) {
+      _suggestionsShown = true;
+      return;
+    }
+    if (!_suggestionsShown || focusNode.hasFocus) return;
+    // After the frame: this is heard while the box shuts, which can be in
+    // the middle of a build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_suggestionsShown || suggestionsBoxController.isOpen || focusNode.hasFocus) return;
+      setState(() {
+        _suggestionsShown = false;
+        _typeAheadGeneration++;
+      });
+    });
+  }
+
   @override
   void deactivate() {
     // Whatever is still open goes with the page - once the frame is built:
@@ -162,6 +205,8 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
 
   @override
   void dispose() {
+    suggestionsBoxController.removeListener(_retireShutSuggestions);
+    focusNode.removeListener(_retireShutSuggestions);
     _routeAnimation?.removeStatusListener(_onRouteMoved);
     _coveredAnimation?.removeStatusListener(_onRouteMoved);
     _liveSearch.cancel();
@@ -264,6 +309,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
 
   Widget _field(BuildContext context, double panelMaxHeight) {
     return TypeAheadField<ItemBaseModel>(
+        key: ValueKey(_typeAheadGeneration),
         // It was held in a Debouncer nothing ever called, so every keystroke
         // went straight to the server on the field's own default.
         debounceDuration: widget.debounceDuration,
@@ -329,7 +375,9 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
         // not be submitted, and the grid kept showing everything. Enter with
         // nothing highlighted submits here, before the type-ahead sees it. A
         // remote's select key is the field's own (it opens the keyboard).
-        builder: (context, controller, focusNode) => Focus(
+        builder: (context, controller, focusNode) => KeyedSubtree(
+          key: _fieldKey,
+          child: Focus(
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (node, event) {
@@ -405,6 +453,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
             },
             onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
             fillColor: widget.fillColor,
+          ),
           ),
           ),
         ),

@@ -238,6 +238,7 @@ class ScreenRender {
     ClientSettingsModel Function(ClientSettingsModel)? settings,
     Map<String, Object> prefs = const {},
     List<SyncedItem> synced = const [],
+    bool layoutFollowsWindow = false,
   }) async {
     debugDefaultTargetPlatformOverride = size.platform;
     MediaControlsWrapper.useSystemMediaSession = false;
@@ -359,10 +360,24 @@ class ScreenRender {
     // One instance for the life of the render, as the app's own const Main
     // below its AdaptiveLayoutBuilder: a window resize then reaches only what
     // reads the size, not the whole app through a new _App every step.
-    final app = AdaptiveLayout(
-      data: layout,
-      child: _App(theme: theme, darkTheme: darkTheme, lightTheme: lightTheme, path: path, onRouter: (r) => router = r),
-    );
+    final page = _App(theme: theme, darkTheme: darkTheme, lightTheme: lightTheme, path: path, onRouter: (r) => router = r);
+    // With [layoutFollowsWindow] the view size and layout mode follow the
+    // window as it is resized, at the app's own breakpoints (600 and 960):
+    // a window dragged narrow switches layouts the way the app's does.
+    final Widget app = layoutFollowsWindow
+        ? Builder(
+            builder: (context) {
+              final width = MediaQuery.sizeOf(context).width;
+              return AdaptiveLayout(
+                data: layout.copyWith(
+                  viewSize: width < 600 ? ViewSize.phone : (width < 1920 ? ViewSize.tablet : ViewSize.desktop),
+                  layoutMode: width < 960 ? LayoutMode.single : LayoutMode.dual,
+                ),
+                child: page,
+              );
+            },
+          )
+        : AdaptiveLayout(data: layout, child: page);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
