@@ -28,6 +28,10 @@ class BenchFrame {
   /// From the engine's [FrameTiming], once it has been reported.
   int? rasterFinishUs;
   int? buildStartUs;
+
+  /// The engine's own build (UI thread) and raster durations of this frame.
+  int? buildUs;
+  int? rasterUs;
 }
 
 /// The app's binding with the few hooks the benchmark needs. Only ever
@@ -124,6 +128,8 @@ class BenchBinding extends WidgetsFlutterBinding {
         if (delta > 20000) break;
         frames[i].rasterFinishUs = timing.timestampInMicroseconds(FramePhase.rasterFinish);
         frames[i].buildStartUs = buildStart;
+        frames[i].buildUs = timing.buildDuration.inMicroseconds;
+        frames[i].rasterUs = timing.rasterDuration.inMicroseconds;
         _nextUnmatched = i + 1;
         matched = true;
         break;
@@ -135,6 +141,18 @@ class BenchBinding extends WidgetsFlutterBinding {
         }
       }
     }
+  }
+
+  /// Forgets frames that began before [beforeUs]. A run of hours would
+  /// otherwise keep every frame it drew, and the soak would measure the
+  /// bench's own list growing.
+  void forgetFramesBefore(int beforeUs) {
+    final keepFrom = frames.indexWhere((f) => f.beginUs >= beforeUs);
+    final drop = keepFrom < 0 ? frames.length : keepFrom;
+    if (drop == 0) return;
+    frames.removeRange(0, drop);
+    _nextUnmatched = (_nextUnmatched - drop).clamp(0, frames.length);
+    unmatchedDeltas.clear();
   }
 
   @override

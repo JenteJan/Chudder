@@ -2,13 +2,19 @@ import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:window_manager/window_manager.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/perf_bench/perf_bench_io.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -19,8 +25,14 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/providers/settings_sync_provider.dart';
+import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
+import 'package:chudder/util/item_base_model/play_item_helpers.dart';
+import 'package:chudder/widgets/shared/anchored_popover.dart';
 import 'package:chudder/widgets/shared/card_preview.dart';
+
+part 'soak_steps.dart';
 
 /// What a step did once it was set off.
 class Performed {
@@ -197,6 +209,14 @@ class BenchStepRunner {
           // Constant: no update checks against GitHub from dozens of runs.
           ref.read(clientSettingsProvider.notifier).update((value) => value.copyWith(checkForUpdates: false));
           ref.read(videoPlayerSettingsProvider.notifier).setVolume(volume);
+          if (step['sync'] == false) {
+            // A scratch profile on a shared account: nothing it does may go
+            // into the account's settings profiles or remembered languages.
+            final sync = ref.read(settingsSyncProvider.notifier);
+            sync.stop();
+            sync.answerSetup();
+            await sync.setShareMemories(false);
+          }
           return Performed(condition: _expectRoute(step));
         });
 
@@ -254,7 +274,7 @@ class BenchStepRunner {
           });
         });
     }
-    return PreparedStep.failed('unknown action $action');
+    return await prepareSoak(step) ?? PreparedStep.failed('unknown action $action');
   }
 
   static final Object _previewOwner = Object();

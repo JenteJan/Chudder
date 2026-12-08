@@ -38,6 +38,10 @@ class BenchHttpTracker {
     return count;
   }
 
+  /// Forgets finished requests that started before [beforeUs] (see
+  /// [BenchBinding.forgetFramesBefore]).
+  void forgetBefore(int beforeUs) => requests.removeWhere((r) => !r.inFlight && r.startUs < beforeUs);
+
   BenchRequest start(String method, Uri url, {String? rewrittenFrom}) {
     final now = Timeline.now;
     lastEventUs = now;

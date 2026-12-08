@@ -17,6 +17,7 @@ import 'package:chudder/perf_bench/bench_paths.dart';
 import 'package:chudder/perf_bench/bench_steps.dart';
 import 'package:chudder/perf_bench/capture.dart';
 import 'package:chudder/perf_bench/readiness.dart';
+import 'package:chudder/perf_bench/soak.dart';
 
 /// Benchmark mode: a run of scripted steps inside the app, timed from the
 /// inside, written to a JSON file, and then the process exits.
@@ -39,6 +40,11 @@ class PerfBench {
   late final BenchCapture? capture =
       config.screenshotDir == null ? null : BenchCapture(config.screenshotScale);
 
+  /// Runs more steps, as the config's own are run, while the app is up: what
+  /// the soak driver asks for through the VM service (see [SoakService]).
+  /// Set once the app's first frame is up.
+  Future<List<Map<String, dynamic>>> Function(List<Map<String, dynamic>> steps)? runSteps;
+
   static void startIfRequested(List<String> args) {
     final arg = args.where((a) => a.startsWith('--perf-bench=')).firstOrNull;
     if (arg == null) return;
@@ -56,6 +62,7 @@ class PerfBench {
     EditableText.debugDeterministicCursor = true;
     installBenchPaths(config.profileDir);
     HttpOverrides.global = BenchHttpOverrides(bench.http, config.rewrites, proxy: config.proxy);
+    SoakService.register(bench);
   }
 
   static Widget wrap(Widget child) {
@@ -207,6 +214,15 @@ class _BenchHostState extends ConsumerState<_BenchHost> {
 
   Future<void> _run() async {
     final runner = BenchStepRunner(bench: bench, ref: ref, context: context);
+    bench.runSteps = (steps) async {
+      final results = <Map<String, dynamic>>[];
+      for (final (index, step) in steps.indexed) {
+        final result = await _runStep(runner, index, step);
+        if (result != null) results.add(result);
+        if (result?['fatal'] == true) break;
+      }
+      return results;
+    };
     _output['scenario'] = bench.config.scenario;
     _output['launch_unix_ms'] = bench.config.launchUnixMs;
     _output['main_wall_ms'] = bench.mainWallMs;
