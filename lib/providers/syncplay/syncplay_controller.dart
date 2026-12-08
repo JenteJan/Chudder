@@ -44,7 +44,7 @@ class SyncPlayController {
       onStateUpdate: _updateStateWith,
       onGroupPastEnd: (durationTicks) => unawaited(requestSeek(durationTicks)),
       onGroupStopped: _onGroupStopped,
-    );
+    )..loadHasOpenedFile = (() => _startOpenedFile);
     _messageHandler = SyncPlayMessageHandler(
       onStateUpdate: _updateStateWith,
       fetchParticipants: _fetchParticipants,
@@ -132,6 +132,10 @@ class SyncPlayController {
   final Set<String> _troubleReported = {};
 
   late final SyncPlayCommandHandler _commandHandler;
+
+  /// The start under way has its file open in the player, which can be told
+  /// to play even while the rest of the load is still going.
+  bool _startOpenedFile = false;
   late final SyncPlayMessageHandler _messageHandler;
 
   SyncPlayState _state = SyncPlayState();
@@ -2175,6 +2179,7 @@ class SyncPlayController {
     _inFlightStartCompleter = Completer<void>();
     _currentlyStartingPlaylistItemId = dedupKey;
     _loadedPlaylistItemId = _state.playlistItemId;
+    _startOpenedFile = false;
     _updateStateWith((state) => state.copyWith(
           startPlaybackInProgress: true,
           startingPlaylistItemId: dedupKey,
@@ -2344,7 +2349,10 @@ class SyncPlayController {
       final loadedCorrectly = await _ref.read(videoPlayerProvider.notifier).loadPlaybackItem(
             playbackModel,
             loadPosition,
-            onOpened: () => unawaited(showPlayer()),
+            onOpened: () {
+              _startOpenedFile = true;
+              unawaited(showPlayer());
+            },
           );
       if (loadedCorrectly) {
         _loadTimesMs.add(loadTimer.elapsedMilliseconds);

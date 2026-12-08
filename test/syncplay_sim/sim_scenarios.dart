@@ -194,7 +194,13 @@ void _listen() {
   });
 }
 
-Outcome runScenario(Scenario s, SharedPreferences prefs, {bool keepTrace = false}) {
+/// [prepare] gets the world once its members are made, before anything runs.
+Outcome runScenario(
+  Scenario s,
+  SharedPreferences prefs, {
+  bool keepTrace = false,
+  void Function(SimWorld world)? prepare,
+}) {
   _listen();
   _trace.clear();
   final problems = <String>[];
@@ -208,6 +214,7 @@ Outcome runScenario(Scenario s, SharedPreferences prefs, {bool keepTrace = false
         m.sim.fileOverrun = Duration(milliseconds: s.overrunMs);
         world.members.add(m);
       }
+      prepare?.call(world);
       final a = world.members.first;
 
       Future<void> open() async {

@@ -1988,15 +1988,36 @@ class LibMPV extends BasePlayer {
       return;
     }
     final native = player.platform as dynamic;
-    final adding = _loadingSubtitles[tag] ??=
-        _addSubtitleFile(native, stream.url!, tag).whenComplete(() => _loadingSubtitles.remove(tag));
+    // A block, not an arrow: `remove` hands back what it removed - this very
+    // future - and whenComplete waits for a future its callback returns, so
+    // the pick waited on itself for good. Every film with a subtitle file
+    // never finished its track picks, and a group start never said Ready.
+    final adding = _loadingSubtitles[tag] ??= _addSubtitleFile(native, stream.url!, tag).whenComplete(() {
+      _loadingSubtitles.remove(tag);
+    });
     final id = await adding;
     // In before mpv had read the film, the file is only remembered as the
     // pick, and opening the film can set that back to mpv's own (see
     // [MpvFileOpening]): a television played on with no subtitle.
     await _opening.untilOpened();
     if (pick != _subtitlePick || !identical(player, _player) || id == null) return;
-    await native.setProperty('sid', id);
+    await _subtitleStep('select the file (sid=$id)', native.setProperty('sid', id) as Future<void>);
+  }
+
+  /// One step of a subtitle pick, put in the log if it takes more than two
+  /// seconds and again when it does finish: a pick whose steps never all
+  /// came back held up every group start, and the log said nothing.
+  Future<void> _subtitleStep(String step, Future<void> work) async {
+    final watch = Stopwatch()..start();
+    final slow = Timer(const Duration(seconds: 2), () => _log.warning('Subtitle: "$step" not back after 2s'));
+    try {
+      await work;
+    } finally {
+      slow.cancel();
+      if (watch.elapsed >= const Duration(seconds: 2)) {
+        _log.warning('Subtitle: "$step" came back after ${watch.elapsedMilliseconds}ms');
+      }
+    }
   }
 
   /// Subtitle files mpv is fetching, by tag: a second pick of the same file
@@ -2078,7 +2099,7 @@ class LibMPV extends BasePlayer {
 
     final track = trackIndex == null ? null : tracks.elementAtOrNull(trackIndex);
     if (track != null) {
-      await _player?.setSubtitleTrack(track);
+      await _subtitleStep('select track ${track.id}', _player?.setSubtitleTrack(track) ?? Future<void>.value());
     } else if (choice.loadFile) {
       await _selectExternalSubtitle(wantedSubtitle, pick);
     } else {
@@ -2088,8 +2109,9 @@ class LibMPV extends BasePlayer {
     // for: mpv draws a picture subtitle itself while the app draws text, so a
     // text track with picture rendering switched on is drawn twice, once by
     // each.
-    await _applyBitmapSubtitleRendering(track?.codec ?? wantedSubtitle.codec);
-    await _applyPlainAssRendering(track?.codec ?? wantedSubtitle.codec, pick);
+    final codec = track?.codec ?? wantedSubtitle.codec;
+    await _subtitleStep('picture rendering for $codec', _applyBitmapSubtitleRendering(codec));
+    await _subtitleStep('ASS rendering for $codec', _applyPlainAssRendering(codec, pick));
     unawaited(_logSettledSubtitle(wantedSubtitle));
     return wantedSubtitle.index;
   }

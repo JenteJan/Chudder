@@ -205,7 +205,12 @@ class SimPlayer extends BasePlayer {
   @override
   Future<Uint8List?> takeScreenshot() async => null;
   @override
-  Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async => -1;
+  Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) =>
+      // A pick that never comes back, as a subtitle file's did on 2026-12-08.
+      subtitlePickHangs ? Completer<int>().future : Future.value(-1);
+
+  /// Every subtitle pick on this player never finishes.
+  bool subtitlePickHangs = false;
   @override
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async => 0;
   @override

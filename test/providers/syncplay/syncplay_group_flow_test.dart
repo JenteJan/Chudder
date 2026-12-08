@@ -1,3 +1,6 @@
+import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
+
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/syncplay/handlers/syncplay_command_handler.dart';
 import 'package:chudder/providers/syncplay/syncplay_controller.dart';
@@ -218,6 +221,66 @@ void main() {
       controller.setPlayerBufferingState(true);
 
       expect(controller.state.correctionState.playerIsBuffering, isFalse);
+    });
+  });
+
+  // 2026-12-08: a load that never finished held every resume the group sent,
+  // and the member sat paused while everyone else played.
+  group('A resume held for a load', () {
+    final loading = SyncPlayState(
+      playlistItemId: 'place-1',
+      playingItemId: 'item',
+      startPlaybackInProgress: true,
+    );
+
+    ({SyncPlayCommandHandler handler, List<String> plays}) make(bool Function() opened) {
+      final plays = <String>[];
+      final handler = SyncPlayCommandHandler(timeSync: () => null, onStateUpdate: (_) {})
+        ..onPause = () async {}
+        ..onSeek = ((_) async {})
+        ..onPlay = (() async => plays.add('play'))
+        ..getPositionTicks = (() => 0)
+        ..isPlaying = (() => plays.isNotEmpty)
+        ..waitUntilPlayable = (() async {})
+        ..loadHasOpenedFile = opened;
+      return (handler: handler, plays: plays);
+    }
+
+    test('is carried out once the file is open and the load runs too long', () {
+      FakeAsync(initialTime: DateTime.utc(2026, 12, 8, 20)).run((async) {
+        final (:handler, :plays) = make(() => true);
+        handler.handleCommand(_command('Unpause', clock.now().add(const Duration(milliseconds: 500)), 0), loading);
+        async.elapse(const Duration(seconds: 5));
+        expect(plays, isEmpty, reason: 'a load still has time to finish');
+        expect(handler.hasHeldUnpause, isTrue);
+        async.elapse(SyncPlayCommandHandler.heldResumeLimit);
+        expect(plays, isNotEmpty);
+        expect(handler.hasHeldUnpause, isFalse);
+      });
+    });
+
+    test('stays held while the file is not open', () {
+      FakeAsync(initialTime: DateTime.utc(2026, 12, 8, 20)).run((async) {
+        final (:handler, :plays) = make(() => false);
+        handler.handleCommand(_command('Unpause', clock.now().add(const Duration(milliseconds: 500)), 0), loading);
+        async.elapse(SyncPlayCommandHandler.heldResumeLimit * 2);
+        expect(plays, isEmpty);
+        expect(handler.hasHeldUnpause, isTrue);
+      });
+    });
+
+    test('a load that finishes in time carries it out once, not again later', () {
+      FakeAsync(initialTime: DateTime.utc(2026, 12, 8, 20)).run((async) {
+        final (:handler, :plays) = make(() => true);
+        handler.handleCommand(_command('Unpause', clock.now().add(const Duration(milliseconds: 500)), 0), loading);
+        async.elapse(const Duration(seconds: 2));
+        expect(handler.resumeFromLastCommand(), isTrue);
+        async.elapse(const Duration(seconds: 2));
+        final after = plays.length;
+        expect(after, greaterThan(0));
+        async.elapse(SyncPlayCommandHandler.heldResumeLimit * 2);
+        expect(plays.length, after);
+      });
     });
   });
 }

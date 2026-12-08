@@ -57,6 +57,32 @@ void main() {
     });
   }
 
+  // 2026-12-08: a subtitle file's pick never came back, and the load of the
+  // member who started the film waited for it before saying Ready. The
+  // group was started by a press of play and that member stayed paused,
+  // every resume held for a load that never ended.
+  for (final (name, start, pressPlay) in [
+    ('started by the group', Start.createdThenQueued, false),
+    ('started by a press of play', Start.createdThenQueued, true),
+    ('joined while playing', Start.createdWhilePlaying, false),
+  ]) {
+    test('a subtitle pick that never finishes does not keep a member out ($name)', () {
+      final outcome = runScenario(
+        Scenario(8, start, const [Link.lan, Link.lan], 0, 2700, [
+          if (pressPlay) const Step(4500, 0, Act.play, 0),
+        ]),
+        prefs,
+        keepTrace: true,
+        prepare: (world) {
+          for (final m in world.members) {
+            m.sim.subtitlePickHangs = true;
+          }
+        },
+      );
+      expect(outcome.problems, isEmpty, reason: outcome.trace.join('\n'));
+    });
+  }
+
   history(
     'a group Stop closes every player and the group shows as stopped',
     const Scenario(0, Start.createdWhilePlaying, [Link.lan, Link.lan, Link.lan], 0, 2700, [

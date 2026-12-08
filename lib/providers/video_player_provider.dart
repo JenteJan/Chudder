@@ -779,24 +779,28 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // mpv to have read the track list, and one after the other that cap
       // was paid twice; the volume needs none of that.
       final volume = state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
-      final tracks = Future.wait([
-        state.setAudioTrack(null, model),
-        state.setSubtitleTrack(null, model),
-      ]);
+      final audio = state.setAudioTrack(null, model);
+      final subtitles = state.setSubtitleTrack(null, model);
+      final tracks = Future.wait([audio, subtitles]);
+      _logTrackSelection(tracks, loadTimer);
       if (!reportingForSyncPlay && state.canSelectTracksAfterLoad) {
         // mpv is already playing the file, so the wait for its track list
         // holds nothing but the loader and the player route. The picks land
-        // when the list does, as they did; a group load still waits, since
-        // Ready has to mean ready.
-        tracks.ignore();
-        unawaited(tracks.then(
-          (_) => _playbackLog.info('load: tracks selected after ${loadTimer.elapsedMilliseconds}ms'),
-          onError: (Object e, StackTrace s) => developer.log('track selection failed: $e\n$s'),
-        ));
+        // when the list does, as they did.
         await volume;
       } else {
-        await Future.wait([volume, tracks]);
-        _playbackLog.info('load: tracks selected after ${loadTimer.elapsedMilliseconds}ms');
+        // A group load waits for what the sound is, since Ready has to mean
+        // ready. Not for the subtitle: a subtitle file is fetched from the
+        // server and changes nothing about where the film stands, and a pick
+        // that never came back left this member out of the group's start
+        // while everyone else played. Nor for longer than the track list
+        // can take to come in: a step that hangs is logged and passed.
+        final needed = reportingForSyncPlay ? Future.wait([volume, audio]) : Future.wait([volume, tracks]);
+        await needed.timeout(_trackWaitCap, onTimeout: () {
+          _playbackLog.warning('load: track selection still running after ${loadTimer.elapsedMilliseconds}ms; '
+              'going on without it');
+          return const [];
+        });
       }
 
       if (!reportingForSyncPlay) {
@@ -831,6 +835,27 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       _isLoadingForSyncPlay = false;
       _reloadInProgress = false;
     }
+  }
+
+  /// The longest a load waits for its track picks. Each pick waits up to
+  /// five seconds for mpv's track list, and they run side by side.
+  static const _trackWaitCap = Duration(seconds: 8);
+
+  /// Puts when [tracks] are all picked in the log, and says so when they
+  /// still are not after a while: a pick that never finishes is otherwise
+  /// invisible, as nothing waits for it.
+  void _logTrackSelection(Future<List<Object?>> tracks, Stopwatch loadTimer) {
+    var done = false;
+    final late = Timer(const Duration(seconds: 10), () {
+      if (!done) _playbackLog.warning('load: track selection still not finished after 10s');
+    });
+    unawaited(tracks.then(
+      (_) => _playbackLog.info('load: tracks selected after ${loadTimer.elapsedMilliseconds}ms'),
+      onError: (Object e, StackTrace s) => developer.log('track selection failed: $e\n$s'),
+    ).whenComplete(() {
+      done = true;
+      late.cancel();
+    }));
   }
 
   Future<bool> loadAudioPlaybackItem(

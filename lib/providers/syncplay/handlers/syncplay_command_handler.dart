@@ -87,6 +87,17 @@ class SyncPlayCommandHandler {
   bool _unpauseHeld = false;
   bool get hasHeldUnpause => _unpauseHeld;
 
+  /// Gives up holding a resume when the load it waits for has not finished
+  /// in [heldResumeLimit]: see [_holdUnpause].
+  Timer? _heldTimer;
+
+  /// How long a resume is held for a load before it is carried out anyway.
+  static const heldResumeLimit = Duration(seconds: 12);
+
+  /// Whether the load a resume is held for has opened its file, so the
+  /// player has something to start.
+  bool Function()? loadHasOpenedFile;
+
   // Player callbacks
   SyncPlayPlayerCallback? onPlay;
   SyncPlayPlayerCallback? onPause;
@@ -208,12 +219,12 @@ class SyncPlayCommandHandler {
     // player still read as playing. That left a member who joined a running
     // group sitting on a paused picture. It is kept, and carried out by
     // [resumeFromLastCommand] once the load is done.
-    _unpauseHeld = false;
+    _releaseHold();
     if (command == SyncPlayCommand.unpause && currentState.startPlaybackInProgress) {
       log('SyncPlay: Unpause arrived mid-load; holding it until the item is ready');
       _commandTimer?.cancel();
       _schedule++;
-      _unpauseHeld = true;
+      _holdUnpause();
       return;
     }
 
@@ -228,7 +239,7 @@ class SyncPlayCommandHandler {
   ///
   /// Returns whether there was a resume to carry out.
   bool resumeFromLastCommand() {
-    _unpauseHeld = false;
+    _releaseHold();
     final command = _lastCommand;
     if (command == null || command.command != SyncPlayCommand.unpause) return false;
     final when = DateTime.tryParse(command.when);
@@ -720,11 +731,38 @@ class SyncPlayCommandHandler {
   /// Clear last command context used for duplicate detection and correction.
   void clearLastCommand() {
     _lastCommand = null;
+    _releaseHold();
+  }
+
+  /// Holds the group's resume until the load under way is done. Not for
+  /// ever: a load that never finished - a step of it that never came back -
+  /// left this member on a paused picture while the group played, and every
+  /// press of play was held again. Once the file is open and the hold has
+  /// lasted [heldResumeLimit], the resume is carried out without the rest.
+  void _holdUnpause() {
+    _unpauseHeld = true;
+    _heldTimer?.cancel();
+    _heldTimer = Timer(heldResumeLimit, () {
+      if (!_unpauseHeld) return;
+      if (loadHasOpenedFile?.call() != true) {
+        log('SyncPlay: Unpause still held after ${heldResumeLimit.inSeconds}s; the file is not open yet');
+        return;
+      }
+      log('SyncPlay: Unpause held ${heldResumeLimit.inSeconds}s for a load that has not finished; '
+          'following the group without it');
+      resumeFromLastCommand();
+    });
+  }
+
+  void _releaseHold() {
     _unpauseHeld = false;
+    _heldTimer?.cancel();
+    _heldTimer = null;
   }
 
   /// Dispose resources
   void dispose() {
     _commandTimer?.cancel();
+    _heldTimer?.cancel();
   }
 }
