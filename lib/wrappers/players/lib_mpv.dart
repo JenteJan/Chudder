@@ -40,6 +40,7 @@ import 'package:chudder/wrappers/players/seek_stall_judge.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
+import 'package:chudder/wrappers/players/mpv_audio_return.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
@@ -826,7 +827,27 @@ class LibMPV extends BasePlayer {
   /// whenever it is among them.
   void _onAudioDevices(List<mpv.AudioDevice> devices) {
     AudioOutputs.listed.value = audioOutputChoices(devices);
-    unawaited(_applyAudioOutput().then((_) => _findOutput()));
+    unawaited(_applyAudioOutput().then((_) => _findOutput()).then((_) => _audioReturn.outputsChanged(_restoreSound)));
+  }
+
+  /// Brings the sound back when mpv gave up on it as the output went away
+  /// (see [MpvAudioReturn]).
+  final _audioReturn = MpvAudioReturn();
+
+  /// The track mpv gave up on selected again, as any switch of track is
+  /// made ([_switchSound]).
+  Future<void> _restoreSound() async {
+    final player = _player;
+    if (player == null || player.platform is! mpv.NativePlayer) return;
+    final native = player.platform as dynamic;
+    final track = await _audioReturn.restore(
+      opening: _opening.isOpening,
+      getProperty: _property,
+      switchTo: (aid) => _switchSound(soundTrack, () async {
+        if (identical(player, _player)) await native.setProperty('aid', aid);
+      }),
+    );
+    if (track != null) _log.info('sound: the output had gone, audio track $track selected again');
   }
 
   /// Points [target] (the playing mpv by default) at the chosen device, or
@@ -1090,6 +1111,7 @@ class LibMPV extends BasePlayer {
     _retryTimer?.cancel();
     _retryTimer = null;
     _opening.release();
+    _audioReturn.dispose();
   }
 
   /// Whether mpv has opened the file being loaded; the track picks wait for
@@ -1107,7 +1129,10 @@ class LibMPV extends BasePlayer {
     final native = player.platform as dynamic;
     try {
       await native.observeEvent(mpvEventStartFile, (_) async {
-        if (identical(player, _player)) _opening.startFile();
+        if (identical(player, _player)) {
+          _opening.startFile();
+          _audioReturn.fileStarting();
+        }
       });
       await native.observeEvent(mpvEventFileLoaded, (_) async {
         if (identical(player, _player)) _opening.fileLoaded();
@@ -1115,6 +1140,13 @@ class LibMPV extends BasePlayer {
       _openingWatched[player] = true;
     } catch (error) {
       log('LibMPV: file opening not followed: $error');
+    }
+    try {
+      await native.observeProperty('aid', (String aid) async {
+        if (identical(player, _player)) _audioReturn.played(aid);
+      });
+    } catch (error) {
+      log('LibMPV: audio track not followed: $error');
     }
   }
 
@@ -1220,6 +1252,11 @@ class LibMPV extends BasePlayer {
     _loadCompleter = null;
 
     unawaited(MpvContexts.dispose(oldPlayer));
+    // Its track was heard only once it took over.
+    _audioReturn.fileStarting();
+    unawaited(_property('aid').then((aid) {
+      if (aid != null && identical(incomingPlayer, _player)) _audioReturn.played(aid);
+    }));
 
     if (_musicPaused) {
       // The pause faded out the track that was going; the one coming in
@@ -1251,6 +1288,7 @@ class LibMPV extends BasePlayer {
   /// the container's rate, which is exactly right for such a file, so switch
   /// to it once the warnings pile up. Reset per file in [loadVideo].
   void _onMpvLog(mpv.PlayerLog entry) {
+    if (entry.text.startsWith(mpvAudioOutputFailed)) _audioReturn.outputFailed(_restoreSound);
     if (_fixedFrameRateTiming || !entry.text.startsWith('Invalid video timestamp')) return;
     final now = DateTime.now();
     final windowStart = _invalidTimestampWindowStart;
@@ -1904,6 +1942,7 @@ class LibMPV extends BasePlayer {
           '(model index ${playbackModel.mediaStreams?.defaultAudioStreamIndex})');
       await _opening.untilOpened();
       if (pick != _audioPick) return wantedAudioStream.index;
+      _audioReturn.chose('no');
       await _player?.setAudioTrack(mpv.AudioTrack.no());
     } else {
       // The model's list carries an "off" entry first, so its position is one
@@ -1924,6 +1963,7 @@ class LibMPV extends BasePlayer {
       // Not when mpv is on it already, as it is for any file with one
       // audio track: choosing it again rebuilds the audio output, which on
       // a phone is half a second at the front of every start.
+      _audioReturn.chose(audioTrack?.id ?? 'auto');
       if (audioTrack != null && await _property('aid') != audioTrack.id) {
         await _switchSound(SoundTrack.of(wantedAudioStream), () async => _player?.setAudioTrack(audioTrack));
       } else if (audioTrack == null && _openedOn.aid != 'auto') {
@@ -2340,6 +2380,7 @@ class LibMPV extends BasePlayer {
     final tracks = startTracks ?? MpvStartTracks.auto;
     startTracks = null;
     _openedOn = tracks;
+    _audioReturn.chose(tracks.aid);
     if (_player?.platform is! mpv.NativePlayer) return;
     final native = _player!.platform as dynamic;
     try {
