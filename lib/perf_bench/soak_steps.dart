@@ -18,10 +18,11 @@ extension _SoakSteps on BenchStepRunner {
             .read(jellyApiProvider)
             .usersUserIdItemsItemIdGet(itemId: id);
         final item = response.body;
-        if (item == null)
+        if (item == null) {
           return PreparedStep.failed(
             'item $id not found (${response.statusCode})',
           );
+        }
         return PreparedStep(() async {
           final context = _topContext;
           if (context == null) return Performed(error: 'no navigator');
@@ -33,8 +34,9 @@ extension _SoakSteps on BenchStepRunner {
       case 'player_seek':
         return PreparedStep(() async {
           final playback = ref.read(mediaPlaybackProvider);
-          if (playback.duration <= Duration.zero)
+          if (playback.duration <= Duration.zero) {
             return Performed(error: 'nothing playing');
+          }
           final fraction = (step['fraction'] as num?)?.toDouble() ?? 0.5;
           await ref
               .read(videoPlayerProvider)
@@ -94,8 +96,9 @@ extension _SoakSteps on BenchStepRunner {
       case 'next_episode':
         return PreparedStep(() async {
           final current = ref.read(playBackModel)?.item.id;
-          if (ref.read(playBackModel)?.nextVideo == null)
+          if (ref.read(playBackModel)?.nextVideo == null) {
             return Performed(error: 'nothing follows');
+          }
           final waiting = _waitForPlayback(differentFrom: current);
           unawaited(ref.read(videoPlayerProvider).loadNextVideo());
           return waiting;
@@ -109,14 +112,16 @@ extension _SoakSteps on BenchStepRunner {
           'about' => const AboutSettingsRoute(),
           _ => null,
         };
-        if (route == null)
+        if (route == null) {
           return PreparedStep.failed('unknown settings page ${step['page']}');
+        }
         return PreparedStep(() async {
           final router = root;
           if (router == null) return Performed(error: 'no router');
           final tabs = router.innerRouterOf<TabsRouter>(HomeRoute.name);
-          if (tabs?.activeIndex != HomeTabs.settings.index)
+          if (tabs?.activeIndex != HomeTabs.settings.index) {
             showHomeTab(router, HomeTabs.settings);
+          }
           // The settings tab's page holds its pages in a tabs router of its
           // own; the list's tiles navigate it.
           await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -135,10 +140,11 @@ extension _SoakSteps on BenchStepRunner {
             .read(jellyApiProvider)
             .usersUserIdItemsItemIdGet(itemId: id);
         final item = response.body;
-        if (item == null)
+        if (item == null) {
           return PreparedStep.failed(
             'item $id not found (${response.statusCode})',
           );
+        }
         return PreparedStep(() async {
           final context = _topContext;
           if (context == null) return Performed(error: 'no navigator');
@@ -150,8 +156,9 @@ extension _SoakSteps on BenchStepRunner {
         // Back on whatever floats over the page: an anchored popover, then a
         // sheet, menu or dialog on any navigator.
         return PreparedStep(() async {
-          if (closeTopAnchoredPopover())
+          if (closeTopAnchoredPopover()) {
             return Performed(extra: {'closed': 'popover'});
+          }
           for (final navigator in _navigators().reversed) {
             Route<dynamic>? top;
             navigator.popUntil((route) {
@@ -280,8 +287,9 @@ extension _SoakSteps on BenchStepRunner {
       }
       readyUs ??= now;
       advanced += moved;
-      if (advanced >= const Duration(seconds: 1) && !done.isCompleted)
+      if (advanced >= const Duration(seconds: 1) && !done.isCompleted) {
         done.complete();
+      }
     });
     await done.future.timeout(bench.config.stepTimeout, onTimeout: () {});
     await subscription.cancel();
@@ -337,16 +345,18 @@ extension _SoakSteps on BenchStepRunner {
         while (Timeline.now < deadline) {
           await Future<void>.delayed(const Duration(milliseconds: 8));
           final size = view.physicalSize / view.devicePixelRatio;
-          if (sizedUs == null && (size.width - width).abs() < 1.5)
+          if (sizedUs == null && (size.width - width).abs() < 1.5) {
             sizedUs = Timeline.now;
+          }
           if (sizedUs == null) continue;
           final last = binding.frames.isEmpty ? null : binding.frames.last;
           final quietSince = last == null || last.beginUs < fromUs
               ? sizedUs
               : (last.endUs ?? Timeline.now);
           if (Timeline.now - quietSince >= settle.inMicroseconds &&
-              binding.transientCallbackCount == 0)
+              binding.transientCallbackCount == 0) {
             break;
+          }
           if (Timeline.now - quietSince >= settle.inMicroseconds * 4) break;
         }
         // Timings arrive in batches, after the frame.
