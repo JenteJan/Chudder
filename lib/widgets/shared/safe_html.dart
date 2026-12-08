@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:flutter/material.dart';
 
 // Always there with the HTML package, which reads its styles with it.
@@ -14,6 +12,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:markdown/markdown.dart' as md;
 
 import 'package:chudder/screens/shared/media/external_urls.dart' as ext;
+import 'package:chudder/util/recent_cache.dart';
 
 /// Tags that never render from server text. Overviews are written by anyone
 /// who can edit metadata (or come from a scraped NFO), so they are treated as
@@ -122,9 +121,9 @@ class _SafeWidgetFactory extends WidgetFactory {
 /// banners sit in scrolling lists and rebuild often, so every reading is kept
 /// for the strings seen last rather than parsed again on each build.
 abstract final class OverviewReading {
-  static final _html = _Recent<String, String>(256);
-  static final _plain = _Recent<String, String>(256);
-  static final _cut = _Recent<(String, int, String), String>(64);
+  static final _html = RecentCache<String, String>(256);
+  static final _plain = RecentCache<String, String>(256);
+  static final _cut = RecentCache<(String, int, String), String>(64);
 
   /// Nothing Markdown or HTML would read differently: no marks, no tags, no
   /// entities, one line that does not open a list, heading or quote. Most
@@ -316,20 +315,4 @@ class OverviewText extends StatelessWidget {
         overflow: overflow,
         textAlign: textAlign,
       );
-}
-
-/// The last [capacity] results by key, the oldest going first.
-class _Recent<K, V> {
-  final int capacity;
-  final LinkedHashMap<K, V> _entries = LinkedHashMap();
-
-  _Recent(this.capacity);
-
-  V putIfAbsent(K key, V Function() compute) {
-    final hit = _entries.remove(key);
-    final value = hit ?? compute();
-    _entries[key] = value;
-    if (_entries.length > capacity) _entries.remove(_entries.keys.first);
-    return value;
-  }
 }

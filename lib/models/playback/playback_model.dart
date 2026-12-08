@@ -48,6 +48,7 @@ import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
+import 'package:chudder/util/recent_cache.dart';
 import 'package:chudder/util/streams_selection.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:flutter/material.dart' hide ConnectionState, RepeatMode;
@@ -260,7 +261,7 @@ final playbackModelHelper = Provider<PlaybackModelHelper>((ref) {
 /// group asks for the show's queue twice within a second - once to set the
 /// group's queue and once to build the playback model - and each was a fetch
 /// of every episode of the show.
-final Map<String, ({DateTime at, List<ItemBaseModel> queue})> _queueCache = {};
+final _queueCache = RecentCache<String, ({DateTime at, List<ItemBaseModel> queue})>(5);
 
 /// The next item's playback, set up near the end of the one playing. See
 /// [PlaybackModelHelper.prepareNext].
@@ -1189,13 +1190,12 @@ class PlaybackModelHelper {
       case EpisodeModel _:
       case SeriesModel _:
       case SeasonModel _:
-        final cached = _queueCache[model.streamId];
+        final cached = _queueCache.peek(model.streamId);
         if (cached != null && DateTime.now().difference(cached.at) < const Duration(seconds: 10)) {
           return List.of(cached.queue);
         }
         List<EpisodeModel> episodeList = ((await fetchEpisodesFromSeries(model.streamId)).body ?? [])
           ..removeWhere((element) => element.status != EpisodeStatus.available);
-        if (_queueCache.length > 4) _queueCache.remove(_queueCache.keys.first);
         _queueCache[model.streamId] = (at: DateTime.now(), queue: List<ItemBaseModel>.of(episodeList));
         return episodeList;
       default:

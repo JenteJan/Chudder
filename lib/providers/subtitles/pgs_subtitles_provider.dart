@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -16,6 +15,7 @@ import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/recent_cache.dart';
 
 final _log = Logger('PgsSubtitles');
 
@@ -80,8 +80,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
 
   /// The tracks read, the last two: switching back and forth between two
   /// languages does not download either again.
-  final LinkedHashMap<String, PgsTimeline> _cache = LinkedHashMap();
-  static const _cacheSize = 2;
+  final RecentCache<String, PgsTimeline> _cache = RecentCache(2);
 
   /// Tracks that could not be read, which the player draws instead.
   final Set<String> _failed = {};
@@ -99,8 +98,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     }
     if (state.key == source.key) return true;
     final load = ++_load;
-    final cached = _cache.remove(source.key);
-    if (cached != null) _cache[source.key] = cached;
+    final cached = _cache.get(source.key);
     state = PgsSubtitles(itemId: playback.item.id, key: source.key, timeline: cached);
     if (cached == null) unawaited(_read(source, load, sub!));
     return true;
@@ -131,9 +129,6 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
         'canvas ${timeline.canvasSize}, ${watch.elapsedMilliseconds} ms',
       );
       _cache[source.key] = timeline;
-      while (_cache.length > _cacheSize) {
-        _cache.remove(_cache.keys.first);
-      }
       if (load != _load || !mounted) return;
       state = PgsSubtitles(itemId: state.itemId, key: state.key, timeline: timeline);
     } catch (error) {

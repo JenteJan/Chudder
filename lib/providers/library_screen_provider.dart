@@ -22,6 +22,7 @@ import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/recent_cache.dart';
 import 'package:chudder/util/row_limits.dart';
 
 part 'library_screen_provider.freezed.dart';
@@ -203,7 +204,7 @@ class LibraryScreen extends _$LibraryScreen {
   /// Picks [viewModel]. Its rows from the last time it was shown come with
   /// it, where there are some; see [remembers].
   Future<void> selectLibrary(ViewModel viewModel) async {
-    final remembered = _rowsShownFor == viewModel.id ? null : _remembered[viewModel.id];
+    final remembered = _rowsShownFor == viewModel.id ? null : _remembered.peek(viewModel.id);
     if (remembered == null) {
       state = state.copyWith(selectedViewModel: viewModel);
       return;
@@ -228,18 +229,12 @@ class LibraryScreen extends _$LibraryScreen {
   bool remembers(ViewModel viewModel) => _remembered.containsKey(viewModel.id);
 
   /// The rows of the libraries shown this session, the most recent last.
-  final _remembered = <String, _LibraryRows>{};
+  final _remembered = RecentCache<String, _LibraryRows>(_rememberedLibraries);
 
   /// The library whose rows are the ones in state, if they are one library's.
   String? _rowsShownFor;
 
-  void _remember(String libraryId, _LibraryRows rows) {
-    _remembered.remove(libraryId);
-    _remembered[libraryId] = rows;
-    while (_remembered.length > _rememberedLibraries) {
-      _remembered.remove(_remembered.keys.first);
-    }
-  }
+  void _remember(String libraryId, _LibraryRows rows) => _remembered[libraryId] = rows;
 
   /// Puts what came back for [view] on screen, over the rows it already has
   /// there - or, when another library's rows are still showing, over its own
@@ -253,7 +248,7 @@ class LibraryScreen extends _$LibraryScreen {
     if (_pickedOtherThan(view)) return;
     final _LibraryRows base = _rowsShownFor == view.id
         ? (recommendations: state.recommendations, favourites: state.favourites, genres: state.genres)
-        : _remembered[view.id] ?? (recommendations: const [], favourites: const [], genres: const []);
+        : _remembered.peek(view.id) ?? (recommendations: const [], favourites: const [], genres: const []);
     final _LibraryRows rows = (
       recommendations: recommendations ?? base.recommendations,
       favourites: favourites ?? base.favourites,
@@ -471,7 +466,7 @@ class LibraryScreen extends _$LibraryScreen {
     // having been swapped for someone else's. It is also the most expensive
     // thing here - one request per genre, and a library can have forty. Once
     // per library and session - going back to a library keeps its hand too.
-    if (_remembered[viewModel.id]?.genres.isNotEmpty ?? false) return null;
+    if (_remembered.peek(viewModel.id)?.genres.isNotEmpty ?? false) return null;
 
     final genres = await api.genresGet(
       sortBy: [ItemSortBy.sortname],
