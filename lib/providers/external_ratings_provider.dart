@@ -8,11 +8,29 @@ import 'package:chudder/models/external_ratings_model.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/util/recent_cache.dart';
 
 /// The rating sites' verdict on one film or show, fetched once and kept for
-/// the session. Every source is optional and every failure is silent: a page
-/// simply shows the ratings it could get.
-final externalRatingsProvider = FutureProvider.family<ExternalRatings, ExternalRatingsRequest>((ref, request) async {
+/// the session - the last [_keptRatings] titles. Every source is optional and
+/// every failure is silent: a page simply shows the ratings it could get.
+///
+/// The provider lives as long as a page shows it; the answer is kept apart,
+/// and a page opened again gets it in its first build without asking. Kept
+/// alive itself, every title opened in a session held a provider and its
+/// element for good.
+final externalRatingsProvider =
+    FutureProvider.autoDispose.family<ExternalRatings, ExternalRatingsRequest>((ref, request) {
+  final known = ref.read(_externalRatingsKeptProvider);
+  return known.get(request) ?? _lookUp(ref, request).then((ratings) => known[request] = ratings);
+});
+
+/// How many titles' ratings are kept, the least recently shown going first.
+const _keptRatings = 200;
+
+final _externalRatingsKeptProvider =
+    Provider<RecentCache<ExternalRatingsRequest, ExternalRatings>>((ref) => RecentCache(_keptRatings));
+
+Future<ExternalRatings> _lookUp(Ref ref, ExternalRatingsRequest request) async {
   final seerrConfigured = ref.read(userProvider)?.seerrCredentials?.isConfigured ?? false;
   final omdbKey = ref.read(clientSettingsProvider).omdbApiKey?.trim();
 
@@ -26,7 +44,7 @@ final externalRatingsProvider = FutureProvider.family<ExternalRatings, ExternalR
     merged = merged.merge(result);
   }
   return merged;
-});
+}
 
 Future<ExternalRatings?> _fromSeerr(Ref ref, ExternalRatingsRequest request) async {
   try {
