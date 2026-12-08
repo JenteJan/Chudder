@@ -8,10 +8,10 @@ import 'package:flutter/widgets.dart';
 
 import 'package:chudder/perf_bench/perf_bench_io.dart';
 
-/// What the soak driver (tool/soak) talks to while a benchmark app is up: a
-/// way to run more bench steps, and a census of what the app holds. Only
-/// registered in benchmark mode, and only reachable through the VM service
-/// of a debug or profile build.
+/// What the soak driver (chudder-lab/tools/soak, reached through tool/lab)
+/// talks to while a benchmark app is up: a way to run more bench steps, and a
+/// census of what the app holds. Only registered in benchmark mode, and only
+/// reachable through the VM service of a debug or profile build.
 ///
 /// - `ext.chudder.soak.run` `steps=<json list>`: runs the steps as the
 ///   config's own are run, and answers their results.

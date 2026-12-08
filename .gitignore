@@ -86,7 +86,6 @@ assets/marketing/*.mp4
 # Marketing captures: raw takes, frames and renders, plus the local server config
 /tool/marketing/out/
 /tool/marketing/local.json
-/tool/soak/local.json
 
 # Test and bench tools that talk to real servers and devices live outside the
 # repo; tool/lab is a local link to them

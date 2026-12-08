@@ -1,7 +1,7 @@
 part of 'bench_steps.dart';
 
-/// The steps a long-session soak is made of (tool/soak), on top of the
-/// load-time ones: playing, the player's own controls, settings pages,
+/// The steps a long-session soak (chudder-lab/tools/soak) is made of, on top
+/// of the load-time ones: playing, the player's own controls, settings pages,
 /// menus, and the window being resized. Each goes through what the app does
 /// when a person does it - [ItemBaseModelExtensions.play], the player's
 /// track and next-item commands, the item menu every card opens - with no
