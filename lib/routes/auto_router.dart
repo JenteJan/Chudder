@@ -12,6 +12,7 @@ import 'package:chudder/routes/tab_stack.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
+import 'package:chudder/widgets/shared/hold_while_hidden.dart';
 
 const settingsPageRoute = "settings";
 const controlPanelPageRoute = "control-panel";
@@ -84,6 +85,9 @@ Widget _adaptiveTransition(
   Animation<double> secondaryAnimation,
   Widget child,
 ) {
+  // A page under an opaque one is not drawn, but it heard every step of a
+  // window being resized; held, it catches up when it is uncovered.
+  child = HoldWhileHidden.route(context, child);
   // Asked of the layout when it is there, and measured directly when it is not
   // - a route can be built before anything has told it how big the window is,
   // and 600 is where [AdaptiveLayout] draws the same line.
