@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/util/recent_cache.dart';
 
 /// A film's full details, fetched while the pointer is still on its poster.
 ///
@@ -13,7 +14,8 @@ import 'package:chudder/providers/api_provider.dart';
 /// the button's own resume state, arrive a request later than the header. Asked
 /// for on hover, the answer is usually here by the time the page is pushed, and
 /// the page opens complete. Kept afterwards, so opening the same film again
-/// asks nothing at all.
+/// asks nothing at all - the last [MovieDetailsPrefetchCache.capacity] films
+/// used, so a session that opens thousands does not keep them all.
 final movieDetailsPrefetchProvider = Provider<MovieDetailsPrefetchCache>(MovieDetailsPrefetchCache.new);
 
 class MovieDetailsPrefetchCache {
@@ -21,18 +23,21 @@ class MovieDetailsPrefetchCache {
 
   final Ref ref;
 
-  final Map<String, MovieModel> _byId = {};
+  /// How many films' details are kept, the least recently opened going first.
+  static const capacity = 200;
+
+  final RecentCache<String, MovieModel> _byId = RecentCache(capacity);
   final Map<String, Future<Response<ItemBaseModel>>> _inFlight = {};
 
   /// What we already know, or null. Never waits.
-  MovieModel? of(String? id) => id == null ? null : _byId[id];
+  MovieModel? of(String? id) => id == null ? null : _byId.get(id);
 
   /// The request [prefetch] has on its way for this film, or null.
   ///
   /// Opening a film prefetches it and the page asks for the same film a frame
   /// later; joining this is one request instead of two, answered sooner. Only
   /// ever a request still in flight, never an answer from earlier: the cache
-  /// is kept for the whole session, and a page opened from it would show
+  /// can be hours old, and a page opened from it would show
   /// whatever progress the film had back then.
   Future<Response<ItemBaseModel>>? inFlight(String? id) => id == null ? null : _inFlight[id];
 
