@@ -102,6 +102,58 @@ class FladderSnack {
         onActionPressed: onActionPressed,
       );
 
+  /// An offer that runs out, said from across the room: [icon] and [message]
+  /// large at the bottom centre, over a bar that empties over [duration] so
+  /// how long is left can be seen (a television's "press Back again to
+  /// close"). Apart from the notices at the top, which it does not push
+  /// around. Nothing in it can be selected or tapped, so the remote's
+  /// selection stays where it was. Gone when [duration] is up or through the
+  /// handle; one with the same [tag] still up is replaced, as with [show].
+  static FladderSnackHandle countdown(
+    String message, {
+    required IconData icon,
+    required Duration duration,
+    BuildContext? context,
+    Object? tag,
+  }) {
+    final text = ValueNotifier(message);
+    final effectiveContext = context ?? _storedContext;
+    if (effectiveContext == null || !effectiveContext.mounted) {
+      debugPrint('FladderNotificationManager: No valid context available');
+      return FladderSnackHandle._(text, () {}).._open = false;
+    }
+    if (tag != null) _countdowns.remove(tag)?.close();
+
+    final widgetKey = GlobalKey<_CountdownNoticeState>();
+    late final OverlayEntry overlayEntry;
+    late final FladderSnackHandle handle;
+    late final Timer timer;
+    var closing = false;
+    // Once: the timer and the handle can ask at about the same time.
+    Future<void> remove() async {
+      if (closing) return;
+      closing = true;
+      handle._open = false;
+      timer.cancel();
+      if (tag != null && _countdowns[tag] == handle) _countdowns.remove(tag);
+      final state = widgetKey.currentState;
+      if (state != null && state.mounted) await state.dismiss().timeout(_dismissGrace, onTimeout: () {});
+      overlayEntry.remove();
+    }
+
+    overlayEntry = OverlayEntry(
+      builder: (context) => _CountdownNotice(key: widgetKey, icon: icon, message: text, duration: duration),
+    );
+    Overlay.of(effectiveContext).insert(overlayEntry);
+    handle = FladderSnackHandle._(text, remove);
+    timer = Timer(duration, remove);
+    if (tag != null) _countdowns[tag] = handle;
+    return handle;
+  }
+
+  /// The [countdown] notices up now, by tag.
+  static final Map<Object, FladderSnackHandle> _countdowns = {};
+
   /// How long the fade out may take before the notice is taken down anyway.
   /// The fade runs on the notice's ticker, and a ticker that is muted or
   /// thrown away midway never finishes: waiting on it alone left notices up
@@ -664,6 +716,103 @@ class _MessageText extends StatelessWidget {
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500, color: color),
         ),
       );
+}
+
+/// The notice [FladderSnack.countdown] puts up: the snack's card, larger, at
+/// the bottom centre, with the time left as a bar under the text.
+class _CountdownNotice extends StatefulWidget {
+  const _CountdownNotice({required this.icon, required this.message, required this.duration, super.key});
+
+  final IconData icon;
+  final ValueListenable<String> message;
+  final Duration duration;
+
+  @override
+  State<_CountdownNotice> createState() => _CountdownNoticeState();
+}
+
+class _CountdownNoticeState extends State<_CountdownNotice> with TickerProviderStateMixin {
+  late final _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 200))..forward();
+
+  /// From full to empty over the notice's time.
+  late final _left = AnimationController(vsync: this, duration: widget.duration, value: 1)..reverse();
+
+  Future<void> dismiss() async {
+    if (!mounted) return;
+    _left.stop();
+    await _fade.reverse();
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    _left.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final screen = MediaQuery.sizeOf(context);
+    final style = theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w500, color: scheme.onSurface);
+    return Positioned(
+      left: 0,
+      right: 0,
+      // Well clear of the overscan a television may crop.
+      bottom: MediaQuery.paddingOf(context).bottom + screen.height * 0.07,
+      child: IgnorePointer(
+        child: ExcludeFocus(
+          child: FadeTransition(
+            opacity: CurvedAnimation(parent: _fade, curve: Curves.easeOut),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: math.max(screen.width * 0.6, 320)),
+                child: _SnackSurface(
+                  radius: BorderRadius.circular(32),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 22, 32, 22),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 20,
+                      children: [
+                        Icon(widget.icon, size: 36, color: scheme.primary),
+                        Flexible(
+                          child: IntrinsicWidth(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 14,
+                              children: [
+                                ValueListenableBuilder<String>(
+                                  valueListenable: widget.message,
+                                  builder: (context, text, _) => Text(text, style: style),
+                                ),
+                                AnimatedBuilder(
+                                  animation: _left,
+                                  builder: (context, _) => LinearProgressIndicator(
+                                    value: _left.value,
+                                    minHeight: 4,
+                                    borderRadius: BorderRadius.circular(2),
+                                    color: scheme.primary,
+                                    backgroundColor: scheme.onSurface.withValues(alpha: 0.15),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A notice from [FladderSnack.show] or [FladderSnack.showLive], to change

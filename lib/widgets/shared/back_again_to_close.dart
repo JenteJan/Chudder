@@ -1,7 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -16,10 +16,16 @@ import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 /// changing ([cancel]), takes the offer back, so a back pressed long after is
 /// a first one again.
 ///
-/// The notice is the app's ordinary one at the top: nothing in it can be
-/// selected, so the remote's selection stays where it was.
+/// The notice is a [FladderSnack.countdown]: large at the bottom, with a back
+/// arrow and a bar that empties as the offer runs out - two seconds and the
+/// small line at the top were gone before they were read from the sofa.
+/// Nothing in it can be selected, so the remote's selection stays where it
+/// was.
 class BackAgainToClose {
-  BackAgainToClose({this.window = const Duration(seconds: 2)});
+  BackAgainToClose({this.window = defaultWindow});
+
+  /// Long enough to read the notice from across the room and still answer it.
+  static const defaultWindow = Duration(seconds: 4);
 
   /// How long the second back has to come.
   final Duration window;
@@ -42,8 +48,10 @@ class BackAgainToClose {
     }
     _timer = Timer(window, cancel);
     HardwareKeyboard.instance.addHandler(_onKey);
-    _notice = FladderSnack.show(
+    _notice = FladderSnack.countdown(
       context.localized.pressBackAgainToClose,
+      // The arrow the app's back buttons draw.
+      icon: Icons.arrow_back,
       context: context,
       duration: window,
       tag: _noticeTag,
