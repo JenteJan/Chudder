@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:chudder/util/system_memory.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/util/artwork_cache_repository.dart';
+import 'package:chudder/util/draining_file_service.dart';
 import 'package:chudder/util/localization_helper.dart';
 
 /// How much room the app is allowed to spend keeping artwork close to hand.
@@ -368,7 +369,7 @@ class _Cache {
       maxNrOfCacheObjects: objects ?? 1 << 30,
       repo: repository,
       fileSystem: _FolderFileSystem(folder),
-      fileService: HttpFileService(),
+      fileService: DrainingFileService(),
     ));
     return _Cache(manager, repository, folder);
   }
