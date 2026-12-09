@@ -48,12 +48,17 @@ class _HoldWhileHiddenState extends State<HoldWhileHidden> {
   /// all that builds on a step of the resize.
   Widget? _built;
 
+  // Only coming into or going out of sight lets the child be built again. A
+  // new child handed down while hidden waits until it is shown: whatever is
+  // above a hidden page builds its child anew whenever it builds itself - a
+  // tab stack's HeroControllerScope, a route's page - and crossing the phone
+  // breakpoint builds all of that at once, so every tab kept behind the one
+  // in front was built again, whole, in that one frame. Shown, the newest
+  // child is the one built.
   @override
   void didUpdateWidget(HoldWhileHidden oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.hidden != oldWidget.hidden || widget.child != oldWidget.child) {
-      _built = null;
-    }
+    if (widget.hidden != oldWidget.hidden) _built = null;
   }
 
   @override

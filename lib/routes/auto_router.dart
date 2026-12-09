@@ -79,6 +79,10 @@ class AutoRouter extends RootStackRouter {
 /// A page sliding in reads well where a page fills the window and there is a
 /// clear back; on a desktop window, where the page is one panel among several,
 /// it looked like the whole app had been shoved sideways.
+/// Whether each page took the phone's transition, as it was when first built.
+/// See [_adaptiveTransition].
+final Expando<bool> _compactWhenOpened = Expando<bool>('compactWhenOpened');
+
 Widget _adaptiveTransition(
   BuildContext context,
   Animation<double> animation,
@@ -92,10 +96,18 @@ Widget _adaptiveTransition(
   // - a route can be built before anything has told it how big the window is,
   // and 600 is where [AdaptiveLayout] draws the same line.
   final viewSize = AdaptiveLayout.maybeOf(context)?.data.viewSize;
-  final isCompact = viewSize == ViewSize.phone || (viewSize == null && MediaQuery.sizeOf(context).width < 600);
+  final compactNow = viewSize == ViewSize.phone || (viewSize == null && MediaQuery.sizeOf(context).width < 600);
+  // Decided once per page, when it is first built, and kept. The two kinds of
+  // transition are different widgets round the page, so switching kind as the
+  // window crosses 600 moved every page into a new parent - Home with every
+  // tab opened in it - and a moved subtree builds again everything in it that
+  // reads anything inherited: ~11,000 widgets in one frame with all tabs
+  // opened, the worst stutter of a resize.
+  final modal = ModalRoute.of(context);
+  final isCompact = modal == null ? compactNow : (_compactWhenOpened[modal] ??= compactNow);
 
   if (!isCompact) {
-    final route = ModalRoute.of(context);
+    final route = modal;
     // Always a page route in practice; without one there is no transition to
     // hand back to the platform, so the page simply arrives.
     if (route is! PageRoute<dynamic>) return child;
