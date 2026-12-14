@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -196,6 +197,32 @@ class SubtitleFixException implements Exception {
 
 enum SubtitleFixPhase { working, syncing, translating, adding }
 
+/// How long each part of a fix may take before it is given up, so the
+/// notice saying it is under way never stays up for good. A Bazarr that is
+/// down, or a server that never answers, used to hold it there: every poll
+/// waited out its own timeout, a hundred times over.
+abstract final class SubtitleFixLimits {
+  /// Finding the item in Bazarr before anything is offered or asked of it.
+  static const bazarrLookup = Duration(seconds: 20);
+
+  /// Bazarr listening to a film's audio: it says a minute or two, a slow
+  /// box takes longer.
+  static const sync = Duration(minutes: 6);
+  static const translate = Duration(minutes: 3);
+
+  /// One question to Bazarr while waiting on a job.
+  static const poll = Duration(seconds: 10);
+
+  /// Bazarr not answering this many polls in a row: it is down, not busy.
+  static const pollFailures = 4;
+
+  /// One question to the media server.
+  static const server = Duration(seconds: 20);
+
+  /// Handing the server a file.
+  static const upload = Duration(seconds: 60);
+}
+
 // Kept alive for the same reason as subtitleFileActionsProvider: read, not
 // watched, and busy for minutes - an auto-disposed one threw on its own ref.
 final subtitleFixServiceProvider = Provider((ref) => SubtitleFixService(ref));
@@ -213,9 +240,12 @@ class SubtitleFixService {
       return SubtitleFixPlan(file: file, canUpload: canUpload, isAdmin: _isAdmin);
     }
     try {
-      final lookup = await loadSubtitleLookup(ref, itemId: file.itemId, mediaSourceId: file.mediaSourceId);
-      var target = lookup.bazarr;
-      if (target != null) target = await bazarr.reload(target) ?? target;
+      final target = await () async {
+        final lookup = await loadSubtitleLookup(ref, itemId: file.itemId, mediaSourceId: file.mediaSourceId);
+        final found = lookup.bazarr;
+        return found == null ? null : await bazarr.reload(found) ?? found;
+      }()
+          .timeout(SubtitleFixLimits.bazarrLookup * 2);
       return SubtitleFixPlan(
         file: file,
         bazarr: target,
@@ -283,19 +313,20 @@ class SubtitleFixService {
       // A sync is a queued job that reports "completed" even when it gave
       // up; the only sure sign it worked is the history entry it writes.
       onPhase?.call(SubtitleFixPhase.syncing);
-      final seen = (await bazarr.history(target)).map((e) => e.identity).toSet();
+      final seen = (await _bazarr(() => bazarr.history(target, timeout: SubtitleFixLimits.poll)))
+          .map((e) => e.identity)
+          .toSet();
       await _bazarr(() => bazarr.subtitleTool(target, file, actions.single));
-      BazarrHistoryEntry? done;
-      for (var attempt = 0; attempt < 100 && done == null; attempt++) {
-        await Future<void>.delayed(const Duration(seconds: 3));
-        try {
-          done = (await bazarr.history(target)).firstWhereOrNull((e) => !seen.contains(e.identity) && e.action == 5);
-        } catch (error) {
-          _log.fine('Waiting on the Bazarr sync failed: $error');
-        }
-      }
+      final done = await _pollBazarr(
+        every: const Duration(seconds: 3),
+        patience: SubtitleFixLimits.sync,
+        check: () async => (await bazarr.history(target, timeout: SubtitleFixLimits.poll))
+            .firstWhereOrNull((e) => !seen.contains(e.identity) && e.action == 5),
+      );
       if (done == null) {
-        throw const SubtitleFixException("Bazarr couldn't sync this subtitle to the audio. Its log says why.");
+        throw const SubtitleFixException(
+            "Bazarr didn't finish syncing this subtitle in time. If it still does, the synced file shows up "
+            'after a refresh; otherwise its log says why.');
       }
     } else if (fix is TranslateFix) {
       onPhase?.call(SubtitleFixPhase.translating);
@@ -326,16 +357,16 @@ class SubtitleFixService {
     final newFile = fix is RemoveHearingImpairedFix || fix is TranslateFix;
     if (newFile) {
       final known = target.subtitles.map((s) => s.path).toSet();
-      String? created;
-      for (var attempt = 0; attempt < (fix is TranslateFix ? 60 : 5) && created == null; attempt++) {
-        if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 2));
-        try {
-          final fresh = await bazarr.reload(target);
-          created = fresh?.subtitles.map((s) => s.path).nonNulls.firstWhereOrNull((p) => !known.contains(p));
-        } catch (error) {
-          _log.fine('Waiting on Bazarr failed: $error');
-        }
-      }
+      final created = await _pollBazarr(
+        every: const Duration(seconds: 2),
+        patience: fix is TranslateFix ? SubtitleFixLimits.translate : const Duration(seconds: 10),
+        immediately: true,
+        check: () async => (await bazarr.reload(target, timeout: SubtitleFixLimits.poll))
+            ?.subtitles
+            .map((s) => s.path)
+            .nonNulls
+            .firstWhereOrNull((p) => !known.contains(p)),
+      );
       if (created != null) {
         path = created;
       } else if (fix is TranslateFix) {
@@ -348,12 +379,53 @@ class SubtitleFixService {
     return SubtitleFixResult(path: stream?.path ?? path, stream: stream, inPlace: !newFile);
   }
 
-  Future<void> _bazarr(Future<void> Function() call) async {
+  Future<T> _bazarr<T>(Future<T> Function() call) async {
     try {
-      await call();
+      return await call();
     } on BazarrException catch (error) {
       throw SubtitleFixException(error.message ?? error.error.name);
+    } on TimeoutException {
+      throw const SubtitleFixException("Bazarr didn't answer in time.");
+    } on IOException {
+      throw const SubtitleFixException("Bazarr couldn't be reached.");
+    } on http.ClientException {
+      throw const SubtitleFixException("Bazarr couldn't be reached.");
     }
+  }
+
+  /// Asks [check] [every] so often until it has an answer, for at most
+  /// [patience]. Null when the time ran out; throws when Bazarr stopped
+  /// answering altogether, rather than waiting out the rest of the time.
+  Future<T?> _pollBazarr<T>({
+    required Duration every,
+    required Duration patience,
+    required Future<T?> Function() check,
+    bool immediately = false,
+  }) async {
+    var expired = false;
+    final deadline = Timer(patience, () => expired = true);
+    var failures = 0;
+    var first = true;
+    try {
+      while (!expired) {
+        if (!first || !immediately) await Future<void>.delayed(every);
+        first = false;
+        try {
+          final found = await check();
+          failures = 0;
+          if (found != null) return found;
+        } catch (error) {
+          _log.fine('Waiting on Bazarr failed: $error');
+          if (++failures >= SubtitleFixLimits.pollFailures) {
+            throw const SubtitleFixException('Bazarr stopped answering.');
+          }
+        }
+      }
+    } finally {
+      deadline.cancel();
+    }
+    _log.warning('Gave up waiting on Bazarr after ${patience.inSeconds}s');
+    return null;
   }
 
   Future<SubtitleFixResult> _inApp(
@@ -389,7 +461,8 @@ class SubtitleFixService {
             isHearingImpaired: fix is RemoveHearingImpairedFix ? false : file.hearingImpaired,
             data: base64Encode(utf8.encode(fixed)),
           ),
-        );
+        )
+        .timeout(SubtitleFixLimits.upload, onTimeout: () => throw _serverSlow);
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw const SubtitleFixException('The server does not allow this account to change subtitles.');
     }
@@ -484,7 +557,8 @@ class SubtitleFixService {
             isHearingImpaired: hearingImpaired,
             data: base64Encode(utf8.encode(text)),
           ),
-        );
+        )
+        .timeout(SubtitleFixLimits.upload, onTimeout: () => throw _serverSlow);
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw const SubtitleFixException('The server does not allow this account to change subtitles.');
     }
@@ -497,7 +571,11 @@ class SubtitleFixService {
   }
 
   /// The subtitle's text as the server has it, or as this device keeps it.
-  Future<String> _download(SubtitleFileRef file, SubtitleTextFormat format) async {
+  Future<String> _download(
+    SubtitleFileRef file,
+    SubtitleTextFormat format, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
     if (file.isLocalFile && file.path != null) {
       return decodeSubtitleBytes(await File(file.path!).readAsBytes());
     }
@@ -519,7 +597,7 @@ class SubtitleFixService {
       ],
       queryParameters: authQueryParameters(ref.read(userProvider)?.credentials.token),
     );
-    final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
+    final response = await http.get(Uri.parse(url)).timeout(timeout, onTimeout: () => throw _serverSlow);
     if (response.statusCode != 200) {
       throw SubtitleFixException('Could not read the subtitle from the server (${response.statusCode}).');
     }
@@ -538,7 +616,7 @@ class SubtitleFixService {
     final patience = mustChange ? const Duration(seconds: 30) : const Duration(seconds: 4);
     while (timer.elapsed < patience) {
       try {
-        if (await _download(file, format) != before) {
+        if (await _download(file, format, timeout: const Duration(seconds: 8)) != before) {
           _log.info('The rewritten subtitle was there after ${timer.elapsedMilliseconds}ms');
           return;
         }
@@ -551,14 +629,26 @@ class SubtitleFixService {
     if (mustChange) throw const SubtitleFixException("Bazarr didn't change the subtitle file.");
   }
 
+  /// Asks the server to look at the item's folder again. Only a nudge: the
+  /// wait for the file to be listed follows either way.
   Future<void> _refreshServer(String itemId) async {
     if (!_isAdmin) return;
-    await ref.read(jellyApiProvider).api.itemsItemIdRefreshPost(
-          itemId: itemId,
-          metadataRefreshMode: dto.ItemsItemIdRefreshPostMetadataRefreshMode.$default,
-          imageRefreshMode: dto.ItemsItemIdRefreshPostImageRefreshMode.$default,
-        );
+    try {
+      await ref
+          .read(jellyApiProvider)
+          .api
+          .itemsItemIdRefreshPost(
+            itemId: itemId,
+            metadataRefreshMode: dto.ItemsItemIdRefreshPostMetadataRefreshMode.$default,
+            imageRefreshMode: dto.ItemsItemIdRefreshPostImageRefreshMode.$default,
+          )
+          .timeout(SubtitleFixLimits.server);
+    } catch (error) {
+      _log.warning('Asking the server to refresh the item failed: $error');
+    }
   }
+
+  static const _serverSlow = SubtitleFixException("The server didn't answer in time.");
 
   String? _currentItemId;
   String? _currentSourceId;
@@ -567,8 +657,11 @@ class SubtitleFixService {
     final itemId = _currentItemId;
     if (itemId == null) return null;
     try {
-      final response =
-          await ref.read(jellyApiProvider).api.itemsItemIdGet(itemId: itemId, userId: ref.read(userProvider)?.id);
+      final response = await ref
+          .read(jellyApiProvider)
+          .api
+          .itemsItemIdGet(itemId: itemId, userId: ref.read(userProvider)?.id)
+          .timeout(SubtitleFixLimits.server);
       final source = response.body?.mediaSources.sourceFor(_currentSourceId);
       return (source?.mediaStreams ?? const []).where((s) => s.type == dto.MediaStreamType.subtitle).toList();
     } catch (error) {

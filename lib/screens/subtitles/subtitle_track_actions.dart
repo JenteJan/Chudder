@@ -19,6 +19,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/subtitles/subtitle_file_actions.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
+import 'package:chudder/providers/subtitles/bazarr_client.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
@@ -214,6 +215,19 @@ enum SubtitleTrackAction {
   uppercase,
   replace,
   remove,
+}
+
+/// The fixes only Bazarr can make, for a file it lists as [file]. None
+/// when it doesn't list it - no Bazarr, one that is down or slow, or a file
+/// it doesn't know: offered then, they could only fail, after a wait.
+Set<SubtitleTrackAction> bazarrTrackActions(BazarrSubtitleFile? file) {
+  if (file == null) return const {};
+  final srt = (file.path ?? '').toLowerCase().endsWith('.srt');
+  return {
+    if (!file.forced) SubtitleTrackAction.sync,
+    SubtitleTrackAction.translate,
+    if (srt) ...{SubtitleTrackAction.commonErrors, SubtitleTrackAction.uppercase},
+  };
 }
 
 /// The menu of a subtitle track: of [available], in one order everywhere -
@@ -440,7 +454,9 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
         isExternal: stream.isExternal ?? false,
       ));
       if (!plan.supports(fix)) throw SubtitleFixException(localized.subtitleFixUnavailable);
-      final result = await service.apply(plan, fix);
+      final result = await service
+          .apply(plan, fix)
+          .timeout(subtitleFixDeadline(fix), onTimeout: () => throw SubtitleFixException(localized.subtitleFixTimedOut));
       FladderSnack.show(result.oldKept
         ? localized.subtitleFixDoneOldKept
         : plan.leavesCopy(fix)
@@ -448,7 +464,8 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
             : localized.subtitleFixDone);
       await _refreshSoon(relisted: true);
     } catch (error) {
-      FladderSnack.show(localized.subtitleFixFailed('$error'), duration: const Duration(seconds: 8));
+      FladderSnack.show(localized.subtitleFixFailed(subtitleFixErrorText(localized, error)),
+          duration: const Duration(seconds: 8));
     } finally {
       if (mounted) setState(() => _fixing = null);
     }
@@ -477,15 +494,10 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
   /// Everything that can be done with [stream] here.
   Set<SubtitleTrackAction> _available(dto.MediaStream stream, {required bool canFind, required bool canRemove}) {
     final external = stream.isExternal == true;
-    final bazarr = external && (ref.read(userProvider)?.bazarrCredentials?.isConfigured ?? false);
+    final bazarrFile = external ? ref.read(subtitleItemProvider(_key)).value?.bazarr?.fileNamed(_name(stream)) : null;
     final fixes = _fixing == null && _canFix(stream);
     return {
-      if (fixes && bazarr) ...{
-        SubtitleTrackAction.sync,
-        SubtitleTrackAction.translate,
-        SubtitleTrackAction.commonErrors,
-        SubtitleTrackAction.uppercase,
-      },
+      if (fixes) ...bazarrTrackActions(bazarrFile),
       if (fixes) ...{
         SubtitleTrackAction.shift,
         SubtitleTrackAction.frameRate,

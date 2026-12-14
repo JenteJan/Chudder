@@ -53,21 +53,24 @@ final subtitleItemProvider =
 Future<SubtitleLookup> loadSubtitleLookup(Ref ref, {required String itemId, String? mediaSourceId}) async {
   final api = ref.read(jellyApiProvider).api;
   final userId = ref.read(userProvider)?.id;
-  final response = await api.itemsItemIdGet(itemId: itemId, userId: userId);
+  const patience = Duration(seconds: 20);
+  final response = await api.itemsItemIdGet(itemId: itemId, userId: userId).timeout(patience);
   final body = response.body;
   if (!response.isSuccessful || body == null) {
     throw Exception('The server did not return the item (${response.statusCode})');
   }
   dto.BaseItemDto? series;
   if (body.type == dto.BaseItemKind.episode && body.seriesId != null) {
-    series = (await api.itemsItemIdGet(itemId: body.seriesId, userId: userId)).body;
+    series = (await api.itemsItemIdGet(itemId: body.seriesId, userId: userId).timeout(patience)).body;
   }
   final item = SubtitleItem.fromDto(body, series: series, mediaSourceId: mediaSourceId);
 
   final bazarr = ref.read(bazarrClientProvider);
   if (bazarr == null) return SubtitleLookup(item: item);
   try {
-    final target = await findBazarrTarget(bazarr, item);
+    // A few questions in a row, each with its own timeout: all of them
+    // together get no longer than one would on its own.
+    final target = await findBazarrTarget(bazarr, item).timeout(patience);
     if (target == null) return SubtitleLookup(item: item, bazarrMissing: true);
     return SubtitleLookup(item: item.withSceneName(target.sceneName), bazarr: target);
   } catch (error) {

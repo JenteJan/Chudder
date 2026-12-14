@@ -1063,15 +1063,9 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                 final canRemove = (external && mightRemove) || local;
                 final canFix = online && mightFixSubtitle(ref, subModel);
                 final canTime = !off && player.supportsSubtitleDelay;
-                final canSync = external && (ref.read(userProvider)?.bazarrCredentials?.isConfigured ?? false);
                 final available = {
                   if (canTime) SubtitleTrackAction.timing,
-                  if (canSync) ...{
-                    SubtitleTrackAction.sync,
-                    SubtitleTrackAction.translate,
-                    SubtitleTrackAction.commonErrors,
-                    SubtitleTrackAction.uppercase,
-                  },
+                  if (external) ...bazarrTrackActions(watchBazarrFile(ref, playbackModel, subModel)),
                   if (canFix) ...{SubtitleTrackAction.frameRate, SubtitleTrackAction.removeHearingImpaired},
                   if (canReplace) SubtitleTrackAction.replace,
                   if (canRemove) SubtitleTrackAction.remove,

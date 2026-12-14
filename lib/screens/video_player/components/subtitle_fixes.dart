@@ -17,10 +17,13 @@ import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/models/playback/offline_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/subtitles/subtitle_line_match.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/subtitles/bazarr_client.dart';
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
@@ -29,6 +32,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -70,6 +74,17 @@ bool mightFixSubtitle(WidgetRef ref, SubStreamModel sub) {
   return text || (bazarr && sub.isExternal);
 }
 
+/// What Bazarr lists for [sub]'s file, once a connected Bazarr has answered
+/// about the playing item and knows it - the Bazarr fixes are offered only
+/// then. Nothing is asked when no Bazarr is connected.
+BazarrSubtitleFile? watchBazarrFile(WidgetRef ref, PlaybackModel? playback, SubStreamModel sub) {
+  if (playback == null || playback is OfflinePlaybackModel) return null;
+  if (sub.index == -1 || !sub.isExternal || sub.isLocalFile || sub.fileName.isEmpty) return null;
+  if (ref.watch(bazarrClientProvider) == null) return null;
+  final key = (itemId: playback.item.id, mediaSourceId: playback.mediaStreams?.currentVersionStream?.id);
+  return ref.watch(subtitleItemProvider(key)).value?.bazarr?.fileNamed(sub.fileName);
+}
+
 /// Puts [fix] into the file behind [sub] for everyone, then plays the
 /// fixed subtitle: the new file when the fix made one, the same file read
 /// again when it was rewritten in place. Resolves with whether it worked.
@@ -107,7 +122,11 @@ Future<bool> applySubtitleFixInPlayer(
     if (!plan.supports(fix)) {
       throw SubtitleFixException(localized.subtitleFixUnavailable);
     }
-    final result = await service.apply(plan, fix, onPhase: phase);
+    // Every wait inside has its own limit; this one is the last word, so
+    // the notice and the busy panel are never left up.
+    final result = await service
+        .apply(plan, fix, onPhase: phase)
+        .timeout(subtitleFixDeadline(fix), onTimeout: () => throw SubtitleFixException(localized.subtitleFixTimedOut));
 
     final current = container.read(playBackModel);
     if (current != null) {
@@ -147,10 +166,25 @@ Future<bool> applySubtitleFixInPlayer(
     return true;
   } catch (error) {
     timing.setBusy(null);
-    notice.done(localized.subtitleFixFailed('$error'), duration: const Duration(seconds: 8));
+    notice.done(localized.subtitleFixFailed(subtitleFixErrorText(localized, error)), duration: const Duration(seconds: 8));
     return false;
   }
 }
+
+/// How long a whole [fix] may take, all its parts together.
+Duration subtitleFixDeadline(SubtitleFix fix) => switch (fix) {
+      SyncToAudioFix() => SubtitleFixLimits.sync + const Duration(minutes: 2),
+      TranslateFix() => SubtitleFixLimits.translate + const Duration(minutes: 2),
+      _ => const Duration(minutes: 3),
+    };
+
+/// [error] from a fix, in words: the fix's own message, never an exception's
+/// dump.
+String subtitleFixErrorText(AppLocalizations localized, Object error) => switch (error) {
+      SubtitleFixException(:final message) => message,
+      TimeoutException() => localized.subtitleFixTimedOut,
+      _ => '$error',
+    };
 
 /// Asks which frame rate the subtitle was made for and which it should play
 /// at. The video's own rate is the default target.
@@ -378,12 +412,12 @@ class _TimingPanel extends ConsumerWidget {
     final input = AdaptiveLayout.inputDeviceOf(context);
     final keys = ref.watch(videoPlayerSettingsProvider.select((s) => s.currentShortcuts));
     final stepMs = ref.watch(videoPlayerSettingsProvider.select((s) => s.subtitleDelayStepMs));
-    final bazarr = ref.watch(userProvider.select((u) => u?.bazarrCredentials?.isConfigured ?? false));
     final canMove = mode == SubtitleTimingMode.player || mode == SubtitleTimingMode.app;
     final busy = timing.busy != null;
     final hasSub = sub != null && sub.index != -1;
     final canKeep = canMove && hasSub && timing.moved && mightFixSubtitle(ref, sub);
-    final canSync = hasSub && bazarr && sub.isExternal;
+    final canSync =
+        hasSub && bazarrTrackActions(watchBazarrFile(ref, playback, sub)).contains(SubtitleTrackAction.sync);
     final canMatch = notifier.canMatchLine;
     final match = timing.match;
     final showKeys = input == InputDevice.pointer;

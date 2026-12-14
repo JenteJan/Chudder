@@ -106,7 +106,7 @@ class _Bazarr implements BazarrClient {
   Future<void> scanDisk(BazarrTarget target) async => scans++;
 
   @override
-  Future<BazarrTarget?> reload(BazarrTarget target) async => BazarrMovie(
+  Future<BazarrTarget?> reload(BazarrTarget target, {Duration? timeout}) async => BazarrMovie(
     radarrId: 1,
     subtitles: [if (listed) const BazarrSubtitleFile(code2: 'en', path: _path)],
   );

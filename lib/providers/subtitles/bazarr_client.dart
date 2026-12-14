@@ -225,13 +225,13 @@ class BazarrClient {
   }
 
   /// The item again, with the subtitle files Bazarr sees next to it now.
-  Future<BazarrTarget?> reload(BazarrTarget target) async {
+  Future<BazarrTarget?> reload(BazarrTarget target, {Duration? timeout}) async {
     switch (target) {
       case BazarrMovie(:final radarrId):
-        final rows = _data(await _get('movies', {'radarrid[]': [radarrId]}));
+        final rows = _data(await _get('movies', {'radarrid[]': [radarrId]}, timeout));
         return rows.isEmpty ? null : BazarrMovie.fromJson(rows.first);
       case BazarrEpisode(:final episodeId):
-        final rows = _data(await _get('episodes', {'episodeid[]': [episodeId]}));
+        final rows = _data(await _get('episodes', {'episodeid[]': [episodeId]}, timeout));
         return rows.isEmpty ? null : BazarrEpisode.fromJson(rows.first);
     }
   }
@@ -252,10 +252,10 @@ class BazarrClient {
 
   /// What Bazarr did to this item: which files it downloaded, from where,
   /// and under which id - the id a blacklist entry needs.
-  Future<List<BazarrHistoryEntry>> history(BazarrTarget target) async {
+  Future<List<BazarrHistoryEntry>> history(BazarrTarget target, {Duration? timeout}) async {
     final body = switch (target) {
-      BazarrMovie(:final radarrId) => await _get('movies/history', {'radarrid': radarrId}),
-      BazarrEpisode(:final episodeId) => await _get('episodes/history', {'episodeid': episodeId}),
+      BazarrMovie(:final radarrId) => await _get('movies/history', {'radarrid': radarrId}, timeout),
+      BazarrEpisode(:final episodeId) => await _get('episodes/history', {'episodeid': episodeId}, timeout),
     };
     return [for (final row in _data(body)) BazarrHistoryEntry.fromJson(row)];
   }

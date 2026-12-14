@@ -3534,6 +3534,8 @@
   "@subtitleFixDoneCopy": {},
   "subtitleFixFailed": "Couldn't fix the subtitle: {error}",
   "@subtitleFixFailed": {"placeholders": {"error": {"type": "String"}}},
+  "subtitleFixTimedOut": "it took too long, so the app stopped waiting",
+  "@subtitleFixTimedOut": {"description": "Follows 'Couldn't fix the subtitle:' when a fix ran past its time limit"},
   "subtitleFinderUseAndFix": "Use and fix frame rate",
   "@subtitleFinderUseAndFix": {},
   "subtitleFixMenu": "Fix this subtitle",

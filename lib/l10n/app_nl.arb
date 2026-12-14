@@ -2992,6 +2992,7 @@
     "subtitleFixDone": "Ondertitel verbeterd voor iedereen",
     "subtitleFixDoneCopy": "Verbeterde kopie toegevoegd. Alleen een beheerder kan de oude verwijderen.",
     "subtitleFixFailed": "Kon de ondertitel niet verbeteren: {error}",
+    "subtitleFixTimedOut": "het duurde te lang, dus de app wacht niet langer",
     "subtitleFinderUseAndFix": "Gebruiken en framerate corrigeren",
     "subtitleFixMenu": "Deze ondertitel verbeteren",
     "subtitleFixShift": "Timing verschuiven…",
