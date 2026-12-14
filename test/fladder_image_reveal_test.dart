@@ -42,6 +42,46 @@ void main() {
     await tester.pump(kImageFadeIn);
     expect(target().opacity!.value, 1.0);
   });
+
+  testWidgets('a picture out of sight is let go, and is back at once when it is shown again', (tester) async {
+    final file = File('${Directory.systemTemp.createTempSync('fladder_image_test').path}/pixel.png');
+    await tester.runAsync(() => file.writeAsBytes(_pixelPng));
+    addTearDown(() => file.parent.deleteSync(recursive: true));
+
+    Widget app({required bool inSight}) => ProviderScope(
+          child: MaterialApp(
+            home: TickerMode(
+              enabled: inSight,
+              child: SizedBox(
+                width: 100,
+                height: 150,
+                child: FladderImage(image: ImageData(path: file.path, key: 'pixel'), disableBlur: true),
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(app(inSight: true));
+    for (var i = 0; i < 50 && !_loaded(tester); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(_loaded(tester), isTrue, reason: 'the picture never loaded');
+    await tester.pump(kImageFadeIn);
+    final cache = PaintingBinding.instance.imageCache;
+    expect(cache.liveImageCount, greaterThan(0));
+
+    await tester.pumpWidget(app(inSight: false));
+    expect(find.byType(RawImage), findsNothing);
+    expect(cache.liveImageCount, 0, reason: 'a picture nobody can see is still held as in use');
+    expect(cache.currentSize, greaterThan(0), reason: 'let go, it should wait in the cache');
+
+    await tester.pumpWidget(app(inSight: true));
+    final raw = tester.widget<RawImage>(find.byType(RawImage));
+    expect(raw.image, isNotNull, reason: 'back from the cache on the first frame');
+    final image = tester.widget<Image>(find.byType(Image));
+    expect(image.opacity!.value, 1.0, reason: 'a picture from the cache does not fade in again');
+  });
 }
 
 /// The picture has a frame to draw, and has begun to fade in.

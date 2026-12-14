@@ -60,6 +60,41 @@ void main() {
     expect(opacity(), 1.0, reason: 'a picture that has shown is faded in again');
     expect(tester.binding.transientCallbackCount, 0, reason: 'a fade is running');
   });
+
+  testWidgets('a backdrop out of sight is let go, and is back at once when it is shown again', (tester) async {
+    final picture = MemoryImage(Uint8List.fromList(_pixelPng));
+
+    Future<void> show({required bool inSight}) => tester.pumpWidget(
+          MaterialApp(
+            home: TickerMode(
+              enabled: inSight,
+              child: SizedBox(width: 200, height: 120, child: DetailBackdropImage(image: picture)),
+            ),
+          ),
+        );
+
+    EdgeFadedImageState state() => tester.state<EdgeFadedImageState>(find.byType(EdgeFadedImage));
+    final cache = PaintingBinding.instance.imageCache;
+
+    await show(inSight: true);
+    for (var i = 0; i < 50 && state().image == null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(state().image, isNotNull, reason: 'the picture never loaded');
+    await tester.pump(kImageFadeIn);
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(cache.liveImageCount, greaterThan(0));
+
+    await show(inSight: false);
+    expect(state().image, isNull);
+    expect(cache.liveImageCount, 0, reason: 'a backdrop nobody can see is still held as in use');
+    expect(cache.currentSize, greaterThan(0), reason: 'let go, it should wait in the cache');
+
+    await show(inSight: true);
+    expect(state().image, isNotNull, reason: 'back from the cache on the first frame');
+    expect(state().shown, 1.0, reason: 'a backdrop that has shown is faded in again');
+  });
 }
 
 /// A 1x1 transparent PNG.

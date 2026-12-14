@@ -83,14 +83,31 @@ class EdgeFadedImageState extends State<EdgeFadedImage> with SingleTickerProvide
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _resolve();
+    // Out of sight - a page under the full-screen player or another opaque
+    // page, a tab behind the one in front - the picture is let go, as
+    // [FladderImage] does: held, it stayed on the graphics card as an image in
+    // use that the cache's limit does not count, a detail page's backdrop
+    // for every page kept under the player. Let go, it waits in the cache
+    // and is back on the first frame the page is shown again.
+    if (TickerMode.valuesOf(context).enabled) {
+      _resolve();
+    } else {
+      _release();
+    }
+  }
+
+  void _release() {
+    _stream?.removeListener(_listener);
+    _stream = null;
+    _info?.dispose();
+    _info = null;
   }
 
   @override
   void didUpdateWidget(EdgeFadedImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     _appear.duration = widget.fadeIn;
-    if (oldWidget.image != widget.image) _resolve();
+    if (oldWidget.image != widget.image && _stream != null) _resolve();
   }
 
   void _resolve() {

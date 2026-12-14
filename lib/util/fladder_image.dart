@@ -247,8 +247,30 @@ class _RevealedImageState extends State<_RevealedImage> with SingleTickerProvide
     return child;
   }
 
+  /// Whether the picture was out of sight at the last build.
+  bool _hidden = false;
+
   @override
   Widget build(BuildContext context) {
+    // Out of sight - a page under the full-screen player or another opaque
+    // page, a tab behind the one in front, the app under the screensaver -
+    // the picture is let go. Held, it stayed on the graphics card as an image
+    // in use, which the cache's limit does not count: every page kept under
+    // the player kept its backdrop, about 8 MB each, for as long as the
+    // player stayed open. Let go, it waits in the cache like any other
+    // picture and is drawn again at once when the page is uncovered, unless
+    // the cache needed the room - then it fades in as it arrives.
+    //
+    // Nothing drawn takes the size a picture still loading takes, so the
+    // page is laid out as it was.
+    if (!TickerMode.valuesOf(context).enabled) {
+      _hidden = true;
+      return const SizedBox.shrink();
+    }
+    if (_hidden) {
+      _hidden = false;
+      _shown = false;
+    }
     return Image(
       image: widget.image,
       fit: widget.fit,
