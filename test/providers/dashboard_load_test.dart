@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
@@ -556,5 +557,36 @@ void main() {
           film.userData.copyWith(lastPlayed: DateTime.now().toUtc(), progress: 0, played: true),
         );
     expect(row(), ['episode']);
+  });
+
+  // The episode after the one just finished is the server's to name, and it
+  // can only do so once it has the stop report: until then the rows waited
+  // for a pull or a restart to show it.
+  test('the rows are fetched again once the server has the stop, not before', () async {
+    final done = refresh();
+    await settle();
+    api.answer('views', _libraries([('shows', CollectionType.tvshows)]));
+    api.answer('me', _FakeService.ok(const UserDto(id: 'user', name: 'someone')));
+    await settle();
+    api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+    for (final name in ['resume-Video', 'resume-Audio', 'resume-Book', 'nextup']) {
+      api.answer(name, _emptyItems);
+    }
+    await done;
+    expect(api.count('nextup'), 1);
+
+    final reported = Completer<void>();
+    final episode = EpisodeModel.fromBaseDto(
+      const BaseItemDto(id: 'episode', name: 'episode', type: BaseItemKind.episode, seriesId: 'show'),
+      null,
+    );
+    container.read(playbackStoppedProvider.notifier).state = PlaybackStopped(episode, reported.future);
+    await settle();
+    expect(api.count('nextup'), 1, reason: 'the server does not know yet');
+
+    reported.complete();
+    await settle();
+    expect(api.count('nextup'), 2);
+    expect(api.count('resume-Video'), 2);
   });
 }

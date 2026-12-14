@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/providers/websocket/websocket_log.dart';
@@ -87,3 +88,19 @@ class UserDataUpdatesNotifier extends StateNotifier<UserDataUpdate?> {
     super.dispose();
   }
 }
+
+/// Something this app played has just stopped: [item], and [reported], which
+/// completes once the server has the stop report (or failed to get it).
+///
+/// [userDataUpdatesProvider] already says what the item itself now looks like.
+/// This is for what only the server can work out from it - which episode is
+/// next up, what belongs in Continue watching - and for the pages that should
+/// move on to it.
+class PlaybackStopped {
+  final ItemBaseModel item;
+  final Future<void> reported;
+
+  const PlaybackStopped(this.item, this.reported);
+}
+
+final playbackStoppedProvider = StateProvider<PlaybackStopped?>((ref) => null);

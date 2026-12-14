@@ -55,6 +55,7 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/shimmer.dart';
 import 'package:chudder/widgets/shared/shimmer_poster_row.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
@@ -191,7 +192,31 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
     // under it, and the visible page watched a fresh, empty one that nobody
     // would ever fill: placeholders until you left and came back.
     ref.listenManual(providerId, (_, _) {});
+    ref.listenManual(playbackStoppedProvider, (_, next) => _onPlaybackStopped(next));
     _fetch();
+  }
+
+  /// An episode of this show was just played: the page moves on to whatever
+  /// comes next, the way it opens on it. It used to stay on the episode just
+  /// watched, so coming back from the player the play button offered the same
+  /// one again.
+  ///
+  /// Worked out here rather than asked of the server: the stop has already
+  /// been folded into the episode list (see [userDataUpdatesProvider]), and
+  /// that list is what next-up is read from when the page opens as well.
+  void _onPlaybackStopped(PlaybackStopped? stopped) {
+    final episode = stopped?.item;
+    if (episode is! EpisodeModel || (episode.parentId ?? episode.id) != seriesId) return;
+    final next = details?.nextUp;
+    if (next == null || !mounted) return;
+    setState(() {
+      selectedEpisodeId = next.id;
+      if (seasonChosen && selectedSeason != null) selectedSeason = next.season;
+      if (_streamChoiceFor != next.id) {
+        _streamChoice = null;
+        _streamChoiceFor = null;
+      }
+    });
   }
 
   /// A stand-in for the show, built from whichever of its parts opened the page.

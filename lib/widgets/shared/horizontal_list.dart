@@ -260,6 +260,12 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
   /// back here - then the row really has lost it.
   Timer? _uncoverSettle;
 
+  /// Whether the row was told to be somewhere else while a page was over it
+  /// with the selection - the show page moving on to the next episode while
+  /// the player that played this one is still closing. The selection then
+  /// comes back to that place instead of the card it left.
+  bool _startMovedUnderCover = false;
+
   /// The arrows only exist while the pointer is over the row, the way the
   /// dashboard's banner does it — a row you are not pointing at should not be
   /// wearing two buttons.
@@ -334,6 +340,15 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scrollToPosition(widget.startIndex!, duration: const Duration(milliseconds: 250));
       });
+      // The selection goes along when it is in the row: on a remote the
+      // selected card is where you are, and a row that moved on without it
+      // left you on the episode you had just watched.
+      if (_focusUnderCover) {
+        _startMovedUnderCover = true;
+      } else if (parentNode.hasFocus && FocusManager.instance.primaryFocus != parentNode) {
+        final start = widget.startIndex!;
+        _afterLayout(() => _focusItem(start, onFocused: () => _onItemFocused(start)));
+      }
     }
     if (!identical(oldWidget.items, widget.items)) _keepSelection(oldWidget);
   }
@@ -763,7 +778,15 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
                 // selection leave, so it does not hear it return either; the
                 // card is only checked to be in view, which it will be unless
                 // the page changed under the cover.
+                final start = _startMovedUnderCover ? widget.startIndex : null;
                 _stopUncoverWatch();
+                if (start != null) {
+                  // Straight away, from here: by the next frame the route
+                  // has put the selection back on the card it left.
+                  hasFocus = true;
+                  _focusItem(start, onFocused: () => _onItemFocused(start));
+                  return;
+                }
                 hasFocus = false;
               } else {
                 widget.onFocusChange?.call(true);
@@ -937,6 +960,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
 
   void _stopUncoverWatch() {
     _focusUnderCover = false;
+    _startMovedUnderCover = false;
     _uncoverSettle?.cancel();
     _uncoverSettle = null;
     FocusManager.instance.removeListener(_onFocusWhileCovered);

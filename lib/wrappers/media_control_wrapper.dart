@@ -1702,7 +1702,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   /// Tells the rows at once what the stop report is about to tell the server:
   /// played just now, and how far, or to the end.
-  void _noteStopped(PlaybackModel model, Duration position, Duration? totalDuration, {bool finished = false}) {
+  ///
+  /// [reported] completes when the server has the report as well; see
+  /// [playbackStoppedProvider] for who waits on it.
+  void _noteStopped(
+    PlaybackModel model,
+    Duration position,
+    Duration? totalDuration, {
+    bool finished = false,
+    required Future<void> reported,
+  }) {
     try {
       final end = totalDuration ?? model.item.overview.runTime;
       final at = finished && end != null ? end : model.resolvedStopPosition(position, totalDuration);
@@ -1721,16 +1730,20 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     } catch (e) {
       log('Could not note the stop locally: $e');
     }
+    ref.read(playbackStoppedProvider.notifier).state = PlaybackStopped(model.item, reported);
   }
 
   Future<void> _reportStopped(PlaybackModel model, Duration position, Duration? totalDuration) async {
-    if (!remoteReportsProgress) _noteStopped(model, position, totalDuration);
+    final reported = Completer<void>();
+    if (!remoteReportsProgress) _noteStopped(model, position, totalDuration, reported: reported.future);
     try {
       await Future.delayed(const Duration(seconds: 1));
       if (remoteReportsProgress) return;
       await model.playbackStopped(position, totalDuration, ref);
     } catch (e) {
       log('Failed to report playback stopped: $e');
+    } finally {
+      reported.complete();
     }
   }
 
@@ -1772,9 +1785,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _betweenItems = true;
     await _silence(keepNextOpen: nextUrl);
     if (playbackModel != null && !remoteReportsProgress) {
-      _noteStopped(playbackModel, position, totalDuration, finished: finished);
       final end = totalDuration ?? playbackModel.item.overview.runTime;
-      unawaited(playbackModel.playbackStopped(finished && end != null ? end : position, totalDuration, ref));
+      final reported = playbackModel
+          .playbackStopped(finished && end != null ? end : position, totalDuration, ref)
+          .then<void>((_) {}, onError: (Object e) => log('Failed to report playback stopped: $e'));
+      _noteStopped(playbackModel, position, totalDuration, finished: finished, reported: reported);
     }
   }
 

@@ -76,6 +76,22 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
     ref.listen(userDataUpdatesProvider, (previous, next) => _applyUserData(next));
 
+    // What comes after something just played - the next episode, a film now
+    // finished leaving Continue watching - is the server's to say, and it
+    // can only say so once it has the stop report. Until then the rows only
+    // moved their progress bars, and the new next-up episode waited for a
+    // pull or a restart. A fetch already under way was asked before the
+    // server knew, so it is not joined but replaced.
+    ref.listen(playbackStoppedProvider, (previous, next) {
+      if (next == null) return;
+      next.reported.then((_) {
+        if (!mounted) return;
+        _generation++;
+        _inFlight = null;
+        fetchNextUpAndResume().ignore();
+      });
+    });
+
     // Which half-watched episodes the row keeps is decided from what is here
     // already; a change of the setting needs no trip to the server.
     ref.listen(homeSettingsProvider.select((settings) => settings.continueEpisodes), (previous, next) {
