@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -612,7 +613,8 @@ class SubtitleFixService {
     String before, {
     required bool mustChange,
   }) async {
-    final timer = Stopwatch()..start();
+    // The clock's stopwatch, so a test on fake time sees the wait end.
+    final timer = clock.stopwatch()..start();
     final patience = mustChange ? const Duration(seconds: 30) : const Duration(seconds: 4);
     while (timer.elapsed < patience) {
       try {
