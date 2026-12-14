@@ -364,9 +364,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// Focus is kept across our own pauses on purpose - releasing it lets the
   /// other app pick straight back up, and the point is that it stays paused
   /// until the user starts it again themselves.
+  ///
+  /// Asked for again on every play, held or not: another app that played in
+  /// the meantime took focus - and the headset buttons with it - without
+  /// telling us, so the first play's grant says nothing about now.
   Future<void> _takeAudioFocus() async {
     final session = _audioSession;
-    if (session == null || _audioFocusHeld) return;
+    if (session == null) return;
     try {
       _audioFocusHeld = await session.setActive(true);
     } catch (error, stackTrace) {
@@ -1194,6 +1198,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // A throwing Rust call here would otherwise vanish into the zone and
       // leave the media controls quietly stale.
       try {
+        final controls = smtc;
+        if (controls != null && value.playing && !_smtcReportedPlaying && !_settlingTransport) {
+          unawaited(_reclaimWindowsMediaKeys(controls));
+        }
+        _smtcReportedPlaying = value.playing;
         smtc?.setPosition(value.position);
         smtc?.setPlaybackStatus(value.playing ? PlaybackStatus.playing : PlaybackStatus.paused);
         unawaited(_thumbnailControls.show(playing: value.playing));
@@ -1219,6 +1228,31 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         }
       }
     }));
+  }
+
+  /// Whether the player was playing at the last state Windows was told about,
+  /// so [_reclaimWindowsMediaKeys] runs once per start rather than per tick.
+  bool _smtcReportedPlaying = false;
+
+  /// Windows sends the media keys to one session, and it keeps sending them
+  /// to whichever it settled on - a browser tab or Spotify played after us
+  /// held on to them even once Chudder was playing again. Our session is
+  /// made once and lives as long as the app, so it never looks new.
+  ///
+  /// Switching it off and on again registers it afresh, which Windows takes
+  /// as the latest player: starting playback here takes the keys back, and
+  /// whatever plays after us takes them in turn. The button handler sits on
+  /// the controls themselves and survives the switch.
+  Future<void> _reclaimWindowsMediaKeys(SMTCWindows controls) async {
+    try {
+      await controls.disableSmtc();
+      await controls.enableSmtc();
+      // A pause may have come in while the switch ran.
+      final playing = _player?.lastState.playing ?? false;
+      await controls.setPlaybackStatus(playing ? PlaybackStatus.playing : PlaybackStatus.paused);
+    } catch (error, stack) {
+      _log.warning('Taking the Windows media keys back on play failed', error, stack);
+    }
   }
 
   static void _noteWindowsKey(MediaCommand command, String outcome) =>
@@ -1270,9 +1304,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// over to this one, and on its way the pair sends the device it left a
   /// pause. When that one is in the same SyncPlay group - or is this one,
   /// a moment late - the pause stopped everybody, the moment they started.
-  /// Nobody means to pause in the first two seconds from a headset or the
-  /// notification; the app's own buttons are never held back.
-  static const startingGrace = Duration(seconds: 2);
+  /// Nobody means to pause in the first second from a headset or the
+  /// notification; the app's own buttons are never held back. Two seconds
+  /// ate a media key pressed straight after starting playback in another
+  /// window - a second is the hand-over and no more.
+  static const startingGrace = Duration(seconds: 1);
 
   bool get _justStarted {
     final since = _playingSince;

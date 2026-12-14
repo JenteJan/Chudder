@@ -1071,8 +1071,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   DateTime? _handOverPauseIgnoredAt;
 
   /// How long after the group starts playing a pause from outside is taken
-  /// for the headset's rather than the person's.
-  static const _headsetHandOverWindow = Duration(seconds: 4);
+  /// for the headset's rather than the person's. As long as
+  /// [MediaControlsWrapper.startingGrace]: past it, a press is somebody's.
+  static const _headsetHandOverWindow = MediaControlsWrapper.startingGrace;
 
   /// A play or pause that reached the player from outside the app's own
   /// controls while a group is active: a headset or keyboard media key, the

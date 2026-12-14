@@ -71,7 +71,7 @@ class DiagnosticLog {
   Timer? _timer;
 
   /// Loggers whose INFO lines tell what playback was doing.
-  static const infoLoggers = {'Playback', 'VideoSurface', 'LowMemory', 'Diagnostics'};
+  static const infoLoggers = {'Playback', 'VideoSurface', 'LowMemory', 'Diagnostics', 'MediaControls'};
 
   /// Whether [rec] belongs in the file: every warning and error, and the
   /// INFO lines of [infoLoggers].
