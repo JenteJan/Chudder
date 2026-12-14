@@ -73,6 +73,16 @@ Map<ProfileConditionValue, ProfileCondition> _main(DeviceProfile profile, String
   return {for (final condition in codecProfile.conditions!) condition.property!: condition};
 }
 
+/// [codec]'s profile for streams labelled above the decoder's level, with no
+/// profile or size of its own: what applies to every such stream.
+CodecProfile _aboveLevel(DeviceProfile profile, String codec) => profile.codecProfiles!.singleWhere(
+  (p) =>
+      p.codec == codec &&
+      (p.applyConditions?.length ?? 0) == 1 &&
+      p.applyConditions!.single.property == ProfileConditionValue.videolevel &&
+      p.conditions!.any((c) => c.property == ProfileConditionValue.width),
+);
+
 List<String> _directPlayCodecs(DeviceProfile profile) =>
     profile.directPlayProfiles!.firstWhere((p) => p.type == DlnaProfileType.video).videoCodec!.split(',');
 
@@ -83,19 +93,28 @@ void main() {
   group('a 1080p box with HEVC Main 10', () {
     final profile = _profile(PlayerOptions.libMPV);
 
-    test('HEVC plays directly up to 1080p, Main and Main 10 to level 5.1', () {
+    test('HEVC plays directly up to 1080p, Main and Main 10, labels above 5.1 held to what 5.1 allows', () {
       final hevc = _main(profile, 'hevc');
       expect(hevc[ProfileConditionValue.width]!.condition, ProfileConditionType.lessthanequal);
       expect(hevc[ProfileConditionValue.width]!.value, '1920');
       expect(hevc[ProfileConditionValue.height]!.value, '1080');
       expect(hevc[ProfileConditionValue.videoprofile]!.value, 'main|main 10');
-      expect(hevc[ProfileConditionValue.videolevel]!.value, '153');
+      // mpv does not refuse a stream for its label: no plain level condition.
+      expect(hevc.containsKey(ProfileConditionValue.videolevel), isFalse);
       expect(hevc[ProfileConditionValue.videobitdepth]!.value, '10');
       // None of it is required: a file the server knows less about still plays.
       expect(hevc.values.every((condition) => condition.isRequired == false), isTrue);
+      final above = _aboveLevel(profile, 'hevc');
+      expect(above.applyConditions!.single.value, '154');
+      expect(above.applyConditions!.single.isRequired, isTrue);
+      expect(above.conditions!.map((c) => (c.property, c.value)), [
+        (ProfileConditionValue.width, '1920'),
+        (ProfileConditionValue.height, '1080'),
+        (ProfileConditionValue.videobitrate, '40000000'),
+      ]);
     });
 
-    test('H.264 to High at level 5.1, no Hi10P', () {
+    test('H.264 to High, no Hi10P; labels above 5.1 held to what 5.1 allows', () {
       final h264 = _main(profile, 'h264');
       expect(h264[ProfileConditionValue.videoprofile]!.value!.split('|'), [
         'high',
@@ -103,7 +122,8 @@ void main() {
         'baseline',
         'constrained baseline',
       ]);
-      expect(h264[ProfileConditionValue.videolevel]!.value, '51');
+      expect(h264.containsKey(ProfileConditionValue.videolevel), isFalse);
+      expect(_aboveLevel(profile, 'h264').applyConditions!.single.value, '52');
       expect(h264[ProfileConditionValue.videobitdepth]!.value, '8');
     });
 
@@ -173,9 +193,11 @@ void main() {
       );
       expect(_main(profile, 'hevc')[ProfileConditionValue.width]!.value, '3840');
       final rate = profile.codecProfiles!.singleWhere(
-        (p) => p.codec == 'hevc' && (p.applyConditions?.isNotEmpty ?? false),
+        (p) =>
+            p.codec == 'hevc' &&
+            (p.applyConditions?.length ?? 0) == 1 &&
+            p.applyConditions!.single.property == ProfileConditionValue.width,
       );
-      expect(rate.applyConditions!.single.property, ProfileConditionValue.width);
       expect(rate.applyConditions!.single.condition, ProfileConditionType.greaterthanequal);
       expect(rate.applyConditions!.single.value, '1921');
       expect(rate.conditions!.single.property, ProfileConditionValue.videoframerate);

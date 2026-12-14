@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/profiles/decoder_capabilities.dart';
+import 'package:chudder/profiles/video_levels.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
 
 /// Codecs a weak device cannot decode at speed without its video hardware:
@@ -193,22 +194,31 @@ class DecodePolicy {
       final known = levels.values.where((level) => level > 0);
       if (known.isNotEmpty) {
         final top = known.reduce((a, b) => a > b ? a : b);
-        conditions.add(_condition(ProfileConditionValue.videolevel, ProfileConditionType.lessthanequal, '$top'));
+        final overTop = _aboveLevel(codec, top, support);
+        if (overTop != null) {
+          extra.addAll(overTop);
+        } else {
+          conditions.add(_condition(ProfileConditionValue.videolevel, ProfileConditionType.lessthanequal, '$top'));
+        }
         // A profile decoded to a lower level than the rest gets its own.
         final lower = <int, List<String>>{};
         levels.forEach((profile, level) {
           if (level > 0 && level < top) (lower[level] ??= []).add(profile);
         });
         lower.forEach((level, names) {
-          extra.add(
-            CodecProfile(
-              type: CodecType.video,
-              codec: codec,
-              applyConditions: [
-                _condition(ProfileConditionValue.videoprofile, ProfileConditionType.equalsany, names.join('|')),
-              ],
-              conditions: [_condition(ProfileConditionValue.videolevel, ProfileConditionType.lessthanequal, '$level')],
-            ),
+          final over = _aboveLevel(codec, level, support, profiles: names);
+          extra.addAll(
+            over ??
+                [
+                  CodecProfile(
+                    type: CodecType.video,
+                    codec: codec,
+                    applyConditions: [_profileIs(names)],
+                    conditions: [
+                      _condition(ProfileConditionValue.videolevel, ProfileConditionType.lessthanequal, '$level'),
+                    ],
+                  ),
+                ],
           );
         });
       }
@@ -239,6 +249,83 @@ class DecodePolicy {
     return [
       if (conditions.isNotEmpty) CodecProfile(type: CodecType.video, codec: codec, conditions: conditions),
       ...extra,
+    ];
+  }
+
+  /// For mpv: a stream whose level label is above [level] - the highest the
+  /// decoder names, for [profiles] or for every profile - is held to what
+  /// [level] allows of its real size, frame rate, bit rate and (H.264)
+  /// reference frames, rather than refused for the label. Encoders put
+  /// labels higher than the picture needs (x265 WEBRips mark 1080p as 5.1),
+  /// and mpv hands MediaCodec the stream without asking about the level; a
+  /// decoder good for a level decodes what fits in it, whatever the label.
+  ///
+  /// A stream labelled at or under [level] is left to the other conditions,
+  /// as before, and so is one with no level known (the condition that picks
+  /// these profiles out is required). Null, for a plain level condition
+  /// instead, for the native player (ExoPlayer weighs the label itself), a
+  /// codec without a level table here, or a decoder that names no size the
+  /// level allows.
+  List<CodecProfile>? _aboveLevel(String codec, int level, CodecSupport support, {List<String>? profiles}) {
+    if (!_mpv) return null;
+    final limits = LevelLimits.of(codec, level);
+    if (limits == null) return null;
+    final sizes = [...support.sizes.where((size) => limits.fits(size.width, size.height))]
+      ..sort((a, b) => b.width.compareTo(a.width));
+    if (sizes.isEmpty) return null;
+
+    final picks = [
+      if (profiles != null) _profileIs(profiles),
+      ProfileCondition(
+        property: ProfileConditionValue.videolevel,
+        condition: ProfileConditionType.greaterthanequal,
+        value: '${level + 1}',
+        isRequired: true,
+      ),
+    ];
+    final maxWidth = sizes.map((size) => size.width).reduce((a, b) => a > b ? a : b);
+    final maxHeight = sizes.map((size) => size.height).reduce((a, b) => a > b ? a : b);
+    return [
+      CodecProfile(
+        type: CodecType.video,
+        codec: codec,
+        applyConditions: picks,
+        conditions: [
+          _condition(ProfileConditionValue.width, ProfileConditionType.lessthanequal, '$maxWidth'),
+          _condition(ProfileConditionValue.height, ProfileConditionType.lessthanequal, '$maxHeight'),
+          _condition(ProfileConditionValue.videobitrate, ProfileConditionType.lessthanequal, '${limits.maxBitrate}'),
+        ],
+      ),
+      // Per size, up to the next smaller one: the frame rate the decoder
+      // keeps up at there (the level's own where the decoder did not say),
+      // and the reference frames the level holds at that size.
+      for (var i = 0; i < sizes.length; i++)
+        if (_aboveLevelAt(sizes[i], limits) case final conditions when conditions.isNotEmpty)
+          CodecProfile(
+            type: CodecType.video,
+            codec: codec,
+            applyConditions: [
+              ...picks,
+              if (i + 1 < sizes.length)
+                _condition(
+                  ProfileConditionValue.width,
+                  ProfileConditionType.greaterthanequal,
+                  '${sizes[i + 1].width + 1}',
+                ),
+            ],
+            conditions: conditions,
+          ),
+    ];
+  }
+
+  List<ProfileCondition> _aboveLevelAt(DecodeSize size, LevelLimits limits) {
+    final fps = size.fps > 0 ? size.fps : limits.frameRate(size.width, size.height);
+    final references = limits.referenceFrames(size.width, size.height);
+    return [
+      // 120 is the most DecoderCapabilities.kt asks about: at that, no limit.
+      if (fps < 120) _condition(ProfileConditionValue.videoframerate, ProfileConditionType.lessthanequal, '$fps'),
+      if (references != null)
+        _condition(ProfileConditionValue.refframes, ProfileConditionType.lessthanequal, '$references'),
     ];
   }
 
@@ -374,6 +461,9 @@ class DecodePolicy {
     ];
   }
 }
+
+ProfileCondition _profileIs(List<String> names) =>
+    _condition(ProfileConditionValue.videoprofile, ProfileConditionType.equalsany, names.join('|'));
 
 ProfileCondition _condition(ProfileConditionValue property, ProfileConditionType condition, String value) =>
     ProfileCondition(property: property, condition: condition, value: value, isRequired: false);
