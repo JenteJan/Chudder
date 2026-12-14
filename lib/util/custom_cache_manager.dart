@@ -199,6 +199,21 @@ String formatBytes(int bytes) {
 }
 
 class CustomCacheManager {
+  static bool _limitArtwork = false;
+
+  // Keep recent posters and controls cached. Visible images remain live.
+  static int _byteLimit(ImageCacheSize size) {
+    final configured = ArtworkDevice.current.memoryBytes(size);
+    const playbackLimit = 64 << 20;
+    return _limitArtwork && configured > playbackLimit ? playbackLimit : configured;
+  }
+
+  static void limitArtwork(bool enabled) {
+    if (_limitArtwork == enabled) return;
+    _limitArtwork = enabled;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = _byteLimit(_size);
+  }
+
   static const key = 'customCacheKey';
   static const _dayKey = 'imageCacheDay';
   static const _sessionKey = 'imageCacheSession';
@@ -261,7 +276,7 @@ class CustomCacheManager {
   }) {
     final device = ArtworkDevice.current;
     PaintingBinding.instance.imageCache
-      ..maximumSizeBytes = device.memoryBytes(size)
+      ..maximumSizeBytes = _byteLimit(size)
       ..maximumSize = device.memoryEntries(size);
 
     _policies = policies;

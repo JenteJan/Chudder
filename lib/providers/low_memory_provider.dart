@@ -9,6 +9,7 @@ import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/perf_bench/perf_bench.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/system_memory.dart';
 
@@ -111,13 +112,23 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
     });
 
     ref.listen(isVideoPlayerRouteOpenProvider, (_, open) {
+      _limitArtwork(open, state);
       if (open) _releaseImages('player opened');
     });
     listenSelf((previous, next) {
+      _limitArtwork(ref.read(isVideoPlayerRouteOpenProvider), next);
       if (previous?.active != next.active) _log.info('Low memory mode ${next.active ? 'on' : 'off'}');
     });
 
-    return _decide();
+    final initial = _decide();
+    _limitArtwork(ref.read(isVideoPlayerRouteOpenProvider), initial);
+    return initial;
+  }
+
+  void _limitArtwork(bool open, LowMemoryState memory) {
+    if (!GpuMemory.supported || PerfBench.lowMemoryParts != null) return;
+    final mode = ref.read(clientSettingsProvider).lowMemoryMode;
+    CustomCacheManager.limitArtwork(mode != LowMemoryMode.off && (open || memory.active));
   }
 
   LowMemoryState _decide() {
