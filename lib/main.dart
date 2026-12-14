@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:auto_route/auto_route.dart' show DeepLink;
 
+import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/instance_slot.dart';
 import 'package:chudder/widgets/shared/frozen_frost.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
@@ -63,6 +64,8 @@ void main(List<String> args) async {
   // a few milliseconds on a background isolate, done before any film starts.
   unawaited(probeMpvAudioFilters());
   final bootstrap = await bootstrapApplication(args);
+  // The card's memory against Windows' budget, once a minute in the log.
+  GpuMemoryLog.start();
 
   // A television has no touch screen: the selection is always marked.
   // Flutter decides by the last input, and since 3.47 takes no key from

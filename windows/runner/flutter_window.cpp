@@ -39,6 +39,8 @@ bool FlutterWindow::OnCreate() {
   hdr_channel_ = std::make_unique<HdrChannel>(flutter_controller_->engine());
   decoder_channel_ = std::make_unique<DecoderChannel>(
       flutter_controller_->engine(), GetHandle());
+  gpu_memory_channel_ =
+      std::make_unique<GpuMemoryChannel>(flutter_controller_->engine());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();

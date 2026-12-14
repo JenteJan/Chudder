@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "decoder_channel.h"
+#include "gpu_memory_channel.h"
 #include "hdr_channel.h"
 #include "win32_window.h"
 
@@ -36,6 +37,9 @@ class FlutterWindow : public Win32Window {
 
   // What the graphics card's video decoder takes, for the server profile.
   std::unique_ptr<DecoderChannel> decoder_channel_;
+
+  // This process's share of the graphics card against its budget.
+  std::unique_ptr<GpuMemoryChannel> gpu_memory_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "decoder_channel.cpp"
   "flutter_window.cpp"
+  "gpu_memory_channel.cpp"
   "hdr_channel.cpp"
   "main.cpp"
   "utils.cpp"
