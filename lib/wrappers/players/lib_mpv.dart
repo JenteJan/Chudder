@@ -39,6 +39,7 @@ import 'package:chudder/wrappers/players/scrub_seeker.dart';
 import 'package:chudder/wrappers/players/seek_stall_judge.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
+import 'package:chudder/wrappers/players/video_texture_size.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
 import 'package:chudder/wrappers/players/mpv_audio_return.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
@@ -334,6 +335,9 @@ class LibMPV extends BasePlayer {
 
   /// mpv in the layer under the app, while the plan has one ([_plan.layer]).
   MpvLayerOutput? _layer;
+  /// The texture sized to the window rather than the film, where media_kit
+  /// lets it be (see VideoTextureSize).
+  VideoTextureSize? _textureSize;
 
   /// What [setVideoOutputEnabled] last asked for.
   bool _videoOutputWanted = true;
@@ -488,6 +492,17 @@ class LibMPV extends BasePlayer {
             ),
           )
         : null;
+    final controller = _controller;
+    if (!kIsWeb && videoTextureSizable(defaultTargetPlatform) && controller != null && settings.hardwareAccel) {
+      // Outside Windows media_kit sets the texture back to each new film's
+      // size itself: the size is asked for again, and checked against the
+      // size media_kit reports.
+      final resets = defaultTargetPlatform != TargetPlatform.windows;
+      _textureSize = VideoTextureSize(
+        (size) => setVideoTextureSize(controller, size, resend: resets),
+        output: resets ? controller.rect : null,
+      );
+    }
     if (_player != null) {
       _hdrOutput = false;
       _hdrContent = false;
@@ -888,6 +903,8 @@ class LibMPV extends BasePlayer {
     final width = params.dw ?? 0, height = params.dh ?? 0;
     if (width > 0 && height > 0) {
       _videoSize.value = Size(width.toDouble(), height.toDouble());
+      final rotated = ((params.rotate ?? 0) % 180) != 0;
+      _textureSize?.setSource(rotated ? Size(height.toDouble(), width.toDouble()) : _videoSize.value);
       final large = isLargeVideo(width.toDouble(), height.toDouble());
       if (large != _largeVideo) {
         _largeVideo = large;
@@ -1106,6 +1123,8 @@ class LibMPV extends BasePlayer {
     // Disposing stops it; a stop asked for beside the dispose raced it and
     // could fail with "Player is disposing", which nobody heard.
     final player = _player;
+    _textureSize?.dispose();
+    _textureSize = null;
     _player = null;
     if (player != null) unawaited(MpvContexts.dispose(player));
     _retryTimer?.cancel();
@@ -1244,6 +1263,8 @@ class LibMPV extends BasePlayer {
 
     _cancelPlayerStreams();
     _player = incomingPlayer;
+    _textureSize?.dispose();
+    _textureSize = null;
     _controller = null;
     _setupPlayerStreams(incomingPlayer);
 
@@ -1379,6 +1400,7 @@ class LibMPV extends BasePlayer {
     _loadCompleter = Completer<void>();
     // The last film's size is not this one's.
     _videoSize.value = null;
+    _textureSize?.setSource(null);
     // What is reported as playing is the last thing asked for, and a file
     // opened paused is asked not to play. Without this a group's load - which
     // opens paused and waits for the group - went on reading as playing from
