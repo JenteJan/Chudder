@@ -86,6 +86,7 @@ import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsPicture;
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/routes/opened_from_player.dart';
 
 /// The player's ⋯ menu (spec "The ⋯ menu"): a grid of the settings that have
 /// a value - subtitles, audio, quality, speed, scale, rotation on a phone -
@@ -503,7 +504,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
               onTap: () {
                 Navigator.of(context).pop();
                 widget.minimizePlayer();
-                currentItem.parentBaseModel.navigateTo(context);
+                currentItem.parentBaseModel.openFromPlayer(context);
               },
             ),
           LookActionRow(
@@ -512,7 +513,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
             onTap: () async {
               Navigator.of(context).pop();
               widget.minimizePlayer();
-              await currentItem.navigateTo(context);
+              await currentItem.openFromPlayer(context);
             },
           ),
           LookActionRow(

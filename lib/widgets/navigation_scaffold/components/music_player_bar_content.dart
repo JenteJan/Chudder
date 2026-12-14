@@ -24,6 +24,7 @@ import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/theme_overwrite.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/routes/opened_from_player.dart';
 
 class MusicFloatingPlayerBarContent extends ConsumerWidget {
   const MusicFloatingPlayerBarContent({
@@ -127,7 +128,7 @@ class MusicFloatingPlayerBarContent extends ConsumerWidget {
                                               opacity: opacity,
                                               style: Theme.of(context).textTheme.titleMedium,
                                               maxLines: 1,
-                                              onTap: () => item.navigateTo(context),
+                                              onTap: () => item.openFromPlayer(context),
                                             ),
                                           ),
                                           if (item.albumArtists.isNotEmpty)
@@ -145,7 +146,7 @@ class MusicFloatingPlayerBarContent extends ConsumerWidget {
                                                 onTap: () {
                                                   final artistModel = item.artistModel;
                                                   if (artistModel != null) {
-                                                    artistModel.navigateTo(context);
+                                                    artistModel.openFromPlayer(context);
                                                   }
                                                 },
                                               ),

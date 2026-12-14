@@ -72,6 +72,7 @@ import 'package:chudder/screens/video_player/components/media_info_tag.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
+import 'package:chudder/routes/opened_from_player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -1020,7 +1021,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                       // As "show details" in more options: the film
                                       // plays on in the floating window over its page.
                                       minimizePlayer(context);
-                                      item.navigateTo(context);
+                                      item.openFromPlayer(context);
                                     },
                                   ),
                               },

@@ -47,6 +47,7 @@ import 'package:chudder/widgets/shared/theme_overwrite.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/routes/opened_from_player.dart';
 class AudioPlayerFullScreen extends ConsumerStatefulWidget {
   const AudioPlayerFullScreen({super.key});
 
@@ -270,7 +271,7 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
                     final artistModel = currentItem.artistModel;
                     if (artistModel != null) {
                       closeFullScreen();
-                      artistModel.navigateTo(context, ref: ref);
+                      artistModel.openFromPlayer(context, ref: ref);
                     }
                   },
                   maxLines: 2,
@@ -287,7 +288,7 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
                     maxLines: 1,
                     onTap: () {
                       closeFullScreen();
-                      currentItem.navigateTo(context, ref: ref);
+                      currentItem.openFromPlayer(context, ref: ref);
                     },
                     overflow: TextOverflow.ellipsis,
                     style: (wide ? textTheme.bodyLarge : textTheme.bodyMedium)?.copyWith(
@@ -622,7 +623,7 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
         child: FocusButton(
           onTap: () {
             closeFullScreen();
-            currentItem.navigateTo(context, ref: ref, tag: 'album');
+            currentItem.openFromPlayer(context, ref: ref, tag: 'album');
           },
           onLongPress: showItemActions,
           onSecondaryTapDown: (_) => showItemActions(),

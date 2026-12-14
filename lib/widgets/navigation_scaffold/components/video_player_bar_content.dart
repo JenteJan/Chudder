@@ -24,6 +24,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/minimized_segment_skip.dart';
 import 'package:chudder/widgets/syncplay/syncplay_button.dart';
 import 'package:chudder/widgets/syncplay/syncplay_utils.dart';
+import 'package:chudder/routes/opened_from_player.dart';
 
 class VideoFloatingPlayerBarContent extends ConsumerWidget {
   const VideoFloatingPlayerBarContent({
@@ -107,7 +108,7 @@ class VideoFloatingPlayerBarContent extends ConsumerWidget {
                     subtitle: inNextUpWindow
                         ? "${context.localized.upNext}: ${nextVideo.detailedName(context.localized) ?? nextVideo.title}"
                         : item?.detailedName(context.localized) ?? "",
-                    onTap: () => item?.navigateTo(context),
+                    onTap: () => item?.openFromPlayer(context),
                   ),
                 ),
                 // At most their share, and no wider than what they keep:
