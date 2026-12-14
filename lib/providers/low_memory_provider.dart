@@ -9,6 +9,7 @@ import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/perf_bench/perf_bench.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/system_memory.dart';
 
 final _log = Logger('LowMemory');
@@ -80,6 +81,13 @@ final lowMemoryProvider = NotifierProvider<LowMemoryNotifier, LowMemoryState>(Lo
 /// gigabyte. It ends once a fifth and a gigabyte and a half are free again,
 /// and not before five minutes after the last warning: a mode that came and
 /// went with every reading would throw away what it had just loaded back.
+///
+/// On Windows the graphics card counts too: this process near the share of
+/// it Windows gives it is a warning, every ten seconds it lasts. Windows
+/// never refuses the card's memory - past it, it pages what a process holds
+/// in and out over PCIe while it draws, and with a game in front, whose
+/// share comes first, a playing copy cost the game half its frames with the
+/// machine's own RAM nowhere near short.
 class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObserver {
   static const _pollEvery = Duration(seconds: 10);
   static const _warningHolds = Duration(minutes: 5);
@@ -92,6 +100,7 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
   Timer? _poll;
   DateTime? _warnedAt;
   bool _short = false;
+  bool _gpuShort = false;
 
   @override
   LowMemoryState build() {
@@ -148,9 +157,19 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
     return free < _enterBytes || memory.availableShare < _enterShare;
   }
 
-  void _check() {
+  Future<void> _check() async {
     _short = _isShort(SystemMemory.read());
     _update();
+    final gpu = await GpuMemory.read();
+    if (!ref.mounted || gpu == null) return;
+    final wasShort = _gpuShort;
+    _gpuShort = gpu.nearBudget;
+    if (!_gpuShort) return;
+    _warnedAt = DateTime.now();
+    _update();
+    if (!wasShort) {
+      _releaseImages('GPU memory ${gpu.localUsage >> 20} MB of a ${gpu.localBudget >> 20} MB budget');
+    }
   }
 
   void _update() {
