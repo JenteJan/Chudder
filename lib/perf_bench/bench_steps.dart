@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,18 +18,22 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/perf_bench/perf_bench_io.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/auth_provider.dart';
 import 'package:chudder/providers/router_provider.dart';
+import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/opened_from_player.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/providers/settings_sync_provider.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
+import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/widgets/shared/anchored_popover.dart';
 import 'package:chudder/widgets/shared/card_preview.dart';
@@ -123,8 +128,13 @@ class BenchStepRunner {
         return PreparedStep(() => _login(step));
 
       case 'open_item':
+      case 'open_item_from_player':
         // The item as a card holds it, fetched before the clock starts; the
         // timed part is the tap: `navigateTo`, prefetch included.
+        // `open_item_from_player` is the player's "show details" / bar title
+        // instead: `openFromPlayer`, which replaces the last page opened from
+        // a player rather than stacking on it.
+        final fromPlayer = action == 'open_item_from_player';
         final id = step['id'] as String;
         final response = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: id);
         final item = response.body;
@@ -132,7 +142,7 @@ class BenchStepRunner {
         return PreparedStep(() async {
           final context = _topContext;
           if (context == null) return Performed(error: 'no navigator');
-          unawaited(item.navigateTo(context));
+          unawaited(fromPlayer ? item.openFromPlayer(context) : item.navigateTo(context));
           return Performed(condition: _expectRoute(step));
         });
 

@@ -2,10 +2,12 @@ part of 'bench_steps.dart';
 
 /// The steps a long-session soak (chudder-lab/tools/soak) is made of, on top
 /// of the load-time ones: playing, the player's own controls, settings pages,
-/// menus, and the window being resized. Each goes through what the app does
-/// when a person does it - [ItemBaseModelExtensions.play], the player's
-/// track and next-item commands, the item menu every card opens - with no
-/// input injected into Windows.
+/// menus, an evening in a SyncPlay group (chudder-lab tools/soak/evening.py
+/// drives two windows through it), and the window being resized. Each goes
+/// through what the app does when a person does it -
+/// [ItemBaseModelExtensions.play], the player's track and next-item commands,
+/// the SyncPlay sheet's group commands, the item menu every card opens - with
+/// no input injected into Windows.
 extension _SoakSteps on BenchStepRunner {
   Future<PreparedStep?> prepareSoak(Map<String, dynamic> step) async {
     switch (step['action'] as String) {
@@ -94,14 +96,232 @@ extension _SoakSteps on BenchStepRunner {
         });
 
       case 'next_episode':
+      case 'player_next':
+      case 'player_previous':
+        // The player's next and previous buttons; ready once the other item
+        // plays.
+        final forward = step['action'] != 'player_previous';
+        return PreparedStep(() async {
+          final model = ref.read(playBackModel);
+          if (model == null) return Performed(error: 'nothing playing');
+          if ((forward ? model.nextVideo : model.previousVideo) == null) {
+            return Performed(
+              error: forward ? 'nothing follows' : 'nothing before',
+            );
+          }
+          final waiting = _waitForPlayback(differentFrom: model.item.id);
+          final player = ref.read(videoPlayerProvider);
+          unawaited(
+            forward ? player.loadNextVideo() : player.loadPreviousVideo(),
+          );
+          return waiting;
+        });
+
+      case 'play_pause':
+      case 'pause_playback':
+      case 'resume_playback':
+        // The play/pause button (the group's, in a group), or a media key's
+        // pause or play; then [hold_ms] for it to take.
+        final action = step['action'];
+        return PreparedStep(() async {
+          final player = ref.read(videoPlayerProvider);
+          await switch (action) {
+            'pause_playback' => player.pause(),
+            'resume_playback' => player.play(),
+            _ => player.playOrPause(),
+          };
+          await Future<void>.delayed(
+            Duration(milliseconds: (step['hold_ms'] as num?)?.toInt() ?? 0),
+          );
+          return Performed(
+            extra: {'playing': ref.read(mediaPlaybackProvider).playing},
+          );
+        });
+
+      case 'play_to_end':
+        // An item watched to its end: the position a few seconds short of it,
+        // after which the queue (or the group) goes on to the next item by
+        // itself.
+        return PreparedStep(() async {
+          final model = ref.read(playBackModel);
+          final playback = ref.read(mediaPlaybackProvider);
+          if (model == null || playback.duration <= Duration.zero) {
+            return Performed(error: 'nothing playing');
+          }
+          final waiting = _waitForPlayback(differentFrom: model.item.id);
+          final before = Duration(
+            milliseconds: (step['before_end_ms'] as num?)?.toInt() ?? 5000,
+          );
+          await ref.read(videoPlayerProvider).seek(playback.duration - before);
+          return waiting;
+        });
+
+      case 'wait_playing':
+        // Ready once something other than [different_from] plays: for the
+        // group member that did not ask for the change.
+        return PreparedStep(
+          () => _waitForPlayback(
+            differentFrom: step['different_from'] as String?,
+          ),
+        );
+
+      // --- An evening in a SyncPlay group (chudder-lab tools/soak/evening.py)
+
+      case 'sp_group':
+        // What the SyncPlay sheet's "create group" does: SyncPlay on the
+        // shared socket, a group of this account's own made and joined.
+        return PreparedStep(() async {
+          final sync = ref.read(syncPlayProvider.notifier);
+          await sync.connect();
+          if (!ref.read(syncPlayProvider).isInGroup) {
+            final group = await sync.createGroup(
+              step['group'] as String? ?? 'soak',
+            );
+            if (group == null) {
+              return Performed(error: 'the group was not made');
+            }
+          }
+          final deadline = DateTime.now().add(const Duration(seconds: 20));
+          while (!ref.read(syncPlayProvider).isInGroup &&
+              DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+          }
+          final state = ref.read(syncPlayProvider);
+          return state.isInGroup
+              ? Performed(extra: {'group': state.groupId})
+              : Performed(
+                  error:
+                      'not in a group after 20 s (connected ${state.isConnected})',
+                );
+        });
+
+      case 'sp_join':
+        // What the SyncPlay sheet's "join" does, for a group another window
+        // made.
+        final groupId = step['group_id'] as String;
+        return PreparedStep(() async {
+          final sync = ref.read(syncPlayProvider.notifier);
+          await sync.connect();
+          if (!await sync.joinGroup(groupId)) {
+            return Performed(error: 'could not join $groupId');
+          }
+          return Performed(
+            extra: {'group': ref.read(syncPlayProvider).groupId},
+          );
+        });
+
+      case 'sp_series_queue':
+        // The longest show of [shows], its episodes in order, as the app
+        // queues a show.
+        return PreparedStep(() async {
+          final api = ref.read(jellyApiProvider);
+          final helper = ref.read(playbackModelHelper);
+          var best = <EpisodeModel>[];
+          String? bestName;
+          for (final id in (step['shows'] as List).cast<String>()) {
+            final show = (await api.usersUserIdItemsItemIdGet(itemId: id)).body;
+            if (show == null) continue;
+            final episodes = (await helper.collectQueue(
+              show,
+            )).whereType<EpisodeModel>().toList();
+            if (episodes.length > best.length) {
+              best = episodes;
+              bestName = show.name;
+            }
+          }
+          return Performed(
+            extra: {
+              'series': bestName,
+              'episodes': [
+                for (final e in best) {'id': e.id, 'name': e.name},
+              ],
+            },
+          );
+        });
+
+      case 'sp_queue':
+        // A new queue for the group, as a play in a group hands one over;
+        // ready once its item plays.
+        final ids = (step['ids'] as List).cast<String>();
         return PreparedStep(() async {
           final current = ref.read(playBackModel)?.item.id;
-          if (ref.read(playBackModel)?.nextVideo == null) {
-            return Performed(error: 'nothing follows');
-          }
           final waiting = _waitForPlayback(differentFrom: current);
-          unawaited(ref.read(videoPlayerProvider).loadNextVideo());
+          final sent = await ref
+              .read(syncPlayProvider.notifier)
+              .setNewQueue(
+                itemIds: ids,
+                playingItemPosition: (step['position'] as num?)?.toInt() ?? 0,
+              );
+          if (!sent) return Performed(error: 'the queue was not sent');
           return waiting;
+        });
+
+      case 'sp_rejoin':
+        // Back into what the group plays after the player was closed: the
+        // "rejoin" the app offers outside the player.
+        return PreparedStep(() async {
+          final waiting = _waitForPlayback(differentFrom: null);
+          if (!await ref.read(syncPlayProvider.notifier).rejoinPlayback()) {
+            return Performed(error: 'rejoin refused');
+          }
+          return waiting;
+        });
+
+      case 'sp_leave':
+        return PreparedStep(() async {
+          await ref.read(syncPlayProvider.notifier).leaveGroup();
+          return Performed();
+        });
+
+      case 'image_cache_size':
+        // The settings page's picture cache choice.
+        final size = ImageCacheSize.values.byName(step['size'] as String);
+        return PreparedStep(() async {
+          ref.read(clientSettingsProvider.notifier).setImageCacheSize(size);
+          final cache = PaintingBinding.instance.imageCache;
+          return Performed(
+            extra: {
+              'max_mb': cache.maximumSizeBytes >> 20,
+              'max_entries': cache.maximumSize,
+            },
+          );
+        });
+
+      case 'video_counters':
+        // What plays, and media_kit's own count of the GPU objects it made
+        // and let go. The counts need media_kit_video with the counters patch
+        // (chudder-lab/patches/media-kit-gpu-counters.patch); a stock plugin
+        // has no `Debug.Counters` and the step reports null for them.
+        return PreparedStep(() async {
+          Map<String, Object?>? counters;
+          String? countersError;
+          try {
+            final read = await const MethodChannel(
+              'com.alexmercerind/media_kit_video',
+            ).invokeMapMethod<Object?, Object?>('Debug.Counters');
+            counters = read == null
+                ? null
+                : {for (final e in read.entries) '${e.key}': e.value};
+          } on MissingPluginException {
+            countersError = 'media_kit_video without the counters patch';
+          } on PlatformException catch (e) {
+            countersError = e.message ?? e.code;
+          }
+          final model = ref.read(playBackModel);
+          final playback = ref.read(mediaPlaybackProvider);
+          return Performed(
+            extra: {
+              'counters': counters,
+              'counters_error': ?countersError,
+              'item': model?.item.id,
+              'item_name': model?.item.name,
+              'duration_s': playback.duration.inMilliseconds / 1000,
+              'position_s': playback.position.inMilliseconds / 1000,
+              'playing': playback.playing,
+              'route_open': ref.read(isVideoPlayerRouteOpenProvider),
+              'in_group': ref.read(syncPlayProvider).isInGroup,
+            },
+          );
         });
 
       case 'settings_page':
