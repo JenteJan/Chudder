@@ -124,6 +124,22 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   Completer<String?>? _nowPlayingWaiter;
   bool _seenFirstUpdate = false;
 
+  /// Whether it has played anything since being picked: before that, playing
+  /// nothing is just how it is, not a stop.
+  bool _sawPlaying = false;
+
+  /// Whether the server's last word had the app on its list at all.
+  bool _listed = true;
+
+  /// How long it has to stay without an item (or off the server's list)
+  /// before that counts as stopped there. An app going on to the next item
+  /// can report the stop of the one it left after the start of the new one,
+  /// and the server then has it playing nothing until its next progress
+  /// report, some ten seconds later.
+  @visibleForTesting
+  Duration stopGrace = const Duration(seconds: 12);
+  Timer? _stoppedThere;
+
   /// Set when the item the app is being pointed at is one it moved on to.
   String? _followingId;
   final Map<String, DateTime> _recentlyLeft = {};
@@ -372,14 +388,18 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   void _onUpdate(SessionInfoDto? session) {
     if (_closed) return;
     if (session == null) {
-      _log.info('"$deviceName" is no longer listed by the server');
-      _ticker?.cancel();
-      lastState = lastState.update(playing: false, buffering: false);
-      _emit();
-      _signalSessionEnded('the app went away');
+      _nowPlayingItemId = null;
+      _listed = false;
+      _endUnlessBack();
       return;
     }
+    _listed = true;
     final itemId = session.nowPlayingItem?.id;
+    if (itemId != null) {
+      _sawPlaying = true;
+      _stoppedThere?.cancel();
+      _stoppedThere = null;
+    }
     final playState = session.playState;
     final volume = playState?.volumeLevel;
     if (volume != null) _volumeLevel = playState?.isMuted == true ? 0 : volume.clamp(0, 100);
@@ -445,17 +465,15 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   /// The session plays nothing. Right after connecting that is just how it
   /// is; after playing it means the item ended or was stopped there.
   void _onNothingPlaying(bool firstUpdate) {
-    if (firstUpdate || _awaitingStart || _completedSignaled || _sessionEnded) {
+    if (firstUpdate || !_sawPlaying || _awaitingStart || _completedSignaled || _sessionEnded) {
       _emitVolumeOnly();
       return;
     }
-    _ticker?.cancel();
     if (!_reachedEnd()) {
-      lastState = lastState.update(playing: false, buffering: false);
-      _emit();
-      _signalSessionEnded('playback was stopped there');
+      _endUnlessBack();
       return;
     }
+    _ticker?.cancel();
     final index = _sentPlaylist.indexOf('${_itemStub['Id']}');
     final queued = index >= 0 && index < _sentPlaylist.length - 1;
     if (queued) {
@@ -469,6 +487,24 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
     _log.info('"$deviceName" reached the end of the item');
     lastState = lastState.update(playing: false, buffering: false, completed: true);
     _emit();
+  }
+
+  /// Ends the control once the app has stayed off the server's list, or
+  /// without the item it was playing, for [stopGrace] - unless something
+  /// here started it again meanwhile.
+  void _endUnlessBack() {
+    if (_stoppedThere != null || _sessionEnded || _closed) return;
+    _stoppedThere = Timer(stopGrace, () {
+      _stoppedThere = null;
+      if (_closed) return;
+      final stoppedThere = _sawPlaying && _nowPlayingItemId == null && !_awaitingStart && !_completedSignaled;
+      final why = !_listed ? 'the app went away' : (stoppedThere ? 'playback was stopped there' : null);
+      if (why == null) return;
+      _ticker?.cancel();
+      lastState = lastState.update(playing: false, buffering: false);
+      _emit();
+      _signalSessionEnded(why);
+    });
   }
 
   void _follow(String itemId) {
@@ -561,6 +597,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
     }
     _closed = true;
     _startWatchdog?.cancel();
+    _stoppedThere?.cancel();
     _ticker?.cancel();
     await _updates?.cancel();
     await link.close();

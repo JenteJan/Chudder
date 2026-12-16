@@ -112,8 +112,12 @@ void main() {
   JellyfinSessionPlayer playerFor(JellyfinSessionTarget target) {
     link = _FakeLink();
     ends = 0;
-    return JellyfinSessionPlayer(link, target, onSessionEnded: () => ends++);
+    // A short grace: what counts is that a stop has to last, not how long.
+    return JellyfinSessionPlayer(link, target, onSessionEnded: () => ends++)
+      ..stopGrace = const Duration(milliseconds: 50);
   }
+
+  Future<void> pastGrace() => Future<void>.delayed(const Duration(milliseconds: 80));
 
   setUp(() async {
     player = playerFor(_pc);
@@ -215,6 +219,8 @@ void main() {
     link.session(_session(item: 'ep-1', position: 600));
     link.session(_session());
     await _settle();
+    expect(ends, 0, reason: 'not on the first word of it');
+    await pastGrace();
 
     expect(ends, 1);
     await player.dispose();
@@ -225,8 +231,29 @@ void main() {
     await load();
     link.session(_session(item: 'ep-1', position: 600));
     link.session(null);
-    await _settle();
+    await pastGrace();
     expect(ends, 1);
+  });
+
+  test('the stop of the item it left, reported after the start of the next, is not a stop', () async {
+    // What a Jellyfin 12 server does with that order: it has the app playing
+    // nothing until its next progress report.
+    await load();
+    link.session(_session(item: 'ep-1', position: 600));
+    link.session(_session());
+    await _settle();
+    link.session(_session(item: 'ep-1', position: 610));
+    await pastGrace();
+    expect(ends, 0);
+    expect(player.lastState.playing, isTrue);
+  });
+
+  test('picked while it plays nothing, it playing nothing is no stop either', () async {
+    link.session(_session());
+    link.session(_session(volume: 30));
+    link.session(_session());
+    await pastGrace();
+    expect(ends, 0);
   });
 
   test('at the end with nothing queued, the item is done', () async {
