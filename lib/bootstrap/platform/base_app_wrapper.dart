@@ -19,6 +19,7 @@ import 'package:chudder/providers/update_notifications_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
+import 'package:chudder/providers/watch_next_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
@@ -174,6 +175,8 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
     ref.listen(libraryChangesProvider, (_, _) {});
     // And this app as one other Jellyfin apps can play on and control.
     ref.listen(remoteControlProvider, (_, _) {});
+    // The Android TV launcher's Continue watching row; nothing elsewhere.
+    ref.listen(watchNextProvider, (_, _) {});
     return widget.builder(
       context,
       autoRouter,

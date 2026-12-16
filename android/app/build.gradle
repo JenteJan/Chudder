@@ -174,4 +174,13 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("com.materialkolor:material-kolor:4.0.5")
+
+    // Android TV launcher: the Continue watching (Watch Next) row, kept up to
+    // date by a WorkManager job (the same WorkManager the workmanager plugin uses).
+    implementation("androidx.tvprovider:tvprovider:1.1.0")
+    implementation("androidx.work:work-runtime:2.11.2")
+
+    testImplementation("junit:junit:4.13.2")
+    // The real org.json: the android.jar one only throws in JVM tests.
+    testImplementation("org.json:json:20250517")
 }
