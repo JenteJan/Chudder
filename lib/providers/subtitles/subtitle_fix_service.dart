@@ -9,7 +9,10 @@ import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
-import 'package:chudder/models/items/media_source_choice.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
+import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/subtitles/bazarr_client.dart';
@@ -47,7 +50,24 @@ class RemoveHearingImpairedFix extends SubtitleFix {
 /// Lined up against the video's own audio. Bazarr does this (ffsubsync);
 /// the app cannot.
 class SyncToAudioFix extends SubtitleFix {
-  const SyncToAudioFix();
+  const SyncToAudioFix({this.wide = false});
+
+  /// Bazarr is let look further: other frame rates, and up to five minutes
+  /// off ([BazarrClient.wideSyncOptions]) - after it refused the ordinary
+  /// sync, for a file made for another release.
+  final bool wide;
+}
+
+/// A file made for another release put right in one go: its speed changed
+/// from [rate]'s `from` to its `to` frame rate, then every line moved by
+/// [offset] - what the timing check ([fitSubtitleTiming]) measured.
+class SpeedAndShiftFix extends SubtitleFix {
+  const SpeedAndShiftFix(this.rate, this.offset);
+  final SubtitleRatePair rate;
+  final Duration offset;
+
+  /// The same as a map of the file's times onto the video's.
+  SubtitleTimeMap get map => SubtitleTimeMap(rate: rate, offset: offset);
 }
 
 /// Put into another language by Bazarr's translator: a new file next to the
@@ -114,6 +134,24 @@ class SubtitleFileRef {
 
   /// The file in [subtitleFixesRunningProvider].
   String get fixKey => subtitleFixKey(itemId, path: path, index: index);
+}
+
+/// The subtitle [sub] of the playing video, in the terms the fix service
+/// takes.
+SubtitleFileRef subtitleFileRefOf(PlaybackModel playback, SubStreamModel sub) {
+  final name = sub.fileName.toLowerCase();
+  return SubtitleFileRef(
+    itemId: playback.item.id,
+    mediaSourceId: playback.mediaStreams?.currentVersionStream?.id,
+    index: sub.index,
+    path: sub.path,
+    codec: sub.codec,
+    language: sub.language.isEmpty || sub.language == 'Unknown' ? null : sub.language,
+    forced: name.contains('.forced.') || sub.displayTitle.toLowerCase().contains('forced'),
+    hearingImpaired: RegExp(r'\.(sdh|hi|cc)\.').hasMatch(name),
+    isExternal: sub.isExternal,
+    label: sub.displayTitle,
+  );
 }
 
 /// One subtitle file of an item, wherever it is listed: by its path, by its
@@ -262,6 +300,17 @@ class SubtitleFixException implements Exception {
   String toString() => message;
 }
 
+/// Bazarr ran the sync and refused its own result: ffsubsync found no
+/// alignment it trusted, and the file was left as it was. Most often a file
+/// made for another release - another speed, or more than Bazarr's offset
+/// limit off - which a [wide] sync, or the timing check, can still fix.
+class SubtitleSyncRefused extends SubtitleFixException {
+  const SubtitleSyncRefused(super.message, {this.wide = false});
+
+  /// It was the wide sync that was refused: nothing further to try.
+  final bool wide;
+}
+
 enum SubtitleFixPhase { working, syncing, translating, adding }
 
 /// How long each part of a fix may take before it is given up, so the
@@ -384,6 +433,12 @@ class SubtitleFixService {
     final actions = switch (fix) {
       ShiftFix(:final offset) => [BazarrClient.shiftAction(offset)],
       FrameRateFix(:final from, :final to) => [BazarrClient.frameRateAction(from, to)],
+      // The speed first: the offset was measured on the file at the
+      // video's speed.
+      SpeedAndShiftFix(:final rate, :final offset) => [
+          if (!rate.same) BazarrClient.frameRateAction(rate.from, rate.to),
+          if (offset != Duration.zero) BazarrClient.shiftAction(offset),
+        ],
       RemoveHearingImpairedFix() => ['remove_HI'],
       SyncToAudioFix() => ['sync'],
       CommonErrorsFix() => ['OCR_fixes', 'common'],
@@ -414,7 +469,7 @@ class SubtitleFixService {
     }
     // A move in time always changes the file; the tidying fixes may find
     // nothing to tidy.
-    final mustChange = fix is ShiftFix || fix is FrameRateFix || fix is SyncToAudioFix;
+    final mustChange = fix is ShiftFix || fix is FrameRateFix || fix is SpeedAndShiftFix || fix is SyncToAudioFix;
     var text = before;
     var confirmed = true;
     _JobWatch? translation;
@@ -423,7 +478,7 @@ class SubtitleFixService {
 
     if (fix is SyncToAudioFix) {
       onPhase?.call(SubtitleFixPhase.syncing);
-      final synced = await _awaitSync(bazarr, target, plan.file, file, format, before);
+      final synced = await _awaitSync(bazarr, target, plan.file, file, format, before, wide: fix.wide);
       if (synced.path != null && !_sameFile(synced.path, original)) {
         // Written beside the old file rather than over it.
         wroteElsewhere = synced.path;
@@ -528,14 +583,16 @@ class SubtitleFixService {
     SubtitleFileRef sub,
     BazarrSubtitleFile file,
     SubtitleTextFormat? format,
-    String? before,
-  ) async {
+    String? before, {
+    bool wide = false,
+  }) async {
     final seen = (await _bazarr(() => bazarr.history(target, timeout: SubtitleFixLimits.poll)))
         .map((e) => e.identity)
         .toSet();
     final known = target.subtitles.map((s) => s.path).nonNulls.toSet();
     final jobs = await _JobWatch.start(bazarr, sub, ref, relevant: (j) => _named(j, 'sync'));
-    await _bazarr(() => bazarr.subtitleTool(target, file, 'sync'));
+    await _bazarr(
+        () => bazarr.subtitleTool(target, file, 'sync', options: wide ? BazarrClient.wideSyncOptions : const {}));
     DateTime? endedAt;
     final end = await _pollBazarr<_SyncEnd>(
       every: const Duration(seconds: 3),
@@ -559,7 +616,7 @@ class SubtitleFixService {
         if (!(jobs.available && jobs.seen && jobs.finished)) return null;
         final job = jobs.current!;
         final refused = _syncRefusal(job);
-        if (refused != null) throw SubtitleFixException('$_syncFailed: $refused');
+        if (refused != null) throw SubtitleSyncRefused('$_syncFailed: $refused', wide: wide);
         endedAt ??= clock.now();
         // The file may be written a moment after the job says it is done.
         if (before != null && format != null) {
@@ -928,6 +985,7 @@ class SubtitleFixService {
   String _fixText(String text, SubtitleTextFormat format, SubtitleFix fix) => switch (fix) {
         ShiftFix(:final offset) => shiftSubtitle(text, format, offset),
         FrameRateFix(:final from, :final to) => changeSubtitleFrameRate(text, format, from, to),
+        SpeedAndShiftFix(:final map) => retimeSubtitle(text, format, map),
         RemoveHearingImpairedFix() => removeHearingImpaired(text, format),
         _ => throw const SubtitleFixException('This needs Bazarr.'),
       };
@@ -974,6 +1032,13 @@ class SubtitleFixService {
     );
   }
 
+  /// [file]'s text as the server has it, or as this device keeps it; null
+  /// for a subtitle that is not text.
+  Future<String?> readText(SubtitleFileRef file, {Duration timeout = const Duration(seconds: 30)}) async {
+    final format = file.format;
+    return format == null ? null : _download(file, format, timeout: timeout);
+  }
+
   /// The subtitle's text as the server has it, or as this device keeps it.
   Future<String> _download(
     SubtitleFileRef file,
@@ -988,18 +1053,12 @@ class SubtitleFixService {
       SubtitleTextFormat.vtt => 'vtt',
       SubtitleTextFormat.ass => 'ass',
     };
-    final url = buildServerUrl(
+    final url = subtitleStreamUrl(
       ref,
-      pathSegments: [
-        'Videos',
-        file.itemId,
-        file.mediaSourceId ?? file.itemId,
-        'Subtitles',
-        '${file.index}',
-        '0',
-        'Stream.$extension',
-      ],
-      queryParameters: authQueryParameters(ref.read(userProvider)?.credentials.token),
+      itemId: file.itemId,
+      mediaSourceId: file.mediaSourceId,
+      index: file.index,
+      extension: extension,
     );
     final response = await http.get(Uri.parse(url)).timeout(timeout, onTimeout: () => throw _serverSlow);
     if (response.statusCode != 200) {

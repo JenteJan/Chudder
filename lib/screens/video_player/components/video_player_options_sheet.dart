@@ -50,6 +50,7 @@ import 'package:chudder/screens/metadata/info_screen.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/subtitles/subtitle_finder.dart';
 import 'package:chudder/screens/syncing/downloaded_item_view.dart';
+import 'package:chudder/screens/subtitles/subtitle_timing_tile.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
 import 'package:chudder/screens/video_player/components/player_option_glyphs.dart';
@@ -1141,11 +1142,18 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                 final suffix = suffixes.elementAtOrNull(position) ?? subModel.fileName;
                 final selected = playbackModel.mediaStreams?.defaultSubStreamIndex == subModel.index;
                 final off = subModel.index == -1;
+                final file = subtitleFileRefOf(playbackModel, subModel);
+                // A file played corrected says so first - on its line, which
+                // wraps, not as a tag, which does not.
+                final corrected = off || !online
+                    ? null
+                    : subtitleCorrectionTag(context, ref, file, canFix: canFixSubtitleFileOnServer(ref, subModel));
                 // Downloads of one language share a display title, so the
                 // file name behind them is what tells two rows apart.
                 final meta = off
                     ? null
                     : [
+                        ?corrected,
                         // The track's own title ("Signs & Songs", "Full") when it
                         // says more than the language: two tracks in one language
                         // are told apart by it.
@@ -1185,6 +1193,11 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                 final canTime = !off && player.supportsSubtitleDelay;
                 final available = {
                   if (canTime) SubtitleTrackAction.timing,
+                  // Everyone's: who cannot fix the file has it corrected while
+                  // playing - not while casting, where the device draws the
+                  // lines from the server's file.
+                  if (external && !fixing && !player.isCasting && offersSubtitleTimingCheck(file: file))
+                    SubtitleTrackAction.timingCheck,
                   if (external && !fixing) ...bazarrTrackActions(watchBazarrFile(ref, playbackModel, subModel)),
                   if (canFix && !fixing) ...{SubtitleTrackAction.frameRate, SubtitleTrackAction.removeHearingImpaired},
                   if (canReplace) SubtitleTrackAction.replace,
@@ -1271,6 +1284,8 @@ class _SubtitleMenuButton extends ConsumerWidget {
         context,
         available: available,
         onSelected: (action) => _onSubtitleMenu(context, ref, playbackModel, subModel, action),
+        timingFile: subtitleFileRefOf(playbackModel, subModel),
+        timingCanFix: canFixSubtitleFileOnServer(ref, subModel),
       ),
     );
   }
@@ -1307,10 +1322,28 @@ Future<void> _onSubtitleMenu(
       }
       ref.read(subtitleTimingProvider.notifier).show();
       _closePicker(picker);
-    case SubtitleTrackAction.sync:
+    case SubtitleTrackAction.sync || SubtitleTrackAction.syncWide:
       _closePicker(picker);
       await applySubtitleFixInPlayer(
-        container, localized, subModel, const SyncToAudioFix());
+        container, localized, subModel, SyncToAudioFix(wide: action == SubtitleTrackAction.syncWide));
+    case SubtitleTrackAction.fixTiming:
+      _closePicker(picker);
+      await runSubtitleTimingFix(
+        container,
+        localized,
+        file: subtitleFileRefOf(playbackModel, subModel),
+        parentId: playbackModel.item.parentId,
+      );
+    case SubtitleTrackAction.timingCheck:
+      break;
+    case SubtitleTrackAction.correctWhilePlaying || SubtitleTrackAction.undoCorrection:
+      _closePicker(picker);
+      await setSubtitleCorrection(
+        container,
+        localized,
+        file: subtitleFileRefOf(playbackModel, subModel),
+        corrected: action == SubtitleTrackAction.correctWhilePlaying,
+      );
     case SubtitleTrackAction.frameRate:
       final fix = await askFrameRate(
         context,

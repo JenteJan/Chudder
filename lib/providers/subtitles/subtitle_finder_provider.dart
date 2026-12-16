@@ -29,6 +29,14 @@ bool canManageSubtitles(AccountModel? user) =>
 bool canFindSubtitles(AccountModel? user) =>
     canManageSubtitles(user) || (user?.bazarrCredentials?.isConfigured ?? false);
 
+/// Whether this account can change a subtitle file on the server for
+/// everyone - through a Bazarr it is connected to (files next to the video),
+/// or by uploading the fixed text (the SubtitleManagement policy). Where it
+/// cannot, a file that is off is corrected while playing instead, on this
+/// account only.
+bool canFixSubtitlesOnServer(AccountModel? user, {required bool external, required bool text}) =>
+    (text && canManageSubtitles(user)) || (external && (user?.bazarrCredentials?.isConfigured ?? false));
+
 /// The Bazarr connection for the signed-in account, or null.
 ///
 /// Kept for the whole session, not auto-disposed: it is read once by

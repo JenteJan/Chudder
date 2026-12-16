@@ -139,11 +139,15 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     await player.sendTVGuideModel(guide);
   }
 
+  /// [subtitleUrls] stand in for the server's addresses of those subtitles,
+  /// by stream number: corrected copies of files corrected while playing,
+  /// which Android's player cannot retime itself.
   Future<void> sendPlaybackDataToNative(
     BuildContext? context,
     PlaybackModel model,
-    Duration startPosition,
-  ) async {
+    Duration startPosition, {
+    Map<int, String> subtitleUrls = const {},
+  }) async {
     final nativeCurrentItem = switch (model) {
       TvPlaybackModel tvModel => SimpleItemModel(
           id: tvModel.channel.id,
@@ -184,7 +188,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
                   codec: sub.codec,
                   index: sub.index,
                   external: sub.isExternal,
-                  url: sub.url,
+                  url: subtitleUrls[sub.index] ?? sub.url,
                 ),
               )
               .toList() ??

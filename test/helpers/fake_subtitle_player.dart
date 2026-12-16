@@ -75,16 +75,18 @@ PlaybackModel playingFrom(Ref ref, FakeSubtitleServers servers, FakeVideo video,
 }
 
 /// What the player and Jellyfin need beside [servers]' own, with [path]
-/// playing.
+/// playing. [admin] false and [bazarrConnected] false: an account that
+/// cannot change the server's subtitles.
 Future<List<Override>> playerOverrides(
   FakeSubtitleServers servers,
   FakeVideo video,
   String path, {
   bool admin = true,
+  bool bazarrConnected = true,
 }) async {
   SharedPreferences.setMockInitialValues({});
   return [
-    ...servers.overrides(admin: admin),
+    ...servers.overrides(admin: admin, bazarrConnected: bazarrConnected),
     sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
     videoPlayerProvider.overrideWith(FakePlayer.new),
     playbackModelHelper.overrideWith((ref) => _NoReload(ref: ref)),

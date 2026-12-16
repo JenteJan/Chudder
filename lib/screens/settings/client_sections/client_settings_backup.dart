@@ -7,8 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
-import 'package:chudder/providers/hidden_series_provider.dart';
-import 'package:chudder/providers/watched_languages_provider.dart';
+import 'package:chudder/providers/settings_sync_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
@@ -72,8 +71,7 @@ Future<void> confirmAndApplySettings(BuildContext context, WidgetRef ref, Settin
   await bundle.writeTo(ref.read(sharedPreferencesProvider), chosen);
   await ref.read(sharedUtilityProvider).loadSettings();
   ref.read(languagePreferencesProvider.notifier).reload();
-  ref.read(watchedLanguagesProvider).reload();
-  ref.read(hiddenSeriesProvider.notifier).reload();
+  reloadMemoryStores(ref.read);
   if (!context.mounted) return;
   FladderSnack.show(context.localized.settingsImported, context: context);
 }
@@ -90,6 +88,7 @@ String settingsSectionLabel(BuildContext context, SettingsSection section) => sw
       SettingsSection.collectionQueues => context.localized.settingsSectionCollectionQueues,
       SettingsSection.watchedLanguages => context.localized.settingsSectionWatchedLanguages,
       SettingsSection.hiddenSeries => context.localized.settingsSectionHiddenSeries,
+      SettingsSection.subtitleTimings => context.localized.settingsSectionSubtitleTimings,
     };
 
 /// What came in, with a box per part to take over; pops the chosen parts.

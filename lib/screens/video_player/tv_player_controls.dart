@@ -13,6 +13,7 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/screens/shared/media/components/item_logo.dart';
+import 'package:chudder/screens/video_player/components/subtitle_timing_notice.dart';
 import 'package:chudder/screens/video_player/components/syncplay_command_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_playback_information.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
@@ -167,6 +168,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                   // A computer started as a media centre (--htpc) plays here.
                   if (VideoHotKeys.cycleUpscaling.appliesHere) const VideoPlayerScalingIndicator(),
                   SubtitleTimingBar(controlsVisible: showOverlay),
+                  const SubtitleTimingNoticeLayer(),
                   const SyncPlayCommandIndicator(),
                 ],
               ),

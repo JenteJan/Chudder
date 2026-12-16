@@ -306,6 +306,71 @@ class ItemActionLater extends ItemAction {
       _when((action) => action.toGroupButton(context, useIcons: useIcons, shouldPop: shouldPop));
 }
 
+/// An entry that changes while its menu is open - work that starts when the
+/// menu opens and answers while it is up. [builder] draws it, handing the
+/// entry as it stands now to `draw`, which lays it out the way the menu lays
+/// out its other entries (a popup row, a sheet row); `draw(null)` is
+/// nothing. [builder] is free to wrap the result, to follow a provider or to
+/// start and stop the work with the entry's own life: the entry is built
+/// when the menu opens and disposed when it closes.
+class ItemActionLive extends ItemAction {
+  ItemActionLive({required this.builder});
+
+  final Widget Function(BuildContext context, Widget Function(ItemActionButton? action) draw) builder;
+
+  /// [builder] with `draw` making each entry with [make].
+  Widget _live(Widget Function(ItemActionButton action) make) =>
+      Builder(
+        builder: (context) => builder(context, (action) => action == null ? const SizedBox.shrink() : make(action)),
+      );
+
+  @override
+  Widget toMenuItemButton() => _live((action) => action.toMenuItemButton());
+
+  @override
+  PopupMenuEntry toPopupMenuItem({bool useIcons = false}) => _LivePopupEntry(builder: builder, useIcons: useIcons);
+
+  @override
+  Widget toLabel() => _live((action) => action.toLabel());
+
+  @override
+  Widget toListItem(BuildContext context, {bool useIcons = false, bool shouldPop = true}) =>
+      _live((action) => action.toListItem(context, useIcons: useIcons, shouldPop: shouldPop));
+
+  @override
+  Widget toButton() => _live((action) => action.toButton());
+
+  @override
+  Widget toGroupButton(BuildContext context, {required bool useIcons, required bool shouldPop}) =>
+      _live((action) => action.toGroupButton(context, useIcons: useIcons, shouldPop: shouldPop));
+}
+
+/// An [ItemActionLive] in a popup menu: the entry as it stands, drawn as the
+/// menu's own row (which closes the menu when chosen, as any row does).
+class _LivePopupEntry extends PopupMenuEntry<Never> {
+  const _LivePopupEntry({required this.builder, required this.useIcons});
+
+  final Widget Function(BuildContext context, Widget Function(ItemActionButton? action) draw) builder;
+  final bool useIcons;
+
+  @override
+  double get height => LookRowMetrics.minHeight;
+
+  @override
+  bool represents(void value) => false;
+
+  @override
+  State<_LivePopupEntry> createState() => _LivePopupEntryState();
+}
+
+class _LivePopupEntryState extends State<_LivePopupEntry> {
+  @override
+  Widget build(BuildContext context) => widget.builder(
+        context,
+        (action) => action?.toPopupMenuItem(useIcons: widget.useIcons) ?? const SizedBox.shrink(),
+      );
+}
+
 /// Nothing, in a popup menu: an [ItemActionLater] without its answer yet.
 class _NoPopupEntry extends PopupMenuEntry<Never> {
   const _NoPopupEntry();

@@ -1,3 +1,5 @@
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
+
 /// One line (or block of lines) of a text subtitle and when it shows.
 class SubtitleCue {
   const SubtitleCue(this.start, this.end, this.text);
@@ -13,6 +15,11 @@ class SubtitleCueList {
   SubtitleCueList(List<SubtitleCue> cues) : cues = List.unmodifiable([...cues]..sort((a, b) => a.start.compareTo(b.start)));
 
   final List<SubtitleCue> cues;
+
+  /// The same lines where [map] shows them in the video.
+  SubtitleCueList retimed(SubtitleTimeMap map) => map.isIdentity
+      ? this
+      : SubtitleCueList([for (final cue in cues) SubtitleCue(map.toVideo(cue.start), map.toVideo(cue.end), cue.text)]);
 
   /// The text on screen at [time]: every cue that covers it, in file order.
   String textAt(Duration time) {

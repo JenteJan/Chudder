@@ -10,6 +10,7 @@ import 'package:logging/logging.dart';
 
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
+import 'package:chudder/providers/subtitles/subtitle_corrected_copy.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -25,6 +26,7 @@ import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/perf_bench/perf_bench.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/audio_lyrics_provider.dart';
@@ -616,7 +618,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     try {
       if (_player is NativePlayer) {
         final context = ref.read(localizationContextProvider);
-        await (_player as NativePlayer).sendPlaybackDataToNative(context, model, startPosition);
+        await (_player as NativePlayer).sendPlaybackDataToNative(
+          context,
+          model,
+          startPosition,
+          subtitleUrls: await correctedSubtitleFiles(ref, model),
+        );
       }
       // The cast player's item context is frozen at connect time; point it at
       // the model being loaded so switching media mid-cast reaches the receiver.
@@ -682,6 +689,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         _castCompletionHandled = false;
       }
       _player?.applySubtitleSettings(ref.read(subtitleSettingsProvider));
+      if (!_subtitleTiming.isIdentity) await _player?.setSubtitleTiming(_subtitleTiming);
 
       final context = ref.read(localizationContextProvider);
       if (context != null) {
@@ -2018,7 +2026,18 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// casting: the remote device draws them).
   bool get supportsSubtitleDelay => !isCasting && (_player?.supportsSubtitleDelay ?? false);
 
-  Future<void> setSubtitleDelay(Duration delay) async => _player?.setSubtitleDelay(delay);
+  /// The subtitle timing asked for last (see [setSubtitleTiming]): put back
+  /// once a video is open, since the player starts every file at the timing
+  /// the file has - and the item's own timing may have been settled while it
+  /// was still opening.
+  SubtitleTimeMap _subtitleTiming = SubtitleTimeMap.identity;
+
+  /// Retimes the subtitles of what plays by [map] (see
+  /// [BasePlayer.setSubtitleTiming]).
+  Future<void> setSubtitleTiming(SubtitleTimeMap map) async {
+    _subtitleTiming = map;
+    await _player?.setSubtitleTiming(map);
+  }
 
   Future<void> setDebanding(bool enabled) async => _player?.setDebanding(enabled);
 

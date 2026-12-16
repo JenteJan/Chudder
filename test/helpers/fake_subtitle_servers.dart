@@ -102,6 +102,12 @@ class FakeVideo {
   String get videoPath => '$folder/$baseName.mkv';
   String get sourceId => 'source-$itemId';
 
+  /// How long the video runs, as the server says; unknown when null.
+  Duration? runtime;
+
+  /// The tracks inside the video are Blu-ray pictures (PGS), not text.
+  bool embeddedPictures = false;
+
   /// The subtitle files Bazarr has in its database for this video.
   final Set<String> bazarrKnows = {};
 
@@ -201,6 +207,24 @@ class FakeSubtitleServers {
   /// A sync writes no history entry; the file is changed all the same.
   bool syncWritesNoHistory = false;
 
+  /// Bazarr 1.6 rejecting a sync with its own settings - a file made for
+  /// another release, more than its offset limit off - and taking one asked
+  /// with [BazarrClient.wideSyncOptions].
+  bool syncRejectedUnlessWide = false;
+
+  /// The text of the tracks inside each video, by item and by place in
+  /// [FakeVideo.embedded]: what the server extracts and hands out. A track
+  /// without one is not readable (404).
+  final Map<String, Map<int, String>> embeddedText = {};
+
+  /// How often a track inside a video was read: the server extracting it,
+  /// the slow part.
+  int embeddedReads = 0;
+
+  /// How long the server takes to extract a track from a video before it
+  /// answers.
+  Duration embeddedDelay = Duration.zero;
+
   /// The tool's work - file and history entry - lands this long after its
   /// job says it is completed.
   Duration workAfterJob = Duration.zero;
@@ -268,10 +292,14 @@ class FakeSubtitleServers {
   /// A signed-in account with this Bazarr, Jellyfin at [fakeJellyfinUrl].
   /// [admin] may refresh items and delete files; [manageSubtitles] may hand
   /// the server new files (admins always may).
-  List<Override> overrides({bool admin = true, bool manageSubtitles = false}) {
-    final bazarr = bazarrClient();
+  ///
+  /// Without [bazarrConnected] the account has no Bazarr of its own.
+  List<Override> overrides({bool admin = true, bool manageSubtitles = false, bool bazarrConnected = true}) {
+    final bazarr = bazarrConnected ? bazarrClient() : null;
     return [
-      userProvider.overrideWith(() => FakeSignedIn(admin: admin, manageSubtitles: manageSubtitles)),
+      userProvider.overrideWith(
+        () => FakeSignedIn(admin: admin, manageSubtitles: manageSubtitles, bazarrConnected: bazarrConnected),
+      ),
       jellyApiProvider.overrideWith(() => FakeJellyApi(jellyfin)),
       bazarrClientProvider.overrideWithValue(bazarr),
       serverUrlProvider.overrideWith((ref) => fakeJellyfinUrl),
@@ -309,9 +337,9 @@ class FakeSubtitleServers {
         MediaStream(
           type: MediaStreamType.subtitle,
           index: 1 + i,
-          codec: 'subrip',
+          codec: video.embeddedPictures ? 'PGSSUB' : 'subrip',
           language: language,
-          displayTitle: '${language.toUpperCase()} - SUBRIP',
+          displayTitle: '${language.toUpperCase()} - ${video.embeddedPictures ? 'PGSSUB' : 'SUBRIP'}',
           isExternal: false,
         ),
       for (final (i, path) in video.jellyfinLists.indexed)
@@ -330,7 +358,13 @@ class FakeSubtitleServers {
   }
 
   MediaSourceInfo sourceOf(FakeVideo video) =>
-      MediaSourceInfo(id: video.sourceId, path: video.videoPath, name: video.baseName, mediaStreams: streamsOf(video));
+      MediaSourceInfo(
+        id: video.sourceId,
+        path: video.videoPath,
+        name: video.baseName,
+        mediaStreams: streamsOf(video),
+        runTimeTicks: video.runtime == null ? null : video.runtime!.inMicroseconds * 10,
+      );
 
   /// Lists what is on disk next to [video] now, keeping the order of what
   /// was listed already (its numbers stay).
@@ -363,6 +397,13 @@ class FakeSubtitleServers {
     if (segments.firstOrNull == 'Videos' && at == 3 && segments.length >= 5) {
       final video = videos.firstWhereOrNull((v) => v.itemId == segments[1]);
       final index = int.tryParse(segments[4]);
+      if (video != null && index != null && index >= 1 && index <= video.embedded.length) {
+        final text = embeddedText[video.itemId]?[index - 1];
+        if (text == null) return http.Response('', 404);
+        embeddedReads++;
+        if (embeddedDelay > Duration.zero) await Future<void>.delayed(embeddedDelay);
+        return http.Response.bytes(utf8.encode(text), 200);
+      }
       if (video != null && index != null) {
         final listed = video.jellyfinLists.elementAtOrNull(index - _firstExternalIndex(video));
         final text = listed == null ? null : disk[listed];
@@ -538,7 +579,8 @@ class FakeSubtitleServers {
     final action = call.action ?? '';
     Map<String, dynamic>? job;
     final lines = (disk[path] ?? '').split('\n').where(_isText).length;
-    final rejected = syncRejected && action == 'sync';
+    final wide = call.fields['max_offset_seconds'] == '300' && call.fields['no_fix_framerate'] == 'False';
+    final rejected = (syncRejected || (syncRejectedUnlessWide && !wide)) && action == 'sync';
     void work() {
       final running = job;
       if (running != null) {
@@ -782,9 +824,10 @@ class FakeJellyApi extends JellyApi {
 
 /// A signed-in account connected to the fake Bazarr.
 class FakeSignedIn extends User {
-  FakeSignedIn({required this.admin, this.manageSubtitles = false});
+  FakeSignedIn({required this.admin, this.manageSubtitles = false, this.bazarrConnected = true});
   final bool admin;
   final bool manageSubtitles;
+  final bool bazarrConnected;
 
   @override
   AccountModel? build() => AccountModel(
@@ -793,7 +836,7 @@ class FakeSignedIn extends User {
     avatar: '',
     lastUsed: DateTime(2026),
     credentials: CredentialsModel(url: fakeJellyfinUrl, token: 'token'),
-    bazarrCredentials: const BazarrCredentialsModel(serverUrl: fakeBazarrUrl, apiKey: 'key'),
+    bazarrCredentials: bazarrConnected ? const BazarrCredentialsModel(serverUrl: fakeBazarrUrl, apiKey: 'key') : null,
     policy: UserPolicy(
       isAdministrator: admin,
       enableSubtitleManagement: manageSubtitles,
@@ -837,6 +880,34 @@ String _mapTimes(String srt, Duration Function(Duration) map) => srt.replaceAllM
 });
 
 String shiftSrt(String srt, Duration by) => _mapTimes(srt, (d) => d + by);
+
+/// An .srt with a line starting at each of [starts] (seconds), each shown
+/// for a second and a half.
+String srtAt(Iterable<double> starts) {
+  String time(double seconds) {
+    final ms = (seconds * 1000).round();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(ms ~/ 3600000)}:${two(ms ~/ 60000 % 60)}:${two(ms ~/ 1000 % 60)},${(ms % 1000).toString().padLeft(3, '0')}';
+  }
+
+  return [
+    for (final (i, start) in starts.indexed) '${i + 1}\n${time(start)} --> ${time(start + 1.5)}\nLine ${i + 1}\n',
+  ].join('\n');
+}
+
+/// [lines] line starts of a film, as a track inside the video has them:
+/// one every few seconds, never two closer than 0.8 s, the same for a seed.
+List<double> filmLineStarts({int seed = 1, int lines = 600, double from = 60}) {
+  var state = seed;
+  double next() => (state = (state * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  final starts = <double>[];
+  var t = from;
+  for (var i = 0; i < lines; i++) {
+    starts.add(t);
+    t += 0.8 + next() * 6;
+  }
+  return starts;
+}
 
 /// When the first line of [srt] starts.
 Duration firstCueStart(String srt) {

@@ -315,7 +315,15 @@ class BazarrClient {
   /// `shift_offset(h=0,m=0,s=-1,ms=-250)`, `change_FPS(from=25,to=23.976)` or
   /// `remove_HI`. Mods work on .srt files only and rewrite them in place
   /// (remove_HI writes to the name without the hearing-impaired tag).
-  Future<void> subtitleTool(BazarrTarget target, BazarrSubtitleFile file, String action) async {
+  ///
+  /// [options] go along as they are: for `sync`, Bazarr's own settings
+  /// for one run ([wideSyncOptions]).
+  Future<void> subtitleTool(
+    BazarrTarget target,
+    BazarrSubtitleFile file,
+    String action, {
+    Map<String, String> options = const {},
+  }) async {
     final (type, id) = switch (target) {
       BazarrMovie(:final radarrId) => ('movie', radarrId),
       BazarrEpisode(:final episodeId) => ('episode', episodeId),
@@ -330,10 +338,24 @@ class BazarrClient {
         'path': file.path ?? '',
         'forced': _flag(file.forced),
         'hi': _flag(file.hearingImpaired),
+        ...options,
       },
       query: {'action': action},
     );
   }
+
+  /// A sync that looks further than Bazarr's settings let it (Bazarr 1.6.3,
+  /// `PATCH api/subtitles`): ffsubsync tries the common frame-rate ratios
+  /// (`no_fix_framerate` off, refined by golden-section search), and the
+  /// lines may be up to five minutes off - both in the search and in the
+  /// quality check that otherwise rejects anything more than its own limit
+  /// (30 s by default) off. For a file made for another release.
+  static const wideSyncOptions = {
+    'max_offset_seconds': '300',
+    'no_fix_framerate': 'False',
+    'gss': 'True',
+    'quality_max_offset_seconds': '300',
+  };
 
   /// Has Bazarr translate [file] into [toLanguage] (two letters) with the
   /// translator set up in Bazarr. The translation is a new file next to the

@@ -20,6 +20,7 @@ import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/seek_undo_provider.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
+import 'package:chudder/screens/video_player/components/subtitle_timing_notice.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/screens/video_player/components/cast_remote_layout.dart';
 import 'package:chudder/screens/video_player/components/cast_still.dart';
@@ -511,6 +512,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                     const VideoPlayerScreenshotIndicator(),
                     if (VideoHotKeys.cycleUpscaling.appliesHere) const VideoPlayerScalingIndicator(),
                     SubtitleTimingBar(controlsVisible: showOverlay),
+                    const SubtitleTimingNoticeLayer(),
                     const SyncPlayCommandIndicator(),
                   ],
                 ),

@@ -98,6 +98,8 @@ const _sameInDutch = {
   'userAgent',
   'volumeIndicator',
   'web',
+  'subtitleTimingSeconds',
+  'subtitleTimingMinutes',
 };
 
 Map<String, dynamic> _arb(String locale) =>
