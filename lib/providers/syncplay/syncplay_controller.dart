@@ -130,6 +130,11 @@ class SyncPlayController {
   static const Duration _groupTickInterval = Duration(seconds: 5);
   static const int _offTimelineLimitMs = 500;
   final Map<String, DateTime> _troubleSince = {};
+
+  // The last STATUS line, and when it was written.
+  String? _loggedStatus;
+  DateTime? _statusLoggedAt;
+  static const Duration _statusEvery = Duration(minutes: 1);
   final Set<String> _troubleReported = {};
 
   late final SyncPlayCommandHandler _commandHandler;
@@ -464,6 +469,8 @@ class SyncPlayController {
   void _stopGroupTick() {
     _groupTick?.cancel();
     _groupTick = null;
+    _loggedStatus = null;
+    _statusLoggedAt = null;
     _troubleSince.clear();
     _troubleReported.clear();
   }
@@ -480,9 +487,20 @@ class SyncPlayController {
     final behindMs =
         position == null || !running ? null : ticksToMilliseconds(estimateCurrentGroupPositionTicks() - position).round();
 
-    log('SyncPlay: STATUS group=${group.name} members=${_state.participants.length} item=$item loaded=$loaded '
-        'pos=${position == null ? null : ticksToMilliseconds(position)}ms playing=$playing buffering=$buffering '
-        'behindGroup=${behindMs}ms clock=${_timeSync?.offset.inMilliseconds}ms ping=${_timeSync?.ping.inMilliseconds}ms');
+    // Two thirds of a long session's log was this line, every five seconds,
+    // saying the same. Written when something in it changes, and once a
+    // minute while the group plays, for the position and the clock.
+    final now = clock.now();
+    final status = 'group=${group.name} members=${_state.participants.length} item=$item loaded=$loaded '
+        'playing=$playing buffering=$buffering';
+    final lastAt = _statusLoggedAt;
+    if (status != _loggedStatus ||
+        (group == SyncPlayGroupState.playing && (lastAt == null || now.difference(lastAt) >= _statusEvery))) {
+      _loggedStatus = status;
+      _statusLoggedAt = now;
+      log('SyncPlay: STATUS $status pos=${position == null ? null : ticksToMilliseconds(position)}ms '
+          'behindGroup=${behindMs}ms clock=${_timeSync?.offset.inMilliseconds}ms ping=${_timeSync?.ping.inMilliseconds}ms');
+    }
     _saveSession();
 
     _watch('not-playing', group == SyncPlayGroupState.playing && playing != true, const Duration(seconds: 8),
@@ -674,6 +692,9 @@ class SyncPlayController {
       milliseconds: _ref.read(syncPlaySettingsProvider).timeOffsetMs,
     );
     _timeSync!.keepPolling = () => _state.isInGroup;
+    _timeSync!.needsFastSync = () =>
+        (_state.groupState == SyncPlayGroupState.playing || _state.groupState == SyncPlayGroupState.waiting) &&
+        _state.participants.length > 1;
     _timeSync!.start();
 
     _wsStateSubscription = ws.connectionState.listen(_handleConnectionState);
@@ -1273,6 +1294,7 @@ class SyncPlayController {
   /// position caught up. So: only treat this as a missed Unpause after
   /// giving the scheduled command a real chance to fire.
   void _onStateUpdateToPlaying() {
+    _timeSync?.hurry();
     _playingRecoveryTimer?.cancel();
     if (_commandHandler.hasScheduledCommand) return;
     final commandThen = _commandHandler.lastCommand;

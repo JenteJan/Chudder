@@ -1,5 +1,6 @@
-// A dropped connection - a blip, or the server's nightly restart - against the
-// simulated server: what the member is told, and what goes into the log.
+// A group over a long session against the simulated server: a dropped
+// connection - a blip, or the server's nightly restart - and what the member
+// is told; the app started again; and what goes into the log meanwhile.
 import 'dart:async';
 import 'dart:math';
 
@@ -25,6 +26,7 @@ void main() {
 
   late SharedPreferences prefs;
   final warnings = <String>[];
+  final statusLines = <String>[];
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -36,10 +38,14 @@ void main() {
     Logger.root.level = Level.INFO;
     Logger.root.onRecord.listen((r) {
       if (r.loggerName == 'SyncPlay' && r.level >= Level.WARNING) warnings.add(r.message);
+      if (r.loggerName == 'SyncPlay' && r.message.contains('STATUS')) statusLines.add(r.message);
     });
   });
 
-  setUp(warnings.clear);
+  setUp(() {
+    warnings.clear();
+    statusLines.clear();
+  });
 
   /// [names] members, the first makes a group and the rest join it.
   void inGroup(List<String> names, void Function(FakeAsync async, SimWorld world, List<SimMember> members) body) {
@@ -199,6 +205,24 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       expect(offer, isNull);
       expect(kept(again), isNull, reason: 'a record too old to offer is dropped');
+    });
+  });
+
+  test('the STATUS line: once a minute while the group plays, and only on a change while it is paused', () {
+    inGroup(['m0', 'm1'], (async, world, members) {
+      queueShow(async, members.first);
+      async.elapse(const Duration(seconds: 20));
+      statusLines.clear();
+      async.elapse(const Duration(minutes: 5));
+      final playing = statusLines.length;
+      // Every 5 s this was 60 per member.
+      expect(playing, inInclusiveRange(2 * 5, 2 * 7));
+
+      unawaited(members.first.player.userPause());
+      async.elapse(const Duration(seconds: 10));
+      statusLines.clear();
+      async.elapse(const Duration(minutes: 5));
+      expect(statusLines, isEmpty);
     });
   });
 }
