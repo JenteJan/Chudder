@@ -44,7 +44,7 @@ final class SyncPlayProvider
   }
 }
 
-String _$syncPlayHash() => r'4cba9445cb6ec86fb97bc80e25efae0261eb7a57';
+String _$syncPlayHash() => r'6ff036b452ba7649cd325f162b3e5ad676f132a6';
 
 /// Provider for SyncPlay controller instance
 

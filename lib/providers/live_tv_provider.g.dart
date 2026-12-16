@@ -40,7 +40,7 @@ final class LiveTvProvider extends $NotifierProvider<LiveTv, LiveTvModel> {
   }
 }
 
-String _$liveTvHash() => r'06fb75eeafd5f2d1bc860c2da7b7ca493a58d743';
+String _$liveTvHash() => r'c6bd5df279fc137045267ba71c45ab7e810a86d1';
 
 abstract class _$LiveTv extends $Notifier<LiveTvModel> {
   LiveTvModel build();
