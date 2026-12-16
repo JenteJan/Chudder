@@ -861,8 +861,12 @@ class _SettingsSyncHostState extends ConsumerState<SettingsSyncHost> with Widget
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Only while the app is in front: settings change by hand, and leaving
+    // and coming back each look once (see didChangeAppLifecycleState).
     _check = Timer.periodic(SettingsSyncHost.checkEvery, (_) {
-      if (mounted) ref.read(settingsSyncProvider.notifier).checkForChanges();
+      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        ref.read(settingsSyncProvider.notifier).checkForChanges();
+      }
     });
     // A device left on - a television through an evening - still hears of
     // changes made elsewhere.
@@ -910,6 +914,8 @@ class _SettingsSyncHostState extends ConsumerState<SettingsSyncHost> with Widget
       case AppLifecycleState.paused || AppLifecycleState.hidden:
         notifier.checkForChanges();
         if (notifier.hasPendingChanges) notifier.syncNow();
+      case AppLifecycleState.inactive:
+        notifier.checkForChanges();
       default:
     }
   }

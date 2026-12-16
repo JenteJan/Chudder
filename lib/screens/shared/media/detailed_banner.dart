@@ -207,8 +207,12 @@ class _BannerGeometry {
 /// arrow under a mouse, or a swipe across the picture.
 class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   late ItemBaseModel _selected = widget.posters.first;
+  /// Due when the card shown has had its [kDetailedBannerInterval] in view;
+  /// none while the banner is held, so nothing wakes the app then.
   Timer? _timer;
-  Duration _shownFor = Duration.zero;
+
+  /// How long the card shown has been in view, not held.
+  final Stopwatch _shown = Stopwatch();
   bool _hovering = false;
   bool _rowFocused = false;
   late final CardPreviewController _previews = ref.read(cardPreviewProvider);
@@ -226,7 +230,10 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(milliseconds: 250), _tick);
+    appInUse.addListener(_syncTimer);
+    _heroHovered.addListener(_syncTimer);
+    _previews.session.addListener(_syncTimer);
+    _syncTimer();
   }
 
   @override
@@ -235,11 +242,14 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
     final current = widget.posters.where((item) => item.id == _selected.id).firstOrNull;
     // A refresh hands over new copies; keep the one shown, with its new data.
     _selected = current ?? widget.posters.first;
+    _syncTimer();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    appInUse.removeListener(_syncTimer);
+    _previews.session.removeListener(_syncTimer);
     _heroHovered.dispose();
     super.dispose();
   }
@@ -252,6 +262,7 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _onScreen = TickerMode.valuesOf(context).enabled;
+    _syncTimer();
     // The kept parts read the theme.
     _header.forget();
     _dots.forget();
@@ -263,16 +274,34 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   bool get _held =>
       _hovering || _heroHovered.value || _rowFocused || _previews.session.value != null || !_onScreen || !appInUse.value;
 
-  void _tick(Timer timer) {
+  /// Counts the card's time in view while nothing holds the banner, with
+  /// one timer for when it is up; a hold stops both. It used to tick every
+  /// quarter second for the page's whole life, held or behind another page.
+  void _syncTimer({bool restart = false}) {
     if (!mounted) return;
-    if (_rotation.length < 2 || _held) return;
-    _shownFor += const Duration(milliseconds: 250);
-    if (_shownFor < kDetailedBannerInterval) return;
+    final run = _rotation.length >= 2 && !_held;
+    if (!restart && run == _shown.isRunning && run == (_timer != null)) return;
+    _timer?.cancel();
+    _timer = null;
+    if (!run) {
+      _shown.stop();
+      return;
+    }
+    _shown.start();
+    final left = kDetailedBannerInterval - _shown.elapsed;
+    _timer = Timer(left.isNegative ? Duration.zero : left, _due);
+  }
+
+  void _due() {
+    _timer = null;
+    if (!mounted) return;
+    if (_rotation.length < 2 || _held) return _syncTimer();
     _step(1);
   }
 
   void _show(ItemBaseModel item) {
-    _shownFor = Duration.zero;
+    _shown.reset();
+    _syncTimer(restart: true);
     if (item.id == _selected.id) return;
     setState(() => _selected = item);
     widget.onSelect(item);
@@ -333,12 +362,21 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
     // builder runs on every step of a window resize, and the row - most of
     // the banner - came out of it new each time and was built again in full.
     final row = MouseRegion(
-      onEnter: (_) => _hovering = true,
-      onExit: (_) => _hovering = false,
+      onEnter: (_) {
+        _hovering = true;
+        _syncTimer();
+      },
+      onExit: (_) {
+        _hovering = false;
+        _syncTimer();
+      },
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
-        onFocusChange: (focused) => _rowFocused = focused,
+        onFocusChange: (focused) {
+          _rowFocused = focused;
+          _syncTimer();
+        },
         child: Builder(builder: (context) {
           return FocusProvider(
             autoFocus: true,
