@@ -6,7 +6,8 @@ import 'package:pigeon/pigeon.dart';
     kotlinOut: 'android/app/src/main/kotlin/uk/jentejan/chudder/wallpaper/WallpaperApi.g.kt',
     kotlinOptions: KotlinOptions(
       package: 'uk.jentejan.chudder.wallpaper',
-      includeErrorClass: false,
+      includeErrorClass: true,
+      errorClassName: 'WallpaperError',
     ),
     dartPackageName: 'uk_jentejan_chudder.wallpaper',
   ),

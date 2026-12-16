@@ -20,7 +20,7 @@ private object WallpaperApiPigeonUtils {
   }
 
   fun wrapError(exception: Throwable): List<Any?> {
-    return if (exception is FlutterError) {
+    return if (exception is WallpaperError) {
       listOf(
         exception.code,
         exception.message,
@@ -35,6 +35,18 @@ private object WallpaperApiPigeonUtils {
     }
   }
 }
+
+/**
+ * Error class for passing custom error details to Flutter via a thrown PlatformException.
+ * @property code The error code.
+ * @property message The error message.
+ * @property details The error details. Must be a datatype supported by the api codec.
+ */
+class WallpaperError (
+  val code: String,
+  override val message: String? = null,
+  val details: Any? = null
+) : RuntimeException()
 private open class WallpaperApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return     super.readValueOfType(type, buffer)
