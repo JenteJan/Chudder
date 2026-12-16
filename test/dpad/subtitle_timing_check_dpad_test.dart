@@ -5,6 +5,11 @@
 // makes Bazarr's two mods. A file that fits gets a dimmed line, no fix. A
 // menu closed before the check is done stops it. And the same entry by mouse,
 // in the menu that hangs off the ⋯ button.
+//
+// "Correct while playing": the way for an account that cannot change the
+// server's file (no subtitle rights, no Bazarr), and a second choice under
+// the fix for one that can; the row says so after, and "Undo correction"
+// takes it back - by remote and by mouse.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_check.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
@@ -73,12 +79,29 @@ Future<void> _pumpFor(WidgetTester tester, Duration total) async {
 /// The picker open over the playing film, then the file's menu opened the
 /// way a remote does - right from the row to its ⋯, OK - with the fake
 /// servers answering the check it starts.
-Future<void> _openMenu(WidgetTester tester, _Setup setup) async {
+///
+/// [canFix] false: an account that cannot change the server's subtitles.
+Future<void> _openMenu(WidgetTester tester, _Setup setup, {bool canFix = true}) async {
   await openDpad(tester, (context) {
+    _page = context;
     FladderSnack.setContext(context);
     showSubSelection(context);
-  }, overrides: await playerOverrides(setup.servers, setup.film, setup.path));
+  }, overrides: await playerOverrides(setup.servers, setup.film, setup.path, admin: canFix, bazarrConnected: canFix));
   await _pumpFor(tester, const Duration(seconds: 1));
+  await _openRowMenu(tester, setup);
+}
+
+/// The page under the picker, to open it again.
+late BuildContext _page;
+
+/// The picker open again over the film.
+Future<void> _reopenPicker(WidgetTester tester) async {
+  showSubSelection(_page);
+  await _pumpFor(tester, const Duration(seconds: 1));
+}
+
+/// The file's menu opened from its row the way a remote does.
+Future<void> _openRowMenu(WidgetTester tester, _Setup setup) async {
   final row = _row(setup.path);
   final button = find.descendant(of: row, matching: find.byType(FocusButton)).first;
   final menu = find.descendant(of: row, matching: find.byType(LookMenuButton));
@@ -116,7 +139,7 @@ void main() {
       expect(find.descendant(of: sheet, matching: find.text('Checking the timing…')), findsOneWidget);
       expect(find.descendant(of: sheet, matching: find.textContaining('track inside the video')), findsOneWidget);
       final checking = tester.getRect(find.descendant(of: sheet, matching: find.text('Checking the timing…')));
-      final below = tester.getRect(find.descendant(of: sheet, matching: find.text('Sync to the audio')));
+      final sheetTop = tester.getRect(sheet).top;
       var walk = await walkDpad(tester);
       walk.expectStartsInside(sheet);
       expect(
@@ -130,15 +153,16 @@ void main() {
       expect(fix, findsOneWidget);
       expect(find.descendant(of: sheet, matching: find.text('Made for a 25 fps version and 72 s off')), findsOneWidget);
       expect(
-        tester.getRect(find.descendant(of: sheet, matching: find.text('Fix speed and shift'))).top,
-        checking.top,
+        tester.getRect(find.descendant(of: sheet, matching: find.text('Fix speed and shift'))).top -
+            tester.getRect(sheet).top,
+        checking.top - sheetTop,
         reason: 'in the same place',
       );
-      expect(
-        tester.getRect(find.descendant(of: sheet, matching: find.text('Sync to the audio'))),
-        below,
-        reason: 'the rest of the menu did not move',
-      );
+      // The correction while playing, the choice that changes nothing on the
+      // server, under it - the one entry the menu gained.
+      final correct = tester.getRect(find.descendant(of: sheet, matching: find.text('Correct while playing')));
+      expect(correct.top, greaterThan(tester.getRect(find.text('Fix speed and shift')).top));
+      expect(correct.top, lessThan(tester.getRect(find.descendant(of: sheet, matching: find.text('Sync to the audio'))).top));
       walk = await walkDpad(tester);
       walk.expectAllReachable(within: sheet);
 
@@ -306,6 +330,124 @@ void main() {
       expect(find.text('Made for a 25 fps version and 72 s off'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await _pumpFor(tester, const Duration(seconds: 1));
+    });
+  });
+
+  testWidgets('an account that cannot fix the file: "Correct while playing", reached by remote; the row says so; '
+      '"Undo correction" takes it back', (tester) async {
+    final setup = _film(rate: const SubtitleRatePair(25, 23.976), offset: -72.04);
+    await _withServers(setup, () async {
+      await _openMenu(tester, setup, canFix: false);
+      await _pumpFor(tester, const Duration(seconds: 2));
+      final sheet = find.byType(LookSheet);
+      expect(find.descendant(of: sheet, matching: find.textContaining('Fix speed')), findsNothing);
+      final correct = _entry('Correct while playing');
+      expect(correct, findsOneWidget);
+      expect(find.descendant(of: sheet, matching: find.text('Made for a 25 fps version and 72 s off')), findsOneWidget);
+      var walk = await walkDpad(tester);
+      walk.expectAllReachable(within: sheet);
+      focusNodeIn(correct).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _pumpFor(tester, const Duration(seconds: 2));
+      expect(find.byType(LookSheet), findsNothing, reason: 'answered: the menu closes');
+      expect(_row(setup.path), findsNothing, reason: 'and the picker: back to the film');
+      final container = ProviderScope.containerOf(_page);
+      final key = setup.servers.fileRef(setup.film, setup.path).fixKey;
+      expect(container.read(subtitleFileCorrectedProvider(key)), isTrue);
+      expect(setup.servers.toolCalls, isEmpty, reason: 'nothing asked of the server');
+      await _reopenPicker(tester);
+      expect(find.descendant(of: _row(setup.path), matching: find.textContaining('Speed corrected')), findsOneWidget);
+
+      // The menu again: the correction can be undone, by remote.
+      await _openRowMenu(tester, setup);
+      final undo = _entry('Undo correction');
+      expect(undo, findsOneWidget);
+      expect(find.descendant(of: find.byType(LookSheet), matching: find.text('Corrected while playing')), findsOneWidget);
+      walk = await walkDpad(tester);
+      walk.expectAllReachable(within: find.byType(LookSheet));
+      focusNodeIn(undo).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _pumpFor(tester, const Duration(seconds: 2));
+      expect(container.read(subtitleFileCorrectedProvider(key)), isFalse);
+      await _reopenPicker(tester);
+      expect(find.descendant(of: _row(setup.path), matching: find.textContaining('corrected')), findsNothing);
+      await _pumpFor(tester, const Duration(seconds: 5));
+    });
+  });
+
+  testWidgets('who can fix it: the fix first, "Correct while playing" under it; corrected, the row asks to fix the file', (
+    tester,
+  ) async {
+    final setup = _film(rate: const SubtitleRatePair(25, 23.976), offset: -72.04);
+    await _withServers(setup, () async {
+      await _openMenu(tester, setup);
+      await _pumpFor(tester, const Duration(seconds: 2));
+      final fix = _entry('Fix speed and shift');
+      final correct = _entry('Correct while playing');
+      expect(fix, findsOneWidget);
+      expect(correct, findsOneWidget);
+      expect(tester.getRect(correct).top, greaterThan(tester.getRect(fix).top));
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(within: find.byType(LookSheet));
+      focusNodeIn(correct).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _pumpFor(tester, const Duration(seconds: 2));
+      await _reopenPicker(tester);
+      expect(
+        find.descendant(of: _row(setup.path), matching: find.textContaining('Corrected while playing · Fix the file')),
+        findsOneWidget,
+      );
+      expect(setup.servers.toolCalls, isEmpty);
+      await _pumpFor(tester, const Duration(seconds: 5));
+    });
+  });
+
+  testWidgets('by mouse, an account that cannot fix the file: "Correct while playing" off the ⋯ button', (tester) async {
+    final setup = _film(rate: const SubtitleRatePair(25, 23.976), offset: -72.04);
+    await _withServers(setup, () async {
+      tester.view.physicalSize = tvSize;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late BuildContext page;
+      await tester.pumpWidget(
+        dpadApp(
+          overrides: await playerOverrides(setup.servers, setup.film, setup.path, admin: false, bazarrConnected: false),
+          layout: const AdaptiveLayoutModel(
+            viewSize: ViewSize.desktop,
+            layoutMode: LayoutMode.dual,
+            inputDevice: InputDevice.pointer,
+            television: false,
+            platform: TargetPlatform.windows,
+            isDesktop: true,
+            posterDefaults: PosterDefaults(size: 350, ratio: 0.55),
+            controller: {},
+            sideBarWidth: 0,
+            topBarHeight: 0,
+            statusBarHeight: 0,
+          ),
+          child: Builder(
+            builder: (context) {
+              page = context;
+              FladderSnack.setContext(context);
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      );
+      showSubSelection(page);
+      await _pumpFor(tester, const Duration(seconds: 1));
+      await tester.tap(find.descendant(of: _row(setup.path), matching: find.byType(LookMenuButton)));
+      await _pumpFor(tester, const Duration(seconds: 2));
+      expect(find.text('Fix speed and shift'), findsNothing);
+      await tester.tap(find.text('Correct while playing'));
+      await _pumpFor(tester, const Duration(seconds: 2));
+      showSubSelection(page);
+      await _pumpFor(tester, const Duration(seconds: 1));
+      expect(find.descendant(of: _row(setup.path), matching: find.textContaining('Speed corrected')), findsOneWidget);
+      await _pumpFor(tester, const Duration(seconds: 5));
     });
   });
 }

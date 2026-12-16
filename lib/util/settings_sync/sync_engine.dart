@@ -330,7 +330,9 @@ class SyncEngine {
     final queues = _decoded(SettingsSection.collectionQueues);
     final watched = _decoded(SettingsSection.watchedLanguages);
     final hidden = _decoded(SettingsSection.hiddenSeries);
+    final timings = _decoded(SettingsSection.subtitleTimings);
     return SyncMemories.fromJson({
+      'subtitleTimings': timings is List ? timings : const [],
       'remembered': remembered,
       'queues': queues is List ? queues : const [],
       'watched': watched is Map ? watched : const {},
@@ -346,6 +348,7 @@ class SyncEngine {
     await local.setString(SettingsSection.collectionQueues.key, jsonEncode(memories.queues));
     await local.setString(SettingsSection.watchedLanguages.key, jsonEncode(memories.watched));
     await local.setString(SettingsSection.hiddenSeries.key, jsonEncode(memories.hidden));
+    await local.setString(SettingsSection.subtitleTimings.key, jsonEncode(memories.subtitleTimings));
   }
 
   // ---- Keeping track of changes here ----

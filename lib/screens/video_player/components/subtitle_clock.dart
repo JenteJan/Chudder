@@ -2,13 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 
 /// The clock subtitles the app draws itself run on: the player's position,
 /// run on between its reports (they come a few times a second, a line is due
-/// between them), moved by the subtitle delay - and a timer to the next line,
+/// between them), mapped to the file's time by the subtitle timing (a
+/// file's corrected speed and offset, the viewer's delay - see
+/// [SubtitleTimeMap.toFile]) - and a timer to the next line,
 /// not a ticker, so nothing is drawn between lines.
 ///
 /// A user says what is on screen at a time ([showAt]), when that next
@@ -47,7 +50,7 @@ mixin SubtitleClock<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       syncSubtitles();
     });
     ref.listenManual(playbackRateProvider, (_, _) => syncSubtitles());
-    ref.listenManual(subtitleTimingProvider.select((timing) => timing.delay), (_, _) => syncSubtitles());
+    ref.listenManual(subtitleTimingProvider.select((timing) => timing.map), (_, _) => syncSubtitles());
     listenToContent(syncSubtitles);
     syncSubtitles();
   }
@@ -66,13 +69,14 @@ mixin SubtitleClock<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     _wake?.cancel();
     final speed = _speed;
     final elapsed = _since.elapsed > maxAhead ? maxAhead : _since.elapsed;
-    final delay = ref.read(subtitleTimingProvider).delay;
-    // Moved later means a line shows when the picture is that much further on.
-    final now = _anchor + elapsed * speed - delay;
+    final map = ref.read(subtitleTimingProvider).map;
+    // Moved later means a line shows when the picture is that much further
+    // on; a file made for a faster speed is stretched to the video's.
+    final now = map.toFile(_anchor + elapsed * speed);
     showAt(now);
     final next = nextChangeAfter(now);
     if (next == null || speed <= 0) return;
-    final wait = Duration(microseconds: ((next - now).inMicroseconds / speed).ceil() + 1000);
+    final wait = Duration(microseconds: (map.toVideoSpan(next - now).inMicroseconds / speed).ceil() + 1000);
     // Past the clock's reach the next report from the player wakes it.
     if (_since.elapsed + wait > maxAhead) return;
     _wake = Timer(wait, syncSubtitles);

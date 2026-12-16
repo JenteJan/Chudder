@@ -5146,5 +5146,22 @@
   "subtitleTimingSeconds": "{seconds} s",
   "@subtitleTimingSeconds": {"placeholders": {"seconds": {"type": "String"}}},
   "subtitleTimingMinutes": "{minutes} min {seconds} s",
-  "@subtitleTimingMinutes": {"placeholders": {"minutes": {"type": "String"}, "seconds": {"type": "String"}}}
+  "@subtitleTimingMinutes": {"placeholders": {"minutes": {"type": "String"}, "seconds": {"type": "String"}}},
+  "settingsSectionSubtitleTimings": "Subtitle timings",
+  "@settingsSectionSubtitleTimings": {"description": "Settings export/import part: what is known of subtitle files' timing and the corrections chosen"},
+  "subtitleCorrectWhilePlaying": "Correct while playing",
+  "@subtitleCorrectWhilePlaying": {"description": "Subtitle menu: play a file with its measured speed and offset corrected, changing nothing on the server"},
+  "subtitleCorrectWhilePlayingHint": "Only for you; nothing changes on the server",
+  "subtitleCorrectedWhilePlaying": "Corrected while playing",
+  "@subtitleCorrectedWhilePlaying": {"description": "Subtitle menu: the file is played corrected"},
+  "subtitleCorrectionUndo": "Undo correction",
+  "subtitleCorrectionUndoHint": "Plays as the file says again",
+  "subtitleCorrectionOn": "Subtitles corrected while playing, only for you",
+  "subtitleCorrectionUndone": "Subtitles play as the file says again",
+  "subtitleCorrectedTag": "Speed corrected",
+  "@subtitleCorrectedTag": {"description": "Subtitle list tag: the file plays corrected"},
+  "subtitleCorrectedFixTag": "Corrected while playing · Fix the file",
+  "@subtitleCorrectedFixTag": {"description": "Subtitle list tag for someone who can fix the file on the server"},
+  "subtitleTimingNoReference": "Timing can't be checked",
+  "subtitleTimingNoReferenceHint": "There is no subtitle track inside the video to compare with"
 }

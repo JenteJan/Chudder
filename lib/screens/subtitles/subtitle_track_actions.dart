@@ -220,6 +220,13 @@ enum SubtitleTrackAction {
 
   /// Bazarr's sync again, looking at other frame rates and further off.
   syncWide,
+
+  /// Plays the file with the speed and offset the timing check measured,
+  /// changing nothing on the server ("Correct while playing").
+  correctWhilePlaying,
+
+  /// Plays it as the file says again.
+  undoCorrection,
   sync,
   frameRate,
   removeHearingImpaired,
@@ -248,12 +255,15 @@ Set<SubtitleTrackAction> bazarrTrackActions(BazarrSubtitleFile? file) {
 /// [onSelected]. Shown with [showItemActions].
 ///
 /// [timingFile] is the file [SubtitleTrackAction.timingCheck] checks; the
-/// check's entry heads the fixes, the one it recommends.
+/// check's entry heads the fixes, the one it recommends - the fix where the
+/// account can change the file on the server ([timingCanFix]), else the
+/// correction while playing - and the correction's own entry follows it.
 List<ItemAction> subtitleTrackActions(
   BuildContext context, {
   required Set<SubtitleTrackAction> available,
   required void Function(SubtitleTrackAction action) onSelected,
   SubtitleFileRef? timingFile,
+  bool timingCanFix = false,
 }) {
   final localized = context.localized;
   final error = Theme.of(context).colorScheme.error;
@@ -274,8 +284,10 @@ List<ItemAction> subtitleTrackActions(
         action: () => onSelected(action),
       );
   final fixes = [
-    if (available.contains(SubtitleTrackAction.timingCheck) && timingFile != null)
-      subtitleTimingCheckAction(timingFile, onSelected: onSelected),
+    if (available.contains(SubtitleTrackAction.timingCheck) && timingFile != null) ...[
+      subtitleTimingCheckAction(timingFile, canFix: timingCanFix, onSelected: onSelected),
+      subtitleTimingCorrectionAction(timingFile, canFix: timingCanFix, onSelected: onSelected),
+    ],
     if (available.contains(SubtitleTrackAction.timing))
       entry(SubtitleTrackAction.timing, IconsaxPlusLinear.timer_1, localized.subtitleTimingAdjust),
     if (available.contains(SubtitleTrackAction.shift))
@@ -443,12 +455,11 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
     if (relisted != null && mounted) await _refreshSoon(relisted: relisted);
   }
 
-  bool _canFix(dto.MediaStream stream) {
-    final user = ref.read(userProvider);
-    final text = subtitleTextFormatOf(stream.codec) != null;
-    return (text && canManageSubtitles(user)) ||
-        (stream.isExternal == true && (user?.bazarrCredentials?.isConfigured ?? false));
-  }
+  bool _canFix(dto.MediaStream stream) => canFixSubtitlesOnServer(
+        ref.read(userProvider),
+        external: stream.isExternal == true,
+        text: subtitleTextFormatOf(stream.codec) != null,
+      );
 
   /// The menu hands over placeholders for the fixes that need an amount;
   /// those are asked for here. The fix itself runs in the background
@@ -519,10 +530,9 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
     final external = stream.isExternal == true;
     final bazarrFile = external ? ref.read(subtitleItemProvider(_key)).value?.bazarr?.fileNamed(_name(stream)) : null;
     final fixes = !_isFixing(stream) && _canFix(stream);
-    final streams = ref.read(subtitleItemProvider(_key)).value?.item.subtitleStreams ?? const <dto.MediaStream>[];
     return {
-      if (fixes && offersSubtitleTimingCheck(ref, file: _fileRef(stream), streams: streams))
-        SubtitleTrackAction.timingCheck,
+      // Everyone's: who cannot fix the file has it corrected while playing.
+      if (!_isFixing(stream) && offersSubtitleTimingCheck(file: _fileRef(stream))) SubtitleTrackAction.timingCheck,
       if (fixes) ...bazarrTrackActions(bazarrFile),
       if (fixes) ...{
         SubtitleTrackAction.shift,
@@ -546,6 +556,13 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
         _fixTiming(stream);
       case SubtitleTrackAction.timingCheck:
         break;
+      case SubtitleTrackAction.correctWhilePlaying || SubtitleTrackAction.undoCorrection:
+        setSubtitleCorrection(
+          ProviderScope.containerOf(context, listen: false),
+          context.localized,
+          file: _fileRef(stream),
+          corrected: action == SubtitleTrackAction.correctWhilePlaying,
+        );
       case SubtitleTrackAction.frameRate:
         _fix(stream, const FrameRateFix(0, 0));
       case SubtitleTrackAction.removeHearingImpaired:
@@ -570,11 +587,15 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
     final available = _available(stream, canFind: canFind, canRemove: canRemove);
     final external = stream.isExternal == true;
     final title = stream.displayTitle ?? stream.language?.capitalize() ?? '?';
+    // A file played corrected says so first on its line - with the fix, for
+    // who can make it - where it wraps rather than being cut short.
+    final corrected = external ? subtitleCorrectionTag(context, ref, _fileRef(stream), canFix: _canFix(stream)) : null;
+    final name = external ? shortSubtitleName(_name(stream), max: 60) : (stream.codec ?? '').toUpperCase();
     return Builder(
       builder: (rowContext) => LookActionRow(
         leading: Icon(external ? IconsaxPlusLinear.document_text : IconsaxPlusLinear.video_square),
         title: title,
-        subtitle: external ? shortSubtitleName(_name(stream), max: 60) : (stream.codec ?? '').toUpperCase(),
+        subtitle: corrected == null ? name : '$corrected · $name',
         // A fix under way for it: said, quietly; the row stays a stop.
         value: _isFixing(stream) ? context.localized.subtitleFixRowBusy : null,
         chevron: available.isNotEmpty,
@@ -587,6 +608,7 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
                     available: available,
                     onSelected: (action) => _run(stream, action),
                     timingFile: _fileRef(stream),
+                    timingCanFix: _canFix(stream),
                   ),
                   useIcons: true,
                   // The file it acts on heads the sheet: a bare close over

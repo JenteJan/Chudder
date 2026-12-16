@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:chudder/widgets/shared/anchored_surface.dart';
-import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
@@ -1125,20 +1124,6 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
         // read, so read it once and pair rows with suffixes by position.
         final streams = playbackModel?.subStreams ?? const <SubStreamModel>[];
         final suffixes = distinctSubtitleSuffixes(streams.map((s) => s.fileName).toList());
-        // The tracks as the timing check picks among them (see
-        // pickTimingReference): inside the video or not, codec, language.
-        final timingStreams = [
-          for (final s in streams)
-            if (s.index != -1)
-              dto.MediaStream(
-                type: dto.MediaStreamType.subtitle,
-                index: s.index,
-                codec: s.codec,
-                language: s.language,
-                isExternal: s.isExternal,
-                isForced: subtitleIsForced(s),
-              ),
-        ];
         final subOn = (playbackModel?.mediaStreams?.currentSubStream?.index ?? -1) != -1;
         final online = playbackModel != null && playbackModel is! OfflinePlaybackModel;
         // A file from this device: the app's own player loads it, and a
@@ -1157,11 +1142,18 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                 final suffix = suffixes.elementAtOrNull(position) ?? subModel.fileName;
                 final selected = playbackModel.mediaStreams?.defaultSubStreamIndex == subModel.index;
                 final off = subModel.index == -1;
+                final file = subtitleFileRefOf(playbackModel, subModel);
+                // A file played corrected says so first - on its line, which
+                // wraps, not as a tag, which does not.
+                final corrected = off || !online
+                    ? null
+                    : subtitleCorrectionTag(context, ref, file, canFix: canFixSubtitleFileOnServer(ref, subModel));
                 // Downloads of one language share a display title, so the
                 // file name behind them is what tells two rows apart.
                 final meta = off
                     ? null
                     : [
+                        ?corrected,
                         // The track's own title ("Signs & Songs", "Full") when it
                         // says more than the language: two tracks in one language
                         // are told apart by it.
@@ -1201,11 +1193,10 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                 final canTime = !off && player.supportsSubtitleDelay;
                 final available = {
                   if (canTime) SubtitleTrackAction.timing,
-                  if (external && canFix && !fixing && offersSubtitleTimingCheck(
-                    ref,
-                    file: subtitleFileRefOf(playbackModel, subModel),
-                    streams: timingStreams,
-                  ))
+                  // Everyone's: who cannot fix the file has it corrected while
+                  // playing - not while casting, where the device draws the
+                  // lines from the server's file.
+                  if (external && !fixing && !player.isCasting && offersSubtitleTimingCheck(file: file))
                     SubtitleTrackAction.timingCheck,
                   if (external && !fixing) ...bazarrTrackActions(watchBazarrFile(ref, playbackModel, subModel)),
                   if (canFix && !fixing) ...{SubtitleTrackAction.frameRate, SubtitleTrackAction.removeHearingImpaired},
@@ -1294,6 +1285,7 @@ class _SubtitleMenuButton extends ConsumerWidget {
         available: available,
         onSelected: (action) => _onSubtitleMenu(context, ref, playbackModel, subModel, action),
         timingFile: subtitleFileRefOf(playbackModel, subModel),
+        timingCanFix: canFixSubtitleFileOnServer(ref, subModel),
       ),
     );
   }
@@ -1344,6 +1336,14 @@ Future<void> _onSubtitleMenu(
       );
     case SubtitleTrackAction.timingCheck:
       break;
+    case SubtitleTrackAction.correctWhilePlaying || SubtitleTrackAction.undoCorrection:
+      _closePicker(picker);
+      await setSubtitleCorrection(
+        container,
+        localized,
+        file: subtitleFileRefOf(playbackModel, subModel),
+        corrected: action == SubtitleTrackAction.correctWhilePlaying,
+      );
     case SubtitleTrackAction.frameRate:
       final fix = await askFrameRate(
         context,

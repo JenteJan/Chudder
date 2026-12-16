@@ -1,3 +1,5 @@
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
+
 /// Edits to a text subtitle file, done in the app so they work without
 /// Bazarr: move every line in time, rescale it from one frame rate to
 /// another, or strip the text written for the hard of hearing.
@@ -28,6 +30,12 @@ String changeSubtitleFrameRate(String text, SubtitleTextFormat format, double fr
   final ratio = from / to;
   return _mapTimes(text, format, (time) => Duration(microseconds: (time.inMicroseconds * ratio).round()));
 }
+
+/// Retimes every cue by [map]: `video = file * scale + offset`, what the
+/// timing check measured - a copy of the file that plays right where the
+/// player cannot retime it itself.
+String retimeSubtitle(String text, SubtitleTextFormat format, SubtitleTimeMap map) =>
+    map.isIdentity ? text : _mapTimes(text, format, map.toVideo);
 
 final _srtTime = RegExp(r'(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})');
 final _vttTime = RegExp(r'(?:(\d{1,2}):)?(\d{2}):(\d{2})\.(\d{3})');

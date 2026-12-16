@@ -7,10 +7,14 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
+import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_check.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
@@ -57,17 +61,91 @@ String? subtitleTimingVerdictLine(AppLocalizations localized, SubtitleTimingVerd
 /// passed over by a remote; then, in the same place and at the same height,
 /// the fix it recommends - or, calmer than a row that vanishes and moves
 /// the others, a dimmed line that the timing matches.
+///
+/// Where the account can fix files on the server ([canFix]) the fix is
+/// offered; where it cannot, "Correct while playing" is - and once a file
+/// plays corrected, a dimmed line says so (the undo is
+/// [subtitleTimingCorrectionAction], below it).
 ItemAction subtitleTimingCheckAction(
   SubtitleFileRef file, {
+  required bool canFix,
   required void Function(SubtitleTrackAction action) onSelected,
 }) => ItemActionLive(
-  builder: (context, draw) => _TimingCheckEntry(file: file, draw: draw, onSelected: onSelected),
+  builder: (context, draw) => _TimingCheckEntry(file: file, canFix: canFix, draw: draw, onSelected: onSelected),
+);
+
+/// The play-time correction's entry, under the timing check's: "Undo
+/// correction" for a file that plays corrected; "Correct while playing" -
+/// the choice that changes nothing on the server - for one that is off,
+/// where the check's own entry offers the fix ([canFix]); else nothing.
+ItemAction subtitleTimingCorrectionAction(
+  SubtitleFileRef file, {
+  required bool canFix,
+  required void Function(SubtitleTrackAction action) onSelected,
+}) => ItemActionLive(
+  builder: (context, draw) => Consumer(
+    builder: (context, ref, _) {
+      final localized = context.localized;
+      final corrected = ref.watch(subtitleFileCorrectedProvider(file.fixKey));
+      final verdict = ref.watch(subtitleTimingChecksProvider.select((all) => all[file.fixKey]?.verdict));
+      if (corrected) {
+        return draw(
+          _twoLineEntry(
+            context,
+            icon: const Icon(IconsaxPlusLinear.rotate_left),
+            label: localized.subtitleCorrectionUndo,
+            hint: localized.subtitleCorrectionUndoHint,
+            onTap: () => onSelected(SubtitleTrackAction.undoCorrection),
+          ),
+        );
+      }
+      if (!canFix || verdict == null || !verdict.off) return draw(null);
+      return draw(
+        _twoLineEntry(
+          context,
+          icon: const Icon(IconsaxPlusLinear.timer_1),
+          label: localized.subtitleCorrectWhilePlaying,
+          hint: localized.subtitleCorrectWhilePlayingHint,
+          onTap: () => onSelected(SubtitleTrackAction.correctWhilePlaying),
+        ),
+      );
+    },
+  ),
+);
+
+/// A menu entry of a label and a dimmed line under it, two lines tall
+/// whatever it says: the rows under it stay where they are as it changes.
+ItemActionButton _twoLineEntry(
+  BuildContext context, {
+  required Widget icon,
+  required String label,
+  required String hint,
+  VoidCallback? onTap,
+}) => ItemActionButton(
+  icon: icon,
+  label: ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 54),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label),
+        Opacity(
+          opacity: 0.7,
+          child: Text(hint, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+        ),
+      ],
+    ),
+  ),
+  action: onTap,
 );
 
 class _TimingCheckEntry extends ConsumerStatefulWidget {
-  const _TimingCheckEntry({required this.file, required this.draw, required this.onSelected});
+  const _TimingCheckEntry({required this.file, required this.canFix, required this.draw, required this.onSelected});
 
   final SubtitleFileRef file;
+  final bool canFix;
   final Widget Function(ItemActionButton? action) draw;
   final void Function(SubtitleTrackAction action) onSelected;
 
@@ -112,37 +190,19 @@ class _TimingCheckEntryState extends ConsumerState<_TimingCheckEntry> {
       required String label,
       required String hint,
       SubtitleTrackAction? action,
-    }) => ItemActionButton(
+    }) => _twoLineEntry(
+      context,
       icon: icon,
-      label: ConstrainedBox(
-        // Two lines of words and a label, whatever it says: the rows
-        // under it stay where they are as it changes.
-        constraints: const BoxConstraints(minHeight: 54),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label),
-            Opacity(
-              opacity: 0.7,
-              child: Text(
-                hint,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          ],
-        ),
-      ),
-      action: action == null ? null : () => widget.onSelected(action),
+      label: label,
+      hint: hint,
+      onTap: action == null ? null : () => widget.onSelected(action),
     );
 
+    final corrected = ref.watch(subtitleFileCorrectedProvider(widget.file.fixKey));
     final verdict = check?.verdict;
     final reference = language(check?.reference);
     final refused = check?.syncRefused ?? false;
-    final ItemActionButton? shown = switch (check?.phase) {
+    final ItemActionButton shown = switch (check?.phase) {
       null || SubtitleTimingCheckPhase.reading || SubtitleTimingCheckPhase.comparing => entry(
         icon: const LookSpinner(size: 20),
         label: localized.subtitleTimingChecking,
@@ -152,7 +212,7 @@ class _TimingCheckEntryState extends ConsumerState<_TimingCheckEntry> {
             ? localized.subtitleTimingCheckReadingProgress(reference, (check!.progress! * 100).floor())
             : localized.subtitleTimingCheckReading(reference),
       ),
-      _ when verdict != null && verdict.off => entry(
+      _ when verdict != null && verdict.off && widget.canFix => entry(
         icon: const Icon(IconsaxPlusLinear.video_time),
         label: !verdict.best!.rate.same
             ? verdict.best!.offset.abs() >= SubtitleTimingThresholds.shiftWorthFixing
@@ -162,13 +222,29 @@ class _TimingCheckEntryState extends ConsumerState<_TimingCheckEntry> {
         hint: subtitleTimingVerdictLine(localized, verdict)!,
         action: SubtitleTrackAction.fixTiming,
       ),
+      // Nobody here can fix the file: it is played right instead.
+      _ when verdict != null && verdict.off && corrected => entry(
+        icon: const Icon(IconsaxPlusLinear.tick_circle),
+        label: localized.subtitleCorrectedWhilePlaying,
+        hint: subtitleTimingVerdictLine(localized, verdict)!,
+      ),
+      _ when verdict != null && verdict.off => entry(
+        icon: const Icon(IconsaxPlusLinear.timer_1),
+        label: localized.subtitleCorrectWhilePlaying,
+        hint: subtitleTimingVerdictLine(localized, verdict)!,
+        action: SubtitleTrackAction.correctWhilePlaying,
+      ),
       _ when refused => entry(
         icon: const Icon(IconsaxPlusLinear.sound),
         label: localized.subtitleTimingSyncWide,
         hint: localized.subtitleTimingSyncWideHint,
         action: SubtitleTrackAction.syncWide,
       ),
-      SubtitleTimingCheckPhase.noReference => null,
+      SubtitleTimingCheckPhase.noReference => entry(
+        icon: const Icon(IconsaxPlusLinear.info_circle),
+        label: localized.subtitleTimingNoReference,
+        hint: localized.subtitleTimingNoReferenceHint,
+      ),
       SubtitleTimingCheckPhase.failed => entry(
         icon: const Icon(IconsaxPlusLinear.info_circle),
         label: localized.subtitleTimingCheckFailed,
@@ -190,13 +266,12 @@ class _TimingCheckEntryState extends ConsumerState<_TimingCheckEntry> {
 }
 
 /// Whether a file's menu has the timing check: a text file next to the
-/// video that can be fixed, with a track inside the video to compare it
-/// with - or one Bazarr refused to sync, for the wide sync.
-bool offersSubtitleTimingCheck(WidgetRef ref, {required SubtitleFileRef file, required List<dto.MediaStream> streams}) {
-  if (!file.isExternal || file.isLocalFile || file.format == null) return false;
-  final refused = ref.watch(subtitleTimingChecksProvider.select((all) => all[file.fixKey]?.syncRefused ?? false));
-  return refused || pickTimingReference(streams, language: file.language) != null;
-}
+/// video on the server, checked against a track inside the video (a
+/// dimmed line says so when there is none). Anyone can have it checked;
+/// what is offered for a file that is off depends on whether they can fix
+/// it.
+bool offersSubtitleTimingCheck({required SubtitleFileRef file}) =>
+    file.isExternal && !file.isLocalFile && file.format != null;
 
 /// The fix the timing check recommends for [file], made in the background
 /// ([runSubtitleFix]); then the file checked again and what that found said.
@@ -212,6 +287,8 @@ Future<void> runSubtitleTimingFix(
   if (fix == null) return;
   final outcome = await runSubtitleFix(container, localized, file: file, fix: fix, parentId: parentId);
   if (outcome != SubtitleFixOutcome.fixed) return;
+  // Fixed for everyone: a correction while playing is not wanted any more.
+  container.read(subtitleTimingMemoryProvider.notifier).forget(file.fixKey);
   final after = (await checks.recheck(file))?.verdict;
   if (after == null) return;
   final still = subtitleTimingVerdictLine(localized, after);
@@ -220,4 +297,48 @@ Future<void> runSubtitleTimingFix(
   } else if (still != null) {
     FladderSnack.show(localized.subtitleTimingStillOff(still), duration: const Duration(seconds: 8));
   }
+}
+
+/// Plays [file] with the speed and offset its timing check measured, or as
+/// the file says again ([corrected] false): remembered for the account -
+/// on its other devices too, and next time the file is put on - and
+/// nothing changed on the server. The file playing now is retimed at once.
+/// [verdict] is what was found, where the caller has it (the notice);
+/// else the check's.
+Future<void> setSubtitleCorrection(
+  ProviderContainer container,
+  AppLocalizations localized, {
+  required SubtitleFileRef file,
+  required bool corrected,
+  SubtitleTimingVerdict? verdict,
+}) async {
+  final memory = container.read(subtitleTimingMemoryProvider.notifier);
+  final timing = container.read(subtitleTimingProvider.notifier);
+  final playing = timing.currentFile?.fixKey == file.fixKey;
+  if (!corrected) {
+    final entry = memory.entryFor(file.fixKey);
+    if (entry != null) memory.setCorrected(file.fixKey, entry.fingerprint, corrected: false);
+    if (playing) await timing.correct(SubtitleTimeMap.identity);
+    FladderSnack.show(localized.subtitleCorrectionUndone);
+    return;
+  }
+  final check = container.read(subtitleTimingChecksProvider)[file.fixKey];
+  final fingerprint = check?.fingerprint ?? await memory.fingerprintOf(file);
+  final found =
+      verdict ??
+      check?.verdict ??
+      (fingerprint == null ? null : memory.entryForVersion(file.fixKey, fingerprint)?.verdict?.asVerdict);
+  if (found == null || !found.off || found.best == null || fingerprint == null) return;
+  final note = SubtitleTimingNote.of(found);
+  memory.setCorrected(file.fixKey, fingerprint, corrected: true, verdict: note);
+  if (playing) await timing.correct(note.map);
+  FladderSnack.show(localized.subtitleCorrectionOn);
+}
+
+/// What a subtitle row says of a file played corrected: that it is, and -
+/// to whoever can fix the file for everyone - that it still wants fixing.
+/// Null for a file that is not.
+String? subtitleCorrectionTag(BuildContext context, WidgetRef ref, SubtitleFileRef file, {required bool canFix}) {
+  if (!ref.watch(subtitleFileCorrectedProvider(file.fixKey))) return null;
+  return canFix ? context.localized.subtitleCorrectedFixTag : context.localized.subtitleCorrectedTag;
 }

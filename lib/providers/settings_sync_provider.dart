@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,6 +13,7 @@ import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -222,10 +224,7 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
     if (sections.contains(SettingsSection.languages) || memories) {
       ref.read(languagePreferencesProvider.notifier).reload();
     }
-    if (memories) {
-      ref.read(watchedLanguagesProvider).reload();
-      ref.read(hiddenSeriesProvider.notifier).reload();
-    }
+    if (memories) reloadMemoryStores(ref.read);
   }
 
   /// A memory changed here that the account's other devices should have
@@ -367,4 +366,14 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
     _pushTimer?.cancel();
     super.dispose();
   }
+}
+
+/// Reads every memory store again after its stored value was replaced - by
+/// a sync or an import: the languages watched in, the hidden shows, the
+/// subtitle timings. (The remembered languages and queues are read with the
+/// settings.)
+void reloadMemoryStores(T Function<T>(ProviderListenable<T> provider) read) {
+  read(watchedLanguagesProvider).reload();
+  read(hiddenSeriesProvider.notifier).reload();
+  read(subtitleTimingMemoryProvider.notifier).reload();
 }

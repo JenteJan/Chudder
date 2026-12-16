@@ -45,24 +45,6 @@ import 'package:chudder/util/subtitle_names.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
-/// The subtitle [sub] of the playing video, in the terms the fix service
-/// takes.
-SubtitleFileRef subtitleFileRefOf(PlaybackModel playback, SubStreamModel sub) {
-  final name = sub.fileName.toLowerCase();
-  return SubtitleFileRef(
-    itemId: playback.item.id,
-    mediaSourceId: playback.mediaStreams?.currentVersionStream?.id,
-    index: sub.index,
-    path: sub.path,
-    codec: sub.codec,
-    language: sub.language.isEmpty || sub.language == 'Unknown' ? null : sub.language,
-    forced: name.contains('.forced.') || sub.displayTitle.toLowerCase().contains('forced'),
-    hearingImpaired: RegExp(r'\.(sdh|hi|cc)\.').hasMatch(name),
-    isExternal: sub.isExternal,
-    label: sub.displayTitle,
-  );
-}
-
 /// Whether the fix menu is worth showing for [sub] at all - cheap checks
 /// only; what is really possible is worked out when a fix is picked.
 bool mightFixSubtitle(WidgetRef ref, SubStreamModel sub) {
@@ -75,6 +57,17 @@ bool mightFixSubtitle(WidgetRef ref, SubStreamModel sub) {
   // not.
   return text || (bazarr && sub.isExternal);
 }
+
+/// Whether [sub]'s file can be fixed on the server for everyone (see
+/// [canFixSubtitlesOnServer]); where not, the timing check offers to
+/// correct it while playing.
+bool canFixSubtitleFileOnServer(WidgetRef ref, SubStreamModel sub) =>
+    sub.index != -1 &&
+    canFixSubtitlesOnServer(
+      ref.read(userProvider),
+      external: sub.isExternal,
+      text: subtitleTextFormatOf(sub.codec) != null,
+    );
 
 /// What Bazarr lists for [sub]'s file, once a connected Bazarr has answered
 /// about the playing item and knows it - the Bazarr fixes are offered only

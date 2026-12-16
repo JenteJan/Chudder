@@ -54,7 +54,19 @@ typedef DlnaStreamBuilder = Future<DlnaStream?> Function({
 /// Resolves a text subtitle stream to an SRT URL on the server, shifted to
 /// begin at [startOffset] like the transcode it goes with; null for a track
 /// that can't be served as a sidecar (image subtitles).
-typedef DlnaSubtitleSidecarBuilder = Future<String?> Function(int subtitleStreamIndex, Duration startOffset);
+typedef DlnaSubtitleSidecarBuilder = Future<DlnaSubtitleSidecar?> Function(int subtitleStreamIndex, Duration startOffset);
+
+/// A text subtitle handed to the renderer: the server's [url], or - for a
+/// file corrected while playing, which no renderer can retime - the
+/// corrected [text] itself, served by the app's own proxy.
+class DlnaSubtitleSidecar {
+  const DlnaSubtitleSidecar(this.url, {this.text});
+
+  final String url;
+
+  /// SRT, timed from the start of the stream.
+  final String? text;
+}
 
 /// A [BasePlayer] that drives a DLNA/UPnP MediaRenderer (LG/Samsung TVs, Sonos,
 /// generic DLNA "play to" targets) via AVTransport SOAP actions. Playback happens
@@ -344,13 +356,14 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     // into a live transcode.
     String? subtitleUrl;
     _proxy.subtitleUpstreamUrl = null; // never carry the previous item's subs
+    _proxy.subtitleText = null;
     final subIndex = _subtitleStreamIndex;
     if (subIndex != null && subIndex >= 0 && _subtitleSidecarBuilder != null) {
       // A transcode begun at the resume point has its clock start there, so
       // its subtitles have to be shifted by the same amount or they run late.
-      final upstreamSub = await _subtitleSidecarBuilder!(subIndex, resolved.startOffset);
-      if (upstreamSub != null) {
-        subtitleUrl = _resolveSubtitleUrl(upstreamSub, mediaUrl);
+      final sidecar = await _subtitleSidecarBuilder!(subIndex, resolved.startOffset);
+      if (sidecar != null) {
+        subtitleUrl = _resolveSubtitleUrl(sidecar, mediaUrl);
         if (subtitleUrl != null) _log.info('Subtitle sidecar for renderer: $subtitleUrl');
       }
     }
@@ -1048,7 +1061,16 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   /// via the configured cast server base, else through the local proxy's
   /// `/sub.srt` route on the same host:port the renderer is already fetching
   /// the media from. Falls back to the raw URL (may be HTTPS — some TVs cope).
-  String? _resolveSubtitleUrl(String upstream, String resolvedMediaUrl) {
+  ///
+  /// A corrected subtitle only goes through the proxy - the server has only
+  /// the file as it is; without the proxy the renderer gets that.
+  String? _resolveSubtitleUrl(DlnaSubtitleSidecar sidecar, String resolvedMediaUrl) {
+    final upstream = sidecar.url;
+    if (sidecar.text != null && _proxy.isRunning) {
+      _proxy.subtitleText = sidecar.text;
+      final media = Uri.tryParse(resolvedMediaUrl);
+      if (media != null) return _proxy.subtitleUrlFor(media);
+    }
     final base = castServerBase;
     if (base != null && base.isNotEmpty) {
       final original = Uri.tryParse(upstream);

@@ -9,7 +9,9 @@ import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
-import 'package:chudder/models/items/media_source_choice.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -63,6 +65,9 @@ class SpeedAndShiftFix extends SubtitleFix {
   const SpeedAndShiftFix(this.rate, this.offset);
   final SubtitleRatePair rate;
   final Duration offset;
+
+  /// The same as a map of the file's times onto the video's.
+  SubtitleTimeMap get map => SubtitleTimeMap(rate: rate, offset: offset);
 }
 
 /// Put into another language by Bazarr's translator: a new file next to the
@@ -129,6 +134,24 @@ class SubtitleFileRef {
 
   /// The file in [subtitleFixesRunningProvider].
   String get fixKey => subtitleFixKey(itemId, path: path, index: index);
+}
+
+/// The subtitle [sub] of the playing video, in the terms the fix service
+/// takes.
+SubtitleFileRef subtitleFileRefOf(PlaybackModel playback, SubStreamModel sub) {
+  final name = sub.fileName.toLowerCase();
+  return SubtitleFileRef(
+    itemId: playback.item.id,
+    mediaSourceId: playback.mediaStreams?.currentVersionStream?.id,
+    index: sub.index,
+    path: sub.path,
+    codec: sub.codec,
+    language: sub.language.isEmpty || sub.language == 'Unknown' ? null : sub.language,
+    forced: name.contains('.forced.') || sub.displayTitle.toLowerCase().contains('forced'),
+    hearingImpaired: RegExp(r'\.(sdh|hi|cc)\.').hasMatch(name),
+    isExternal: sub.isExternal,
+    label: sub.displayTitle,
+  );
 }
 
 /// One subtitle file of an item, wherever it is listed: by its path, by its
@@ -962,8 +985,7 @@ class SubtitleFixService {
   String _fixText(String text, SubtitleTextFormat format, SubtitleFix fix) => switch (fix) {
         ShiftFix(:final offset) => shiftSubtitle(text, format, offset),
         FrameRateFix(:final from, :final to) => changeSubtitleFrameRate(text, format, from, to),
-        SpeedAndShiftFix(:final rate, :final offset) =>
-          shiftSubtitle(changeSubtitleFrameRate(text, format, rate.from, rate.to), format, offset),
+        SpeedAndShiftFix(:final map) => retimeSubtitle(text, format, map),
         RemoveHearingImpairedFix() => removeHearingImpaired(text, format),
         _ => throw const SubtitleFixException('This needs Bazarr.'),
       };

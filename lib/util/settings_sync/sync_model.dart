@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 
+import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/util/hidden_series.dart';
+import 'package:chudder/util/synced_memory.dart';
 import 'package:chudder/util/settings_transfer.dart';
 
 /// Settings sync, the shape of it.
@@ -168,6 +170,7 @@ class SyncMemories {
     this.queues = const [],
     this.watched = const {},
     this.hidden = const [],
+    this.subtitleTimings = const [],
     this.updatedAt,
   });
 
@@ -184,15 +187,21 @@ class SyncMemories {
   /// Shows hidden from Next up and Continue watching, and put back (see
   /// [HiddenSeries]), each with its `savedAt`.
   final List<Map<String, Object?>> hidden;
+
+  /// What is known of subtitle files' timing, and the corrections chosen
+  /// (see [SubtitleTimingMemory]), each with its `savedAt`.
+  final List<Map<String, Object?>> subtitleTimings;
   final DateTime? updatedAt;
 
-  bool get isEmpty => remembered.isEmpty && queues.isEmpty && watched.isEmpty && hidden.isEmpty;
+  bool get isEmpty =>
+      remembered.isEmpty && queues.isEmpty && watched.isEmpty && hidden.isEmpty && subtitleTimings.isEmpty;
 
   Map<String, Object?> toJson() => {
         'remembered': remembered,
         'queues': queues,
         'watched': watched,
         'hidden': hidden,
+        'subtitleTimings': subtitleTimings,
         'updatedAt': updatedAt?.toUtc().toIso8601String(),
       };
 
@@ -223,11 +232,16 @@ class SyncMemories {
       for (final entry in (json['hidden'] is List ? json['hidden'] as List : const []))
         if (HiddenSeries.fromMap(entry) != null) Map<String, Object?>.from(entry as Map),
     ];
+    final subtitleTimings = <Map<String, Object?>>[
+      for (final entry in (json['subtitleTimings'] is List ? json['subtitleTimings'] as List : const []))
+        if (SubtitleTimingMemory.fromMap(entry) != null) Map<String, Object?>.from(entry as Map),
+    ];
     return SyncMemories(
       remembered: remembered,
       queues: queues,
       watched: watched,
       hidden: hidden,
+      subtitleTimings: subtitleTimings,
       updatedAt: DateTime.tryParse('${json['updatedAt']}'),
     );
   }
@@ -270,19 +284,33 @@ class SyncMemories {
       b.hidden.map(HiddenSeries.fromMap).nonNulls,
     ).map((entry) => entry.toMap()).toList();
 
+    // Per file the latest: a verdict, a correction, or one undone.
+    final subtitleTimings = mergeLatest(
+      a.subtitleTimings.map(SubtitleTimingMemory.fromMap).nonNulls,
+      b.subtitleTimings.map(SubtitleTimingMemory.fromMap).nonNulls,
+      keep: 2000,
+    ).map((entry) => entry.toMap()).toList();
+
     final latest = [a.updatedAt, b.updatedAt].nonNulls.maxOrNull;
     return SyncMemories(
       remembered: remembered,
       queues: keptQueues,
       watched: watched,
       hidden: hidden,
+      subtitleTimings: subtitleTimings,
       updatedAt: latest,
     );
   }
 
   /// The same memories, changed at [at].
-  SyncMemories stampedAt(DateTime at) =>
-      SyncMemories(remembered: remembered, queues: queues, watched: watched, hidden: hidden, updatedAt: at);
+  SyncMemories stampedAt(DateTime at) => SyncMemories(
+        remembered: remembered,
+        queues: queues,
+        watched: watched,
+        hidden: hidden,
+        subtitleTimings: subtitleTimings,
+        updatedAt: at,
+      );
 
   /// The same memories, whatever order they were put together in.
   bool sameAs(SyncMemories other) => _canonical(toJson()) == _canonical(other.toJson());
@@ -293,6 +321,9 @@ class SyncMemories {
     copy['queues'] = queues;
     final hidden = (copy['hidden'] as List).cast<Map<String, Object?>>().map(canonicalJson).toList()..sort();
     copy['hidden'] = hidden;
+    final timings =
+        (copy['subtitleTimings'] as List).cast<Map<String, Object?>>().map(canonicalJson).toList()..sort();
+    copy['subtitleTimings'] = timings;
     return canonicalJson(copy);
   }
 }

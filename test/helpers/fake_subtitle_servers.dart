@@ -286,10 +286,14 @@ class FakeSubtitleServers {
   /// A signed-in account with this Bazarr, Jellyfin at [fakeJellyfinUrl].
   /// [admin] may refresh items and delete files; [manageSubtitles] may hand
   /// the server new files (admins always may).
-  List<Override> overrides({bool admin = true, bool manageSubtitles = false}) {
-    final bazarr = bazarrClient();
+  ///
+  /// Without [bazarrConnected] the account has no Bazarr of its own.
+  List<Override> overrides({bool admin = true, bool manageSubtitles = false, bool bazarrConnected = true}) {
+    final bazarr = bazarrConnected ? bazarrClient() : null;
     return [
-      userProvider.overrideWith(() => FakeSignedIn(admin: admin, manageSubtitles: manageSubtitles)),
+      userProvider.overrideWith(
+        () => FakeSignedIn(admin: admin, manageSubtitles: manageSubtitles, bazarrConnected: bazarrConnected),
+      ),
       jellyApiProvider.overrideWith(() => FakeJellyApi(jellyfin)),
       bazarrClientProvider.overrideWithValue(bazarr),
       serverUrlProvider.overrideWith((ref) => fakeJellyfinUrl),
@@ -808,9 +812,10 @@ class FakeJellyApi extends JellyApi {
 
 /// A signed-in account connected to the fake Bazarr.
 class FakeSignedIn extends User {
-  FakeSignedIn({required this.admin, this.manageSubtitles = false});
+  FakeSignedIn({required this.admin, this.manageSubtitles = false, this.bazarrConnected = true});
   final bool admin;
   final bool manageSubtitles;
+  final bool bazarrConnected;
 
   @override
   AccountModel? build() => AccountModel(
@@ -819,7 +824,7 @@ class FakeSignedIn extends User {
     avatar: '',
     lastUsed: DateTime(2026),
     credentials: CredentialsModel(url: fakeJellyfinUrl, token: 'token'),
-    bazarrCredentials: const BazarrCredentialsModel(serverUrl: fakeBazarrUrl, apiKey: 'key'),
+    bazarrCredentials: bazarrConnected ? const BazarrCredentialsModel(serverUrl: fakeBazarrUrl, apiKey: 'key') : null,
     policy: UserPolicy(
       isAdministrator: admin,
       enableSubtitleManagement: manageSubtitles,

@@ -12,8 +12,12 @@ import 'package:chudder/models/playback/offline_playback_model.dart';
 import 'package:chudder/models/subtitles/subtitle_cues.dart';
 import 'package:chudder/models/subtitles/subtitle_line_match.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
+import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart' show isBitmapSubtitleCodec;
@@ -90,6 +94,7 @@ class SubtitleLineMatch {
 class SubtitleTiming {
   const SubtitleTiming({
     this.delay = Duration.zero,
+    this.correction = SubtitleTimeMap.identity,
     this.open = false,
     this.pinned = false,
     this.busy,
@@ -99,7 +104,12 @@ class SubtitleTiming {
     this.match,
   });
 
+  /// The viewer's own move, in video time.
   final Duration delay;
+
+  /// The file's speed and offset corrected while it plays ("Correct while
+  /// playing", see [SubtitleTimingMemory]); the [delay] goes on top.
+  final SubtitleTimeMap correction;
   final bool open;
 
   /// Opened on purpose, from the subtitle menu: stays until closed. A nudge
@@ -122,8 +132,15 @@ class SubtitleTiming {
 
   bool get moved => delay != Duration.zero;
 
+  /// Everything that retimes the lines now: the correction, then the delay.
+  SubtitleTimeMap get map => correction.withDelay(delay);
+
+  /// Whether the lines show anywhere but where the file says.
+  bool get retimed => !map.isIdentity;
+
   SubtitleTiming copyWith({
     Duration? delay,
+    SubtitleTimeMap? correction,
     bool? open,
     bool? pinned,
     String? Function()? busy,
@@ -134,6 +151,7 @@ class SubtitleTiming {
   }) =>
       SubtitleTiming(
         delay: delay ?? this.delay,
+        correction: correction ?? this.correction,
         open: open ?? this.open,
         pinned: pinned ?? this.pinned,
         busy: busy != null ? busy() : this.busy,
@@ -158,11 +176,61 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
       // Asked of the player, not the mode: the mode is already the new
       // track's, and a PGS track the app draws would leave mpv's delay on
       // for the text track after it.
-      if (state.moved && ref.read(videoPlayerProvider).supportsSubtitleDelay) {
-        unawaited(ref.read(videoPlayerProvider).setSubtitleDelay(Duration.zero));
+      if (state.retimed && ref.read(videoPlayerProvider).supportsSubtitleDelay) {
+        unawaited(ref.read(videoPlayerProvider).setSubtitleTiming(SubtitleTimeMap.identity));
       }
+      _correcting++;
       state = SubtitleTiming(open: state.open && next != null, pinned: state.pinned, trackKey: next);
+      unawaited(_restoreCorrection());
     });
+  }
+
+  /// Counts the tracks put on, so a correction looked up for one is not
+  /// applied to the next.
+  int _correcting = 0;
+
+  /// The file put on as the timing memory knows it, when it is a file.
+  SubtitleFileRef? get currentFile {
+    final playback = ref.read(playBackModel);
+    final sub = playback?.mediaStreams?.currentSubStream;
+    if (playback == null || playback is OfflinePlaybackModel || sub == null) return null;
+    if (sub.index == SubStreamModel.no().index || !sub.isExternal || sub.isLocalFile) return null;
+    final file = subtitleFileRefOf(playback, sub);
+    return file.format == null ? null : file;
+  }
+
+  /// Plays the file put on with the correction chosen for it, when it has
+  /// one and is still the version it was chosen for (see
+  /// [SubtitleTimingMemories.correctionFor]).
+  Future<void> _restoreCorrection() async {
+    final file = currentFile;
+    if (file == null) return;
+    final memory = ref.read(subtitleTimingMemoryProvider.notifier);
+    if (memory.entryFor(file.fixKey)?.corrected != true) return;
+    final turn = _correcting;
+    final correction = await memory.correctionFor(file);
+    if (!mounted || turn != _correcting || correction == null) return;
+    _log.info('${file.fileName} plays corrected: $correction');
+    await correct(correction);
+  }
+
+  /// Retimes the track that is on by [correction] - a file's speed and
+  /// offset - under the viewer's own delay; [SubtitleTimeMap.identity] plays
+  /// it as the file says again.
+  Future<void> correct(SubtitleTimeMap correction) async {
+    if (correction == state.correction) return;
+    _correcting++;
+    state = state.copyWith(correction: correction);
+    await _apply(mode);
+  }
+
+  /// Hands the timing as it stands to whoever draws the lines.
+  Future<void> _apply(SubtitleTimingMode how) async {
+    if (how == SubtitleTimingMode.player) {
+      await ref.read(videoPlayerProvider).setSubtitleTiming(state.map);
+    } else if (how == SubtitleTimingMode.app) {
+      await _drawInApp(state.retimed);
+    }
   }
 
   final Ref ref;
@@ -231,11 +299,7 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
     final clamped = delay > limit ? limit : (delay < -limit ? -limit : delay);
     state = state.copyWith(delay: clamped, open: true);
     _scheduleHide();
-    if (how == SubtitleTimingMode.player) {
-      await ref.read(videoPlayerProvider).setSubtitleDelay(clamped);
-    } else {
-      await _drawInApp(clamped != Duration.zero);
-    }
+    await _apply(how);
   }
 
   /// The app takes over drawing the subtitles while they are moved, and
@@ -263,7 +327,7 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
     } catch (error) {
       _log.warning('Loading the subtitle to move it failed: $error');
       if (load != _load || !mounted) return;
-      state = state.copyWith(loadingCues: false, delay: Duration.zero);
+      state = state.copyWith(loadingCues: false, delay: Duration.zero, correction: SubtitleTimeMap.identity);
     }
   }
 
@@ -315,7 +379,8 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
     );
     if (wasPlaying) await player.pause();
     try {
-      final cues = await _loadCues(current);
+      // In the video's time: a corrected file's lines where they now show.
+      final cues = (await _loadCues(current)).retimed(state.correction);
       final match = state.match;
       if (!mounted || match == null || match.heardAt != heardAt) return;
       state = state.copyWith(
@@ -461,17 +526,24 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
 
   /// The file behind the track changed on the server: read it again the
   /// next time its lines are needed.
-  void fileChanged() => _cached = null;
+  void fileChanged() {
+    _cached = null;
+    // A correction was for the file as it was: looked up again, and dropped
+    // when the file is another version now.
+    if (state.correction.isIdentity) return;
+    _correcting++;
+    state = state.copyWith(correction: SubtitleTimeMap.identity);
+    unawaited(_apply(mode).then((_) => _restoreCorrection()));
+  }
 
-  /// The timing is now in the file: play it as the file says.
+  /// The viewer's delay is now in the file: play it as the file says, with
+  /// the file's correction (if any) looked up again for its new version.
   Future<void> baked() async {
     final how = mode;
-    state = state.copyWith(delay: Duration.zero, busy: () => null);
-    if (how == SubtitleTimingMode.player) {
-      await ref.read(videoPlayerProvider).setSubtitleDelay(Duration.zero);
-    } else {
-      await _drawInApp(false);
-    }
+    state = state.copyWith(delay: Duration.zero, correction: SubtitleTimeMap.identity, busy: () => null);
+    _correcting++;
+    await _apply(how);
+    await _restoreCorrection();
   }
 
   /// Marks a fix under way, for the bar - when it is up - to hold still. It

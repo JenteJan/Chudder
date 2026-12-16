@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -28,8 +29,8 @@ abstract class BasePlayer {
   /// (SyncPlay drift correction) don't rely on a silent no-op.
   bool get supportsPlaybackRate => true;
 
-  /// Whether [setSubtitleDelay] moves the subtitles. Only mpv can; the
-  /// other backends leave the timing controls hidden.
+  /// Whether [setSubtitleTiming] retimes the subtitles. Only mpv can; for
+  /// the other backends the app draws them itself while they are retimed.
   bool get supportsSubtitleDelay => false;
 
   /// Whether the app's subtitle layer is over this player's picture, so the
@@ -42,9 +43,10 @@ abstract class BasePlayer {
   /// then no copy of the picture in the app to blur or sample.
   bool get pictureInLayer => false;
 
-  /// Shows subtitles [delay] later than the file says (earlier when
-  /// negative), for the video that is playing.
-  Future<void> setSubtitleDelay(Duration delay) async {}
+  /// Shows the subtitles of the video that is playing retimed by [map]: a
+  /// file's speed corrected, the viewer's delay - everything on top of what
+  /// the file says.
+  Future<void> setSubtitleTiming(SubtitleTimeMap map) async {}
 
   /// Turns debanding on or off for the video that is playing. Only mpv
   /// draws the picture itself; the other backends ignore it.

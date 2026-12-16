@@ -12,10 +12,12 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/models/subtitles/subtitle_cues.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
+import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/util/background_work.dart';
 import 'package:chudder/util/recent_cache.dart';
 
@@ -64,9 +66,13 @@ class SubtitleTimingCheck {
     this.reference,
     this.error,
     this.syncRefused = false,
+    this.fingerprint,
   });
 
   final SubtitleTimingCheckPhase phase;
+
+  /// The version of the file checked ([subtitleTextFingerprint]).
+  final String? fingerprint;
 
   /// How much of the reference track is read, 0 to 1; null while the server
   /// has not started sending it (extracting it from the video).
@@ -91,6 +97,7 @@ class SubtitleTimingCheck {
     dto.MediaStream? reference,
     String? error,
     bool? syncRefused,
+    String? fingerprint,
   }) => SubtitleTimingCheck(
     phase: phase ?? this.phase,
     progress: clearProgress ? null : progress ?? this.progress,
@@ -98,13 +105,16 @@ class SubtitleTimingCheck {
     reference: reference ?? this.reference,
     error: error ?? this.error,
     syncRefused: syncRefused ?? this.syncRefused,
+    fingerprint: fingerprint ?? this.fingerprint,
   );
 }
 
 /// The timing checks of this session, by [SubtitleFileRef.fixKey]. A check
 /// runs only while someone looks at its file's menu ([start] when it opens,
 /// [cancel] when it closes) and is kept once done: the menu opened again
-/// shows it at once. A fix to the file, or any change to the item's
+/// shows it at once. What it found is remembered for the account too
+/// ([SubtitleTimingMemories]), so a file is checked once, not once per
+/// device and session. A fix to the file, or any change to the item's
 /// subtitles, forgets it.
 final subtitleTimingChecksProvider = NotifierProvider<SubtitleTimingChecks, Map<String, SubtitleTimingCheck>>(
   SubtitleTimingChecks.new,
@@ -240,13 +250,22 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
       final lookup = await item.read().whenComplete(item.close);
       if (run.cancelled) return;
       final reference = pickTimingReference(lookup.item.subtitleStreams, language: file.language);
+      if (reference != null) update((now) => now.copyWith(reference: reference));
+      final text = await ref.read(subtitleFixServiceProvider).readText(file);
+      if (run.cancelled || text == null) return;
+      final memory = ref.read(subtitleTimingMemoryProvider.notifier);
+      final fingerprint = memory.noteText(key, text);
+      update((now) => now.copyWith(fingerprint: fingerprint));
+      // Checked before, on any of the account's devices: not again.
+      final known = memory.entryForVersion(key, fingerprint)?.verdict?.asVerdict;
+      if (known != null) {
+        update((now) => now.copyWith(phase: SubtitleTimingCheckPhase.done, verdict: known));
+        return;
+      }
       if (reference == null) {
         update((now) => now.copyWith(phase: SubtitleTimingCheckPhase.noReference));
         return;
       }
-      update((now) => now.copyWith(reference: reference));
-      final text = await ref.read(subtitleFixServiceProvider).readText(file);
-      if (run.cancelled || text == null) return;
       final cues = await runInBackground(subtitleCueStarts, text);
       final times = await _referenceTimes(file, reference, run, (progress) {
         update((now) => now.copyWith(progress: progress, clearProgress: progress == null));
@@ -260,6 +279,7 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
         '$verdict, ${watch.elapsedMilliseconds} ms',
       );
       update((now) => now.copyWith(phase: SubtitleTimingCheckPhase.done, verdict: verdict));
+      if (!run.cancelled) memory.rememberVerdict(key, fingerprint, SubtitleTimingNote.of(verdict));
     } catch (error) {
       if (run.cancelled) return;
       _log.warning('Checking the timing of ${file.fileName} failed: $error');

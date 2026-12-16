@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/remembered_queue_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
+import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
 import 'package:chudder/util/settings_fields.dart';
 
@@ -22,7 +23,8 @@ enum SettingsSection {
   photos('photoViewSettings'),
   collectionQueues(rememberedQueuesKey),
   watchedLanguages(watchedLanguagesKey),
-  hiddenSeries(hiddenSeriesKey);
+  hiddenSeries(hiddenSeriesKey),
+  subtitleTimings(subtitleTimingMemoryKey);
 
   const SettingsSection(this.key);
   final String key;

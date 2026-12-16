@@ -14,10 +14,13 @@ import 'package:logging/logging.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
+import 'package:chudder/providers/subtitles/subtitle_corrected_copy.dart';
+import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/profiles/airplay_profile.dart';
 import 'package:chudder/profiles/chromecast_profile.dart';
 import 'package:chudder/profiles/dlna_profile.dart';
@@ -1299,12 +1302,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// [startOffset] shifts the cues by where the stream begins (the server's
   /// `startPositionTicks` route segment), so the subtitles of a transcode begun
   /// at the resume point are not that far out of step.
-  Future<String?> _dlnaSubtitleSidecarUrl(int subtitleStreamIndex, Duration startOffset) async {
+  ///
+  /// A file corrected while playing goes as its corrected text instead
+  /// ([correctedSubtitleText]): the television cannot retime it.
+  Future<DlnaSubtitleSidecar?> _dlnaSubtitleSidecarUrl(int subtitleStreamIndex, Duration startOffset) async {
     final current = ref.read(playBackModel);
     if (current == null || !_isTextSubtitle(current, subtitleStreamIndex)) return null;
     final mediaSourceId = current.mediaSourceId;
     final startTicks = startOffset.inMicroseconds * 10;
-    return subtitleStreamUrl(
+    final url = subtitleStreamUrl(
       ref,
       itemId: current.item.id,
       mediaSourceId: mediaSourceId,
@@ -1312,6 +1318,16 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       extension: 'srt',
       startTicks: startTicks,
     );
+    final sub = current.subStreams?.firstWhereOrNull((s) => s.index == subtitleStreamIndex);
+    String? corrected;
+    if (sub != null && sub.isExternal && subtitleTextFormatOf(sub.codec) == SubtitleTextFormat.srt) {
+      try {
+        corrected = await correctedSubtitleText(ref, subtitleFileRefOf(current, sub), startOffset: startOffset);
+      } catch (error) {
+        _log.warning('The corrected subtitle could not be made for the television: $error');
+      }
+    }
+    return DlnaSubtitleSidecar(url, text: corrected);
   }
 
   Future<DlnaStream?> _dlnaStreamUrl({

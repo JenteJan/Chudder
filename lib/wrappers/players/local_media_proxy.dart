@@ -28,6 +28,10 @@ class LocalMediaProxy {
   /// media so renderers that honor CaptionInfoEx (LG/Samsung) can fetch it
   /// over the same plain-http host. Null when the current item has none.
   String? subtitleUpstreamUrl;
+
+  /// The sidecar's text itself, served instead of [subtitleUpstreamUrl]'s: a
+  /// subtitle corrected while playing, which exists only here.
+  String? subtitleText;
   final HttpClient _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
 
   /// Content type discovered from the upstream (used for DIDL metadata).
@@ -133,7 +137,8 @@ class LocalMediaProxy {
       return;
     }
     final isSubtitle = segments.length == 2 && segments[1] == 'sub.srt';
-    final upstream = isSubtitle ? subtitleUpstreamUrl : _upstreamUrl;
+    final own = isSubtitle ? subtitleText : null;
+    final upstream = isSubtitle ? (own != null ? '' : subtitleUpstreamUrl) : _upstreamUrl;
     if (upstream == null) {
       response.statusCode = HttpStatus.notFound;
       await response.close();
@@ -145,9 +150,14 @@ class LocalMediaProxy {
     // TV subtitle renderers print it literally around the actual lines.
     if (isSubtitle) {
       try {
-        final upstreamReq = await _client.getUrl(Uri.parse(upstream));
-        final upstreamResp = await upstreamReq.close();
-        final raw = await upstreamResp.transform(const Utf8Decoder(allowMalformed: true)).join();
+        final String raw;
+        if (own != null) {
+          raw = own;
+        } else {
+          final upstreamReq = await _client.getUrl(Uri.parse(upstream));
+          final upstreamResp = await upstreamReq.close();
+          raw = await upstreamResp.transform(const Utf8Decoder(allowMalformed: true)).join();
+        }
         final data = utf8.encode(_sanitizeSubtitleMarkup(raw));
         response.statusCode = HttpStatus.ok;
         response.headers.set(HttpHeaders.contentTypeHeader, 'text/srt');
@@ -195,7 +205,7 @@ class LocalMediaProxy {
       // Samsung TVs look for subtitles in a response header of the media URL
       // (they ask with `getCaptionInfo.sec: 1`) rather than in the DIDL, and
       // Jellyfin never sends it. Answered for everyone: others ignore it.
-      if (subtitleUpstreamUrl != null) {
+      if (subtitleUpstreamUrl != null || subtitleText != null) {
         final requested = request.requestedUri;
         final subtitle = Uri(scheme: 'http', host: requested.host, port: requested.port, path: '/$_secret/sub.srt');
         response.headers.set('CaptionInfo.sec', subtitle.toString());

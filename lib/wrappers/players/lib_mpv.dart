@@ -17,6 +17,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
@@ -1325,9 +1326,12 @@ class LibMPV extends BasePlayer {
   bool get supportsSubtitleDelay => _player?.platform is mpv.NativePlayer;
 
   @override
-  Future<void> setSubtitleDelay(Duration delay) async {
+  Future<void> setSubtitleTiming(SubtitleTimeMap map) async {
     if (_player?.platform is! mpv.NativePlayer) return;
-    await (_player!.platform as dynamic).setProperty('sub-delay', (delay.inMilliseconds / 1000).toStringAsFixed(3));
+    final native = _player!.platform as dynamic;
+    for (final MapEntry(:key, :value) in mpvSubtitleTimingProperties(map).entries) {
+      await native.setProperty(key, value);
+    }
   }
 
   @override
@@ -1353,9 +1357,10 @@ class LibMPV extends BasePlayer {
     _fadeTimer?.cancel();
     _fadeTimer = null;
     await _player?.setVolume(_preferredVolume);
-    // mpv keeps a subtitle delay across files; each video starts at the
-    // timing its file has.
-    await setSubtitleDelay(Duration.zero);
+    // mpv keeps a subtitle delay and speed across files; each video starts
+    // at the timing its file has (the wrapper puts back what is chosen for it
+    // once it is open).
+    await setSubtitleTiming(SubtitleTimeMap.identity);
     _firstLoadAttempt = DateTime.now();
     _tracksAfterStep = null;
     _audioPick++;
@@ -2842,3 +2847,11 @@ class _MpvHdrOutput implements HdrVideoOutput {
   @override
   Future<void> setHdrPaperWhite(double nits) async => await _platform.setHdrPaperWhite(nits);
 }
+
+/// [map] as mpv's properties. mpv times a subtitle as `video = file *
+/// sub-speed + sub-delay` (sub/dec_sub.c, pts_from_subtitle, mpv 0.42) - the
+/// map's own shape, so its scale and offset go in as they are.
+Map<String, String> mpvSubtitleTimingProperties(SubtitleTimeMap map) => {
+  'sub-speed': map.scale.toStringAsFixed(9),
+  'sub-delay': (map.offset.inMicroseconds / 1e6).toStringAsFixed(3),
+};

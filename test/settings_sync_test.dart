@@ -285,6 +285,36 @@ void main() {
       expect(again.memoriesChanged, isFalse);
     });
 
+    test('a subtitle file checked and corrected on one device plays corrected on the other; undone on both', () async {
+      List<Map> timingsOn(_Device device) =>
+          (jsonDecode(device.values[SettingsSection.subtitleTimings.key] ?? '[]') as List).cast<Map>();
+      Map<String, Object?> entry(String savedAt, {required bool corrected}) => {
+        'userId': 'u',
+        'file': 'film|/media/The Film.en.srt',
+        'fingerprint': '1200:abcd0123',
+        'savedAt': savedAt,
+        'verdict': {'kind': 'off', 'from': 25, 'to': 23.976, 'offset': -72050},
+        if (corrected) 'corrected': true,
+        'noticed': true,
+      };
+      tv.values[SettingsSection.subtitleTimings.key] = jsonEncode([entry('2026-10-10T00:00:00.000Z', corrected: true)]);
+      await syncTv();
+      await syncPhone();
+      final onPhone = timingsOn(phone).single;
+      expect(onPhone['corrected'], isTrue);
+      expect(onPhone['fingerprint'], '1200:abcd0123');
+      expect((onPhone['verdict'] as Map)['offset'], -72050);
+
+      // Undone on the phone later: the undo travels, not the absence.
+      phone.values[SettingsSection.subtitleTimings.key] =
+          jsonEncode([entry('2026-10-12T00:00:00.000Z', corrected: false)]);
+      await syncPhone();
+      await syncTv();
+      expect(timingsOn(tv).single['corrected'], isNull);
+      final again = await syncTv();
+      expect(again.memoriesChanged, isFalse);
+    });
+
     test('a device on no profile still shares memories, and its settings stay its own', () async {
       phoneSetup = phoneSetup.copyWith(enabled: false, profileId: () => null, sections: const {});
       phone.set(SettingsSection.subtitles, {'outlineSize': 20});
