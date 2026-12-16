@@ -71,6 +71,25 @@ android {
         targetSdk = 37
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // A one-APK build for named ABIs (`--target-platform android-arm`, the TV's)
+        // gets the plugins' native libraries for those ABIs only. Flutter compiles
+        // Dart for just the named ones but packs every ABI's libmpv, so the 32-bit
+        // TV's APK carried ~39 MB of arm64 and x86_64 code it can't load. Without
+        // --target-platform Flutter names all three, so the default and Play builds
+        // are unchanged; --split-per-abi sets up its own splits and is left alone.
+        def abiOfPlatform = ['android-arm': 'armeabi-v7a', 'android-arm64': 'arm64-v8a', 'android-x64': 'x86_64']
+        def splitPerAbi = project.findProperty('split-per-abi')?.toString()?.toBoolean() ?: false
+        def targetPlatforms = project.findProperty('target-platform')?.toString()
+        if (!splitPerAbi && targetPlatforms) {
+            def abis = targetPlatforms.split(',').collect { abiOfPlatform[it.trim()] }.findAll { it != null }
+            if (!abis.isEmpty()) {
+                ndk {
+                    abiFilters.clear()
+                    abiFilters.addAll(abis)
+                }
+            }
+        }
     }
 
     composeOptions {
