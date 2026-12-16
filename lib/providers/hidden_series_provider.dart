@@ -1,12 +1,9 @@
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/api_provider.dart';
-import 'package:chudder/providers/settings_sync_provider.dart';
-import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/synced_memory_list.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/hidden_series.dart';
 
@@ -17,52 +14,26 @@ const hiddenSeriesKey = 'hiddenFromNextUp';
 
 /// Every show hidden from Next up and Continue watching here - and every one
 /// put back, see [HiddenSeries].
-class HiddenSeriesNotifier extends Notifier<List<HiddenSeries>> {
+class HiddenSeriesNotifier extends SyncedMemoryList<HiddenSeries> {
   @override
-  List<HiddenSeries> build() => _read();
+  String get storageKey => hiddenSeriesKey;
 
-  List<HiddenSeries> _read() {
-    try {
-      final stored = ref.read(sharedPreferencesProvider).getString(hiddenSeriesKey);
-      if (stored == null || stored.isEmpty) return const [];
-      final decoded = jsonDecode(stored);
-      return decoded is List ? decoded.map(HiddenSeries.fromMap).nonNulls.toList() : const [];
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  /// Read again after the stored list was replaced - by a sync, an import.
-  void reload() => state = _read();
-
-  String? get _userId => ref.read(userProvider)?.id;
-
-  void _set(HiddenSeries entry) {
-    state = HiddenSeries.merge(state, [entry]);
-    try {
-      ref
-          .read(sharedPreferencesProvider)
-          .setString(hiddenSeriesKey, jsonEncode(state.map((entry) => entry.toMap()).toList()));
-    } catch (_) {}
-    // To the account's other devices soon, not at the next launch.
-    try {
-      ref.read(settingsSyncProvider.notifier).memoriesChangedHere();
-    } catch (_) {}
-  }
+  @override
+  HiddenSeries? decode(Object? map) => HiddenSeries.fromMap(map);
 
   /// Takes the show [seriesId] out of Next up and Continue watching, on every
   /// device of the account, until it gets a new episode or is put back.
   void hide(String seriesId, String name) {
-    final userId = _userId;
+    final userId = this.userId;
     if (userId == null) return;
-    _set(HiddenSeries(userId: userId, id: seriesId, name: name, at: DateTime.now().toUtc()));
+    put(HiddenSeries(userId: userId, id: seriesId, name: name, at: DateTime.now().toUtc()));
   }
 
   void unhide(String seriesId) {
-    final userId = _userId;
+    final userId = this.userId;
     if (userId == null) return;
     final known = state.where((entry) => entry.userId == userId && entry.id == seriesId).firstOrNull;
-    _set(
+    put(
       HiddenSeries(userId: userId, id: seriesId, name: known?.name ?? '', at: DateTime.now().toUtc(), hidden: false),
     );
   }
@@ -77,7 +48,7 @@ class HiddenSeriesNotifier extends Notifier<List<HiddenSeries>> {
   /// server gave them, before the filter - one small request each, at most
   /// every half hour per show.
   Future<void> bringBackNewEpisodes(Iterable<ItemBaseModel> rows) async {
-    final userId = _userId;
+    final userId = this.userId;
     if (userId == null) return;
     final hidden = {
       for (final entry in state)
