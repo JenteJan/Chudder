@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:chudder/util/theme_extensions.dart';
+import 'package:chudder/widgets/shared/svg_icon.dart';
 
 class ChudderIcon extends StatelessWidget {
   final double size;
@@ -35,20 +36,7 @@ class ChudderPlayIcon extends StatelessWidget {
   const ChudderPlayIcon({this.size, this.color, super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final iconTheme = IconTheme.of(context);
-    final boxSize = size ?? iconTheme.size ?? 24;
-    var tint = color ?? iconTheme.color ?? context.colors.onSurface;
-    if (iconTheme.opacity != null && iconTheme.opacity != 1.0) {
-      tint = tint.withValues(alpha: tint.a * iconTheme.opacity!);
-    }
-    return SvgPicture.asset(
-      "icons/chudder_play.svg",
-      width: boxSize,
-      height: boxSize,
-      colorFilter: ColorFilter.mode(tint, BlendMode.srcIn),
-    );
-  }
+  Widget build(BuildContext context) => SvgIcon("icons/chudder_play.svg", size: size, color: color);
 }
 
 class ChudderIconOutlined extends StatelessWidget {

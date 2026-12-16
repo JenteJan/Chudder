@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/external_ratings_model.dart';
@@ -14,6 +13,7 @@ import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/widgets/shared/svg_icon.dart';
 
 /// The rating sites' scores for a film or show, as one quiet line of text:
 /// "IMDb 7.8 · TMDB 74% · 85% · 91%", with the site's name small in front of
@@ -93,13 +93,13 @@ class RatingsRow extends ConsumerWidget {
         ),
       if (ratings.rtCritics != null)
         _Score(
-          icon: _SvgIcon('icons/tomato.svg', color: _tomatoColor(ratings.rtCritics!)),
+          icon: SvgIcon('icons/tomato.svg', size: 14, color: _tomatoColor(ratings.rtCritics!)),
           value: '${ratings.rtCritics}%',
           tooltip: '${ExternalSite.rottenTomatoes.label} · ${context.localized.critics}',
         ),
       if (ratings.rtAudience != null)
         _Score(
-          icon: _SvgIcon('icons/popcorn_bucket.svg', color: muted),
+          icon: SvgIcon('icons/popcorn_bucket.svg', size: 14, color: muted),
           value: '${ratings.rtAudience}%',
           tooltip: '${ExternalSite.rottenTomatoes.label} · ${context.localized.audience}',
         ),
@@ -119,7 +119,7 @@ class RatingsRow extends ConsumerWidget {
         ),
       if (ratings.rtCritics == null && criticRating != null && criticRating != 0)
         _Score(
-          icon: _SvgIcon('icons/tomato.svg', color: _tomatoColor(criticRating!.round())),
+          icon: SvgIcon('icons/tomato.svg', size: 14, color: _tomatoColor(criticRating!.round())),
           value: '${criticRating!.round()}%',
           tooltip: '${ExternalSite.rottenTomatoes.label} · ${context.localized.critics}',
         ),
@@ -213,21 +213,5 @@ class _Score extends StatelessWidget {
       ],
     );
     return tooltip == null ? row : Tooltip(message: tooltip!, child: row);
-  }
-}
-
-class _SvgIcon extends StatelessWidget {
-  final String asset;
-  final Color color;
-  const _SvgIcon(this.asset, {required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return SvgPicture.asset(
-      asset,
-      width: 14,
-      height: 14,
-      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-    );
   }
 }
