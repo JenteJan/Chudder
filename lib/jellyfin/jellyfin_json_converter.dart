@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:chopper/chopper.dart' as chopper;
 
@@ -49,10 +50,31 @@ class FladderJsonConverter extends chopper.JsonConverter {
     }
 
     return response.copyWith<ResultType>(
-      body: $jsonDecoder.decode<Item>(decodeJsonBody(response)) as ResultType,
+      body: $jsonDecoder.decode<Item>(await decodeJsonBodyOffThread(response)) as ResultType,
     );
   }
 }
+
+/// From this size a body's JSON is parsed on a background isolate: a large
+/// library page or a season's episodes with their streams, parsed on the UI
+/// thread, cost a television's frames for as long as it took. Below it the
+/// hop costs more than it saves.
+const int kJsonOffThreadBytes = 256 * 1024;
+
+/// [decodeJsonBody], on a background isolate when the body is at least
+/// [kJsonOffThreadBytes]. The values come back whole; turning them into
+/// models stays here, where the generated mapping is filled in.
+Future<Object?> decodeJsonBodyOffThread(chopper.Response response) async {
+  final bytes = response.bodyBytes;
+  if (bytes.length < kJsonOffThreadBytes) return decodeJsonBody(response);
+  try {
+    return await compute(_decodeJsonBytes, bytes, debugLabel: 'decode JSON');
+  } on FormatException {
+    return decodeJsonBody(response);
+  }
+}
+
+Object? _decodeJsonBytes(Uint8List bytes) => utf8JsonDecoder.convert(bytes);
 
 /// The body of [response] as JSON values, or as its text when it is not JSON,
 /// which is what the generated converter handed on.
