@@ -5162,6 +5162,14 @@
   "@subtitleCorrectedTag": {"description": "Subtitle list tag: the file plays corrected"},
   "subtitleCorrectedFixTag": "Corrected while playing · Fix the file",
   "@subtitleCorrectedFixTag": {"description": "Subtitle list tag for someone who can fix the file on the server"},
+  "subtitleTimingMayBeMadeFor": "May be made for a {rate} fps version",
+  "@subtitleTimingMayBeMadeFor": {"description": "A weak hint from the file's length", "placeholders": {"rate": {"type": "String"}}},
+  "subtitleTimingHintOnly": "Guessed from its length; there is no subtitle track inside the video to compare with",
   "subtitleTimingNoReference": "Timing can't be checked",
-  "subtitleTimingNoReferenceHint": "There is no subtitle track inside the video to compare with"
+  "subtitleTimingNoReferenceHint": "There is no subtitle track inside the video to compare with",
+  "subtitleTimingNoticeTitle": "These subtitles are out of sync",
+  "@subtitleTimingNoticeTitle": {"description": "Player notice when the background check finds the playing subtitle off"},
+  "subtitleTimingNoticeCorrectedTitle": "These subtitles are only corrected while playing",
+  "@subtitleTimingNoticeCorrectedTitle": {"description": "Player notice for someone who can fix the file but only corrects it while playing"},
+  "subtitleTimingNoticeFix": "Fix the file"
 }

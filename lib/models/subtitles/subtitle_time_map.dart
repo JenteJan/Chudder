@@ -72,3 +72,30 @@ String subtitleTextFingerprint(String text) {
   }
   return '${bytes.length}:${hash.toRadixString(16).padLeft(8, '0')}';
 }
+
+/// A weak guess, from a file alone, at the speed it was made for: when its
+/// last line ends after the video does, by about the stretch between two
+/// frame rates. Without a track inside the video to compare with this is
+/// all there is to go on - and only a file that runs past the end says
+/// anything: one that ends early may be made for another speed or may only
+/// stop before the credits. A hint, never a correction.
+///
+/// [lastEnd] is when the file's last line ends, [runtime] the video's
+/// length. Null when nothing is to be told.
+SubtitleRatePair? guessSubtitleRateFromRuntime({required Duration lastEnd, required Duration runtime}) {
+  if (runtime <= const Duration(minutes: 5) || lastEnd <= runtime + runtimeHintMargin) return null;
+  // The smallest stretch that brings the last line inside the video, and
+  // not so far that it ends before the last tenth of it.
+  final candidates = [
+    for (final rate in subtitleTimingRates)
+      if (rate.scale < 1)
+        if (lastEnd.inMicroseconds * rate.scale <= runtime.inMicroseconds)
+          if (lastEnd.inMicroseconds * rate.scale >= runtime.inMicroseconds * 0.9) rate,
+  ]..sort((a, b) => b.scale.compareTo(a.scale));
+  return candidates.firstOrNull;
+}
+
+/// How far past the end of the video a file's last line must run before
+/// [guessSubtitleRateFromRuntime] reads anything into it: a line over the
+/// last frames is ordinary.
+const runtimeHintMargin = Duration(seconds: 20);

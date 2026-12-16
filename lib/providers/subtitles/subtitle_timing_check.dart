@@ -11,6 +11,7 @@ import 'package:pgs_subtitles/pgs_subtitles.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/models/subtitles/subtitle_cues.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
+import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -66,10 +67,16 @@ class SubtitleTimingCheck {
     this.reference,
     this.error,
     this.syncRefused = false,
+    this.hint,
     this.fingerprint,
   });
 
   final SubtitleTimingCheckPhase phase;
+
+  /// With no track to compare with: the speed the file may have been made
+  /// for, by its length against the video's ([guessSubtitleRateFromRuntime]).
+  /// Shown, never acted on.
+  final SubtitleRatePair? hint;
 
   /// The version of the file checked ([subtitleTextFingerprint]).
   final String? fingerprint;
@@ -97,6 +104,7 @@ class SubtitleTimingCheck {
     dto.MediaStream? reference,
     String? error,
     bool? syncRefused,
+    SubtitleRatePair? hint,
     String? fingerprint,
   }) => SubtitleTimingCheck(
     phase: phase ?? this.phase,
@@ -105,13 +113,15 @@ class SubtitleTimingCheck {
     reference: reference ?? this.reference,
     error: error ?? this.error,
     syncRefused: syncRefused ?? this.syncRefused,
+    hint: hint ?? this.hint,
     fingerprint: fingerprint ?? this.fingerprint,
   );
 }
 
 /// The timing checks of this session, by [SubtitleFileRef.fixKey]. A check
-/// runs only while someone looks at its file's menu ([start] when it opens,
-/// [cancel] when it closes) and is kept once done: the menu opened again
+/// runs while someone looks at its file's menu ([start] when it opens,
+/// [cancel] when it closes), or in the background while the file plays
+/// ([SubtitleTimingWatch]), and is kept once done: the menu opened again
 /// shows it at once. What it found is remembered for the account too
 /// ([SubtitleTimingMemories]), so a file is checked once, not once per
 /// device and session. A fix to the file, or any change to the item's
@@ -163,15 +173,26 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
   /// Checks [file] unless that is done or under way. Text files only: there
   /// are no lines to compare in a picture. Resolves when the check is over
   /// (done, failed or cancelled).
-  Future<void> start(SubtitleFileRef file) async {
+  ///
+  /// A [background] check - while the file plays - is not stopped by a menu
+  /// closing, and reads a Blu-ray picture track (tens of megabytes, after
+  /// the server has spent half a minute taking it out of the video) only
+  /// when [allowPictures]; else it stops short and tells nothing.
+  Future<void> start(SubtitleFileRef file, {bool background = false, bool allowPictures = true}) async {
     final key = file.fixKey;
     final now = state[key];
     final running = _runs[key];
-    if (running != null) return running.done;
+    if (running != null) {
+      // Someone looks now: the menu's own check from here on.
+      if (!background) running.background = false;
+      return running.done;
+    }
     // Done already: kept for the session.
     if (now != null && (now.verdict != null || now.phase == SubtitleTimingCheckPhase.noReference)) return;
     if (file.format == null) return;
-    final run = _Run();
+    final run = _Run()
+      ..background = background
+      ..allowPictures = allowPictures;
     _runs[key] = run;
     _set(key, SubtitleTimingCheck(phase: SubtitleTimingCheckPhase.reading, syncRefused: now?.syncRefused ?? false));
     return run.done = _check(file, key, run);
@@ -188,11 +209,14 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
   /// Stops the check of [key], if it runs, and forgets it: the menu was
   /// closed before it was done. A read of the reference that no other check
   /// waits for stops too.
-  void cancel(String key) {
+  void cancel(String key, {bool background = false}) {
     // The app closing takes the menu and this together.
     if (!ref.mounted) return;
-    final run = _runs.remove(key);
+    final run = _runs[key];
     if (run == null) return;
+    // A menu closing leaves the check the player runs.
+    if (run.background && !background) return;
+    _runs.remove(key);
     run.cancelled = true;
     for (final entry in [..._reading.entries]) {
       if (entry.value.waiting.remove(run) && entry.value.waiting.isEmpty) {
@@ -211,7 +235,7 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
 
   /// Forgets what was found for [key]: the file changed.
   void forget(String key) {
-    cancel(key);
+    cancel(key, background: true);
     final refused = state[key]?.syncRefused ?? false;
     _set(key, refused ? const SubtitleTimingCheck(phase: SubtitleTimingCheckPhase.done, syncRefused: true) : null);
   }
@@ -257,13 +281,38 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
       final fingerprint = memory.noteText(key, text);
       update((now) => now.copyWith(fingerprint: fingerprint));
       // Checked before, on any of the account's devices: not again.
-      final known = memory.entryForVersion(key, fingerprint)?.verdict?.asVerdict;
+      final known = memory.entryForVersion(key, fingerprint)?.verdict;
       if (known != null) {
-        update((now) => now.copyWith(phase: SubtitleTimingCheckPhase.done, verdict: known));
+        update(
+          (now) => known.kind == SubtitleTimingNoteKind.hint
+              ? now.copyWith(phase: SubtitleTimingCheckPhase.noReference, hint: known.map.rate)
+              : now.copyWith(phase: SubtitleTimingCheckPhase.done, verdict: known.asVerdict),
+        );
         return;
       }
       if (reference == null) {
-        update((now) => now.copyWith(phase: SubtitleTimingCheckPhase.noReference));
+        // Nothing to compare with: the file's length against the video's
+        // is all there is - a hint at most.
+        final runtime = lookup.item.mediaSource?.runTimeTicks;
+        final hint = runtime == null
+            ? null
+            : guessSubtitleRateFromRuntime(
+                lastEnd: await runInBackground(subtitleLastEnd, text),
+                runtime: Duration(microseconds: runtime ~/ 10),
+              );
+        if (hint != null) {
+          final note = SubtitleTimingNote(SubtitleTimingNoteKind.hint, map: SubtitleTimeMap(rate: hint));
+          memory.rememberVerdict(key, fingerprint, note);
+        }
+        update((now) => now.copyWith(phase: SubtitleTimingCheckPhase.noReference, hint: hint));
+        return;
+      }
+      if (run.background && !run.allowPictures && isPgsSubtitleCodec(reference.codec ?? '')) {
+        // Not worth the download here; the menu checks it when opened.
+        _log.info('${file.fileName}: the track to compare with is a picture track, left for the menu');
+        if (identical(_runs[key], run)) _runs.remove(key);
+        run.cancelled = true;
+        _set(key, null);
         return;
       }
       final cues = await runInBackground(subtitleCueStarts, text);
@@ -360,6 +409,10 @@ List<double> subtitleCueStarts(String text) => [
   for (final cue in SubtitleCueList.parse(text).cues) cue.start.inMicroseconds / 1e6,
 ];
 
+/// When the last line of a text subtitle ends.
+Duration subtitleLastEnd(String text) =>
+    SubtitleCueList.parse(text).cues.fold(Duration.zero, (last, cue) => cue.end > last ? cue.end : last);
+
 /// The start of every picture of a PGS stream, in seconds.
 List<double> pgsStartTimes(Uint8List bytes) => [
   for (final set in PgsParser.parse(bytes).sets) set.start.inMicroseconds / 1e6,
@@ -367,6 +420,8 @@ List<double> pgsStartTimes(Uint8List bytes) => [
 
 class _Run {
   bool cancelled = false;
+  bool background = false;
+  bool allowPictures = true;
   Future<void> done = Future.value();
 }
 

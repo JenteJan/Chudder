@@ -1,6 +1,7 @@
 // Correcting a subtitle file while it plays, changing nothing on the server:
 // the time map every renderer shares (Twelve Monkeys' numbers), mpv's own
-// properties for it, the copy for players that cannot retime; the correction remembered per file version, kept across
+// properties for it, the copy for players that cannot retime, the hint from
+// a file's length; the correction remembered per file version, kept across
 // a restart and dropped when the file changes; the timing notifier handing
 // it to the player under the viewer's own delay and taking it off on another
 // track; and the app's own drawing reading the file's time through it.
@@ -243,6 +244,22 @@ void main() {
       expect(const SpeedAndShiftFix(_pal, Duration(milliseconds: -72050)).map, _twelveMonkeys);
     });
 
+    test('a file running past the end of the video by a frame-rate stretch: a hint; one that ends early: none', () {
+      const runtime = Duration(minutes: 100);
+      // Made for 23.976, played at 25: about 4 % long.
+      // 23.976 and 24 fps are a thousandth apart: either is the same hint.
+      final hint = guessSubtitleRateFromRuntime(
+        lastEnd: const Duration(minutes: 98) * (25 / 23.976),
+        runtime: runtime,
+      )!;
+      expect(hint.to, 25);
+      expect(hint.from, closeTo(24, 0.03));
+      // A line over the last frames is ordinary.
+      expect(guessSubtitleRateFromRuntime(lastEnd: runtime + const Duration(seconds: 10), runtime: runtime), isNull);
+      // Ending early says nothing: the credits, or another speed.
+      expect(guessSubtitleRateFromRuntime(lastEnd: const Duration(minutes: 90), runtime: runtime), isNull);
+    });
+
     test('a fingerprint tells two versions of a file apart', () {
       expect(
         subtitleTextFingerprint('1\n00:00:01,000 --> 00:00:02,000\nA\n'),
@@ -328,6 +345,25 @@ void main() {
       expect(setup.servers.embeddedReads, 1, reason: 'the track inside the video is not read again');
       expect(check.verdict!.off, isTrue);
       expect(check.verdict!.best!.rate, _pal);
+    });
+
+    test('no track to compare with: a hint from the file running past the end, never a correction', () async {
+      final preferences = await _preferences();
+      final setup = _film(rate: const SubtitleRatePair(23.976, 25), offset: 0);
+      setup.servers.embeddedText.clear();
+      setup.film.embedded.clear();
+      // The film ends a few seconds after its last line; the file, made
+      // for 23.976 fps, runs some 4 % past that.
+      setup.film.runtime = Duration(seconds: filmLineStarts(lines: 600, from: 120).last.round() + 5);
+      final file = setup.servers.fileRef(setup.film, setup.path);
+      final check = _run(setup, preferences, (container) async {
+        await container.read(subtitleTimingChecksProvider.notifier).start(file);
+        return container.read(subtitleTimingChecksProvider)[file.fixKey]!;
+      });
+      expect(check.phase, SubtitleTimingCheckPhase.noReference);
+      expect(check.hint, isNotNull);
+      expect(check.hint!.scale, lessThan(1));
+      expect(check.verdict, isNull, reason: 'nothing to fix or correct from a guess');
     });
   });
 

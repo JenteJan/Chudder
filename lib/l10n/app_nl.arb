@@ -3213,6 +3213,11 @@
     "subtitleCorrectionUndone": "Ondertitels spelen weer af zoals het bestand zegt",
     "subtitleCorrectedTag": "Snelheid gecorrigeerd",
     "subtitleCorrectedFixTag": "Gecorrigeerd tijdens afspelen · Bestand repareren",
+    "subtitleTimingMayBeMadeFor": "Mogelijk gemaakt voor een {rate} fps-versie",
+    "subtitleTimingHintOnly": "Geschat aan de lengte; er is geen ondertitelspoor in de video om mee te vergelijken",
     "subtitleTimingNoReference": "Timing kan niet gecontroleerd worden",
-    "subtitleTimingNoReferenceHint": "Er is geen ondertitelspoor in de video om mee te vergelijken"
+    "subtitleTimingNoReferenceHint": "Er is geen ondertitelspoor in de video om mee te vergelijken",
+    "subtitleTimingNoticeTitle": "Deze ondertitels lopen niet gelijk",
+    "subtitleTimingNoticeCorrectedTitle": "Deze ondertitels worden alleen tijdens afspelen gecorrigeerd",
+    "subtitleTimingNoticeFix": "Bestand repareren"
 }

@@ -242,8 +242,10 @@ class _TimingCheckEntryState extends ConsumerState<_TimingCheckEntry> {
       ),
       SubtitleTimingCheckPhase.noReference => entry(
         icon: const Icon(IconsaxPlusLinear.info_circle),
-        label: localized.subtitleTimingNoReference,
-        hint: localized.subtitleTimingNoReferenceHint,
+        label: check?.hint != null
+            ? localized.subtitleTimingMayBeMadeFor(subtitleFrameRateText(check!.hint!.from))
+            : localized.subtitleTimingNoReference,
+        hint: check?.hint != null ? localized.subtitleTimingHintOnly : localized.subtitleTimingNoReferenceHint,
       ),
       SubtitleTimingCheckPhase.failed => entry(
         icon: const Icon(IconsaxPlusLinear.info_circle),
@@ -266,10 +268,9 @@ class _TimingCheckEntryState extends ConsumerState<_TimingCheckEntry> {
 }
 
 /// Whether a file's menu has the timing check: a text file next to the
-/// video on the server, checked against a track inside the video (a
-/// dimmed line says so when there is none). Anyone can have it checked;
-/// what is offered for a file that is off depends on whether they can fix
-/// it.
+/// video on the server - checked against a track inside the video, or by
+/// its length when there is none. Anyone can have it checked; what is
+/// offered for a file that is off depends on whether they can fix it.
 bool offersSubtitleTimingCheck({required SubtitleFileRef file}) =>
     file.isExternal && !file.isLocalFile && file.format != null;
 

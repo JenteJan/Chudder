@@ -9,7 +9,9 @@
 // "Correct while playing": the way for an account that cannot change the
 // server's file (no subtitle rights, no Bazarr), and a second choice under
 // the fix for one that can; the row says so after, and "Undo correction"
-// takes it back - by remote and by mouse.
+// takes it back - by remote and by mouse. And the player's own notice when
+// the check finds the playing file out of sync: reached by remote at once,
+// gone with Back.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,8 +22,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_check.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_watch.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
+import 'package:chudder/screens/video_player/components/subtitle_timing_notice.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
@@ -29,6 +33,7 @@ import 'package:chudder/util/poster_defaults.dart';
 import 'package:chudder/util/background_work.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
@@ -450,4 +455,133 @@ void main() {
       await _pumpFor(tester, const Duration(seconds: 5));
     });
   });
+
+  group('the notice while watching', () {
+    SubtitleTimingNotice notice(_Setup setup, SubtitleTimingNoticeKind kind) => SubtitleTimingNotice(
+      kind: kind,
+      file: setup.servers.fileRef(setup.film, setup.path),
+      verdict: const SubtitleTimingVerdict(
+        state: SubtitleTimingState.off,
+        best: SubtitleTimingFit(SubtitleRatePair(25, 23.976), -72.05, 590),
+        cues: 600,
+        referenceCues: 600,
+      ),
+    );
+
+    /// The notice over a player that has the focus, as the controls hold it.
+    Future<void> show(WidgetTester tester, _Setup setup, SubtitleTimingNotice shown, {bool canFix = true}) async {
+      await pumpDpad(
+        tester,
+        overrides: [
+          ...await playerOverrides(setup.servers, setup.film, setup.path, admin: canFix, bazarrConnected: canFix),
+          subtitleTimingWatchProvider.overrideWith(() => _Shown(shown)),
+        ],
+        child: Builder(
+          builder: (context) {
+            FladderSnack.setContext(context);
+            return const Stack(
+              children: [
+                Focus(autofocus: true, child: SizedBox.expand()),
+                SubtitleTimingNoticeLayer(),
+              ],
+            );
+          },
+        ),
+      );
+    }
+
+    Finder answer(int index) => find.byKey(ValueKey('subtitle-timing-notice-$index'));
+
+    testWidgets('who can fix it: "Fix the file" holds the remote, "Correct while playing" next to it; Back sends it '
+        'away', (tester) async {
+      final setup = _film(rate: const SubtitleRatePair(25, 23.976), offset: -72.04);
+      await _withServers(setup, () async {
+        await show(tester, setup, notice(setup, SubtitleTimingNoticeKind.offCanFix));
+        final card = find.byType(SubtitleTimingNoticeCard);
+        expect(find.text('These subtitles are out of sync'), findsOneWidget);
+        expect(find.text('Made for a 25 fps version and 72 s off'), findsOneWidget);
+        expect(find.descendant(of: answer(0), matching: find.text('Fix the file')), findsOneWidget);
+        expect(find.descendant(of: answer(1), matching: find.text('Correct while playing')), findsOneWidget);
+        final walk = await walkDpad(tester);
+        walk.expectStartsInside(answer(0));
+        walk.expectAllReachable(within: card);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await _pumpFor(tester, const Duration(seconds: 1));
+        expect(card, findsNothing);
+      });
+    });
+
+    testWidgets('who cannot: "Correct while playing" first; pressed, the file plays corrected', (tester) async {
+      final setup = _film(rate: const SubtitleRatePair(25, 23.976), offset: -72.04);
+      await _withServers(setup, () async {
+        await show(tester, setup, notice(setup, SubtitleTimingNoticeKind.offCannotFix), canFix: false);
+        expect(find.descendant(of: answer(0), matching: find.text('Correct while playing')), findsOneWidget);
+        expect(answer(1), findsNothing);
+        expect(find.text('Fix the file'), findsNothing);
+        final walk = await walkDpad(tester);
+        walk.expectStartsInside(answer(0));
+        walk.expectAllReachable(within: find.byType(SubtitleTimingNoticeCard));
+        focusNodeIn(answer(0)).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await _pumpFor(tester, const Duration(seconds: 2));
+        expect(find.byType(SubtitleTimingNoticeCard), findsNothing);
+        final container = ProviderScope.containerOf(tester.element(find.byType(SubtitleTimingNoticeLayer)));
+        final file = setup.servers.fileRef(setup.film, setup.path);
+        expect(container.read(subtitleFileCorrectedProvider(file.fixKey)), isTrue);
+        final correction = container.read(subtitleTimingMemoryProvider).single.correction!;
+        expect(correction.rate, const SubtitleRatePair(25, 23.976));
+        expect(correction.offset, const Duration(milliseconds: -72050));
+        await _pumpFor(tester, const Duration(seconds: 5));
+      });
+    });
+
+    testWidgets('by mouse: a tap on the answer, nothing held', (tester) async {
+      final setup = _film(rate: const SubtitleRatePair(25, 23.976), offset: -72.04);
+      await _withServers(setup, () async {
+        tester.view.physicalSize = tvSize;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          dpadApp(
+            overrides: [
+              ...await playerOverrides(setup.servers, setup.film, setup.path, admin: false, bazarrConnected: false),
+              subtitleTimingWatchProvider.overrideWith(
+                () => _Shown(notice(setup, SubtitleTimingNoticeKind.offCannotFix)),
+              ),
+            ],
+            layout: const AdaptiveLayoutModel(
+              viewSize: ViewSize.desktop,
+              layoutMode: LayoutMode.dual,
+              inputDevice: InputDevice.pointer,
+              television: false,
+              platform: TargetPlatform.windows,
+              isDesktop: true,
+              posterDefaults: PosterDefaults(size: 350, ratio: 0.55),
+              controller: {},
+              sideBarWidth: 0,
+              topBarHeight: 0,
+              statusBarHeight: 0,
+            ),
+            child: const SubtitleTimingNoticeLayer(),
+          ),
+        );
+        await _pumpFor(tester, const Duration(milliseconds: 500));
+        expect(tester.widget<LookButton>(answer(0)).autofocus, isFalse, reason: 'a mouse is not held');
+        await tester.tap(answer(0));
+        await _pumpFor(tester, const Duration(seconds: 2));
+        expect(find.byType(SubtitleTimingNoticeCard), findsNothing);
+        await _pumpFor(tester, const Duration(seconds: 5));
+      });
+    });
+  });
+}
+
+/// The watch with [notice] up, as it is once the check found the file off.
+class _Shown extends SubtitleTimingWatch {
+  _Shown(this.notice);
+  final SubtitleTimingNotice notice;
+
+  @override
+  SubtitleTimingNotice? build() => notice;
 }

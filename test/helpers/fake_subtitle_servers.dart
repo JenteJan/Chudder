@@ -102,6 +102,12 @@ class FakeVideo {
   String get videoPath => '$folder/$baseName.mkv';
   String get sourceId => 'source-$itemId';
 
+  /// How long the video runs, as the server says; unknown when null.
+  Duration? runtime;
+
+  /// The tracks inside the video are Blu-ray pictures (PGS), not text.
+  bool embeddedPictures = false;
+
   /// The subtitle files Bazarr has in its database for this video.
   final Set<String> bazarrKnows = {};
 
@@ -331,9 +337,9 @@ class FakeSubtitleServers {
         MediaStream(
           type: MediaStreamType.subtitle,
           index: 1 + i,
-          codec: 'subrip',
+          codec: video.embeddedPictures ? 'PGSSUB' : 'subrip',
           language: language,
-          displayTitle: '${language.toUpperCase()} - SUBRIP',
+          displayTitle: '${language.toUpperCase()} - ${video.embeddedPictures ? 'PGSSUB' : 'SUBRIP'}',
           isExternal: false,
         ),
       for (final (i, path) in video.jellyfinLists.indexed)
@@ -352,7 +358,13 @@ class FakeSubtitleServers {
   }
 
   MediaSourceInfo sourceOf(FakeVideo video) =>
-      MediaSourceInfo(id: video.sourceId, path: video.videoPath, name: video.baseName, mediaStreams: streamsOf(video));
+      MediaSourceInfo(
+        id: video.sourceId,
+        path: video.videoPath,
+        name: video.baseName,
+        mediaStreams: streamsOf(video),
+        runTimeTicks: video.runtime == null ? null : video.runtime!.inMicroseconds * 10,
+      );
 
   /// Lists what is on disk next to [video] now, keeping the order of what
   /// was listed already (its numbers stay).
