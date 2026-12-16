@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -177,7 +178,7 @@ class BenchStepRunner {
 
       case 'scroll':
         return PreparedStep(() async {
-          final scrollable = _largestScrollable();
+          final scrollable = _largestScrollable(scrolls: true);
           if (scrollable == null) return Performed(error: 'no scrollable');
           final position = scrollable.position;
           final to = step['to'];
@@ -188,6 +189,9 @@ class BenchStepRunner {
             extra: {'scroll_extent_before': position.maxScrollExtent},
           );
         });
+
+      case 'scroll_stream':
+        return PreparedStep(() => _scrollStream(step));
 
       case 'tap':
         final type = step['widget'] as String?;
@@ -386,12 +390,13 @@ class BenchStepRunner {
             ?.state as EditableTextState?;
   }
 
-  ScrollableState? _largestScrollable() {
+  ScrollableState? _largestScrollable({bool scrolls = false}) {
     ScrollableState? best;
     var bestArea = 0.0;
     for (final element in _findElements((e) => e is StatefulElement && e.state is ScrollableState)) {
       final state = (element as StatefulElement).state as ScrollableState;
       if (state.axisDirection != AxisDirection.down || !state.position.hasContentDimensions) continue;
+      if (scrolls && state.position.maxScrollExtent <= 0) continue;
       final box = element.findRenderObject();
       if (box is! RenderBox || !box.hasSize || !_painted(box)) continue;
       final area = box.size.width * box.size.height;
@@ -514,6 +519,111 @@ class BenchStepRunner {
         'first_playing_ms': firstPlayingUs,
         'advanced_1s_ms': advancedUs,
         'position_at_ready_s': readyPosition == null ? null : readyPosition!.inMilliseconds / 1000,
+      },
+    );
+  }
+
+  /// Scrolls the page under [at] (fractions of the window; the middle of the
+  /// largest vertical scrollable by default) with a stream of mouse-wheel
+  /// events through the app's own gesture system - `delta` logical pixels
+  /// every `interval_ms` (or one a frame), `events` of them down and then as many back up,
+  /// `rounds` times - and reports the engine's build and raster time of every
+  /// frame drawn meanwhile. The real cursor is not involved: Windows' wheel
+  /// goes where the cursor is, a posted one cannot aim at a window.
+  Future<Performed> _scrollStream(Map<String, dynamic> step) async {
+    // The page's own: the largest vertical one with somewhere to go. The
+    // largest of all can be a wrapper that never scrolls.
+    final scrollable = _largestScrollable(scrolls: true);
+    if (scrollable == null) return Performed(error: 'no scrollable that scrolls');
+    final box = scrollable.context.findRenderObject() as RenderBox;
+    final view = WidgetsBinding.instance.platformDispatcher.views.first;
+    final at = (step['at'] as List?)?.cast<num>();
+    final position = at == null
+        ? box.localToGlobal(box.size.center(Offset.zero))
+        : Offset(view.physicalSize.width / view.devicePixelRatio * at[0].toDouble(),
+            view.physicalSize.height / view.devicePixelRatio * at[1].toDouble());
+    final delta = ((step['delta'] as num?) ?? 40).toDouble();
+    // 0: one event a frame, the next sent once the last one is drawn.
+    final interval = Duration(milliseconds: ((step['interval_ms'] as num?) ?? 0).toInt());
+    final events = ((step['events'] as num?) ?? 120).toInt();
+    final rounds = ((step['rounds'] as num?) ?? 2).toInt();
+    final gestures = GestureBinding.instance;
+    const device = 9002;
+    gestures.handlePointerEvent(
+        PointerAddedEvent(viewId: view.viewId, device: device, position: position, kind: PointerDeviceKind.mouse));
+    final binding = bench.binding;
+    final fromUs = Timeline.now;
+    final spans = <(int, int)>[];
+    for (var round = 0; round < rounds; round++) {
+      for (final sign in const [1.0, -1.0]) {
+        final startUs = Timeline.now;
+        for (var i = 0; i < events; i++) {
+          gestures.handlePointerEvent(PointerScrollEvent(
+            viewId: view.viewId,
+            device: device,
+            position: position,
+            kind: PointerDeviceKind.mouse,
+            scrollDelta: Offset(0, sign * delta),
+          ));
+          if (interval == Duration.zero) {
+            await SchedulerBinding.instance.endOfFrame;
+          } else {
+            await Future<void>.delayed(interval);
+          }
+        }
+        spans.add((startUs, Timeline.now));
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+    }
+    gestures.handlePointerEvent(
+        PointerRemovedEvent(viewId: view.viewId, device: device, position: position, kind: PointerDeviceKind.mouse));
+    // Timings arrive in batches, after the frame.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final frames = [
+      for (final f in binding.frames)
+        if (spans.any((s) => f.beginUs >= s.$1 && f.beginUs <= s.$2)) f,
+    ];
+    final build = [for (final f in frames) if (f.buildUs != null) f.buildUs! / 1000];
+    final raster = [for (final f in frames) if (f.rasterUs != null) f.rasterUs! / 1000];
+    final gaps = <double>[];
+    for (var i = 1; i < frames.length; i++) {
+      final a = frames[i - 1].buildStartUs, b = frames[i].buildStartUs;
+      if (a != null && b != null && spans.any((s) => frames[i - 1].beginUs >= s.$1 && frames[i].beginUs <= s.$2)) {
+        gaps.add((b - a) / 1000);
+      }
+    }
+    double? p(List<double> values, double q) {
+      if (values.isEmpty) return null;
+      final sorted = [...values]..sort();
+      return sorted[((sorted.length - 1) * q).round()];
+    }
+
+    Map<String, Object?> stats(List<double> v) => {
+          'n': v.length,
+          'p50': p(v, 0.5),
+          'p90': p(v, 0.9),
+          'p99': p(v, 0.99),
+          'max': v.isEmpty ? null : v.reduce((a, b) => a > b ? a : b),
+          'mean': v.isEmpty ? null : v.reduce((a, b) => a + b) / v.length,
+          'over_16_7': v.where((x) => x > 16.7).length,
+        };
+    final scrolled = scrollable.position.pixels;
+    return Performed(
+      condition: _expectRoute(step),
+      extra: {
+        'stream': {
+          'frames': frames.length,
+          'seconds': (Timeline.now - fromUs) / 1e6,
+          'build_ms': stats(build),
+          'raster_ms': stats(raster),
+          'gap_ms': stats(gaps),
+          'max_scroll_extent': scrollable.position.maxScrollExtent,
+          'ended_at': scrolled,
+          // [Timeline.now] is the performance counter on Windows: a driver
+          // outside can line its own samples up with these.
+          'spans_us': [for (final s in spans) [s.$1, s.$2]],
+          if (step['frame_list'] == true) 'frame_list': [for (final f in frames) [f.buildUs, f.rasterUs]],
+        },
       },
     );
   }
