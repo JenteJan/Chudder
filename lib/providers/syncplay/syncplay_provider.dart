@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
+import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/settings/syncplay_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_controller.dart';
 import 'package:chudder/providers/syncplay/syncplay_group_queue.dart';
 import 'package:chudder/providers/syncplay/syncplay_log.dart';
+import 'package:chudder/providers/syncplay/syncplay_session_record.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -61,6 +63,25 @@ class SyncPlay extends _$SyncPlay {
 
   /// Create a new SyncPlay group
   Future<GroupInfoDto?> createGroup(String groupName) => controller.createGroup(groupName);
+
+  /// See [SyncPlayController.startGroup].
+  Future<GroupInfoDto?> startGroup(String groupName) => controller.startGroup(groupName);
+
+  /// See [SyncPlayController.launchOffer].
+  Future<SyncPlaySessionOffer?> launchOffer() => controller.launchOffer();
+
+  /// See [SyncPlayController.forgetSession].
+  void forgetSession() => controller.forgetSession();
+
+  /// The item [itemId] as the server has it now, or null.
+  Future<ItemBaseModel?> fetchItem(String itemId) async {
+    try {
+      return (await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: itemId)).body;
+    } catch (e) {
+      log('SyncPlay: could not fetch $itemId: $e');
+      return null;
+    }
+  }
 
   /// Join an existing group
   Future<bool> joinGroup(String groupId, {List<String>? knownParticipants}) =>

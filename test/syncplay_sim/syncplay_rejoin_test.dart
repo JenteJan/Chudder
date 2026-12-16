@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +11,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/syncplay/syncplay_group_gone.dart';
+import 'package:chudder/providers/syncplay/syncplay_session_record.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
 import 'sim_world.dart';
@@ -99,6 +102,103 @@ void main() {
       expect(m.sync.controller.lastGroupGone, isNull);
       expect(m.group.isInGroup, isTrue);
       expect(m.group.groupId, groupId);
+    });
+  });
+
+  /// The group gets the show's episodes, the second one playing from 20 s.
+  void queueShow(FakeAsync async, SimMember by) {
+    unawaited(
+      by.sync.setNewQueue(
+        itemIds: [for (var i = 0; i < episodeCount; i++) 'ep$i'],
+        playingItemPosition: 1,
+        startPositionTicks: 20 * ticksPerSecond,
+      ),
+    );
+    async.elapse(const Duration(seconds: 10));
+  }
+
+  SyncPlaySessionRecord? kept(SimMember m) => (m.sessionStore as MemorySyncPlaySessionStore).record;
+
+  test('in a group the record says which group, what plays and where; leaving it drops the record', () {
+    inGroup(['m0'], (async, world, members) {
+      final m = members.single;
+      queueShow(async, m);
+      async.elapse(const Duration(seconds: 40));
+      final record = kept(m)!;
+      expect(record.groupId, m.group.groupId);
+      expect(record.groupName, 'sim');
+      expect(record.itemId, 'ep1');
+      expect(record.itemName, 'Show: Episode 1');
+      expect(record.position, greaterThan(const Duration(seconds: 40)));
+      expect(clock.now().toUtc().difference(record.savedAt), lessThanOrEqualTo(SyncPlaySessionRecord.refreshEvery));
+
+      unawaited(m.sync.leaveGroup());
+      async.elapse(const Duration(seconds: 2));
+      expect(kept(m), isNull);
+    });
+  });
+
+  test('a drop that ends the group offers to start the same again, saying why', () {
+    inGroup(['m0'], (async, world, members) {
+      final m = members.single;
+      queueShow(async, m);
+      async.elapse(const Duration(seconds: 30));
+      m.dropSocket(const Duration(seconds: 3));
+      async.elapse(const Duration(seconds: 20));
+      final offer = m.container.read(syncPlaySessionOfferProvider);
+      expect(offer?.kind, SyncPlaySessionOfferKind.startAgain);
+      expect(offer?.reason, SyncPlayGroupGone.connectionLost);
+      expect(offer?.record.itemId, 'ep1');
+    });
+  });
+
+  test('started again within five minutes: back into the group while it lasts, then the item again, then nothing', () {
+    inGroup(['m0', 'm1'], (async, world, members) {
+      final [m0, m1] = members;
+      queueShow(async, m0);
+      async.elapse(const Duration(seconds: 30));
+      final groupId = m0.group.groupId;
+      // The app closes for good; a new run of it finds what it had written.
+      // (The old one goes on in the simulation, so it gets a store of its own.)
+      m1.dropSocket(const Duration(days: 1));
+      async.elapse(const Duration(seconds: 1));
+      final again = SimMember(
+        world,
+        'm1',
+        Link.lan,
+        prefs,
+        sessionStore: MemorySyncPlaySessionStore()..record = kept(m1),
+      );
+
+      SyncPlaySessionOffer? offer;
+      unawaited(again.sync.launchOffer().then((value) => offer = value));
+      async.elapse(const Duration(seconds: 1));
+      expect(offer?.kind, SyncPlaySessionOfferKind.rejoin);
+      expect(offer?.record.groupId, groupId);
+
+      unawaited(again.sync.connect());
+      async.elapse(const Duration(seconds: 1));
+      bool? joined;
+      unawaited(again.sync.joinGroup(groupId!).then((value) => joined = value));
+      async.elapse(const Duration(seconds: 5));
+      expect(joined, isTrue);
+      expect(again.group.isInGroup, isTrue);
+      async.elapse(const Duration(seconds: 10));
+      expect(kept(again)?.itemId, 'ep1', reason: 'the rejoined member plays the group\'s item');
+
+      // Everybody leaves: the group is gone, the item is still there to start.
+      unawaited(m0.sync.leaveGroup());
+      unawaited(again.sync.controller.leaveGroup(forget: false));
+      async.elapse(const Duration(seconds: 2));
+      unawaited(again.sync.launchOffer().then((value) => offer = value));
+      async.elapse(const Duration(seconds: 1));
+      expect(offer?.kind, SyncPlaySessionOfferKind.startAgain);
+
+      async.elapse(SyncPlaySessionRecord.maxAge);
+      unawaited(again.sync.launchOffer().then((value) => offer = value));
+      async.elapse(const Duration(seconds: 1));
+      expect(offer, isNull);
+      expect(kept(again), isNull, reason: 'a record too old to offer is dropped');
     });
   });
 }

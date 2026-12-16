@@ -57,7 +57,7 @@ class _SyncPlayGroupSheetState extends ConsumerState<SyncPlayGroupSheet> {
 
     ref.read(syncPlayGroupsProvider.notifier).setLoading(true);
 
-    final group = await ref.read(syncPlayProvider.notifier).createGroup(name);
+    final group = await ref.read(syncPlayProvider.notifier).startGroup(name);
     if (group != null && mounted) {
       // No message of its own: the group confirms the join, and that says
       // "Joined" - two in a row was one too many.

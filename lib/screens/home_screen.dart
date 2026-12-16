@@ -23,6 +23,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/destination_model
 import 'package:chudder/widgets/navigation_scaffold/home_destinations.dart';
 import 'package:chudder/widgets/navigation_scaffold/navigation_scaffold.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/syncplay/syncplay_session_offer.dart';
 
 enum HomeTabs {
   dashboard,
@@ -234,7 +235,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 builder: (context, _) {
                   final tabStack = tabsRouter.stackRouterOfIndex(tabsRouter.activeIndex);
                   return _OfflineTabRedirect(
-                    child: _CastSessionRestore(
+                    child: _LaunchSessionRestore(
                       child: CustomKeyboardWrapper(
                         child: NavigationScaffold(
                           destinations: destinations,
@@ -265,19 +266,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
-/// Picks a cast that is still running back up when the app starts - the TV
-/// kept playing after the app was closed, and its controls belong on screen
-/// again. Once per run of the app.
-class _CastSessionRestore extends ConsumerStatefulWidget {
-  const _CastSessionRestore({required this.child});
+/// Picks up what the last run of the app left going: a cast that is still
+/// running - the TV kept playing after the app was closed, and its controls
+/// belong on screen again - and a SyncPlay group it was in (see
+/// [SyncPlaySessionOfferHost]). Once per run of the app.
+class _LaunchSessionRestore extends ConsumerStatefulWidget {
+  const _LaunchSessionRestore({required this.child});
 
   final Widget child;
 
   @override
-  ConsumerState<_CastSessionRestore> createState() => _CastSessionRestoreState();
+  ConsumerState<_LaunchSessionRestore> createState() => _LaunchSessionRestoreState();
 }
 
-class _CastSessionRestoreState extends ConsumerState<_CastSessionRestore> {
+class _LaunchSessionRestoreState extends ConsumerState<_LaunchSessionRestore> {
   static bool _launchHandled = false;
 
   @override
@@ -298,7 +300,7 @@ class _CastSessionRestoreState extends ConsumerState<_CastSessionRestore> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => SyncPlaySessionOfferHost(child: widget.child);
 }
 
 /// Opens the downloads when the app starts without a connection - and only

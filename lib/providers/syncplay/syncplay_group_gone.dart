@@ -33,11 +33,7 @@ enum SyncPlayGroupGone {
 /// drop, so a `NotInGroup` (a ping or a Ready that crossed the rejoin) says
 /// nothing new, and a `GroupDoesNotExist` is the rejoin's answer that the
 /// group did not survive. Null: nothing to tell the person.
-SyncPlayGroupGone? decideGroupGone(
-  SyncPlayGoneFrame frame, {
-  required bool wasInGroup,
-  required bool rejoining,
-}) {
+SyncPlayGroupGone? decideGroupGone(SyncPlayGoneFrame frame, {required bool wasInGroup, required bool rejoining}) {
   if (rejoining) {
     return frame == SyncPlayGoneFrame.groupDoesNotExist ? SyncPlayGroupGone.connectionLost : null;
   }
@@ -51,7 +47,7 @@ SyncPlayGroupGone? decideGroupGone(
 /// What the person is told for [reason]: one sentence, the same wherever the
 /// group is lost.
 String syncPlayGroupGoneMessage(AppLocalizations l, SyncPlayGroupGone reason) => switch (reason) {
-      SyncPlayGroupGone.removed => l.syncPlayKickedFromGroup,
-      SyncPlayGroupGone.ended => l.syncPlayGroupNoLongerExists,
-      SyncPlayGroupGone.connectionLost => l.syncPlayGroupEndedByConnection,
-    };
+  SyncPlayGroupGone.removed => l.syncPlayKickedFromGroup,
+  SyncPlayGroupGone.ended => l.syncPlayGroupNoLongerExists,
+  SyncPlayGroupGone.connectionLost => l.syncPlayGroupEndedByConnection,
+};
