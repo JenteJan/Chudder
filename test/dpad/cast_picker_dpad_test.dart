@@ -2,6 +2,8 @@
 // account's other Jellyfin apps are rows like any device - picked, and left
 // playing, with the remote.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -72,6 +75,12 @@ class _FoundCast extends CastNotifier {
   Future<void> discover({Duration timeout = const Duration(seconds: 5)}) async {}
 
   @override
+  Future<void> leave() async {
+    connects.add('left');
+    state = CastState(devices: state.devices);
+  }
+
+  @override
   Future<void> connect(RemoteDevice device) async {
     connects.add(device.id);
     state = CastState(
@@ -112,6 +121,53 @@ void main() {
     expect(cast.connects, ['session:pc']);
     expect(find.byType(BottomSheet), findsNothing, reason: 'the sheet goes once it is connected');
     expect(picked, 1);
+  });
+
+  testWidgets('left playing from the remote\'s page: the page goes with it, nothing plays here', (tester) async {
+    late _FoundCast cast;
+    await pumpDpad(
+      tester,
+      overrides: [
+        castProvider.overrideWith((ref) => cast = _FoundCast(
+              ref,
+              CastState(
+                devices: [_pc],
+                status: CastConnectionStatus.connected,
+                connectedDeviceId: _pc.id,
+                connectedDeviceName: 'Study PC',
+                canLeavePlaying: true,
+              ),
+            )),
+      ],
+      child: const SizedBox.expand(),
+    );
+    final root = tester.element(find.byType(SizedBox).first);
+    final container = ProviderScope.containerOf(root);
+    // The remote's page, open as the player's route.
+    container.read(isVideoPlayerRouteOpenProvider.notifier).state = true;
+    unawaited(Navigator.of(root, rootNavigator: true).push(MaterialPageRoute<void>(
+      builder: (context) => PopScope(
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) container.read(isVideoPlayerRouteOpenProvider.notifier).state = false;
+        },
+        child: Consumer(
+          builder: (context, ref, _) => Scaffold(
+            body: Center(
+              child: TextButton(onPressed: () => showCastPicker(context, ref), child: const Text('remote page')),
+            ),
+          ),
+        ),
+      ),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('remote page'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(LookActionRow, 'Keep playing on Study PC'));
+    await tester.pumpAndSettle();
+    expect(cast.connects, ['left']);
+    expect(find.text('remote page'), findsNothing);
+    expect(container.read(isVideoPlayerRouteOpenProvider), isFalse);
   });
 
   testWidgets('connected to another Jellyfin app: stop and leave it playing, by name, both reached', (tester) async {

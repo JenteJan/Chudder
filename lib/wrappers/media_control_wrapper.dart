@@ -738,6 +738,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// that follows it, so its next PlayNow (or restart) starts the right thing
   /// and the device has the following items to carry on with on its own.
   void pointReceiverAt(ServerItemPlayer player, PlaybackModel model) {
+    // Something plays there for this app again, as after a load: a stop
+    // latched before a receiver's item was adopted or followed made the next
+    // stop or leave return early, and the player stayed up black with
+    // nothing in it.
+    _isStopped = false;
     player.updateItem(
       itemStub: jellyfinItemStub(
         model.item,

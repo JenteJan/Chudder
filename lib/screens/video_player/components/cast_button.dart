@@ -9,6 +9,7 @@ import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -256,8 +257,17 @@ class _CastPickerSheet extends ConsumerWidget {
                     ? context.localized.castKeepPlayingAppDesc(state.connectedDeviceName ?? '')
                     : context.localized.castKeepPlayingDesc,
                 onTap: () async {
+                  // The remote's page, when the picker came from it: nothing
+                  // plays here once the device is left, and the page stayed
+                  // up black.
+                  // The container, not this sheet's ref: the sheet is gone by
+                  // the time the leave is done.
+                  final root = Navigator.of(context, rootNavigator: true);
+                  final container = ProviderScope.containerOf(context);
+                  final playerOpen = container.read(isVideoPlayerRouteOpenProvider);
                   Navigator.of(context).pop();
                   await notifier.leave();
+                  if (playerOpen && root.mounted && container.read(isVideoPlayerRouteOpenProvider)) await root.maybePop();
                 },
               ),
             Divider(height: 17, color: theme.colorScheme.onSurface.withValues(alpha: 0.08)),
