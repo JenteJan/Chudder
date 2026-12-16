@@ -253,8 +253,11 @@ flutter:
     - icons/
     - assets/fonts/
     - config/
-    - assets/mp-font.ttf
-    - assets/
+    # libass's fallback font (6 MB): only mpv on Android is handed it, the
+    # other platforms' libass finds the system fonts. Not under a plain
+    # `- assets/` entry, which would ship it everywhere.
+    - path: assets/mp-font.ttf
+      platforms: [android]
     - assets/thumbbar/
     - assets/mpv_shaders/
 
