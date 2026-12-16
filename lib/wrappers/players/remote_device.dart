@@ -1,21 +1,28 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:flutter/widgets.dart' show ImageProvider;
+
 import 'package:flutter_chrome_cast/entities/cast_device.dart';
 
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
+import 'package:chudder/wrappers/players/jellyfin_session_target.dart';
 
-enum RemoteDeviceKind { chromecast, dlna, airplay }
+enum RemoteDeviceKind { chromecast, dlna, airplay, jellyfinSession }
 
 /// A unified "play to" target shown in the device picker, backing a Chromecast
 /// receiver (native SDK on mobile, Cast Web Sender on web), a DLNA/UPnP
-/// renderer, or AirPlay.
+/// renderer, AirPlay, or another Jellyfin app signed in to the account.
 class RemoteDevice {
   final RemoteDeviceKind kind;
   final String id;
   final String name;
   final GoogleCastDevice? cast;
   final DlnaRenderer? dlna;
+
+  /// Set for another Jellyfin app's session (a PC, phone, browser, TV or
+  /// another Chudder) that takes remote control.
+  final JellyfinSessionTarget? session;
 
   /// Set for Chromecasts found by mDNS on desktop, where there's no Cast SDK to
   /// hand us a [GoogleCastDevice].
@@ -27,7 +34,8 @@ class RemoteDevice {
         name = device.friendlyName,
         cast = device,
         desktopCast = null,
-        dlna = null;
+        dlna = null,
+        session = null;
 
   /// Desktop: a Chromecast discovered over mDNS and driven by our own CASTV2
   /// client. Same [RemoteDeviceKind] as the SDK-backed entry, so the picker and
@@ -38,7 +46,8 @@ class RemoteDevice {
         name = device.name,
         cast = null,
         desktopCast = device,
-        dlna = null;
+        dlna = null,
+        session = null;
 
   /// Web: a single Chromecast entry. The Cast Web Sender owns device discovery
   /// (Chrome's own picker pops on connect), so there's nothing to enumerate.
@@ -48,7 +57,8 @@ class RemoteDevice {
         name = 'Chromecast',
         cast = null,
         desktopCast = null,
-        dlna = null;
+        dlna = null,
+        session = null;
 
   RemoteDevice.dlna(DlnaRenderer renderer)
       : kind = RemoteDeviceKind.dlna,
@@ -56,7 +66,8 @@ class RemoteDevice {
         name = renderer.name,
         cast = null,
         desktopCast = null,
-        dlna = renderer;
+        dlna = renderer,
+        session = null;
 
   /// A synthetic "play to AirPlay" target (iOS/macOS). There's no per-device
   /// discovery here — selecting it swaps in an `AVPlayer`-backed player; the
@@ -67,7 +78,18 @@ class RemoteDevice {
         name = 'AirPlay',
         cast = null,
         desktopCast = null,
-        dlna = null;
+        dlna = null,
+        session = null;
+
+  /// Another Jellyfin app of the account's, controlled through the server.
+  RemoteDevice.jellyfinSession(JellyfinSessionTarget target)
+      : kind = RemoteDeviceKind.jellyfinSession,
+        id = 'session:${target.deviceId}',
+        name = target.deviceName,
+        cast = null,
+        desktopCast = null,
+        dlna = null,
+        session = target;
 }
 
 /// Whether a cast device's volume can be set from here.
@@ -134,4 +156,35 @@ abstract class RemotePlayer {
   /// Afterwards `dispose` only releases what is left. Players that cannot
   /// leave the device playing simply end the session.
   Future<void> leave();
+}
+
+/// A remote player that plays the server's item itself and reports it to the
+/// server on its own: the Jellyfin Cast receiver, and another Jellyfin app
+/// under remote control. The app hands it an item with its queue and tracks,
+/// follows it when it moves on by itself, and picks up what it already plays.
+abstract class ServerItemPlayer implements RemotePlayer {
+  /// Called when the device moves to another item by itself - the next in its
+  /// queue after one ended, or a skip there - so the app can show what really
+  /// plays. The app answers by pointing the player at it ([updateItem]).
+  abstract Future<void> Function(String itemId)? onReceiverChangedItem;
+
+  /// Points the player at a new item: the user started different media
+  /// mid-cast, or the device moved on and the app is catching up. [upcoming]
+  /// is the queue to hand the device with the next item sent from here.
+  void updateItem({
+    required Map<String, dynamic> itemStub,
+    String? mediaSourceId,
+    int? audioStreamIndex,
+    int? subtitleStreamIndex,
+    ImageProvider? image,
+    List<Map<String, dynamic>> upcoming = const [],
+  });
+
+  /// The device started the current item by itself; once it says which
+  /// tracks it plays, a difference from the ones the app chose is put right.
+  void checkReceiverTracks();
+
+  /// The item the device reports it plays, or null when it plays nothing
+  /// within [timeout] (used to pick up a running playback).
+  Future<String?> waitForNowPlayingItem(Duration timeout);
 }

@@ -25,7 +25,7 @@ final _log = Logger('Cast.jellyfin');
 /// logic lives here; the native, desktop and web senders subclass this and
 /// provide only a [CastMessageTransport] (plus, on mobile, a few
 /// platform-specific timing overrides).
-abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer {
+abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPlayer {
   JellyfinReceiverPlayer(this.transport, this.context, this.deviceName, {required this.onSessionEnded}) {
     _itemStub = context.itemStub;
     _mediaSourceId = context.mediaSourceId;
@@ -52,6 +52,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   /// its queue after one ended, or a skip with the TV's remote — so the app
   /// can show what is really playing. The app answers by pointing the player
   /// at the new item ([updateItem]).
+  @override
   Future<void> Function(String itemId)? onReceiverChangedItem;
 
   /// Told after each PlayNow goes out: the cast provider asks the server, once,
@@ -488,6 +489,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   /// mid-cast, or the receiver moved on and the app is catching up. The
   /// [upcoming] queue is what the next PlayNow (a track or quality change, or
   /// the next item started from here) hands the receiver to carry on with.
+  @override
   void updateItem({
     required Map<String, dynamic> itemStub,
     String? mediaSourceId,
@@ -534,6 +536,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
   /// audio description unless chosen. Once the receiver says what it plays,
   /// a difference is put right with one restart; the app's track list must
   /// not say one thing while the TV plays another.
+  @override
   void checkReceiverTracks() {
     _trackCheckItem = '${_itemStub['Id']}';
     _wantedAudio = _audioStreamIndex;
@@ -654,6 +657,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements RemotePlayer
 
   /// The item the receiver reports it's playing — null while idle (used by
   /// remote-control adopt).
+  @override
   Future<String?> waitForNowPlayingItem(Duration timeout) async {
     if (_nowPlayingItemId != null) return _nowPlayingItemId;
     final waiter = _nowPlayingWaiter = Completer<String>();

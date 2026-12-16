@@ -58,6 +58,7 @@ import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/native_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
+import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:flutter/foundation.dart';
@@ -632,7 +633,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
         );
       }
-      if (activePlayer is JellyfinReceiverPlayer) pointReceiverAt(activePlayer, model);
+      if (activePlayer is ServerItemPlayer) pointReceiverAt(activePlayer as ServerItemPlayer, model);
       _isNewPlayback = play;
       final video = model.mediaStreams?.videoStreams.firstOrNull;
       if (activePlayer is LibMPV && video != null) activePlayer.videoSizeHint = (video.width, video.height);
@@ -738,10 +739,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
   }
 
-  /// Tells the Jellyfin receiver player which item [model] is, with the queue
+  /// Tells the player that plays the server's item itself (the Jellyfin
+  /// receiver, another Jellyfin app) which item [model] is, with the queue
   /// that follows it, so its next PlayNow (or restart) starts the right thing
-  /// and the receiver has the following items to carry on with on its own.
-  void pointReceiverAt(JellyfinReceiverPlayer player, PlaybackModel model) {
+  /// and the device has the following items to carry on with on its own.
+  void pointReceiverAt(ServerItemPlayer player, PlaybackModel model) {
+    // Something plays there for this app again, as after a load: a stop
+    // latched before a receiver's item was adopted or followed made the next
+    // stop or leave return early, and the player stayed up black with
+    // nothing in it.
+    _isStopped = false;
     player.updateItem(
       itemStub: jellyfinItemStub(
         model.item,
@@ -762,7 +769,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// it and reports it to the server.
   Future<void> followCastItem(PlaybackModel model) async {
     final player = _player;
-    if (player is! JellyfinReceiverPlayer) return;
+    if (player is! ServerItemPlayer) return;
     ref.read(playBackModel)?.dispose();
     _castCompletionHandled = false;
     _lastLoadPosition = null;
@@ -774,10 +781,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           errorPlaying: false,
           skippedSegments: {},
         ));
-    pointReceiverAt(player, model);
+    final following = player as ServerItemPlayer;
+    pointReceiverAt(following, model);
     // The receiver chose this item's tracks on its own; make it play the
     // ones the app shows.
-    player.checkReceiverTracks();
+    following.checkReceiverTracks();
     final context = ref.read(localizationContextProvider);
     if (context != null) {
       ref.read(windowTitleProvider.notifier).setPlayTitle(model.item.windowTitle(context.localized));
@@ -1795,6 +1803,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       final reported = playbackModel
           .playbackStopped(finished && end != null ? end : position, totalDuration, ref)
           .then<void>((_) {}, onError: (Object e) => log('Failed to report playback stopped: $e'));
+      // The next item's start report waits on it, as after [stop]: landing
+      // after that start, the stop of the item left cleared what the server
+      // says this device plays, and an app controlling it took that for a
+      // stop.
+      _pendingStopReport = reported;
       _noteStopped(playbackModel, position, totalDuration, finished: finished, reported: reported);
     }
   }
@@ -2078,6 +2091,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _player?.seek(position);
     if (_player?.lastState.playing == false) {
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
+      // Paused, the position stream has nothing to report, so the server
+      // (and another app controlling this one) kept the old spot until play.
+      final model = ref.read(playBackModel);
+      if (model != null && !remoteReportsProgress) unawaited(_updatePositionWithRetry(model, position, false));
     }
     return super.seek(position);
   }
@@ -2133,30 +2150,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   @override
   void swapAudioTrack(int value) async {
-    final playbackModel = ref.read(playBackModel);
-    final newModel = await playbackModel?.setAudio(
-        playbackModel.audioStreams?.firstWhere((element) => element.index == value), this);
-    ref.read(playBackModel.notifier).update((state) => newModel);
-    if (newModel != null) {
-      await ref.read(playbackModelHelper).shouldReload(
-            newModel,
-            isLocalTrackSwitch: true,
-          );
-    }
+    final audio = audioTrackWithIndex(ref.read, value);
+    if (audio != null) await selectAudioTrack(ref.read, audio);
   }
 
   @override
   void swapSubtitleTrack(int value) async {
-    final playbackModel = ref.read(playBackModel);
-    final newModel = await playbackModel?.setSubtitle(
-        playbackModel.subStreams?.firstWhere((element) => element.index == value), this);
-    ref.read(playBackModel.notifier).update((state) => newModel);
-    if (newModel != null) {
-      await ref.read(playbackModelHelper).shouldReload(
-            newModel,
-            isLocalTrackSwitch: true,
-          );
-    }
+    final subtitle = subtitleTrackWithIndex(ref.read, value);
+    if (subtitle != null) await selectSubtitleTrack(ref.read, subtitle);
   }
 
   @override

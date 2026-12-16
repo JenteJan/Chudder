@@ -47,7 +47,10 @@ enum MediaCommand {
 enum MediaCommandSource {
   keyEvent('key event'),
   mediaSession('media session'),
-  windowsMediaControls('Windows media controls');
+  windowsMediaControls('Windows media controls'),
+
+  /// Another Jellyfin app, through the server (remote control).
+  remoteControl('remote control');
 
   const MediaCommandSource(this.label);
 

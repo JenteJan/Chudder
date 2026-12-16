@@ -40,6 +40,7 @@ import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
+import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/screens/syncing/downloaded_item_view.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/src/wallpaper_api.g.dart';
@@ -112,6 +113,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
 enum ItemActions {
   play,
+  playOn,
   showLyrics,
   playNext,
   addToQueue,
@@ -219,6 +221,15 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             icon: const ChudderPlayIcon(),
             label: Text(playButtonLabel(context.localized)),
           ),
+      // On another device or app, picked in the cast menu. Not from a
+      // television, which is the screen things are played on.
+      if (!exclude.contains(ItemActions.playOn) && playAble && DeviceCan.cast && this is! BookModel && !galleryItem)
+        ItemActionButton(
+          kind: ItemActions.playOn,
+          action: () => showPlayOnPicker(context, ref, this),
+          icon: const Icon(Icons.cast),
+          label: Text(context.localized.playOn),
+        ),
       if (!exclude.contains(ItemActions.addToQueue))
         if (this is AudioModel || this is AlbumModel || this is ArtistModel)
           ItemActionButton(

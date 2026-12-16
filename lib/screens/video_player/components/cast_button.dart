@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -109,9 +112,17 @@ const castPickerName = 'cast-picker';
 /// button while casting - and its `ref` with it. So the container is taken
 /// first and asked afterwards, and [onConnected] still hears of the cast: it
 /// belongs to whoever handed it in, which checks its own state.
-Future<void> showCastPicker(BuildContext context, WidgetRef ref, {VoidCallback? onConnected}) async {
+///
+/// [onPicked] hears of a device picked in the sheet - a first one, or another
+/// in place of the one cast to - for "Play on…", which plays its item there.
+Future<void> showCastPicker(
+  BuildContext context,
+  WidgetRef ref, {
+  VoidCallback? onConnected,
+  VoidCallback? onPicked,
+}) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final wasConnected = container.read(castProvider).isConnected;
+  final before = container.read(castProvider);
   // Kick off a fresh scan whenever the picker opens.
   unawaited(container.read(castProvider.notifier).discover());
   await showChromeSheet(
@@ -120,10 +131,22 @@ Future<void> showCastPicker(BuildContext context, WidgetRef ref, {VoidCallback? 
     header: (showClose) => _CastPickerHeader(showClose: showClose),
     child: const _CastPickerSheet(),
   );
-  if (!wasConnected && container.read(castProvider).isConnected) {
-    onConnected?.call();
-  }
+  final after = container.read(castProvider);
+  if (!after.isConnected) return;
+  if (!before.isConnected) onConnected?.call();
+  if (!before.isConnected || before.connectedDeviceId != after.connectedDeviceId) onPicked?.call();
 }
+
+/// "Play on…": the cast menu, and [item] played on whatever is picked there -
+/// a Chromecast, a television, another Jellyfin app - with the controls of a
+/// cast to follow it.
+Future<void> showPlayOnPicker(BuildContext context, WidgetRef ref, ItemBaseModel item) => showCastPicker(
+      context,
+      ref,
+      onPicked: () {
+        if (context.mounted) unawaited(item.play(context, ref));
+      },
+    );
 
 /// The picker's title, with the help and a fresh search beside it.
 class _CastPickerHeader extends ConsumerWidget {
@@ -178,6 +201,11 @@ class _CastPickerSheet extends ConsumerWidget {
     final theme = Theme.of(context);
     final busy =
         state.status == CastConnectionStatus.connecting || state.status == CastConnectionStatus.disconnecting;
+    // Another Jellyfin app plays on by itself; it is not picked back up on
+    // the next start, as a Chromecast is.
+    final connectedToApp = state.isConnected &&
+        state.devices.any(
+            (device) => device.id == state.connectedDeviceId && device.kind == RemoteDeviceKind.jellyfinSession);
 
     // The header is the sheet's (see [showCastPicker]); the sheet keeps the
     // safe area. Every row is the look's: the device rows, stop and leave,
@@ -222,11 +250,24 @@ class _CastPickerSheet extends ConsumerWidget {
             if (state.canLeavePlaying)
               LookActionRow(
                 leading: const Icon(Icons.tv),
-                title: context.localized.castKeepPlaying,
-                subtitle: context.localized.castKeepPlayingDesc,
+                title: connectedToApp
+                    ? context.localized.castKeepPlayingOn(state.connectedDeviceName ?? '')
+                    : context.localized.castKeepPlaying,
+                subtitle: connectedToApp
+                    ? context.localized.castKeepPlayingAppDesc(state.connectedDeviceName ?? '')
+                    : context.localized.castKeepPlayingDesc,
                 onTap: () async {
+                  // The remote's page, when the picker came from it: nothing
+                  // plays here once the device is left, and the page stayed
+                  // up black.
+                  // The container, not this sheet's ref: the sheet is gone by
+                  // the time the leave is done.
+                  final root = Navigator.of(context, rootNavigator: true);
+                  final container = ProviderScope.containerOf(context);
+                  final playerOpen = container.read(isVideoPlayerRouteOpenProvider);
                   Navigator.of(context).pop();
                   await notifier.leave();
+                  if (playerOpen && root.mounted && container.read(isVideoPlayerRouteOpenProvider)) await root.maybePop();
                 },
               ),
             Divider(height: 17, color: theme.colorScheme.onSurface.withValues(alpha: 0.08)),
@@ -286,12 +327,17 @@ class _CastPickerSheet extends ConsumerWidget {
                     RemoteDeviceKind.chromecast => Icons.cast,
                     RemoteDeviceKind.dlna => Icons.tv,
                     RemoteDeviceKind.airplay => Icons.airplay,
+                    RemoteDeviceKind.jellyfinSession => Icons.devices,
                   }),
                   title: device.name,
                   subtitle: switch (device.kind) {
                     RemoteDeviceKind.chromecast => 'Chromecast',
                     RemoteDeviceKind.dlna => 'DLNA',
                     RemoteDeviceKind.airplay => context.localized.castAirplayDesc,
+                    RemoteDeviceKind.jellyfinSession => switch (device.session!.nowPlaying) {
+                        final String title => context.localized.castSessionPlaying(device.session!.client, title),
+                        null => device.session!.client,
+                      },
                   },
                   // Dimmed by the row itself while it has nothing to do.
                   onTap: busy
@@ -323,6 +369,7 @@ void showCastHelpDialog(BuildContext context) {
     (l10n.castHelpSubtitlesTitle, l10n.castHelpSubtitlesBody),
     (l10n.castHelpDlnaTitle, l10n.castHelpDlnaBody),
     (l10n.castHelpAirplayTitle, l10n.castHelpAirplayBody),
+    (l10n.castHelpSessionsTitle, l10n.castHelpSessionsBody),
     (l10n.castHelpWebTitle, l10n.castHelpWebBody),
     (l10n.castHelpStillNothingTitle, l10n.castHelpStillNothingBody),
   ];

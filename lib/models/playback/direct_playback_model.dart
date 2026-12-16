@@ -59,7 +59,7 @@ class DirectPlaybackModel extends PlaybackModel {
 
   @override
   Future<PlaybackModel?> playbackStarted(Duration position, Ref ref) async {
-    await ref.read(jellyApiProvider).sessionsPlayingPost(body: startReport(position, PlayMethod.directplay));
+    await ref.read(jellyApiProvider).sessionsPlayingPost(body: startReport(position, PlayMethod.directplay, volume: reportedVolume(ref)));
     return null;
   }
 
@@ -72,7 +72,7 @@ class DirectPlaybackModel extends PlaybackModel {
   @override
   Future<PlaybackModel?> updatePlaybackPosition(Duration position, bool isPlaying, Ref ref) async {
     await ref.read(jellyApiProvider).sessionsPlayingProgressPost(
-          body: progressReport(position, isPlaying, PlayMethod.directplay),
+          body: progressReport(position, isPlaying, PlayMethod.directplay, volume: reportedVolume(ref)),
         );
     return null;
   }

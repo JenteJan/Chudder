@@ -1,0 +1,108 @@
+import 'dart:async';
+
+import 'package:logging/logging.dart';
+
+import 'package:chudder/providers/remote_control/remote_commands.dart';
+
+final _log = Logger('RemoteControl');
+
+/// What carrying out a remote command takes from the app. The app's own
+/// actions in production; a recording fake in the tests.
+abstract class RemoteControlActions {
+  /// Incognito: nothing this app plays is the server's business, and it takes
+  /// no commands either.
+  bool get incognito;
+
+  /// The app lock is up: nothing new starts until it is unlocked.
+  bool get locked;
+
+  /// This app is in a SyncPlay group, whose queue and transport are shared.
+  bool get inSyncPlayGroup;
+
+  /// Something plays (or is paused) here.
+  bool get hasPlayback;
+
+  /// Asks the person here whether [play] may change the group: play it,
+  /// leaving the group, or queue it for everyone. True to go ahead.
+  Future<bool> confirmInGroup(RemotePlay play);
+
+  Future<void> leaveGroup();
+
+  /// Plays [play] now, in place of what plays.
+  Future<void> playNow(RemotePlay play);
+
+  /// Queues [play] after what plays ([RemotePlayMode.next]) or at the end.
+  Future<void> queue(RemotePlay play);
+
+  Future<void> playstate(RemotePlaystateCommand command);
+
+  Future<void> general(RemoteGeneralCommand command);
+}
+
+/// Carries out what other Jellyfin apps ask of this one, minding what the
+/// person here has going on: incognito takes nothing, the app lock holds a
+/// new playback until it is unlocked, and a SyncPlay group is not taken over
+/// without asking.
+class RemoteControlDispatcher {
+  RemoteControlDispatcher(this.actions);
+
+  final RemoteControlActions actions;
+
+  /// A play that came in while the app was locked; the latest one wins.
+  RemotePlay? _held;
+
+  /// A question about the group is up: another play waits for its answer
+  /// rather than stacking a second dialog.
+  bool _asking = false;
+
+  Future<void> handle(RemoteCommand command) async {
+    if (actions.incognito) {
+      _log.info('Ignored a remote ${command.runtimeType}: incognito');
+      return;
+    }
+    switch (command) {
+      case RemotePlay play:
+        if (actions.locked) {
+          _log.info('Remote play held until the app is unlocked');
+          _held = play;
+          return;
+        }
+        await _play(play);
+      case RemotePlaystateCommand state:
+        // Only what already plays; with the lock up that is still the
+        // person's own film, and pausing it hides nothing.
+        if (!actions.hasPlayback) return;
+        await actions.playstate(state);
+      case RemoteGeneralCommand general:
+        await actions.general(general);
+    }
+  }
+
+  /// The app lock went down: a play held meanwhile starts now.
+  Future<void> unlocked() async {
+    final held = _held;
+    _held = null;
+    if (held == null || actions.incognito) return;
+    await _play(held);
+  }
+
+  Future<void> _play(RemotePlay play) async {
+    // Queued with nothing playing is the same as played.
+    final queues = play.queues && actions.hasPlayback;
+    if (actions.inSyncPlayGroup) {
+      if (_asking) return;
+      _asking = true;
+      try {
+        if (!await actions.confirmInGroup(play)) {
+          _log.info('Remote play declined: it would change the SyncPlay group');
+          return;
+        }
+      } finally {
+        _asking = false;
+      }
+      // Queued for the whole group; played, the group is left first.
+      if (!queues) await actions.leaveGroup();
+    }
+    await (queues ? actions.queue(play) : actions.playNow(play));
+  }
+}

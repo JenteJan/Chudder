@@ -57,7 +57,7 @@ class TranscodePlaybackModel extends PlaybackModel {
 
   @override
   Future<PlaybackModel?> playbackStarted(Duration position, Ref ref) async {
-    await ref.read(jellyApiProvider).sessionsPlayingPost(body: startReport(position, PlayMethod.transcode));
+    await ref.read(jellyApiProvider).sessionsPlayingPost(body: startReport(position, PlayMethod.transcode, volume: reportedVolume(ref)));
     return null;
   }
 
@@ -70,7 +70,7 @@ class TranscodePlaybackModel extends PlaybackModel {
   @override
   Future<PlaybackModel?> updatePlaybackPosition(Duration position, bool isPlaying, Ref ref) async {
     await ref.read(jellyApiProvider).sessionsPlayingProgressPost(
-          body: progressReport(position, isPlaying, PlayMethod.transcode),
+          body: progressReport(position, isPlaying, PlayMethod.transcode, volume: reportedVolume(ref)),
         );
     return this;
   }
