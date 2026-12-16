@@ -1,5 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/screens/shared/nested_bottom_appbar.dart';
+
+/// The height of the row of entries in the phone's bottom bar.
+const double phoneBarRowHeight = 56;
+
+/// How much of the bottom the phone's bottom bar covers, above the safe area:
+/// its row and the bar's margin and padding round it.
+const double phoneBarHeight = phoneBarRowHeight + NestedBottomAppBar.verticalChrome;
+
 /// Whether the minimized player bar rides on the phone's bottom bar instead of
 /// under it: always, on a phone that shows its bottom bar - the cast bar, the
 /// music bar and a video minimized to the bar all sit in the same place,

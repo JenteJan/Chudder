@@ -29,6 +29,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/phone_bottom_bars.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/video_player_bar_content.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
@@ -458,6 +459,80 @@ void main() {
       // Full screen as far right as stop is, above it.
       expect(expand.right, closeTo(stop.right, 1));
       expect(picture.right - expand.right, lessThan(20));
+    });
+  });
+
+  group('floating window place', () {
+    Rect picture(WidgetTester tester) =>
+        tester.getRect(find.descendant(of: find.byType(FloatingVideoWindow), matching: find.byType(Material)).first);
+
+    testWidgets('starts in the bottom-right corner', (tester) async {
+      await _pump(tester, size: const Size(1800, 1000), viewSize: ViewSize.desktop, child: const FloatingVideoWindow());
+      final rect = picture(tester);
+      expect(rect.right, closeTo(1800 - 12, 0.5));
+      expect(rect.bottom, closeTo(1000 - 12, 0.5));
+    });
+
+    testWidgets('on a phone it starts above the bottom bar', (tester) async {
+      await _pump(tester, size: const Size(400, 860), viewSize: ViewSize.phone, child: const FloatingVideoWindow());
+      final rect = picture(tester);
+      expect(rect.right, closeTo(400 - 12, 0.5));
+      expect(rect.bottom, closeTo(860 - 12 - phoneBarHeight, 0.5));
+    });
+
+    testWidgets('never over the side bar', (tester) async {
+      await _pump(
+        tester,
+        size: const Size(1800, 1000),
+        viewSize: ViewSize.desktop,
+        child: const FloatingVideoWindow(sideBarWidth: 220),
+        overrides: [
+          floatingVideoWindowAnchorProvider.overrideWith(
+            (ref) => const FloatingWindowAnchor(corner: Alignment.topLeft),
+          ),
+        ],
+      );
+      expect(picture(tester).left, closeTo(220 + 12, 0.5));
+
+      // Dragged at it, it bounces back off it.
+      await tester.dragFrom(picture(tester).center, const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      expect(picture(tester).left, greaterThanOrEqualTo(220 + 12 - 0.5));
+    });
+
+    testWidgets('a drop anchors it to the nearest corner, which a resize carries along', (tester) async {
+      await _pump(tester, size: const Size(1800, 1000), viewSize: ViewSize.desktop, child: const FloatingVideoWindow());
+      final start = picture(tester);
+      // Up and to the left, still on the right half: top right, 100 in.
+      await tester.timedDragFrom(start.center, Offset(-100, -(start.top - 12)), const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(tester.element(find.byType(FloatingVideoWindow)));
+      final anchor = container.read(floatingVideoWindowAnchorProvider);
+      final dropped = picture(tester);
+      expect(anchor.corner, Alignment.topRight);
+      expect(anchor.inset.dx, closeTo(1800 - 12 - dropped.right, 0.5));
+      expect(anchor.inset.dx, greaterThan(50));
+
+      // The app window narrows and shortens: the window keeps its place
+      // from the top-right corner instead of staying put in pixels.
+      tester.view.physicalSize = const Size(1300, 800);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      final after = picture(tester);
+      expect(1300 - after.right, closeTo(1800 - dropped.right, 2));
+      expect(after.top, closeTo(dropped.top, 2));
+      expect(after.right, lessThanOrEqualTo(1300 - 12 + 0.5));
+    });
+
+    test('nearest picks the closer side on each axis', () {
+      const bounds = Rect.fromLTRB(10, 10, 410, 310);
+      final a = FloatingWindowAnchor.nearest(const Offset(30, 290), bounds);
+      expect(a.corner, Alignment.bottomLeft);
+      expect(a.inset, const Offset(20, 20));
+      expect(a.resolve(bounds), const Offset(30, 290));
+      // A smaller area keeps the same distance to that corner.
+      expect(a.resolve(const Rect.fromLTRB(10, 10, 210, 110)), const Offset(30, 90));
+      // An inset bigger than the area is held inside it.
+      expect(a.resolve(const Rect.fromLTRB(10, 10, 15, 15)), const Offset(15, 10));
     });
   });
 
