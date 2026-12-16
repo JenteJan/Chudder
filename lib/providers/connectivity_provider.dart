@@ -37,8 +37,23 @@ enum ConnectionState {
 
 final offlineStateProvider = Provider<bool>((ref) {
   final isLoggedIn = ref.watch(userProvider.select((value) => value != null));
-  return ref.watch(connectivityStatusProvider.select((value) => value == ConnectionState.offline)) && isLoggedIn;
+  final offline =
+      ref.watch(connectivityStatusProvider.select((value) => value == ConnectionState.offline)) && isLoggedIn;
+  _logOfflineBanner(offline);
+  return offline;
 });
+
+bool? _offlineBannerShown;
+
+/// When the offline banner flips, once, whichever of the banners shows it:
+/// which layer misbehaves - the connectivity state or a banner - is
+/// invisible without it. Each banner used to log it, so every flip was there
+/// twice.
+void _logOfflineBanner(bool shown) {
+  final before = _offlineBannerShown;
+  _offlineBannerShown = shown;
+  if (before != null && before != shown) _connectivityLog.info('Offline banner ${shown ? 'SHOWN' : 'HIDDEN'}');
+}
 
 // Lands in cast_log.txt (the crash-log buffer forwards this logger) so
 // reachability behavior can be diagnosed from a real session.
@@ -232,12 +247,13 @@ class ConnectivityStatus extends _$ConnectivityStatus {
       // gone. The server's address may have changed with the network too -
       // split DNS gives the LAN address at home and the public one away -
       // and only a fresh connection asks again.
-      _connectivityLog.info('Network changed - recycling HTTP connection pool');
       // The first report after launch is the network the app started on, not
-      // a change of it: whatever is already under way is on that network.
+      // a change of it: whatever is already under way is on that network,
+      // and the event line above already names it.
       if (first) {
         retireConnections();
       } else {
+        _connectivityLog.info('Network changed - recycling HTTP connection pool');
         recycleConnections();
       }
       _openGrace();

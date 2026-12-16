@@ -1,5 +1,8 @@
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
+
+import 'package:chudder/providers/websocket/websocket_log.dart' as websocket;
 
 void main() {
   group('reconnectDelay', () {
@@ -47,5 +50,29 @@ void main() {
         const Duration(seconds: 5),
       );
     });
+  });
+
+  group('serverRestartExplains', () {
+    final announced = DateTime(2026, 12, 16, 3, 30, 3);
+
+    test('a failure within two minutes of the server going away is the restart', () {
+      expect(serverRestartExplains(announced, announced.add(const Duration(seconds: 39))), isTrue);
+      expect(serverRestartExplains(announced, announced.add(const Duration(seconds: 119))), isTrue);
+    });
+
+    test('later, or with no announcement, it is a fault', () {
+      expect(serverRestartExplains(announced, announced.add(const Duration(minutes: 2))), isFalse);
+      expect(serverRestartExplains(null, announced), isFalse);
+    });
+  });
+
+  test('an expected failure is INFO, an unexpected one a warning', () async {
+    Logger.root.level = Level.ALL;
+    final levels = <Level>[];
+    final sub = Logger('WebSocket').onRecord.listen((rec) => levels.add(rec.level));
+    websocket.log('WebSocket connection failed: refused', expected: true);
+    websocket.log('WebSocket connection failed: refused');
+    await sub.cancel();
+    expect(levels, [Level.INFO, Level.WARNING]);
   });
 }
