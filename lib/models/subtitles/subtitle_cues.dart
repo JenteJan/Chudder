@@ -18,6 +18,32 @@ class SubtitleCueList {
   String textAt(Duration time) {
     // Cues are sorted by start; find the last one that has started and walk
     // back over the ones that may still be running.
+    final last = _lastStarted(time);
+    if (last == -1) return '';
+    final showing = <String>[];
+    // Overlapping cues are rare and short; a small window back is enough.
+    for (var i = last; i >= 0 && i > last - 8; i--) {
+      final cue = cues[i];
+      if (cue.end > time) showing.insert(0, cue.text);
+    }
+    return showing.join('\n');
+  }
+
+  /// When the text on screen next changes after [time] - a cue starting or
+  /// one showing ending - or null when nothing comes any more.
+  Duration? nextChangeAfter(Duration time) {
+    final last = _lastStarted(time);
+    Duration? next = last + 1 < cues.length ? cues[last + 1].start : null;
+    // The same window back as [textAt] looks over.
+    for (var i = last; i >= 0 && i > last - 8; i--) {
+      final end = cues[i].end;
+      if (end > time && (next == null || end < next)) next = end;
+    }
+    return next;
+  }
+
+  /// The index of the last cue that has started at [time], or -1.
+  int _lastStarted(Duration time) {
     var low = 0;
     var high = cues.length - 1;
     var last = -1;
@@ -30,14 +56,7 @@ class SubtitleCueList {
         high = mid - 1;
       }
     }
-    if (last == -1) return '';
-    final showing = <String>[];
-    // Overlapping cues are rare and short; a small window back is enough.
-    for (var i = last; i >= 0 && i > last - 8; i--) {
-      final cue = cues[i];
-      if (cue.end > time) showing.insert(0, cue.text);
-    }
-    return showing.join('\n');
+    return last;
   }
 
   /// Reads SubRip, WebVTT or ASS/SSA. Formatting tags are dropped: the app

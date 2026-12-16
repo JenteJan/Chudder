@@ -18,6 +18,28 @@ void main() {
     expect(cues.textAt(const Duration(hours: 1, milliseconds: 200)), 'Late');
   });
 
+  test('says when the text on screen next changes, and the text agrees at every step', () {
+    final cues = SubtitleCueList.parse(srt);
+    Duration ms(int v) => Duration(milliseconds: v);
+    expect(cues.nextChangeAfter(Duration.zero), ms(1000));
+    expect(cues.nextChangeAfter(ms(1000)), ms(2500));
+    expect(cues.nextChangeAfter(ms(2700)), ms(3000));
+    expect(cues.nextChangeAfter(ms(3000)), ms(4000));
+    expect(cues.nextChangeAfter(ms(4000)), const Duration(hours: 1));
+    expect(cues.nextChangeAfter(const Duration(hours: 1)), const Duration(hours: 1, milliseconds: 1500));
+    expect(cues.nextChangeAfter(const Duration(hours: 2)), isNull);
+
+    // Between two changes the text stays what it was: no line is missed by
+    // sleeping until the next one.
+    var at = Duration.zero;
+    for (Duration? next = cues.nextChangeAfter(at); next != null; next = cues.nextChangeAfter(at)) {
+      for (var t = at; t < next; t += ms(50)) {
+        expect(cues.textAt(t), cues.textAt(at), reason: 'at $t');
+      }
+      at = next;
+    }
+  });
+
   test('reads WebVTT short times and cue settings', () {
     const vtt = 'WEBVTT\n\n00:01.000 --> 00:02.000 align:start\nHi\n';
     expect(SubtitleCueList.parse(vtt).textAt(const Duration(milliseconds: 1500)), 'Hi');

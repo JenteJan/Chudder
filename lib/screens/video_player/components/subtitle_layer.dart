@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
-import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
-import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/picture_subtitles.dart';
+import 'package:chudder/screens/video_player/components/subtitle_clock.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
 
 /// The subtitles over the picture. The player draws them - except while
@@ -50,48 +48,25 @@ class _AppSubtitles extends ConsumerStatefulWidget {
   ConsumerState<_AppSubtitles> createState() => _AppSubtitlesState();
 }
 
-class _AppSubtitlesState extends ConsumerState<_AppSubtitles> with SingleTickerProviderStateMixin {
-  late final Ticker _ticker;
+class _AppSubtitlesState extends ConsumerState<_AppSubtitles> with SubtitleClock {
   String _text = '';
   double? _menuHeight;
 
-  /// The last position the player reported, and when: positions arrive a
-  /// few times a second, the lines are placed between them.
-  Duration _anchor = Duration.zero;
-  final Stopwatch _since = Stopwatch();
+  @override
+  final Duration maxAhead = const Duration(seconds: 1);
 
   @override
-  void initState() {
-    super.initState();
-    _anchor = ref.read(mediaPlaybackProvider).position;
-    _since.start();
-    _ticker = createTicker((_) => _tick())..start();
-  }
+  void listenToContent(void Function() sync) =>
+      ref.listenManual(subtitleTimingProvider.select((timing) => timing.cues), (_, _) => sync());
 
   @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  void _tick() {
-    final playback = ref.read(mediaPlaybackProvider);
-    final timing = ref.read(subtitleTimingProvider);
-    final cues = timing.cues;
-    if (cues == null) return;
-    if (playback.position != _anchor) {
-      _anchor = playback.position;
-      _since
-        ..reset()
-        ..start();
-    }
-    final speed = playback.playing ? ref.read(playbackRateProvider) : 0.0;
-    // Never run ahead of the next report by more than a moment.
-    final elapsed = Duration(milliseconds: (_since.elapsedMilliseconds.clamp(0, 1000) * speed).round());
-    // Moved later means a line shows when the picture is that much further on.
-    final text = cues.textAt(_anchor + elapsed - timing.delay);
+  void showAt(Duration now) {
+    final text = ref.read(subtitleTimingProvider).cues?.textAt(now) ?? '';
     if (text != _text) setState(() => _text = text);
   }
+
+  @override
+  Duration? nextChangeAfter(Duration now) => ref.read(subtitleTimingProvider).cues?.nextChangeAfter(now);
 
   void _measure() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
