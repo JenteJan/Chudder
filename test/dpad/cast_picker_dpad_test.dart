@@ -1,4 +1,6 @@
-// The cast picker by remote: a connect that hangs can be cancelled.
+// The cast picker by remote: a connect that hangs can be cancelled, and the
+// account's other Jellyfin apps are rows like any device - picked, and left
+// playing, with the remote.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/wrappers/players/dlna_discovery.dart';
+import 'package:chudder/wrappers/players/jellyfin_session_target.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 import 'dpad_walk.dart';
 
@@ -30,7 +36,109 @@ class _ConnectingCast extends CastNotifier {
   }
 }
 
+final _tv = RemoteDevice.dlna(DlnaRenderer(
+  id: 'tv',
+  name: 'TV Living Room',
+  avTransportControlUrl: Uri.parse('http://tv/control'),
+  supportsVideo: true,
+));
+
+final _pc = RemoteDevice.jellyfinSession(const JellyfinSessionTarget(
+  sessionId: 'session-pc',
+  deviceId: 'pc',
+  deviceName: 'Study PC',
+  client: 'Chudder',
+  playableMediaTypes: {'Video'},
+));
+
+final _browser = RemoteDevice.jellyfinSession(const JellyfinSessionTarget(
+  sessionId: 'session-web',
+  deviceId: 'web',
+  deviceName: 'Firefox',
+  client: 'Jellyfin Web',
+  playableMediaTypes: {'Video'},
+  nowPlaying: 'Sintel',
+));
+
+/// The devices found, and every connect asked for.
+class _FoundCast extends CastNotifier {
+  _FoundCast(super.ref, CastState initial) {
+    state = initial;
+  }
+
+  final connects = <String>[];
+
+  @override
+  Future<void> discover({Duration timeout = const Duration(seconds: 5)}) async {}
+
+  @override
+  Future<void> connect(RemoteDevice device) async {
+    connects.add(device.id);
+    state = CastState(
+      devices: state.devices,
+      status: CastConnectionStatus.connected,
+      connectedDeviceId: device.id,
+      connectedDeviceName: device.name,
+      canLeavePlaying: true,
+    );
+  }
+}
+
 void main() {
+  testWidgets('other Jellyfin apps: rows like any device, picked with select, and "Play on…" hears of it',
+      (tester) async {
+    late _FoundCast cast;
+    var picked = 0;
+    await openDpad(
+      tester,
+      // As "Play on…" opens it.
+      (context) => showCastPicker(context, context as WidgetRef, onPicked: () => picked++),
+      overrides: [
+        castProvider.overrideWith((ref) => cast = _FoundCast(ref, CastState(devices: [_tv, _pc, _browser]))),
+      ],
+    );
+    expect(find.text('Study PC'), findsOneWidget);
+    expect(find.text('Chudder'), findsOneWidget);
+    expect(find.text('Jellyfin Web · playing Sintel'), findsOneWidget);
+
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(BottomSheet));
+
+    final pcRow = find.widgetWithText(LookActionRow, 'Study PC');
+    focusNodeIn(pcRow).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(cast.connects, ['session:pc']);
+    expect(find.byType(BottomSheet), findsNothing, reason: 'the sheet goes once it is connected');
+    expect(picked, 1);
+  });
+
+  testWidgets('connected to another Jellyfin app: stop and leave it playing, by name, both reached', (tester) async {
+    await openDpad(
+      tester,
+      (context) => showCastPicker(context, context as WidgetRef),
+      overrides: [
+        castProvider.overrideWith((ref) => _FoundCast(
+              ref,
+              CastState(
+                devices: [_tv, _pc],
+                status: CastConnectionStatus.connected,
+                connectedDeviceId: _pc.id,
+                connectedDeviceName: 'Study PC',
+                canLeavePlaying: true,
+              ),
+            )),
+      ],
+    );
+    expect(find.text('Keep playing on Study PC'), findsOneWidget);
+    expect(find.text('Disconnects this device; Study PC plays on by itself.'), findsOneWidget);
+
+    final walk = await walkDpad(tester);
+    walk.expectStartsInside(find.widgetWithText(LookActionRow, 'Stop casting'));
+    walk.expectAllReachable(within: find.byType(BottomSheet));
+  });
+
   testWidgets('connecting: the remote lands on Cancel and select stops the wait', (tester) async {
     late _ConnectingCast cast;
     await openDpad(

@@ -627,7 +627,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
         );
       }
-      if (activePlayer is JellyfinReceiverPlayer) pointReceiverAt(activePlayer, model);
+      if (activePlayer is ServerItemPlayer) pointReceiverAt(activePlayer as ServerItemPlayer, model);
       _isNewPlayback = play;
       final video = model.mediaStreams?.videoStreams.firstOrNull;
       if (activePlayer is LibMPV && video != null) activePlayer.videoSizeHint = (video.width, video.height);
@@ -733,10 +733,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
   }
 
-  /// Tells the Jellyfin receiver player which item [model] is, with the queue
+  /// Tells the player that plays the server's item itself (the Jellyfin
+  /// receiver, another Jellyfin app) which item [model] is, with the queue
   /// that follows it, so its next PlayNow (or restart) starts the right thing
-  /// and the receiver has the following items to carry on with on its own.
-  void pointReceiverAt(JellyfinReceiverPlayer player, PlaybackModel model) {
+  /// and the device has the following items to carry on with on its own.
+  void pointReceiverAt(ServerItemPlayer player, PlaybackModel model) {
     player.updateItem(
       itemStub: jellyfinItemStub(
         model.item,
@@ -757,7 +758,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// it and reports it to the server.
   Future<void> followCastItem(PlaybackModel model) async {
     final player = _player;
-    if (player is! JellyfinReceiverPlayer) return;
+    if (player is! ServerItemPlayer) return;
     ref.read(playBackModel)?.dispose();
     _castCompletionHandled = false;
     _lastLoadPosition = null;
@@ -769,10 +770,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           errorPlaying: false,
           skippedSegments: {},
         ));
-    pointReceiverAt(player, model);
+    final following = player as ServerItemPlayer;
+    pointReceiverAt(following, model);
     // The receiver chose this item's tracks on its own; make it play the
     // ones the app shows.
-    player.checkReceiverTracks();
+    following.checkReceiverTracks();
     final context = ref.read(localizationContextProvider);
     if (context != null) {
       ref.read(windowTitleProvider.notifier).setPlayTitle(model.item.windowTitle(context.localized));

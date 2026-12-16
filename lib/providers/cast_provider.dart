@@ -23,6 +23,7 @@ import 'package:chudder/profiles/chromecast_profile.dart';
 import 'package:chudder/profiles/dlna_profile.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/remote_control/server_session_link.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
@@ -49,6 +50,8 @@ import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/jellyfin_cast_channel.dart';
 import 'package:chudder/wrappers/players/jellyfin_cast_player.dart';
+import 'package:chudder/wrappers/players/jellyfin_session_player.dart';
+import 'package:chudder/wrappers/players/jellyfin_session_target.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 /// Platforms with a native Google Cast SDK wired up (`flutter_chrome_cast`).
@@ -241,9 +244,13 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   List<CastDeviceInfo> _desktopCastDevices = const [];
   List<DlnaRenderer> _dlnaRenderers = const [];
 
+  /// The account's other Jellyfin apps that take remote control, as the
+  /// server listed them on the last scan.
+  List<JellyfinSessionTarget> _sessionTargets = const [];
+
   /// Rebuilds [CastState.devices] from the current sources, in a stable order:
   /// AirPlay, web, Chromecast, DLNA (audio-only renderers only while playing
-  /// music).
+  /// music), then the account's other Jellyfin apps.
   void _publishDevices() {
     final audioPlayback = ref.read(playBackModel)?.isAudioPlayback ?? false;
     state = state.copyWith(devices: [
@@ -252,7 +259,36 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       ..._castDevices.map(RemoteDevice.chromecast),
       ..._desktopCastDevices.map(RemoteDevice.desktopChromecast),
       ..._dlnaRenderers.where((r) => r.supportsVideo || audioPlayback).map(RemoteDevice.dlna),
+      ..._sessionTargets.map(RemoteDevice.jellyfinSession),
     ]);
+  }
+
+  /// Asks the server for the account's other Jellyfin apps that take remote
+  /// control - one request, made with each scan. They need no network of
+  /// their own: the server carries the commands, so a phone on mobile data
+  /// controls the PC at home.
+  Future<void> _findSessionTargets() async {
+    final user = ref.read(userProvider);
+    if (user == null) return;
+    try {
+      final sessions = (await ref.read(jellyApiProvider).api.sessionsGet(
+                controllableByUserId: user.id,
+                // Not the apps that were closed long ago and that the server
+                // still remembers.
+                activeWithinSeconds: 960,
+              ))
+              .body ??
+          const <SessionInfoDto>[];
+      _sessionTargets = controllableSessionTargets(
+        sessions,
+        ownDeviceId: user.credentials.serverDeviceId,
+        audio: ref.read(playBackModel)?.isAudioPlayback ?? false,
+      );
+    } catch (error) {
+      _log.fine('Could not ask the server for the other apps: $error');
+      _sessionTargets = const [];
+    }
+    _publishDevices();
   }
 
   /// The receiver app id the native Cast SDK currently runs with.
@@ -393,7 +429,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     // it inside the catch would be wiped by the finally.
     String? failure;
     try {
+      // The other apps come from the server, whatever the local network allows.
+      final sessionScan = _findSessionTargets();
       if (!await _ensureDiscoveryPermissions()) {
+        await sessionScan;
         failure = 'Chudder needs local network access to find Chromecast and DLNA devices. '
             'Grant it under Settings → Apps → Chudder → Permissions, then scan again.';
         return;
@@ -447,6 +486,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       }
 
       await desktopScan;
+      await sessionScan;
       // Only what this scan actually found.
       if (_dlnaSupported) _dlnaRenderers = List.of(renderers);
       _desktopCastDevices = _desktopCastDevices.where((device) => freshDesktopIds.contains(device.id)).toList();
@@ -496,7 +536,16 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         await ref.read(videoPlayerProvider).stopCasting(resumeLocal: false);
       }
       Future<BasePlayer> attempt() async {
-        if (kIsWeb && device.kind == RemoteDeviceKind.chromecast) {
+        if (device.session != null) {
+          // Another Jellyfin app: driven through the server, which reaches it
+          // wherever it is.
+          final player = JellyfinSessionPlayer(
+            ServerSessionLink(ref, device.session!),
+            device.session!,
+            onSessionEnded: _handleExternalCastEnd,
+          );
+          return player;
+        } else if (kIsWeb && device.kind == RemoteDeviceKind.chromecast) {
           // Web: hand the current item to the Jellyfin receiver via the Cast Web
           // Sender (requestSession pops Chrome's device picker).
           final context = _buildJellyfinContext();
@@ -606,8 +655,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       // phone), adopt it as the active playback instead of leaving the app
       // blank. Applies to every Jellyfin-receiver transport — mobile SDK,
       // desktop CASTV2 and web alike.
-      if (player is JellyfinReceiverPlayer && ref.read(playBackModel) == null) {
-        unawaited(_adoptRemotePlayback(player));
+      if (player is ServerItemPlayer && ref.read(playBackModel) == null) {
+        unawaited(_adoptRemotePlayback(player as ServerItemPlayer));
       }
     } catch (error, stack) {
       final cancelled = error is CastConnectException && error.failure == CastConnectFailure.cancelled;
@@ -742,8 +791,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   Future<void> _takeOver(BasePlayer player, {required RemoteDeviceKind kind, required String id, required String name}) async {
     // Before the handoff: a receiver that carries on to its next queued item
     // straight away must find the app listening.
+    if (player is ServerItemPlayer) (player as ServerItemPlayer).onReceiverChangedItem = _followReceiver;
     if (player is JellyfinReceiverPlayer) {
-      player.onReceiverChangedItem = _followReceiver;
       player.serverStillPlaying = _serverStillPlaying;
       player.onItemSent = () => _checkReceiverStreamSoon(name);
       // A cast picked up while it plays sends nothing new: ask about it too.
@@ -1380,7 +1429,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// item, builds a playback model for it (without restarting the stream) and
   /// surfaces the bottom player bar so the app controls the existing cast.
   /// Returns whether the receiver was playing something.
-  Future<bool> _adoptRemotePlayback(JellyfinReceiverPlayer player) async {
+  Future<bool> _adoptRemotePlayback(ServerItemPlayer player) async {
     try {
       final itemId = await player.waitForNowPlayingItem(const Duration(seconds: 4));
       if (itemId == null) return false;
