@@ -192,6 +192,23 @@ class FakeSubtitleServers {
   bool jobsCount = false;
   String jobRetrying = '';
 
+  /// Bazarr 1.5 rejecting a sync: its job ends "completed", renamed
+  /// `Sync failed <file>` with [syncRejection] as its message, and nothing
+  /// is written - no file, no history entry.
+  bool syncRejected = false;
+  String syncRejection = 'English subtitles synchronization was rejected, original subtitles left untouched.';
+
+  /// A sync writes no history entry; the file is changed all the same.
+  bool syncWritesNoHistory = false;
+
+  /// The tool's work - file and history entry - lands this long after its
+  /// job says it is completed.
+  Duration workAfterJob = Duration.zero;
+
+  /// A sync writes its result to the subtitle's name with this ending
+  /// (`en.synced.srt`) instead of over the file, and lists it.
+  String? syncWritesTo;
+
   /// Jobs in the queue, oldest first.
   final List<Map<String, dynamic>> jobs = [];
 
@@ -521,18 +538,25 @@ class FakeSubtitleServers {
     final action = call.action ?? '';
     Map<String, dynamic>? job;
     final lines = (disk[path] ?? '').split('\n').where(_isText).length;
+    final rejected = syncRejected && action == 'sync';
     void work() {
       final running = job;
       if (running != null) {
         running['status'] = jobsFail ? 'failed' : 'completed';
-        running['progress_message'] = jobsFail ? jobError : '';
-        if (!jobsFail) running['progress_value'] = lines;
+        running['progress_message'] = jobsFail ? jobError : (rejected ? syncRejection : '');
+        if (!jobsFail) running['progress_value'] = running['progress_max'];
+        if (rejected) running['job_name'] = 'Sync failed $path';
       }
-      if (jobsDoNothing || jobsFail) return;
-      _apply(video, path, action, language: call.fields['language'] ?? '');
+      if (jobsDoNothing || jobsFail || rejected) return;
+      void apply() => _apply(video, path, action, language: call.fields['language'] ?? '');
+      if (workAfterJob == Duration.zero) {
+        apply();
+      } else {
+        Timer(workAfterJob, apply);
+      }
     }
 
-    if (jobTime == Duration.zero && !jobsFail) {
+    if (jobTime == Duration.zero && !jobsFail && !rejected) {
       work();
     } else {
       job = {
@@ -545,7 +569,8 @@ class FakeSubtitleServers {
         'status': 'running',
         'started': clock.now(),
         'progress_value': 0,
-        'progress_max': action == 'translate' ? lines : 0,
+        // A sync counts too, to its end: the notice read 100% for minutes.
+        'progress_max': action == 'translate' || action == 'sync' ? lines : 0,
         'progress_message': jobRetrying,
       };
       jobs.add(job);
@@ -558,7 +583,7 @@ class FakeSubtitleServers {
     final text = disk[path];
     if (text == null) return;
     if (jobsChangeNothing) {
-      if (action == 'sync') {
+      if (action == 'sync' && !syncWritesNoHistory) {
         video._history.add(_HistoryEntry({'action': 5, 'subtitles_path': path, 'timestamp': '${++_clock}'}, 0));
       }
       return;
@@ -578,8 +603,10 @@ class FakeSubtitleServers {
 
     switch (action) {
       case 'sync':
-        disk[path] = shiftSrt(text, const Duration(milliseconds: 1500));
-        history(5, path);
+        final written = syncWritesTo == null ? path : path.replaceFirst(RegExp(r'[a-z]{2}\.srt$'), syncWritesTo!);
+        disk[written] = shiftSrt(text, const Duration(milliseconds: 1500));
+        if (written != path) video.bazarrKnows.add(written);
+        if (!syncWritesNoHistory) history(5, written);
       case 'translate':
         if (!translatorSetUp) return;
         final target = path.replaceFirst(RegExp(r'\.[a-z]{2}(\.(hi|sdh|cc|forced))?\.srt$'), '.$language.srt');

@@ -81,7 +81,7 @@ final _actions = [
     fileChanged: (text) => firstCueStart(text) == const Duration(milliseconds: 2500),
     slow: (s) => s.jobTime = SubtitleFixLimits.sync - const Duration(minutes: 1),
     tooSlow: (s) => s.jobTime = SubtitleFixLimits.sync + const Duration(minutes: 1),
-    tooSlowError: "didn't finish syncing",
+    tooSlowError: 'still syncing',
     limit: SubtitleFixLimits.sync,
   ),
   _Action(
@@ -356,12 +356,107 @@ void main() {
     expect(outcome.took, lessThan(SubtitleFixLimits.sync + const Duration(minutes: 1)));
   });
 
-  test('a sync Bazarr reports done without changing the file: said so', () {
+  test('a sync Bazarr reports done without changing the file: already in sync', () {
     final setup = _film();
     setup.servers.jobsChangeNothing = true;
     final outcome = _run(setup.servers, setup.film, setup.path, const SyncToAudioFix());
-    expect(outcome.message, contains("didn't change the subtitle file"));
+    expect(outcome.error, isNull);
+    expect(outcome.result!.unchanged, isTrue);
+    expect(outcome.result!.inSync, isTrue);
     expect(outcome.took, lessThan(const Duration(minutes: 1)));
+  });
+
+  // Twelve Monkeys, 2026-12-16: Bazarr's sync job counted to 100% and ended
+  // "completed" in 39 s, renamed "Sync failed <file>", saying it rejected
+  // the result; no history entry, the file untouched. The app waited for
+  // the history entry for six minutes and then said it took too long.
+  group('a sync job that ends', () {
+    const job = Duration(seconds: 40);
+    // The job's end, a few polls and Bazarr's settle time: well short of
+    // the six minutes a sync may take.
+    final promptly = job + SubtitleFixLimits.settle + const Duration(seconds: 15);
+
+    _Setup syncing(void Function(FakeSubtitleServers servers) script) {
+      final setup = _film();
+      setup.servers.jobTime = job;
+      script(setup.servers);
+      return setup;
+    }
+
+    test('rejected by Bazarr: its reason, at once', () {
+      final setup = syncing((s) => s.syncRejected = true);
+      final outcome = _run(setup.servers, setup.film, setup.path, const SyncToAudioFix());
+      expect(outcome.error, isA<SubtitleFixException>());
+      expect(
+        outcome.message,
+        "Bazarr couldn't sync this subtitle: English subtitles synchronization was rejected, original subtitles "
+        'left untouched.',
+      );
+      expect(outcome.took, lessThan(promptly));
+      expect(setup.servers.disk, {setup.path: sampleSrt});
+    });
+
+    test('done with nothing to move and no history entry: already in sync', () {
+      final setup = syncing((s) => s
+        ..jobsChangeNothing = true
+        ..syncWritesNoHistory = true);
+      final outcome = _run(setup.servers, setup.film, setup.path, const SyncToAudioFix());
+      expect(outcome.error, isNull);
+      expect(outcome.result!.inSync, isTrue);
+      expect(outcome.took, lessThan(promptly));
+    });
+
+    test('done, the file synced, no history entry: fixed', () {
+      final setup = syncing((s) => s.syncWritesNoHistory = true);
+      final outcome = _run(setup.servers, setup.film, setup.path, const SyncToAudioFix());
+      expect(outcome.error, isNull);
+      expect(outcome.result!.unchanged, isFalse);
+      expect(outcome.result!.inPlace, isTrue);
+      expect(firstCueStart(setup.servers.disk[setup.path]!), const Duration(milliseconds: 2500));
+      expect(outcome.took, lessThan(promptly));
+    });
+
+    test('done, the file written a moment after the job said so: fixed', () {
+      final setup = syncing((s) => s
+        ..syncWritesNoHistory = true
+        ..workAfterJob = const Duration(seconds: 3));
+      final outcome = _run(setup.servers, setup.film, setup.path, const SyncToAudioFix());
+      expect(outcome.error, isNull);
+      expect(outcome.result!.unchanged, isFalse);
+      expect(outcome.took, lessThan(promptly));
+    });
+
+    test('done, file and history entry a moment late: fixed', () {
+      final setup = syncing((s) => s.workAfterJob = const Duration(seconds: 3));
+      final outcome = _run(setup.servers, setup.film, setup.path, const SyncToAudioFix());
+      expect(outcome.error, isNull);
+      expect(outcome.result!.unchanged, isFalse);
+      expect(outcome.took, lessThan(promptly));
+    });
+
+    for (final history in [true, false]) {
+      test('written beside the old file${history ? '' : ', no history entry'}: the new file is the result', () {
+        final setup = syncing((s) => s
+          ..syncWritesTo = 'en.synced.srt'
+          ..syncWritesNoHistory = !history);
+        final outcome = _run(setup.servers, setup.film, setup.path, const SyncToAudioFix());
+        final written = setup.path.replaceFirst('en.srt', 'en.synced.srt');
+        expect(outcome.error, isNull);
+        expect(outcome.result!.path, written);
+        expect(outcome.result!.inPlace, isFalse);
+        expect(outcome.result!.stream?.path, written);
+        expect(outcome.took, lessThan(promptly));
+      });
+    }
+
+    test('still running at the limit: said so, with how far it got', () {
+      final setup = syncing((s) => s
+        ..jobTime = SubtitleFixLimits.sync + const Duration(minutes: 1)
+        ..jobsCount = true);
+      final outcome = _run(setup.servers, setup.film, setup.path, const SyncToAudioFix());
+      expect(outcome.message, contains('still syncing'));
+      expect(outcome.took, lessThan(SubtitleFixLimits.sync + const Duration(minutes: 1)));
+    });
   });
 
   test('nothing in capitals to fix: done after a short look, the file as it was', () {
