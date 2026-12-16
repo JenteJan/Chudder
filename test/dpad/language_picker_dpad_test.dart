@@ -68,7 +68,7 @@ Future<BuildContext> _pump(
     ProviderScope(
       overrides: await _overrides(),
       child: AdaptiveLayout(
-        data: dpadLayout(size).copyWith(inputDevice: input),
+        data: dpadLayout(size).copyWith(inputDevice: input, television: input == InputDevice.dPad),
         child: MaterialApp(
           theme: theme,
           darkTheme: theme,

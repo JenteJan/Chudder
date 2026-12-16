@@ -22,7 +22,7 @@ Future<NavigatorState> _pumpField(WidgetTester tester, InputDevice input, TextFi
   await tester.pumpWidget(
     ProviderScope(
       child: AdaptiveLayout(
-        data: dpadLayout(const Size(412, 915)).copyWith(inputDevice: input),
+        data: dpadLayout(const Size(412, 915)).copyWith(inputDevice: input, television: input == InputDevice.dPad),
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,

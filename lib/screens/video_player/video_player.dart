@@ -601,7 +601,8 @@ class _OpeningOverlay extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final item = ref.watch(playerOpeningProvider.select((opening) => opening?.item));
-    final television = AdaptiveLayout.viewSizeOf(context) == ViewSize.television;
+    // The controls' own title-safe inset - a television's, not a wide window's.
+    final television = AdaptiveLayout.televisionOf(context);
     final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
     final padding = MediaQuery.paddingOf(context);
     // Without a remote nothing on the page takes the selection, and a

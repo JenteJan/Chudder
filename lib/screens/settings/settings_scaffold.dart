@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/user_icon.dart';
@@ -102,7 +101,7 @@ class SettingsScaffold extends ConsumerWidget {
                             ),
                         child: Row(
                           children: [
-                            if (showBackButtonNested && !ref.read(argumentsStateProvider).htpcMode)
+                            if (showBackButtonNested && !AdaptiveLayout.televisionOf(context))
                               LookBackButton(onTap: () => backAction(context))
                           ],
                         ),

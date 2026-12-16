@@ -112,6 +112,7 @@ Future<ProviderContainer> _pumpPlayer(WidgetTester tester, {required bool playin
           viewSize: ViewSize.television,
           layoutMode: LayoutMode.dual,
           inputDevice: InputDevice.dPad,
+          television: true,
           platform: TargetPlatform.android,
           isDesktop: false,
           posterDefaults: PosterDefaults(size: 350, ratio: 0.55),

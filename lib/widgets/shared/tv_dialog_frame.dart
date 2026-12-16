@@ -10,11 +10,6 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
-/// Whether this session is being driven from a sofa rather than a desk.
-final tvControlsProvider = Provider<bool>((ref) {
-  return ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode));
-});
-
 /// Whether what is open should carry television controls right now.
 ///
 /// The launch flags say how the session was started; the input device says
@@ -25,7 +20,7 @@ bool tvControlsOf(BuildContext context, WidgetRef ref) =>
     // read, not watch: the flags never change after launch, and this is asked
     // from lifecycle callbacks as well as build. The input device is an
     // inherited lookup, which rebuilds the asker when it changes.
-    ref.read(tvControlsProvider) || AdaptiveLayout.maybeOf(context)?.data.inputDevice == InputDevice.dPad;
+    ref.read(televisionProvider) || AdaptiveLayout.maybeOf(context)?.data.inputDevice == InputDevice.dPad;
 
 /// A close button that belongs to the dialog it sits in.
 ///

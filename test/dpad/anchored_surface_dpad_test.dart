@@ -45,7 +45,7 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       child: AdaptiveLayout(
-        data: dpadLayout(size).copyWith(inputDevice: input, isDesktop: input == InputDevice.pointer),
+        data: dpadLayout(size).copyWith(inputDevice: input, television: input == InputDevice.dPad, isDesktop: input == InputDevice.pointer),
         child: MaterialApp(
           theme: theme,
           debugShowCheckedModeBanner: false,

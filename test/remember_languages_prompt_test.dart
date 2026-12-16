@@ -47,7 +47,7 @@ Future<BuildContext> _pump(WidgetTester tester, {required Size size, required In
     ProviderScope(
       overrides: await _preferences(),
       child: AdaptiveLayout(
-        data: dpadLayout(size).copyWith(inputDevice: input, isDesktop: input == InputDevice.pointer),
+        data: dpadLayout(size).copyWith(inputDevice: input, television: input == InputDevice.dPad, isDesktop: input == InputDevice.pointer),
         child: MaterialApp(
           theme: theme,
           localizationsDelegates: AppLocalizations.localizationsDelegates,

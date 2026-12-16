@@ -44,6 +44,12 @@ class AdaptiveLayoutModel {
   final ViewSize viewSize;
   final LayoutMode layoutMode;
   final InputDevice inputDevice;
+
+  /// Whether this is a television: a lean-back device, or a computer started
+  /// as a media centre (--htpc). Not the same as [inputDevice] being a pad: a
+  /// desktop driven with the arrow keys is still a desk. See
+  /// [AdaptiveLayout.televisionOf].
+  final bool television;
   final TargetPlatform platform;
   final bool isDesktop;
   final PosterDefaults posterDefaults;
@@ -56,6 +62,7 @@ class AdaptiveLayoutModel {
     required this.viewSize,
     required this.layoutMode,
     required this.inputDevice,
+    this.television = false,
     required this.platform,
     required this.isDesktop,
     required this.posterDefaults,
@@ -69,6 +76,7 @@ class AdaptiveLayoutModel {
     ViewSize? viewSize,
     LayoutMode? layoutMode,
     InputDevice? inputDevice,
+    bool? television,
     TargetPlatform? platform,
     bool? isDesktop,
     PosterDefaults? posterDefaults,
@@ -81,6 +89,7 @@ class AdaptiveLayoutModel {
       viewSize: viewSize ?? this.viewSize,
       layoutMode: layoutMode ?? this.layoutMode,
       inputDevice: inputDevice ?? this.inputDevice,
+      television: television ?? this.television,
       platform: platform ?? this.platform,
       isDesktop: isDesktop ?? this.isDesktop,
       posterDefaults: posterDefaults ?? this.posterDefaults,
@@ -99,9 +108,10 @@ class AdaptiveLayoutModel {
         other.sideBarWidth == sideBarWidth &&
         other.topBarHeight == topBarHeight &&
         other.statusBarHeight == statusBarHeight &&
-        other.inputDevice == inputDevice;
+        other.inputDevice == inputDevice &&
+        other.television == television;
   }
 
   @override
-  int get hashCode => Object.hash(viewSize, layoutMode, sideBarWidth, topBarHeight, statusBarHeight, inputDevice);
+  int get hashCode => Object.hash(viewSize, layoutMode, sideBarWidth, topBarHeight, statusBarHeight, inputDevice, television);
 }

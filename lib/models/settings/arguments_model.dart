@@ -22,6 +22,12 @@ abstract class ArgumentsModel with _$ArgumentsModel {
     @Default(false) bool skipNotifications,
   }) = _ArgumentsModel;
 
+  /// Whether this session is a television: a lean-back device, or a computer
+  /// started as a media centre (--htpc). The one definition: widgets ask
+  /// AdaptiveLayout.televisionOf, everything else televisionProvider. Not the
+  /// same as the input being a pad - a desktop's arrow keys are no television.
+  bool get television => htpcMode || leanBackMode;
+
   factory ArgumentsModel.fromArguments(List<String> arguments, String windowArguments, bool leanBackEnabled) {
     arguments = arguments.map((e) => e.trim()).toList();
     leanBackMode = leanBackEnabled;

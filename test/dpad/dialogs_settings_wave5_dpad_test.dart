@@ -255,7 +255,7 @@ void main() {
       ProviderScope(
         overrides: playerFakes,
         child: AdaptiveLayout(
-          data: dpadLayout(const Size(1280, 800)).copyWith(inputDevice: InputDevice.pointer),
+          data: dpadLayout(const Size(1280, 800)).copyWith(inputDevice: InputDevice.pointer, television: false),
           child: MaterialApp(
             theme: theme,
             darkTheme: theme,

@@ -14,10 +14,13 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
 
+/// A Windows computer; with a pad in hand, one started as a media centre
+/// (--htpc), where Select on a field opens the app's own keyboard.
 AdaptiveLayoutModel _layout(InputDevice input) => AdaptiveLayoutModel(
       viewSize: ViewSize.desktop,
       layoutMode: LayoutMode.dual,
       inputDevice: input,
+      television: input == InputDevice.dPad,
       platform: TargetPlatform.windows,
       isDesktop: true,
       posterDefaults: const PosterDefaults(size: 350, ratio: 0.55),

@@ -33,7 +33,6 @@ import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_file_actions.dart';
@@ -251,7 +250,6 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
     final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
     final speed = ref.watch(playbackRateProvider);
     final player = ref.watch(videoPlayerProvider);
-    final htpc = ref.watch(argumentsStateProvider.select((value) => value.htpcMode));
     final anchorKey = widget.anchorKey;
 
     final sub = streams?.currentSubStream;
@@ -259,8 +257,9 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
     final quality = bitRateOptions?.enabledFirst.keys.firstOrNull;
     // Turning the screen means something on a phone or tablet only, as the
     // setting itself says (Settings > Player gates it the same).
-    final showRotation =
-        !layout.isDesktop && !kIsWeb && !htpc && AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad;
+    // Not on a television, whatever is in hand; a phone with a game pad
+    // still turns.
+    final showRotation = !layout.isDesktop && !kIsWeb && !AdaptiveLayout.televisionOf(context);
     final allowed = videoSettings.allowedOrientations;
 
     final tiles = <Widget>[

@@ -189,7 +189,7 @@ Future<void> askToRememberLanguages(
 /// panel for one question is more than it is worth.
 @visibleForTesting
 bool rememberLanguagesAsDialog(BuildContext context, {GlobalKey? anchorKey}) {
-  if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) return true;
+  if (AdaptiveLayout.televisionOf(context)) return true;
   final anchor = anchorKey?.currentContext?.findRenderObject();
   final anchored = anchor is RenderBox && anchor.attached;
   return playerChoiceStyle(context, anchored: anchored) == PlayerChoiceStyle.sidePanel;

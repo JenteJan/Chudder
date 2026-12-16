@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
-import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_card.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/seerr/seerr_models.dart';
@@ -79,7 +79,7 @@ class SeerrPosterRow extends ConsumerWidget {
     return HorizontalList<SeerrDashboardPosterModel>(
       contentPadding: contentPadding,
       label: label,
-      autoFocus: ref.read(argumentsStateProvider).htpcMode ? FocusProvider.autoFocusOf(context) : false,
+      autoFocus: AdaptiveLayout.televisionOf(context) ? FocusProvider.autoFocusOf(context) : false,
       onLabelClick: onLabelClick,
       height: metrics.height,
       dominantRatio: metrics.ratio,

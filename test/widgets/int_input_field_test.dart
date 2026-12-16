@@ -23,7 +23,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         child: AdaptiveLayout(
-          data: dpadLayout(const Size(800, 600)).copyWith(inputDevice: InputDevice.pointer),
+          data: dpadLayout(const Size(800, 600)).copyWith(inputDevice: InputDevice.pointer, television: false),
           child: MaterialApp(
             theme: theme,
             home: Material(

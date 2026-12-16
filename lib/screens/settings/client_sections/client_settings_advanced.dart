@@ -19,7 +19,8 @@ List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
     context,
     SettingsLabelDivider(label: context.localized.advanced),
     [
-      if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad)
+      // The app's own keyboard is a television's (see OutlinedTextField).
+      if (AdaptiveLayout.televisionOf(context))
         SettingsListTile(
           label: Text(context.localized.clientSettingsUseSystemIMETitle),
           subLabel: Text(context.localized.clientSettingsUseSystemIMEDesc),

@@ -80,7 +80,12 @@ enum ScreenSize {
 
   /// A desktop window dragged tall and narrow: wider than a phone, so the
   /// tablet layout, but portrait-shaped. Only when asked for, as [wide].
-  narrow(Size(720, 1200), TargetPlatform.windows, InputDevice.pointer);
+  narrow(Size(720, 1200), TargetPlatform.windows, InputDevice.pointer),
+
+  /// The desktop window steered with the arrow keys: a pad as the input, but
+  /// a desk and no television (AdaptiveLayout.televisionOf). Only when asked
+  /// for, as [wide].
+  deskKeys(Size(1600, 900), TargetPlatform.windows, InputDevice.dPad);
 
   const ScreenSize(this.size, this.platform, this.input);
 
@@ -98,10 +103,11 @@ enum ScreenSize {
     ScreenSize.tv => ViewSize.television,
     ScreenSize.wide => ViewSize.desktop,
     ScreenSize.narrow => ViewSize.tablet,
+    ScreenSize.deskKeys => ViewSize.tablet,
   };
 
   /// Sizes a render only gets when its test names them.
-  bool get onlyWhenAsked => this == ScreenSize.wide || this == ScreenSize.narrow;
+  bool get onlyWhenAsked => this == ScreenSize.wide || this == ScreenSize.narrow || this == ScreenSize.deskKeys;
 
   LayoutMode get layoutMode => size.width < 960 && !isTv ? LayoutMode.single : LayoutMode.dual;
 }
@@ -346,6 +352,7 @@ class ScreenRender {
       viewSize: size.viewSize,
       layoutMode: size.layoutMode,
       inputDevice: size.input,
+      television: size.isTv,
       platform: size.platform,
       isDesktop: size.isDesktop,
       posterDefaults: const PosterDefaults(size: 350, ratio: 0.55),

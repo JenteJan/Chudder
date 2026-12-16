@@ -7,7 +7,6 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -698,9 +697,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   /// or the floating window - so leaving stops it there, as the film player
   /// does.
   void leavePlayer(BuildContext context) {
-    final onTelevision = ref.read(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
-        AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
-    if (onTelevision) {
+    if (AdaptiveLayout.televisionOf(context)) {
       closePlayer();
     } else {
       minimizePlayer(context);

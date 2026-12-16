@@ -66,9 +66,11 @@ final floatingVideoWindowOverrideProvider = StateProvider<bool?>((ref) => null);
 /// Whether this playback *could* show as the small window. Only when there is a
 /// picture worth keeping an eye on: audio, items without a video stream and
 /// casting keep the bar, which has the seek bar and queue controls those need.
-/// A d-pad can't drag a window around either, so TV keeps the bar as well.
+/// A remote can't drag a window around either, so a television keeps the bar
+/// as well. A desk keeps its window when the arrow keys are used: which of
+/// the two a film went to used to change with the last key pressed.
 bool canUseFloatingVideoWindow(BuildContext context, WidgetRef ref) {
-  if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) return false;
+  if (AdaptiveLayout.televisionOf(context)) return false;
   if (ref.watch(castProvider.select((value) => value.isConnected))) return false;
   if (ref.watch(playBackModel.select((value) => value?.item)) is AudioModel) return false;
   return ref.watch(playBackModel.select((value) => value?.mediaStreams?.videoStreams.isNotEmpty == true));
