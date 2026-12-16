@@ -2588,7 +2588,7 @@
     "hdrUnavailableVideo": "Deze video is niet in HDR",
     "hdrBrightnessSwitchedOff": "HDR staat uit",
     "lowMemoryMode": "Geheugen besparen",
-    "lowMemoryModeDesc": "Laat afbeeldingen los terwijl een video speelt of de app op de achtergrond staat, en laat de vervaging achter de tekst van de banner weg",
+    "lowMemoryModeDesc": "Laat afbeeldingen los terwijl een video speelt of de app op de achtergrond staat, laat de vervaging achter de tekst van de banner weg, en tekent de app op een HDR-scherm in 8-bit tot er HDR-video speelt",
     "lowMemoryModeAuto": "Automatisch",
     "lowMemoryModeAutoDesc": "Aan zolang het apparaat weinig geheugen over heeft",
     "lowMemoryModeOn": "Altijd",

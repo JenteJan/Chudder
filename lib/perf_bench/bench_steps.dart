@@ -19,6 +19,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/perf_bench/perf_bench_io.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/auth_provider.dart';
@@ -229,6 +230,15 @@ class BenchStepRunner {
             sync.answerSetup();
             await sync.setShareMemories(false);
           }
+          return Performed(condition: _expectRoute(step));
+        });
+
+      case 'low_memory_mode':
+        // The setting as the settings page changes it, to measure what each
+        // mode holds and that switching back and forth leaves nothing behind.
+        final mode = LowMemoryMode.values.byName(step['mode'] as String);
+        return PreparedStep(() async {
+          ref.read(clientSettingsProvider.notifier).setLowMemoryMode(mode);
           return Performed(condition: _expectRoute(step));
         });
 

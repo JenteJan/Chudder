@@ -12,11 +12,25 @@ namespace {
 
 using SetHdrFn = bool (*)(FlutterDesktopViewRef, bool);
 
-SetHdrFn ResolveSetHdr() {
+SetHdrFn ResolveEngineExport(const char* name) {
   HMODULE engine = ::GetModuleHandleW(L"flutter_windows.dll");
-  return engine == nullptr ? nullptr
-                           : reinterpret_cast<SetHdrFn>(::GetProcAddress(
-                                 engine, "FlutterDesktopViewSetHdr"));
+  return engine == nullptr
+             ? nullptr
+             : reinterpret_cast<SetHdrFn>(::GetProcAddress(engine, name));
+}
+
+SetHdrFn ResolveSetHdr() {
+  static const SetHdrFn set_hdr =
+      ResolveEngineExport("FlutterDesktopViewSetHdr");
+  return set_hdr;
+}
+
+// Missing from engines before the browsing switch: those keep float stores
+// all the time, or 8-bit ones until HDR video shows, as they were built.
+SetHdrFn ResolveSetHdrBrowse() {
+  static const SetHdrFn set_hdr_browse =
+      ResolveEngineExport("FlutterDesktopViewSetHdrBrowse");
+  return set_hdr_browse;
 }
 
 // Whether the display showing |window| is in HDR right now: Windows reports
@@ -59,7 +73,7 @@ HdrChannel::HdrChannel(flutter::FlutterEngine* engine) {
       engine->messenger(), "chudder/hdr",
       &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
-    static const SetHdrFn set_hdr = ResolveSetHdr();
+    const SetHdrFn set_hdr = ResolveSetHdr();
     if (call.method_name() == "supported") {
       result->Success(flutter::EncodableValue(set_hdr != nullptr));
       return;
@@ -85,8 +99,44 @@ HdrChannel::HdrChannel(flutter::FlutterEngine* engine) {
       result->Success(flutter::EncodableValue(taken));
       return;
     }
+    if (call.method_name() == "setHdrBrowse") {
+      bool enabled = false;
+      if (const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments())) {
+        auto it = args->find(flutter::EncodableValue("enabled"));
+        if (it != args->end()) {
+          if (const auto* value = std::get_if<bool>(&it->second)) {
+            enabled = *value;
+          }
+        }
+      }
+      browse_wanted_ = enabled;
+      HWND window = view_ == nullptr
+                        ? nullptr
+                        : FlutterDesktopViewGetHWND(
+                              static_cast<FlutterDesktopViewRef>(view_));
+      const bool wanted = enabled && DisplayIsHdr(window);
+      result->Success(
+          flutter::EncodableValue(ApplyHdrBrowse(wanted) && wanted));
+      return;
+    }
     result->NotImplemented();
   });
+}
+
+bool HdrChannel::ApplyHdrBrowse(bool enabled) {
+  const SetHdrFn set_hdr_browse = ResolveSetHdrBrowse();
+  if (set_hdr_browse == nullptr || view_ == nullptr) {
+    return false;
+  }
+  if (browse_applied_ == enabled) {
+    return true;
+  }
+  if (!set_hdr_browse(static_cast<FlutterDesktopViewRef>(view_), enabled)) {
+    return false;
+  }
+  browse_applied_ = enabled;
+  return true;
 }
 
 bool HdrChannel::QueryDisplayHdr() {
@@ -104,13 +154,15 @@ void HdrChannel::CheckDisplay(HWND window, bool monitor_changes_only) {
     return;
   }
   monitor_ = monitor;
-  // Nothing to tell before Dart has asked: it only cares while HDR video is
-  // open, and asks when that starts.
-  if (!display_hdr_.has_value()) {
+  // Nothing to check before Dart has asked: it only cares while HDR video is
+  // open, and asks when that starts, or once it wants float frames while
+  // browsing, which only an HDR display gets.
+  if (!display_hdr_.has_value() && !browse_wanted_) {
     return;
   }
   const bool hdr = DisplayIsHdr(window);
-  if (hdr == *display_hdr_) {
+  ApplyHdrBrowse(browse_wanted_ && hdr);
+  if (!display_hdr_.has_value() || hdr == *display_hdr_) {
     return;
   }
   display_hdr_ = hdr;
