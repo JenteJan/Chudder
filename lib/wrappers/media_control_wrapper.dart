@@ -194,6 +194,15 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   AudioSession? _audioSession;
   bool _audioFocusHeld = false;
 
+  /// What the system is asked for to make this app the one its media keys,
+  /// headset buttons and media flyout talk to. Tests put a fake here.
+  @visibleForTesting
+  late SystemMediaKeys systemMediaKeys = _PlatformMediaKeys(this);
+
+  /// Whether the current start has taken the media keys, see
+  /// [_playbackBecameActive]. Cleared whenever playback stops being active.
+  bool _mediaKeysTaken = false;
+
   bool initializedWrapper = false;
   bool _isStopped = false;
 
@@ -372,7 +381,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// other app pick straight back up, and the point is that it stays paused
   /// until the user starts it again themselves.
   ///
-  /// Asked for again on every play, held or not: another app that played in
+  /// Asked for again on every start, held or not: another app that played in
   /// the meantime took focus - and the headset buttons with it - without
   /// telling us, so the first play's grant says nothing about now.
   Future<void> _takeAudioFocus() async {
@@ -410,7 +419,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // on every playback item load, not just at teardown, and the button stream
     // is an `asBroadcastStream()` - cancelling its last listener closes it for
     // good, so re-listening after a load would silently never fire again.
-    unawaited(_releaseAudioFocus());
+    // The media keys were given back by the stop that always comes first
+    // (see [_silence]).
     _remoteProgressKeepAlive?.cancel();
     _remoteProgressKeepAlive = null;
     try {
@@ -436,6 +446,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
 
     _player = newPlayer;
+    // Whatever this player plays is a start of its own for the system.
+    _mediaKeysTaken = false;
     _watchedVolumeControl?.removeListener(_onVolumeControl);
     _watchedVolumeControl = newPlayer is RemotePlayer ? (newPlayer as RemotePlayer).volumeControl : null;
     _watchedVolumeControl?.addListener(_onVolumeControl);
@@ -1182,7 +1194,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     subscriptions.add(_player!.stateStream.listen((value) {
       final keepForegroundAlive = !_betweenItems && (value.playing || value.buffering || _audioQueueTransitioning);
 
+      // Before the stop guard below: a stop that swallowed this left the
+      // keys counted as taken, and the next start never took them.
+      if (!value.playing && !_settlingTransport) _mediaKeysTaken = false;
       if (_isStopped) return;
+      // However the player came to play - a play here, a load that starts by
+      // itself, a step through the music queue, a remote device reporting it
+      // plays.
+      if (value.playing && !_betweenItems) unawaited(_playbackBecameActive());
 
       // The player state ticks on every mpv time-pos update (~20x/s) and each
       // push here is a MediaSession.setPlaybackState binder call into
@@ -1212,11 +1231,6 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // A throwing Rust call here would otherwise vanish into the zone and
       // leave the media controls quietly stale.
       try {
-        final controls = smtc;
-        if (controls != null && value.playing && !_smtcReportedPlaying && !_settlingTransport) {
-          unawaited(_reclaimWindowsMediaKeys(controls));
-        }
-        _smtcReportedPlaying = value.playing;
         smtc?.setPosition(value.position);
         smtc?.setPlaybackStatus(value.playing ? PlaybackStatus.playing : PlaybackStatus.paused);
         unawaited(_thumbnailControls.show(playing: value.playing));
@@ -1244,9 +1258,24 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }));
   }
 
-  /// Whether the player was playing at the last state Windows was told about,
-  /// so [_reclaimWindowsMediaKeys] runs once per start rather than per tick.
-  bool _smtcReportedPlaying = false;
+  /// Playback here became active - started, resumed, the next item, a group's
+  /// resume, a remote's play, back from a cast - whichever way it came: this
+  /// app becomes the one the system's media controls talk to, as a press of
+  /// play after a pause makes it. The keys are taken ([SystemMediaKeys.take])
+  /// and the session is told it plays, with what plays.
+  ///
+  /// Reached from the player's own report that it plays, which every way of
+  /// starting passes, and from [play] for players that report late. Once per
+  /// start: the keys count as taken until playback stops being active.
+  Future<void> _playbackBecameActive({PlaybackModel? model}) async {
+    if (_mediaKeysTaken || _settlingTransport) return;
+    _mediaKeysTaken = true;
+    _log.info('playback active: taking the media keys');
+    await systemMediaKeys.take();
+    // A pause may have come in meanwhile; it published itself.
+    if (!_mediaKeysTaken) return;
+    await _refreshMediaControls(model: model, playing: true);
+  }
 
   /// Windows sends the media keys to one session, and it keeps sending them
   /// to whichever it settled on - a browser tab or Spotify played after us
@@ -1462,12 +1491,6 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
   }
 
-  /// Bumped by every pause. A play waits for the audio focus before it touches
-  /// the player, and a pause arriving in that moment found nothing playing,
-  /// did nothing, and was overtaken: in a group, that left one member running
-  /// on alone in a group that had paused.
-  int _pauses = 0;
-
   @override
   Future<void> pause() async {
     if (_isStopped) return;
@@ -1475,7 +1498,6 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       await _playerNotifier.transportFromOutside(play: false);
       return;
     }
-    _pauses++;
     final model = ref.read(playBackModel);
     if (model == null || !(_player?.lastState.playing == true)) return;
     _setGroupTransport();
@@ -1509,10 +1531,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
     _betweenItems = false;
     unawaited(_applyWakelock(_shouldKeepScreenOn(true)));
-    final pauses = _pauses;
-    await _takeAudioFocus();
-    if (pauses != _pauses) return;
-
+    // Nothing is awaited before the player is told: a pause arriving in a
+    // wait here found nothing playing, did nothing, and was overtaken - in a
+    // group, one member ran on alone in a group that had paused.
     _setGroupTransport();
     await _player?.play();
 
@@ -1535,10 +1556,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
     if (playBackItem == null) return;
 
-    final playbackModel = ref.read(playBackModel);
-    if (playbackModel != null) {
-      await _refreshMediaControls(model: playbackModel, playing: true);
-    }
+    // Usually done already, by the player's report that it plays; a remote
+    // device can take a while to send one.
+    await _playbackBecameActive(model: ref.read(playBackModel));
 
     return super.play();
   }
@@ -1683,9 +1703,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     unawaited(_applyWakelock(false));
     smtc?.setPlaybackStatus(PlaybackStatus.stopped);
     smtc?.clearMetadata();
-    smtc?.disableSmtc();
     unawaited(_thumbnailControls.hide());
-    await _releaseAudioFocus();
+    _mediaKeysTaken = false;
+    await systemMediaKeys.release();
     playbackState.add(
       playbackState.value.copyWith(
         playing: false,
@@ -1897,33 +1917,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       }
       return;
     }
-    await _player?.playOrPause();
-    final playing = _player?.lastState.playing ?? false;
-
-    final position = _player?.lastState.position ?? Duration.zero;
-    playbackState.add(playbackState.value.copyWith(
-      playing: playing,
-      updatePosition: position,
-      controls: [playing ? MediaControl.pause : MediaControl.play],
-    ));
-
-    unawaited(_applyWakelock(_shouldKeepScreenOn(playing)));
-
-    final playerState = _player;
-    if (playerState != null) {
-      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
-
-      final model = ref.read(playBackModel);
-      if (model != null) {
-        // Same suppression as play()/pause(): while the receiver owns the
-        // server session, a progress post from the phone would re-register a
-        // duplicate session.
-        if (!remoteReportsProgress) {
-          await _updatePositionWithRetry(model, position, playerState.lastState.playing);
-        }
-        await _refreshMediaControls(model: model, playing: playing);
-      }
-    }
+    // The same play and pause as every other way in, media keys and all.
+    return _player?.lastState.playing == true ? pause() : play();
   }
 
   Uri _imageDataToUri(String path) {
@@ -2217,6 +2212,42 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
 
     return player.takeScreenshot();
+  }
+}
+
+/// The system's side of making this app the one its media keys, headset
+/// buttons and media flyout talk to - what a press of play after a pause
+/// does, and every other start with it (see
+/// [MediaControlsWrapper._playbackBecameActive]).
+abstract class SystemMediaKeys {
+  /// Takes the keys from whatever played meanwhile.
+  Future<void> take();
+
+  /// Gives them up: playback here has stopped.
+  Future<void> release();
+}
+
+/// Android: audio focus, which pauses the other app and moves the headset
+/// buttons here. Windows: our media session made afresh, which Windows takes
+/// as the latest player. Elsewhere the session audio_service keeps does it.
+class _PlatformMediaKeys implements SystemMediaKeys {
+  _PlatformMediaKeys(this._wrapper);
+
+  final MediaControlsWrapper _wrapper;
+
+  @override
+  Future<void> take() async {
+    final controls = _wrapper.smtc;
+    await Future.wait([
+      _wrapper._takeAudioFocus(),
+      if (controls != null) _wrapper._reclaimWindowsMediaKeys(controls),
+    ]);
+  }
+
+  @override
+  Future<void> release() async {
+    _wrapper.smtc?.disableSmtc();
+    await _wrapper._releaseAudioFocus();
   }
 }
 
