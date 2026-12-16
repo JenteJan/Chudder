@@ -52,6 +52,11 @@ class _AppSubtitlesState extends ConsumerState<_AppSubtitles> with SubtitleClock
   String _text = '';
   double? _menuHeight;
 
+  /// Whether the controls have been measured once. The clock shows a line
+  /// as soon as it starts; drawn before that, the first line sat at a guessed
+  /// height and then slid to the measured one.
+  bool _measured = false;
+
   @override
   final Duration maxAhead = const Duration(seconds: 1);
 
@@ -72,7 +77,12 @@ class _AppSubtitlesState extends ConsumerState<_AppSubtitles> with SubtitleClock
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final height = SubtitlePositionCalculator.controlsReach(context, widget.controlsKey);
-      if (height != null && height != _menuHeight) setState(() => _menuHeight = height);
+      if (!_measured || (height != null && height != _menuHeight)) {
+        setState(() {
+          _measured = true;
+          if (height != null) _menuHeight = height;
+        });
+      }
     });
   }
 
@@ -81,7 +91,7 @@ class _AppSubtitlesState extends ConsumerState<_AppSubtitles> with SubtitleClock
     _measure();
     // The whole area even with no line on: the controls are measured against
     // its bottom, and an empty box in its corner measured them as nothing.
-    if (_text.isEmpty) return const SizedBox.expand();
+    if (_text.isEmpty || !_measured) return const SizedBox.expand();
     final SubtitleSettingsModel settings = ref.watch(subtitleSettingsProvider);
     return SubtitleText(
       subModel: settings,
