@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
@@ -58,4 +59,64 @@ class _AppInUse extends ValueNotifier<bool> {
   }
 
   void _update() => value = _focusedNow || _pointerNow;
+}
+
+/// Whether a film or song is playing, kept by the app's root from the
+/// playback state: with one playing, what moves on screen is being watched
+/// whether or not the window has the focus.
+final ValueNotifier<bool> mediaPlaying = ValueNotifier(false);
+
+/// Whether what animates for show - spinners, placeholder shimmer, scrolling
+/// titles - is worth its frames: the app in use, or something playing.
+final ValueListenable<bool> showAnimations = _ShowAnimations();
+
+class _ShowAnimations extends ChangeNotifier implements ValueListenable<bool> {
+  _ShowAnimations() {
+    _value = _now;
+    appInUse.addListener(_update);
+    mediaPlaying.addListener(_update);
+  }
+
+  late bool _value;
+
+  static bool get _now => appInUse.value || mediaPlaying.value;
+
+  @override
+  bool get value => _value;
+
+  void _update() {
+    if (_now == _value) return;
+    _value = _now;
+    notifyListeners();
+  }
+}
+
+/// For a widget that animates for show (see [showAnimations]): hears when it
+/// is worth its frames again, or no longer, through [showAnimationsChanged].
+/// A spinner, a shimmer or a scrolling title behind a game drew a frame at
+/// display rate for no one.
+///
+/// Not a [TickerMode] over the app: pictures and pages take tickers being
+/// off as being out of sight, and let go of what they show.
+mixin QuietWhenUnused<T extends StatefulWidget> on State<T> {
+  /// Whether to animate now.
+  bool get showsAnimations => showAnimations.value;
+
+  void showAnimationsChanged(bool show);
+
+  void _onShowAnimations() {
+    if (mounted) showAnimationsChanged(showAnimations.value);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    showAnimations.addListener(_onShowAnimations);
+  }
+
+  @override
+  void dispose() {
+    showAnimations.removeListener(_onShowAnimations);
+    super.dispose();
+  }
 }

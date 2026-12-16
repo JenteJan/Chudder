@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/util/app_in_use.dart';
+
 /// Sweeps a highlight across everything below it, to say that the shapes there
 /// are standing in for something still on its way.
 ///
@@ -14,11 +16,20 @@ class Shimmer extends StatefulWidget {
   State<Shimmer> createState() => _ShimmerState();
 }
 
-class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
+class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin, QuietWhenUnused {
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1300),
-  )..repeat();
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (showsAnimations) _controller.repeat();
+  }
+
+  @override
+  void showAnimationsChanged(bool show) => show ? _controller.repeat() : _controller.stop();
 
   @override
   void dispose() {

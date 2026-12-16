@@ -26,8 +26,10 @@ import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/app_in_use.dart';
 import 'package:chudder/util/android_back.dart';
 import 'package:chudder/util/application_info.dart';
 import 'package:chudder/util/deep_link_helper.dart';
@@ -127,6 +129,9 @@ class _FladderApp extends ConsumerWidget {
     // Kept running for the life of the app: it watches the machine's memory
     // and lets go of artwork when the player opens.
     ref.listen(lowMemoryProvider, (_, _) {});
+    // Spinners and shimmer keep turning behind a game only while something
+    // plays (see showAnimations).
+    ref.listen(mediaPlaybackProvider.select((value) => value.playing), (_, playing) => mediaPlaying.value = playing);
     final themeMode = ref.watch(clientSettingsProvider.select((value) => value.themeMode));
     final amoledBlack = ref.watch(clientSettingsProvider.select((value) => value.amoledBlack));
     final mouseDrag = ref.watch(clientSettingsProvider.select((value) => value.mouseDragSupport));
