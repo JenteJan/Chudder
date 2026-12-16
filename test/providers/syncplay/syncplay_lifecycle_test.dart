@@ -1,5 +1,8 @@
 import 'package:chudder/models/syncplay/syncplay_models.dart';
+import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/providers/syncplay/handlers/syncplay_message_handler.dart';
+import 'package:chudder/providers/syncplay/syncplay_group_gone.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // We deliberately avoid spinning up the full SyncPlayController here:
@@ -203,15 +206,42 @@ void main() {
       expect(joinFailures, ['failed']);
     });
 
-    test('GroupDoesNotExist and NotInGroup still fail the join', () {
-      for (final type in ['GroupDoesNotExist', 'NotInGroup']) {
-        final joinFailures = <String>[];
-        handlerReporting(joinFailures).handleGroupUpdate(
-          <String, dynamic>{'Type': type, 'Data': null},
-          SyncPlayState(),
-        );
-        expect(joinFailures, ['failed'], reason: '$type should fail the join');
-      }
+    test('GroupDoesNotExist fails the join', () {
+      final joinFailures = <String>[];
+      handlerReporting(joinFailures).handleGroupUpdate(
+        <String, dynamic>{'Type': 'GroupDoesNotExist', 'Data': null},
+        SyncPlayState(),
+      );
+      expect(joinFailures, ['failed']);
+    });
+
+    // The server never answers a join with NotInGroup: it answers pings,
+    // Ready and leaves from a session in no group. The ping that crossed a
+    // rejoin after a dropped connection used to fail that rejoin.
+    test('NotInGroup does not end a join', () {
+      final joinFailures = <String>[];
+      handlerReporting(joinFailures).handleGroupUpdate(
+        <String, dynamic>{'Type': 'NotInGroup', 'Data': null},
+        SyncPlayState(isInGroup: true),
+      );
+      expect(joinFailures, isEmpty);
+    });
+
+    test('each "not in a group" frame is handed on with whether the member was in one', () {
+      final gone = <(SyncPlayGoneFrame, bool)>[];
+      final handler = SyncPlayMessageHandler(
+        onStateUpdate: (_) {},
+        reportReady: () async {},
+        startPlayback: (id, ticks) async {},
+        isBuffering: () => false,
+        getContext: () => null,
+        onGroupJoined: () {},
+        onGroupJoinFailed: () {},
+        onGroupGone: (frame, {required wasInGroup}) => gone.add((frame, wasInGroup)),
+      );
+      handler.handleGroupUpdate(<String, dynamic>{'Type': 'NotInGroup', 'Data': null}, SyncPlayState(isInGroup: true));
+      handler.handleGroupUpdate(<String, dynamic>{'Type': 'GroupDoesNotExist', 'Data': null}, SyncPlayState());
+      expect(gone, [(SyncPlayGoneFrame.notInGroup, true), (SyncPlayGoneFrame.groupDoesNotExist, false)]);
     });
 
     test('an unknown update type is ignored rather than failing the join', () {
@@ -222,5 +252,32 @@ void main() {
       );
       expect(joinFailures, isEmpty);
     });
+  });
+
+  group('decideGroupGone', () {
+    test('while rejoining after a drop, NotInGroup says nothing and a missing group is the drop', () {
+      for (final wasInGroup in [true, false]) {
+        expect(decideGroupGone(SyncPlayGoneFrame.notInGroup, wasInGroup: wasInGroup, rejoining: true), isNull);
+        expect(decideGroupGone(SyncPlayGoneFrame.groupDoesNotExist, wasInGroup: wasInGroup, rejoining: true),
+            SyncPlayGroupGone.connectionLost);
+      }
+    });
+
+    test('with the connection held: removed or ended, and nothing for a member that was in no group', () {
+      expect(decideGroupGone(SyncPlayGoneFrame.notInGroup, wasInGroup: true, rejoining: false),
+          SyncPlayGroupGone.removed);
+      expect(decideGroupGone(SyncPlayGoneFrame.groupDoesNotExist, wasInGroup: true, rejoining: false),
+          SyncPlayGroupGone.ended);
+      expect(decideGroupGone(SyncPlayGoneFrame.notInGroup, wasInGroup: false, rejoining: false), isNull);
+      expect(decideGroupGone(SyncPlayGoneFrame.groupDoesNotExist, wasInGroup: false, rejoining: false), isNull);
+    });
+
+    test('every reason has its own sentence', () {
+      final l = lookupAppLocalizations(const Locale('en'));
+      final said = {for (final reason in SyncPlayGroupGone.values) syncPlayGroupGoneMessage(l, reason)};
+      expect(said, hasLength(SyncPlayGroupGone.values.length));
+      expect(syncPlayGroupGoneMessage(l, SyncPlayGroupGone.connectionLost), isNot(contains('removed')));
+    });
+
   });
 }

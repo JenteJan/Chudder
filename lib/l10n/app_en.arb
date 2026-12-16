@@ -1243,6 +1243,8 @@
   "@syncPlayKickedFromGroup": {},
   "syncPlayGroupNoLongerExists": "The SyncPlay group is no longer available",
   "@syncPlayGroupNoLongerExists": {},
+  "syncPlayGroupEndedByConnection": "The SyncPlay group ended when the connection dropped",
+  "@syncPlayGroupEndedByConnection": {},
   "syncDeleteItemDesc": "Delete all synced data for {item}?",
   "@syncDeleteItemDesc": {
     "description": "Sync delete item pop-up window",

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 
 import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -19,14 +20,13 @@ import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/settings/syncplay_settings_provider.dart';
 import 'package:chudder/providers/syncplay/handlers/syncplay_command_handler.dart';
 import 'package:chudder/providers/syncplay/handlers/syncplay_message_handler.dart';
+import 'package:chudder/providers/syncplay/syncplay_group_gone.dart';
 import 'package:chudder/providers/syncplay/syncplay_log.dart' as syncplay_log;
 import 'package:chudder/providers/syncplay/time_sync_service.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
-import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:flutter/material.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -76,7 +76,7 @@ class SyncPlayController {
       onGroupJoinFailed: _onGroupJoinFailed,
       onGroupLeftOrKicked: _onGroupLeftOrKicked,
       onStateUpdateToPlaying: _onStateUpdateToPlaying,
-      onGroupGone: ({required wasKicked}) => notifyGroupGone(wasKicked: wasKicked),
+      onGroupGone: _onGroupGone,
       onLocalPauseForBuffer: () async {
         final pause = _commandHandler.onPause;
         // Not when the one buffering is this player. Paused in the middle of
@@ -660,7 +660,10 @@ class SyncPlayController {
     // start moment out far enough that even the laggy member gets the command
     // in time. Mirrors jellyfin-web (`sendSyncPlayPing` on every sync update).
     _timeSync!.onMeasurement = () {
-      if (_state.isInGroup) {
+      // Not while rejoining after a drop: the drop took this session out of
+      // the group, so the ping only fetched a NotInGroup. The join reports
+      // one itself once it is in.
+      if (_state.isInGroup && !_rejoining) {
         unawaited(reportPing());
       }
     };
@@ -856,9 +859,11 @@ class SyncPlayController {
       log('SyncPlay: join POST -> ${response.statusCode} '
           '${response.isSuccessful ? 'ok' : 'FAILED: ${response.error}'}');
 
+      var unanswered = false;
       final confirmed = await completer.future.timeout(
         const Duration(seconds: 12),
         onTimeout: () {
+          unanswered = true;
           // The POST itself succeeded (no exception). Jellyfin keys
           // SyncPlay membership by session and `Join` is idempotent, so
           // a missing `GroupJoined` inside the window is almost always a
@@ -886,7 +891,8 @@ class SyncPlayController {
       // 60s after the socket connected, so it is not a startup race. The
       // group list says plainly whether we are in it, so ask rather than
       // report a failure the server does not agree with.
-      if (!confirmed && await _isParticipant(groupId)) {
+      // Only for silence: a join the server answered with a refusal is one.
+      if (!confirmed && unanswered && await _isParticipant(groupId)) {
         log('SyncPlay: no GroupJoined frame, but the server lists us as a '
             'participant of $groupId - treating the join as successful');
         return true;
@@ -1111,11 +1117,29 @@ class SyncPlayController {
   void _onGroupJoinFailed() {
     // The one branch that meant "the server rejected the join" logged
     // nothing, so a rejection and a stalled socket looked identical from the
-    // outside - both surfaced as a bare "failed to join".
-    log('SyncPlay: server reported GroupJoinFailed '
-        '(socket=${_ref.read(jellyfinWebSocketControllerProvider.notifier).currentState}, '
-        'isInGroup=${_state.isInGroup}, groupId=${_state.groupId})');
+    // outside - both surfaced as a bare "failed to join". A rejoin after a
+    // drop says how it ended itself (see [_onGroupGone]).
+    if (!_rejoining) {
+      log('SyncPlay: server reported GroupJoinFailed '
+          '(socket=${_ref.read(jellyfinWebSocketControllerProvider.notifier).currentState}, '
+          'isInGroup=${_state.isInGroup}, groupId=${_state.groupId})');
+    }
     _completeJoinRequest(false);
+  }
+
+  /// Why the last group was lost, for the tests.
+  @visibleForTesting
+  SyncPlayGroupGone? lastGroupGone;
+
+  /// A frame that says this session is in no group: what it means is decided
+  /// in one place ([decideGroupGone]), and said once.
+  void _onGroupGone(SyncPlayGoneFrame frame, {required bool wasInGroup}) {
+    final reason = decideGroupGone(frame, wasInGroup: wasInGroup, rejoining: _rejoining);
+    if (reason == null) return;
+    lastGroupGone = reason;
+    if (reason == SyncPlayGroupGone.connectionLost) _rejoinOutcomeLogged = true;
+    log('SyncPlay: out of group $_lastGroupId: ${reason.name} (${frame.name})');
+    notifyGroupGone(reason);
   }
 
   /// Called when we leave or are kicked; cancel pending commands and clear
@@ -1993,6 +2017,9 @@ class SyncPlayController {
     _previousWsState = wsState;
 
     if (isReconnect) {
+      // Before anything goes out on the new socket: the ping below would
+      // otherwise be answered NotInGroup and read as being removed.
+      if (_lastGroupId != null) _rejoining = true;
       // A fresh socket connection (initial or reconnect) may have a
       // stale clock offset. Refresh time-sync on every reconnect — a
       // safe superset of the old resume-only refresh that used to live
@@ -2023,21 +2050,32 @@ class SyncPlayController {
   /// existing NotInGroup / GroupDoesNotExist handlers run.
   Future<void> _attemptSilentRejoin() async {
     final groupId = _lastGroupId;
-    if (groupId == null) {
+    if (groupId == null || !_state.isConnected) {
+      if (groupId != null) log('SyncPlay: WS not connected, skipping silent rejoin');
+      _rejoining = false;
       return;
     }
-    if (!_state.isConnected) {
-      log('SyncPlay: WS not connected, skipping silent rejoin');
-      return;
-    }
-    final confirmed = await _sendJoinRequest(groupId);
-    if (confirmed) {
-      log('SyncPlay: Silent rejoin confirmed');
-    } else {
-      log('SyncPlay: Silent rejoin not confirmed; clearing _lastGroupId');
-      _lastGroupId = null;
+    _rejoinOutcomeLogged = false;
+    try {
+      final confirmed = await _sendJoinRequest(groupId);
+      if (confirmed) {
+        log('SyncPlay: Silent rejoin confirmed');
+      } else {
+        if (!_rejoinOutcomeLogged) log('SyncPlay: Silent rejoin not confirmed; clearing _lastGroupId');
+        _lastGroupId = null;
+      }
+    } finally {
+      _rejoining = false;
     }
   }
+
+  /// A rejoin after a dropped connection is under way: the drop took this
+  /// session out of its group, so the server's "not in a group" is expected
+  /// until the rejoin is answered.
+  bool _rejoining = false;
+
+  /// The rejoin's end has been logged already, by the frame that ended it.
+  bool _rejoinOutcomeLogged = false;
 
   /// Set when we leave or are removed, cleared the moment we join anything.
   ///
@@ -2487,21 +2525,11 @@ class SyncPlayController {
   /// context isn't under any `Overlay`. The notification manager keeps
   /// a stored root context (set by `NotificationManagerInitializer`)
   /// that resolves to the root overlay.
-  void _showGroupSnackbar(String Function(AppLocalizations l) message) {
-    try {
-      final loc = lookupAppLocalizations(const Locale('en'));
-      FladderSnack.show(message(loc));
-    } catch (_) {
-      // Best effort - ignore if localizations are unavailable.
-    }
-  }
+  void _showGroupSnackbar(String Function(AppLocalizations l) message) => _messageHandler.showSnack(message);
 
-  /// Notify listeners (and overlays) that we got kicked out of a group
-  /// while still believing we belonged to it.
-  void notifyGroupGone({bool wasKicked = false}) {
-    _showGroupSnackbar(
-      (l) => wasKicked ? l.syncPlayKickedFromGroup : l.syncPlayGroupNoLongerExists,
-    );
+  /// Tell the person the group is gone, and why (see [syncPlayGroupGoneMessage]).
+  void notifyGroupGone(SyncPlayGroupGone reason) {
+    _showGroupSnackbar((l) => syncPlayGroupGoneMessage(l, reason));
   }
 
   /// Dispose resources
