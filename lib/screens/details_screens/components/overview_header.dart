@@ -469,11 +469,13 @@ class OverviewHeader extends ConsumerWidget {
                                     maxHeight: detailArtworkHeight(context) * 0.32,
                                   )
                                 : const BoxConstraints(),
-                            child: MediaHeader(
-                              name: name,
-                              logo: image?.logo,
-                              onTap: onTitleClicked,
-                              alignment: logoAlignment,
+                            child: DetailTitleLine(
+                              child: MediaHeader(
+                                name: name,
+                                logo: image?.logo,
+                                onTap: onTitleClicked,
+                                alignment: logoAlignment,
+                              ),
                             ),
                           ),
                         ),
@@ -494,7 +496,9 @@ class OverviewHeader extends ConsumerWidget {
               if (nameOnArtwork)
                 ExcludeFocus(
                   child: Center(
-                    child: MediaHeader(name: name, logo: image?.logo, onTap: onTitleClicked, alignment: logoAlignment),
+                    child: DetailTitleLine(
+                      child: MediaHeader(name: name, logo: image?.logo, onTap: onTitleClicked, alignment: logoAlignment),
+                    ),
                   ),
                 ),
             ],
@@ -524,25 +528,27 @@ class OverviewHeader extends ConsumerWidget {
               // Written, not selectable: selectable text in a box shorter than
               // it is scrolls inside that box, and a title you have to scroll
               // to read is not a title.
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    // Only where the header above is a picture. Without a logo
-                    // [MediaHeader] writes the name itself, and writing it
-                    // again underneath is not a title, it is an echo.
-                    if (hasLogo) TextSpan(text: name.keepPunctuationWithWord, style: mainStyle),
-                    if (showsOriginalTitle)
-                      TextSpan(
-                        text: hasLogo ? '  ($originalTitle)' : originalTitle,
-                        style: subStyle?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+              child: DetailTitleLine(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      // Only where the header above is a picture. Without a logo
+                      // [MediaHeader] writes the name itself, and writing it
+                      // again underneath is not a title, it is an echo.
+                      if (hasLogo) TextSpan(text: name.keepPunctuationWithWord, style: mainStyle),
+                      if (showsOriginalTitle)
+                        TextSpan(
+                          text: hasLogo ? '  ($originalTitle)' : originalTitle,
+                          style: subStyle?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),

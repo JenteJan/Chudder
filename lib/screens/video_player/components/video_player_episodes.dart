@@ -214,7 +214,7 @@ class _EpisodePanelState extends ConsumerState<_EpisodePanel> {
     final blurUpcoming =
         ref.watch(clientSettingsProvider.select((value) => value.blurUpcomingEpisodes)) && !widget.episodes.allPlayed;
     final isDPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
-    final seasonNames = seasonNamesFor(context, widget.episodes, const [], bySeason: _bySeason);
+    final seasonNames = seasonNamesFor(context.localized, widget.episodes, const [], bySeason: _bySeason);
 
     final header = PlayerSidePanelHeader(
       title: widget.currentEpisode.seriesName ?? widget.currentEpisode.name,

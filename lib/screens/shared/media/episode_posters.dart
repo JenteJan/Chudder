@@ -26,11 +26,12 @@ import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/marquee_text.dart';
 import 'package:chudder/widgets/shared/status_card.dart';
+import 'package:chudder/l10n/generated/app_localizations.dart';
 
 /// The names to put on a season picker, by season number: the season's own
 /// name when the show gave us one, and a numbered fallback when it did not.
 Map<int, String> seasonNamesFor(
-  BuildContext context,
+  AppLocalizations l10n,
   List<EpisodeModel> episodes,
   List<SeasonModel> seasons, {
   /// The grouping, when the caller has it already; grouping a long show is
@@ -39,8 +40,11 @@ Map<int, String> seasonNamesFor(
 }) {
   return {
     for (final entry in (bySeason ?? episodes.episodesBySeason).entries)
-      entry.key: seasons.firstWhereOrNull((element) => element.season == entry.key)?.name ??
-          "${context.localized.season(1)} ${entry.key}"
+      entry.key: seasonLabel(
+        l10n,
+        entry.key,
+        name: seasons.firstWhereOrNull((element) => element.season == entry.key)?.name,
+      ),
   };
 }
 
@@ -62,10 +66,10 @@ class SeasonSelectionBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bySeason = episodes.episodesBySeason;
-    final names = seasonNamesFor(context, episodes, seasons, bySeason: bySeason);
+    final names = seasonNamesFor(context.localized, episodes, seasons, bySeason: bySeason);
     return EnumBox(
       current: selectedSeason != null
-          ? names[selectedSeason!] ?? "${context.localized.season(1)} ${selectedSeason!}"
+          ? names[selectedSeason!] ?? seasonLabel(context.localized, selectedSeason!)
           : context.localized.all,
       itemBuilder: (context) => [
         ItemActionButton(
@@ -74,7 +78,7 @@ class SeasonSelectionBox extends StatelessWidget {
         ),
         ...bySeason.keys.map(
           (season) => ItemActionButton(
-            label: Text(names[season] ?? "${context.localized.season(1)} $season"),
+            label: Text(names[season] ?? seasonLabel(context.localized, season)),
             action: () => onSeasonChanged(season),
           ),
         )
@@ -213,7 +217,8 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
 
     final isDPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
 
-    final constructSeasonNames = seasonNamesFor(context, widget.episodes, widget.seasons, bySeason: episodesBySeason);
+    final constructSeasonNames =
+        seasonNamesFor(context.localized, widget.episodes, widget.seasons, bySeason: episodesBySeason);
 
     final hasSeasons = episodesBySeason.isNotEmpty && episodesBySeason.length > 1;
 
@@ -301,7 +306,7 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
                             ...episodesBySeason.entries.map(
                               (e) => ItemActionButton(
                                 selected: selectedSeason == e.key,
-                                label: Text(constructSeasonNames[e.key] ?? "${context.localized.season(1)} ${e.key}"),
+                                label: Text(constructSeasonNames[e.key] ?? seasonLabel(context.localized, e.key)),
                                 action: () => _setSeason(e.key),
                               ),
                             ),
@@ -496,7 +501,7 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                               Icons.favorite_rounded,
                             ),
                           ),
-                        if (episode.userData.played)
+                        if (episode.playedThrough)
                           StatusCard(
                             color: Theme.of(context).colorScheme.primary,
                             child: const Icon(

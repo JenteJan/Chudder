@@ -15,6 +15,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
+import 'package:chudder/models/items/season_model.dart';
 
 class SeerrSeasonsSection extends ConsumerWidget {
   final SeerrDashboardPosterModel model;
@@ -96,7 +97,7 @@ class SeerrSeasonsSection extends ConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Flexible(child: Text("${context.localized.season(1)} $seasonNumber")),
+                                Flexible(child: Text(seasonLabel(context.localized, seasonNumber))),
                                 if (season.episodeCount != null)
                                   Expanded(
                                     child: Text(

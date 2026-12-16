@@ -29,16 +29,25 @@ import 'package:chudder/widgets/shared/anchored_surface.dart';
 /// decide, and a dozen thumbnails of the film sat between its summary and its
 /// cast.
 ///
-/// The heading is drawn whether or not there are chapters, so the rows below
-/// it stay where they were. On a show page the section belongs to the episode
-/// you have selected, and episodes disagree about whether they have chapters
-/// at all — with nothing holding the space, picking the next episode dragged
-/// the cast and the seasons up the page under your cursor.
+/// With [holdPlace] the heading is drawn whether or not there are chapters,
+/// so the rows below it stay where they were. On a show page the section
+/// belongs to the episode you have selected, and episodes disagree about
+/// whether they have chapters at all — with nothing holding the space,
+/// picking the next episode dragged the cast and the seasons up the page
+/// under your cursor. A film's page has one film: no chapters there is
+/// nothing, not a heading saying so.
 class ChapterRow extends ConsumerStatefulWidget {
   final List<Chapter> chapters;
   final EdgeInsets contentPadding;
   final Function(Chapter)? onPressed;
-  const ChapterRow({required this.contentPadding, this.onPressed, required this.chapters, super.key});
+  final bool holdPlace;
+  const ChapterRow({
+    required this.contentPadding,
+    this.onPressed,
+    required this.chapters,
+    this.holdPlace = false,
+    super.key,
+  });
 
   @override
   ConsumerState<ChapterRow> createState() => _ChapterRowState();
@@ -52,6 +61,7 @@ class _ChapterRowState extends ConsumerState<ChapterRow> {
   @override
   Widget build(BuildContext context) {
     final hasChapters = widget.chapters.isNotEmpty;
+    if (!hasChapters && !widget.holdPlace) return const SizedBox.shrink();
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

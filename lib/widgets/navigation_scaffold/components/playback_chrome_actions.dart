@@ -141,16 +141,15 @@ Color chromeOverArtFill(BuildContext context) {
 /// The top bar's round buttons in glass frost what scrolls under them, in
 /// either theme: a soft shade is all that is behind them once the page
 /// scrolls. The other looks' panes are solid enough as they are; over video
-/// ([LookPanelBlur] off) nothing frosts.
-Widget frostChrome(BuildContext context, Widget child) {
+/// ([LookPanelBlur] off) nothing frosts. Round, or - with [radius] - a pill.
+Widget frostChrome(BuildContext context, Widget child, {BorderRadius? radius}) {
   final look = ButtonLookData.of(context);
   if (look.look != ButtonLook.glass || !look.blur || !LookPanelBlur.of(context)) return child;
-  return ClipOval(
-    child: BackdropFilter.grouped(
-      filter: ImageFilter.blur(sigmaX: LookPanel.blurSigma, sigmaY: LookPanel.blurSigma),
-      child: child,
-    ),
+  final frosted = BackdropFilter.grouped(
+    filter: ImageFilter.blur(sigmaX: LookPanel.blurSigma, sigmaY: LookPanel.blurSigma),
+    child: child,
   );
+  return radius == null ? ClipOval(child: frosted) : ClipRRect(borderRadius: radius, child: frosted);
 }
 
 ButtonStyle chromeButtonStyle(BuildContext context) {

@@ -207,7 +207,7 @@ class _PosterImageState extends ConsumerState<PosterImage> {
     final decodeToLayout = !flies;
 
     final progress = poster.progress;
-    final showProgress = progress > 0 && progress < 100 && poster.type != FladderItemType.book;
+    final showProgress = poster.inProgress && poster.type != FladderItemType.book;
     final isFavourite = poster.userData.isFavourite;
 
     // Fetched while the pointer is still on the poster, so that pressing it
