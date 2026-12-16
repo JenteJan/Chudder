@@ -1,7 +1,8 @@
 // The full player on a desktop steered with the keyboard: the arrow keys make
 // the input a pad, but the desk stays a desk. Esc floats the film instead of
-// stopping it.
+// stopping it, and the arrows reach the buttons along the bottom.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -19,9 +20,12 @@ import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
+import 'package:chudder/screens/video_player/tv_player_controls.dart';
 import 'package:chudder/screens/video_player/video_player_controls.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -66,7 +70,7 @@ class _CountingPlayer extends VideoPlayerNotifier {
 
 /// The player on a Windows desk, the input decided the way the app decides it:
 /// by [InputDetector], starting from the mouse.
-Future<ProviderContainer> _pumpDesk(WidgetTester tester, {bool television = false}) async {
+Future<ProviderContainer> _pumpDesk(WidgetTester tester, {bool television = false, bool live = false}) async {
   tester.view.physicalSize = const Size(1600, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -130,16 +134,16 @@ Future<ProviderContainer> _pumpDesk(WidgetTester tester, {bool television = fals
   // Opened over a page, as the app opens it: leaving pops back to that page.
   navigator.currentState!.push(
     MaterialPageRoute<void>(
-      builder: (_) => const Scaffold(
+      builder: (_) => Scaffold(
         backgroundColor: Colors.black,
-        body: PlayerControlsTheme(child: DesktopControls()),
+        body: PlayerControlsTheme(child: live ? TvPlayerControls(showGuide: (_) {}) : const DesktopControls()),
       ),
     ),
   );
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 120));
   }
-  return ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+  return ProviderScope.containerOf(tester.element(find.byType(live ? TvPlayerControls : DesktopControls)));
 }
 
 Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
@@ -152,6 +156,18 @@ Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
 Future<void> _unmount(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(seconds: 6));
+}
+
+/// The control holding the selection, by the widget type it sits in.
+bool _focusInside(WidgetTester tester, Finder finder) {
+  final primary = FocusManager.instance.primaryFocus;
+  if (primary == null || primary.context == null) return false;
+  final rect = primary.rect;
+  return finder.evaluate().any((element) {
+    final box = element.renderObject as RenderBox?;
+    if (box == null || !box.attached) return false;
+    return (box.localToGlobal(Offset.zero) & box.size).contains(rect.center);
+  });
 }
 
 void main() {
@@ -185,6 +201,78 @@ void main() {
       container.read(mediaPlaybackProvider).state,
       VideoPlayerState.disposed,
       reason: 'leaving the player on a television did not stop the film',
+    );
+    await _unmount(tester);
+  });
+
+  testWidgets('desk: the arrow keys reach the subtitle, audio and speed buttons', (tester) async {
+    await _pumpDesk(tester);
+    // The mouse resting over the picture, as it is at a desk.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(800, 300));
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(const Offset(810, 300));
+    await tester.pump(const Duration(milliseconds: 100));
+    final reached = <String>{};
+    for (var i = 0; i < 12; i++) {
+      await _press(tester, LogicalKeyboardKey.arrowLeft);
+      for (final button in tester.widgetList<PlayerValueButton>(find.byType(PlayerValueButton))) {
+        final finder = find.byWidget(button);
+        if (_focusInside(tester, finder)) reached.add(button.label);
+      }
+    }
+    expect(reached, isNotEmpty, reason: 'left never reached a playing choice on the left of the bar');
+    await tester.pump(const Duration(seconds: 1));
+    // The first press, with the mouse still the input and nothing selected,
+    // seeks as it always did; from then on the arrows walk the buttons.
+    expect(_CountingPlayer.seeks.length, lessThanOrEqualTo(1), reason: 'walking the buttons seeked the film');
+    await _unmount(tester);
+  });
+
+  testWidgets('desk: with the controls down the arrows seek; on the bar they walk it', (tester) async {
+    await _pumpDesk(tester);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    // Left alone, the controls time out.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(VideoProgressBar), findsNothing, reason: 'the controls did not time out');
+    final before = _CountingPlayer.seeks.length;
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    await tester.pump(const Duration(seconds: 1));
+    expect(_CountingPlayer.seeks.length, before + 1, reason: 'left with the controls down did not seek');
+
+    // Up brings the controls; up again reaches the bar, where right walks it.
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    for (var i = 0; i < 4 && !_focusInside(tester, find.byType(VideoProgressBar)); i++) {
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+    }
+    expect(_focusInside(tester, find.byType(VideoProgressBar)), isTrue, reason: 'up never reached the bar');
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    expect(
+      tester.widget<VideoProgressBar>(find.byType(VideoProgressBar)).scrubbing,
+      isTrue,
+      reason: 'right on the bar did not walk it',
+    );
+    await _unmount(tester);
+  });
+
+  testWidgets('desk, live TV: with the controls up, the arrow keys walk them rather than turn the volume', (
+    tester,
+  ) async {
+    final container = await _pumpDesk(tester, live: true);
+    // The first press is still the mouse's: it turns the volume, and makes
+    // the input a pad.
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    final volume = container.read(videoPlayerSettingsProvider).volume;
+    for (var i = 0; i < 3; i++) {
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+    }
+    expect(
+      container.read(videoPlayerSettingsProvider).volume,
+      volume,
+      reason: 'up and down kept turning the volume with the controls up',
     );
     await _unmount(tester);
   });

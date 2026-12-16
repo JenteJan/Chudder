@@ -120,7 +120,12 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
           child: MediaControlsTheme(
             child: MouseRegion(
               cursor: showOverlay ? SystemMouseCursors.basic : SystemMouseCursors.none,
-              onExit: (event) => toggleOverlay(value: false),
+              // Not when a pad takes over: the app shuts the pointer out then
+              // (see InputDetector), which reads here as the mouse leaving.
+              onExit: (event) {
+                if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) return;
+                toggleOverlay(value: false);
+              },
               onEnter: (event) => toggleOverlay(value: true),
               onHover: AdaptiveLayout.of(context).isDesktop || kIsWeb ? (event) => toggleOverlay(value: true) : null,
               child: Stack(
@@ -762,7 +767,9 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
     // (the channel, SyncPlay, the buttons along the bottom) instead of
     // turning the volume: the top row could not be reached at all. The
     // remote has volume keys of its own, and hidden controls still take them.
-    if (initInputDevice == InputDevice.dPad &&
+    // The pad in hand now, not the one the channel was opened with: a desk
+    // that started with the mouse could never walk up to the top row.
+    if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
         showOverlay &&
         (value == VideoHotKeys.volumeUp || value == VideoHotKeys.volumeDown)) {
       resetTimer();

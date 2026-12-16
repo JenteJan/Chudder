@@ -414,7 +414,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               skipTraversal: true,
               child: MouseRegion(
                 cursor: showOverlay ? SystemMouseCursors.basic : SystemMouseCursors.none,
-                onExit: (event) => toggleOverlay(value: false),
+                // Not when a pad takes over: the app shuts the pointer out
+                // then (see InputDetector), which reads here as the mouse
+                // leaving - and took the controls down under the first arrow
+                // key, so the next ones seeked instead of reaching a button.
+                onExit: (event) {
+                  if (_input == InputDevice.dPad) return;
+                  toggleOverlay(value: false);
+                },
                 onEnter: (event) => toggleOverlay(value: true),
                 onHover: AdaptiveLayout.of(context).isDesktop || kIsWeb ? (event) => toggleOverlay(value: true) : null,
                 child: Stack(
@@ -441,11 +448,16 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                     ),
                     if (!split) ?subtitleWidget,
                     if ((AdaptiveLayout.of(context).isDesktop || kIsWeb) && !casting && !_onTelevision)
-                      Consumer(builder: (context, ref, child) {
-                        final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
-                        final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
-                        return playButton(playing, buffering);
-                      }),
+                      // The mouse's big play over a paused picture. Not a
+                      // stop for the arrows, which have play on the bar.
+                      ExcludeFocus(
+                        excluding: _steered,
+                        child: Consumer(builder: (context, ref, child) {
+                          final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+                          final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
+                          return playButton(playing, buffering);
+                        }),
+                      ),
                     if (!casting && !split)
                     // The skip button shares the controls' scope, so the
                     // remote's arrows go between them; it stays reachable
