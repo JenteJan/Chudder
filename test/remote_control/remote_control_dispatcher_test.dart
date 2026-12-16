@@ -1,0 +1,142 @@
+// Another Jellyfin app asks this one to play or do something: incognito takes
+// nothing, the app lock holds a new playback until it is unlocked, and a
+// SyncPlay group is not taken over without asking.
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/providers/remote_control/remote_commands.dart';
+import 'package:chudder/providers/remote_control/remote_control_dispatcher.dart';
+
+class _Actions implements RemoteControlActions {
+  @override
+  bool incognito = false;
+  @override
+  bool locked = false;
+  @override
+  bool inSyncPlayGroup = false;
+  @override
+  bool hasPlayback = false;
+
+  /// The answer to the group question.
+  bool confirms = true;
+  final done = <String>[];
+
+  @override
+  Future<bool> confirmInGroup(RemotePlay play) async {
+    done.add('asked ${play.queues ? 'queue' : 'play'}');
+    return confirms;
+  }
+
+  @override
+  Future<void> leaveGroup() async => done.add('left group');
+
+  @override
+  Future<void> playNow(RemotePlay play) async => done.add('play ${play.itemIds.join(',')}');
+
+  @override
+  Future<void> queue(RemotePlay play) async => done.add('queue ${play.mode.name} ${play.itemIds.join(',')}');
+
+  @override
+  Future<void> playstate(RemotePlaystateCommand command) async => done.add(command.command.name);
+
+  @override
+  Future<void> general(RemoteGeneralCommand command) async => done.add(command.name.value!);
+}
+
+RemotePlay _play(String id, {RemotePlayMode mode = RemotePlayMode.now}) => RemotePlay(mode: mode, itemIds: [id]);
+
+void main() {
+  late _Actions actions;
+  late RemoteControlDispatcher dispatcher;
+
+  setUp(() {
+    actions = _Actions();
+    dispatcher = RemoteControlDispatcher(actions);
+  });
+
+  test('plays, queues and carries out commands', () async {
+    await dispatcher.handle(_play('film'));
+    actions.hasPlayback = true;
+    await dispatcher.handle(_play('ep', mode: RemotePlayMode.next));
+    await dispatcher.handle(const RemotePlaystateCommand(RemotePlaystate.pause));
+    await dispatcher.handle(const RemoteGeneralCommand(GeneralCommandType.setvolume, {'Volume': '20'}));
+    expect(actions.done, ['play film', 'queue next ep', 'pause', 'SetVolume']);
+  });
+
+  test('queued with nothing playing is played', () async {
+    await dispatcher.handle(_play('ep', mode: RemotePlayMode.last));
+    expect(actions.done, ['play ep']);
+  });
+
+  test('a play-state command with nothing playing does nothing', () async {
+    await dispatcher.handle(const RemotePlaystateCommand(RemotePlaystate.stop));
+    expect(actions.done, isEmpty);
+  });
+
+  test('incognito takes nothing at all', () async {
+    actions
+      ..incognito = true
+      ..hasPlayback = true;
+    await dispatcher.handle(_play('film'));
+    await dispatcher.handle(const RemotePlaystateCommand(RemotePlaystate.pause));
+    await dispatcher.handle(const RemoteGeneralCommand(GeneralCommandType.displaymessage));
+    expect(actions.done, isEmpty);
+  });
+
+  group('locked', () {
+    test('a play waits for the unlock, the latest one', () async {
+      actions.locked = true;
+      await dispatcher.handle(_play('first'));
+      await dispatcher.handle(_play('second'));
+      expect(actions.done, isEmpty);
+
+      actions.locked = false;
+      await dispatcher.unlocked();
+      expect(actions.done, ['play second']);
+
+      await dispatcher.unlocked();
+      expect(actions.done, ['play second'], reason: 'held once, played once');
+    });
+
+    test('what already plays can still be paused', () async {
+      actions
+        ..locked = true
+        ..hasPlayback = true;
+      await dispatcher.handle(const RemotePlaystateCommand(RemotePlaystate.pause));
+      expect(actions.done, ['pause']);
+    });
+  });
+
+  group('in a SyncPlay group', () {
+    setUp(
+      () => actions
+        ..inSyncPlayGroup = true
+        ..hasPlayback = true,
+    );
+
+    test('playing asks first, and leaves the group only when told to', () async {
+      await dispatcher.handle(_play('film'));
+      expect(actions.done, ['asked play', 'left group', 'play film']);
+    });
+
+    test('declined: the group plays on, untouched', () async {
+      actions.confirms = false;
+      await dispatcher.handle(_play('film'));
+      expect(actions.done, ['asked play']);
+    });
+
+    test('queueing asks too, and goes into the group\'s queue without leaving it', () async {
+      await dispatcher.handle(_play('ep', mode: RemotePlayMode.next));
+      expect(actions.done, ['asked queue', 'queue next ep']);
+    });
+
+    test('a held play asks as well once unlocked', () async {
+      actions.locked = true;
+      await dispatcher.handle(_play('film'));
+      actions.locked = false;
+      await dispatcher.unlocked();
+      expect(actions.done, ['asked play', 'left group', 'play film']);
+    });
+  });
+}

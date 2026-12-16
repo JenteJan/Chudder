@@ -1,0 +1,227 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/incognito_mode_provider.dart';
+import 'package:chudder/providers/remote_control/remote_commands.dart';
+import 'package:chudder/providers/remote_control/remote_control_dispatcher.dart';
+import 'package:chudder/providers/router_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/track_selection.dart';
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
+import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
+import 'package:chudder/screens/login/lock_screen.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/media_keys.dart';
+
+final _log = Logger('RemoteControl');
+
+/// Starts or queues the items of a remote play. Set by the app's root, which
+/// has the navigator and the widget ref that starting a playback takes.
+typedef RemotePlayRunner = Future<void> Function(RemotePlay play, {required bool queue});
+
+/// This app as a client other Jellyfin apps of the account can play on and
+/// control: it tells the server so whenever its socket connects (and again
+/// when incognito changes), and carries out the `Play`, `Playstate` and
+/// `GeneralCommand` messages the server passes on.
+final remoteControlProvider = Provider<RemoteControlReceiver>((ref) {
+  final receiver = RemoteControlReceiver(ref);
+  ref.onDispose(receiver.dispose);
+  return receiver;
+});
+
+class RemoteControlReceiver implements RemoteControlActions {
+  RemoteControlReceiver(this.ref) {
+    dispatcher = RemoteControlDispatcher(this);
+    final socket = ref.read(jellyfinWebSocketControllerProvider.notifier);
+    _messages = socket.messages.listen(_onMessage);
+    _states = socket.connectionState.listen((state) {
+      if (state == WebSocketConnectionState.connected) unawaited(postCapabilities());
+    });
+    if (socket.currentState == WebSocketConnectionState.connected) unawaited(postCapabilities());
+    ref.listen(incognitoProvider, (previous, next) {
+      if (previous != next) unawaited(postCapabilities());
+    });
+    ref.listen(lockScreenActiveProvider, (previous, next) {
+      if (previous == true && !next) unawaited(dispatcher.unlocked());
+    });
+  }
+
+  final Ref ref;
+  late final RemoteControlDispatcher dispatcher;
+  StreamSubscription<Map<String, dynamic>>? _messages;
+  StreamSubscription<WebSocketConnectionState>? _states;
+
+  RemotePlayRunner? _runner;
+
+  /// Set by the app's root once it is up (see [RemotePlayRunner]).
+  void attachRunner(RemotePlayRunner runner) => _runner = runner;
+
+  /// Tells the server what this app takes: controllable, or - incognito -
+  /// nothing, so other apps do not offer it.
+  Future<void> postCapabilities() async {
+    final controllable = !ref.read(incognitoProvider);
+    try {
+      final response = await ref
+          .read(jellyApiProvider)
+          .api
+          .sessionsCapabilitiesFullPost(body: chudderCapabilities(controllable: controllable));
+      _log.info(
+        'Capabilities posted (${controllable ? 'controllable' : 'incognito, not controllable'}): '
+        '${response.statusCode}',
+      );
+    } catch (error) {
+      _log.info('Could not post capabilities: $error');
+    }
+  }
+
+  void _onMessage(Map<String, dynamic> message) {
+    final command = parseRemoteCommand(message);
+    if (command == null) return;
+    _log.info('Remote ${message['MessageType']}: ${_describe(command)}');
+    unawaited(
+      dispatcher.handle(command).catchError((Object error, StackTrace stack) {
+        _log.warning('Remote command failed', error, stack);
+      }),
+    );
+  }
+
+  String _describe(RemoteCommand command) => switch (command) {
+    RemotePlay play => '${play.mode.name} ${play.itemIds.length} item(s) at ${play.startPosition?.inSeconds}s',
+    RemotePlaystateCommand state =>
+      '${state.command.name}${state.seekTo != null ? ' ${state.seekTo!.inSeconds}s' : ''}',
+    RemoteGeneralCommand general => '${general.name.value}',
+  };
+
+  @override
+  bool get incognito => ref.read(incognitoProvider);
+
+  @override
+  bool get locked => ref.read(lockScreenActiveProvider);
+
+  @override
+  bool get inSyncPlayGroup => ref.read(isSyncPlayActiveProvider);
+
+  @override
+  bool get hasPlayback => ref.read(playBackModel) != null;
+
+  @override
+  Future<bool> confirmInGroup(RemotePlay play) async {
+    final context = getNavigatorKey(ref)?.currentContext;
+    if (context == null || !context.mounted) return false;
+    String title;
+    try {
+      final item = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: play.orderedIds.first);
+      title = item.body?.name ?? '';
+    } catch (_) {
+      title = '';
+    }
+    if (!context.mounted) return false;
+    final l10n = context.localized;
+    final queues = play.queues && hasPlayback;
+    return showLookConfirm(
+      context,
+      title: queues ? l10n.remoteQueueInGroupTitle(title) : l10n.remotePlayInGroupTitle(title),
+      message: queues ? l10n.remoteQueueInGroupBody : l10n.remotePlayInGroupBody,
+      confirmLabel: queues ? l10n.remoteQueueInGroupConfirm : l10n.remotePlayInGroupConfirm,
+    );
+  }
+
+  @override
+  Future<void> leaveGroup() => ref.read(syncPlayProvider.notifier).leaveGroup();
+
+  @override
+  Future<void> playNow(RemotePlay play) async {
+    final run = _runner;
+    if (run == null) return _log.warning('No player to start a remote play with yet');
+    await run(play, queue: false);
+  }
+
+  @override
+  Future<void> queue(RemotePlay play) async {
+    final run = _runner;
+    if (run == null) return _log.warning('No player to queue a remote play with yet');
+    await run(play, queue: true);
+  }
+
+  @override
+  Future<void> playstate(RemotePlaystateCommand command) async {
+    final notifier = ref.read(videoPlayerProvider.notifier);
+    Future<void> media(MediaCommand media) => notifier.mediaCommand(media, MediaCommandSource.remoteControl);
+    switch (command.command) {
+      case RemotePlaystate.pause:
+        await media(MediaCommand.pause);
+      case RemotePlaystate.unpause:
+        await media(MediaCommand.play);
+      case RemotePlaystate.playPause:
+        await media(MediaCommand.playPause);
+      case RemotePlaystate.stop:
+        await media(MediaCommand.stop);
+      case RemotePlaystate.next:
+        await media(MediaCommand.next);
+      case RemotePlaystate.previous:
+        await media(MediaCommand.previous);
+      case RemotePlaystate.fastForward:
+        await media(MediaCommand.fastForward);
+      case RemotePlaystate.rewind:
+        await media(MediaCommand.rewind);
+      case RemotePlaystate.seek:
+        final to = command.seekTo;
+        if (to != null) await ref.read(videoPlayerProvider).seek(to);
+    }
+  }
+
+  @override
+  Future<void> general(RemoteGeneralCommand command) async {
+    final volume = ref.read(videoPlayerSettingsProvider.notifier);
+    final current = ref.read(videoPlayerSettingsProvider).internalVolume;
+    switch (command.name) {
+      case GeneralCommandType.setvolume:
+        final level = command.intArgument('Volume');
+        if (level != null) volume.setVolume(level.toDouble());
+      case GeneralCommandType.volumeup:
+        volume.steppedVolume(5);
+      case GeneralCommandType.volumedown:
+        volume.steppedVolume(-5);
+      case GeneralCommandType.mute:
+        if (current > 0) volume.toggleMute();
+      case GeneralCommandType.unmute:
+        if (current <= 0) volume.toggleMute();
+      case GeneralCommandType.togglemute:
+        volume.toggleMute();
+      case GeneralCommandType.setaudiostreamindex:
+        final index = command.intArgument('Index');
+        final audio = index == null ? null : audioTrackWithIndex(ref.read, index);
+        if (audio != null) await selectAudioTrack(ref.read, audio);
+      case GeneralCommandType.setsubtitlestreamindex:
+        final index = command.intArgument('Index');
+        final subtitle = index == null ? null : subtitleTrackWithIndex(ref.read, index);
+        if (subtitle != null) await selectSubtitleTrack(ref.read, subtitle);
+      case GeneralCommandType.displaymessage:
+        final header = command.arguments['Header'] ?? '';
+        final text = command.arguments['Text'] ?? '';
+        final message = [header, text].where((part) => part.isNotEmpty).join(': ');
+        if (message.isEmpty) return;
+        final timeout = command.intArgument('TimeoutMs');
+        FladderSnack.show(
+          message,
+          duration: timeout != null && timeout > 0 ? Duration(milliseconds: timeout) : null,
+          showCloseButton: timeout == null,
+        );
+      default:
+        _log.fine('Remote ${command.name.value} is not one this app takes');
+    }
+  }
+
+  void dispose() {
+    _messages?.cancel();
+    _states?.cancel();
+  }
+}

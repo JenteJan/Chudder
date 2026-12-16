@@ -11,6 +11,8 @@ import 'package:workmanager/workmanager.dart';
 import 'package:chudder/background/update_notifications_worker.dart' as update_worker;
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/remote_control/remote_control_provider.dart';
+import 'package:chudder/providers/remote_control/remote_play_runner.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/update_notifications_provider.dart';
@@ -56,6 +58,9 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
       ref.read(routerProvider.notifier).state = autoRouter;
     });
     WidgetsBinding.instance.addObserver(this);
+    // A play sent from another Jellyfin app starts the way one started here
+    // does, which takes this widget's ref.
+    ref.read(remoteControlProvider).attachRunner((play, {required queue}) => runRemotePlay(ref, play, queue: queue));
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(sharedUtilityProvider).loadSettings();
       await platformInit();
@@ -163,6 +168,8 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
     // watched into whatever is on screen. It subscribes when it is built and
     // to nothing else, so something has to build it.
     ref.watch(userDataUpdatesProvider);
+    // And this app as one other Jellyfin apps can play on and control.
+    ref.watch(remoteControlProvider);
     return widget.builder(
       context,
       autoRouter,

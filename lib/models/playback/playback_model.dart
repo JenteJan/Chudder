@@ -144,35 +144,40 @@ class PlaybackModel {
   /// playback starts, and the start time is the wall clock, the way the web
   /// client sends it: the position used to go in the start time, so the
   /// server had the session at 0 until the first progress report.
-  PlaybackStartInfo startReport(Duration position, PlayMethod playMethod, {DateTime? now}) => PlaybackStartInfo(
+  ///
+  /// [volume] (0-100) is the volume the person has here: another app
+  /// controlling this one shows it on its slider.
+  PlaybackStartInfo startReport(Duration position, PlayMethod playMethod, {DateTime? now, int volume = 100}) =>
+      PlaybackStartInfo(
         canSeek: true,
         itemId: item.id,
         mediaSourceId: mediaSourceId,
         playSessionId: playbackInfo?.playSessionId,
         subtitleStreamIndex: serverSubtitleIndex(mediaStreams?.defaultSubStreamIndex),
         audioStreamIndex: mediaStreams?.defaultAudioStreamIndex,
-        volumeLevel: 100,
+        volumeLevel: volume,
         positionTicks: position.toRuntimeTicks,
         playbackStartTimeTicks: (now ?? DateTime.now()).millisecondsSinceEpoch * 10000,
         playMethod: playMethod,
-        isMuted: false,
+        isMuted: volume == 0,
         isPaused: false,
         repeatMode: RepeatMode.repeatall,
       );
 
   /// The progress report for a stream from the server, with the tracks this
   /// playback has now rather than the ones the item was opened with.
-  PlaybackProgressInfo progressReport(Duration position, bool isPlaying, PlayMethod playMethod) => PlaybackProgressInfo(
+  PlaybackProgressInfo progressReport(Duration position, bool isPlaying, PlayMethod playMethod, {int volume = 100}) =>
+      PlaybackProgressInfo(
         canSeek: true,
         itemId: item.id,
         mediaSourceId: mediaSourceId,
         playSessionId: playbackInfo?.playSessionId,
         subtitleStreamIndex: serverSubtitleIndex(mediaStreams?.defaultSubStreamIndex),
         audioStreamIndex: mediaStreams?.defaultAudioStreamIndex,
-        volumeLevel: 100,
+        volumeLevel: volume,
         playMethod: playMethod,
         isPaused: !isPlaying,
-        isMuted: false,
+        isMuted: volume == 0,
         positionTicks: position.toRuntimeTicks,
         repeatMode: RepeatMode.repeatall,
       );
@@ -1572,3 +1577,7 @@ class PlaybackModelHelper {
     }
   }
 }
+
+/// The volume to report to the server for a playback here (0-100), as the
+/// person has it: the one other apps controlling this one show.
+int reportedVolume(Ref ref) => ref.read(videoPlayerSettingsProvider).internalVolume.round().clamp(0, 100);
