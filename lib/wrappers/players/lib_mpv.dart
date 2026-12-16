@@ -856,7 +856,7 @@ class LibMPV extends BasePlayer {
 
   /// Brings the sound back when mpv gave up on it as the output went away
   /// (see [MpvAudioReturn]).
-  final _audioReturn = MpvAudioReturn();
+  final _audioReturn = MpvAudioReturn(report: _log.info);
 
   /// The track mpv gave up on selected again, as any switch of track is
   /// made ([_switchSound]).
@@ -864,14 +864,14 @@ class LibMPV extends BasePlayer {
     final player = _player;
     if (player == null || player.platform is! mpv.NativePlayer) return;
     final native = player.platform as dynamic;
-    final track = await _audioReturn.restore(
+    await _audioReturn.restore(
       opening: _opening.isOpening,
       getProperty: _property,
       switchTo: (aid) => _switchSound(soundTrack, () async {
         if (identical(player, _player)) await native.setProperty('aid', aid);
       }),
+      device: player.state.audioDevice.name,
     );
-    if (track != null) _log.info('sound: the output had gone, audio track $track selected again');
   }
 
   /// Points [target] (the playing mpv by default) at the chosen device, or
@@ -1139,6 +1139,7 @@ class LibMPV extends BasePlayer {
     _playerStreamSubs.addAll([
       player.stream.playing.listen((value) {
         setState(lastState.update(playing: value));
+        if (value) _audioReturn.resumed();
       }),
       player.stream.buffering.listen((value) => setState(lastState.update(buffering: value))),
       player.stream.position.listen((value) => setState(lastState.update(position: value))),
@@ -1257,7 +1258,9 @@ class LibMPV extends BasePlayer {
   /// the container's rate, which is exactly right for such a file, so switch
   /// to it once the warnings pile up. Reset per file in [loadVideo].
   void _onMpvLog(mpv.PlayerLog entry) {
-    if (entry.text.startsWith(mpvAudioOutputFailed)) _audioReturn.outputFailed(_restoreSound);
+    if (entry.text.startsWith(mpvAudioOutputFailed)) {
+      _audioReturn.outputFailed(_restoreSound, paused: _player?.state.playing == false);
+    }
     if (_fixedFrameRateTiming || !entry.text.startsWith('Invalid video timestamp')) return;
     final now = DateTime.now();
     final windowStart = _invalidTimestampWindowStart;

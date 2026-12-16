@@ -42,21 +42,45 @@ bool _isTrackId(String aid) => int.tryParse(aid) != null;
 /// moment later, so a flurry of device changes makes one look. Looks run one
 /// at a time; a failed output is tried again at most [maxRetries] times
 /// before an output list change, so an output that cannot open is not
-/// reopened forever.
+/// reopened forever. A failure while paused is tried again when the film
+/// plays ([resumed]): no sound is missed in between, and an output that comes
+/// back meanwhile gets the try.
+///
+/// What it does goes to [report], one line per try: why it looked, on which
+/// output, and whether the output opened - mpv says within [settle] when it
+/// did not - and once that it stopped trying.
 class MpvAudioReturn {
   MpvAudioReturn({
     this.delay = const Duration(seconds: 1),
     this.maxRetries = 3,
-  });
+    this.settle = const Duration(seconds: 2),
+    void Function(String line)? report,
+  }) : _report = report ?? _silent;
 
   final Duration delay;
   final int maxRetries;
+  final Duration settle;
+  final void Function(String line) _report;
+
+  static void _silent(String _) {}
 
   String? _lastPlayed;
   bool _offChosen = false;
   int _retries = 0;
+  bool _gaveUp = false;
   Timer? _timer;
   Future<void> _looks = Future<void>.value();
+
+  /// Why the next look runs.
+  String _why = 'the sound outputs changed';
+
+  /// A failure heard while paused, to try again when the film plays.
+  Future<void> Function()? _held;
+
+  /// The track just selected again, waiting [settle] to hear whether the
+  /// output opened.
+  String? _trying;
+  Timer? _settleTimer;
 
   /// The last track mpv played in this file.
   String? get lastPlayed => _lastPlayed;
@@ -76,34 +100,69 @@ class MpvAudioReturn {
   void fileStarting() {
     _lastPlayed = null;
     _retries = 0;
+    _gaveUp = false;
+    _held = null;
   }
 
   /// The sound outputs came or went: [look] a moment later.
   void outputsChanged(Future<void> Function() look) {
     _retries = 0;
-    _schedule(look);
+    _gaveUp = false;
+    _held = null;
+    _schedule(look, 'the sound outputs changed');
   }
 
-  /// mpv could not open its output: [look] a moment later, a few times.
-  void outputFailed(Future<void> Function() look) {
-    if (_retries >= maxRetries) return;
+  /// mpv could not open its output: [look] a moment later, a few times; while
+  /// [paused], once the film plays again.
+  void outputFailed(Future<void> Function() look, {bool paused = false}) {
+    final trying = _trying;
+    if (trying != null) {
+      _settleTimer?.cancel();
+      _trying = null;
+      _report('$trying; the output did not open');
+    }
+    if (_retries >= maxRetries) {
+      if (!_gaveUp) {
+        _gaveUp = true;
+        _report('sound: gave up after $maxRetries tries; trying again when the sound outputs change');
+      }
+      return;
+    }
+    if (paused) {
+      _held = look;
+      return;
+    }
+    _retry(look);
+  }
+
+  /// The film plays again: a failure heard while paused is tried now.
+  void resumed() {
+    final held = _held;
+    _held = null;
+    if (held != null && _retries < maxRetries) _retry(held);
+  }
+
+  void _retry(Future<void> Function() look) {
     _retries++;
-    _schedule(look);
+    _schedule(look, 'the output failed (try $_retries of $maxRetries)');
   }
 
-  void _schedule(Future<void> Function() look) {
+  void _schedule(Future<void> Function() look, String why) {
     _timer?.cancel();
     _timer = Timer(delay, () {
+      _why = why;
       _looks = _looks.then((_) => look()).catchError((_) {});
     });
   }
 
   /// Reads mpv by [getProperty] and, when the sound is to come back,
-  /// selects the track by [switchTo]. The track selected, or null.
+  /// selects the track by [switchTo]. The track selected, or null. [device]
+  /// names the output for the report.
   Future<String?> restore({
     required bool opening,
     required Future<String?> Function(String property) getProperty,
     required Future<void> Function(String aid) switchTo,
+    String? device,
   }) async {
     final aid = await getProperty('aid');
     final idle = await getProperty('idle-active');
@@ -116,11 +175,21 @@ class MpvAudioReturn {
     );
     if (track == null) return null;
     await switchTo(track);
+    final trying = 'sound: audio track $track selected again after $_why'
+        '${device == null || device.isEmpty ? '' : ', output $device'}';
+    _settleTimer?.cancel();
+    _trying = trying;
+    _settleTimer = Timer(settle, () {
+      _trying = null;
+      _report('$trying; the output opened');
+    });
     return track;
   }
 
   void dispose() {
     _timer?.cancel();
     _timer = null;
+    _settleTimer?.cancel();
+    _settleTimer = null;
   }
 }

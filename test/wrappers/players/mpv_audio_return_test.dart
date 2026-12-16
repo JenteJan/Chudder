@@ -146,5 +146,63 @@ void main() {
         expect(looks, 1);
       });
     });
+
+    test('a failure while paused is tried again when the film plays', () {
+      fakeAsync((async) {
+        final audio = MpvAudioReturn();
+        var looks = 0;
+        Future<void> count() async => looks++;
+        audio.outputFailed(count, paused: true);
+        async.elapse(const Duration(seconds: 10));
+        expect(looks, 0);
+        audio.resumed();
+        async.elapse(const Duration(seconds: 2));
+        expect(looks, 1);
+        audio.resumed();
+        async.elapse(const Duration(seconds: 2));
+        expect(looks, 1);
+      });
+    });
+
+    test('says why it looked, on which output, whether it opened, and when it gave up', () {
+      fakeAsync((async) {
+        final lines = <String>[];
+        final audio = MpvAudioReturn(maxRetries: 2, report: lines.add)..played('1');
+        final values = {'aid': 'no', 'idle-active': 'no'};
+        Future<void> look() async {
+          await audio.restore(
+            opening: false,
+            getProperty: (name) async => values[name],
+            switchTo: (aid) async {},
+            device: 'wasapi/headset',
+          );
+        }
+
+        audio.outputsChanged(look);
+        async.elapse(const Duration(seconds: 1));
+        audio.outputFailed(look);
+        async.elapse(const Duration(seconds: 1));
+        audio.outputFailed(look);
+        async.elapse(const Duration(seconds: 1));
+        audio.outputFailed(look);
+        audio.outputFailed(look);
+        async.elapse(const Duration(seconds: 10));
+        expect(lines, [
+          'sound: audio track 1 selected again after the sound outputs changed, output wasapi/headset; '
+              'the output did not open',
+          'sound: audio track 1 selected again after the output failed (try 1 of 2), output wasapi/headset; '
+              'the output did not open',
+          'sound: audio track 1 selected again after the output failed (try 2 of 2), output wasapi/headset; '
+              'the output did not open',
+          'sound: gave up after 2 tries; trying again when the sound outputs change',
+        ]);
+
+        lines.clear();
+        audio.outputsChanged(look);
+        async.elapse(const Duration(seconds: 5));
+        expect(lines, ['sound: audio track 1 selected again after the sound outputs changed, output wasapi/headset; '
+            'the output opened']);
+      });
+    });
   });
 }
