@@ -11,6 +11,7 @@ import 'package:chudder/providers/control_panel/control_activity_provider.dart';
 import 'package:chudder/providers/control_panel/control_dashboard_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/control_panel/widgets/control_panel_activity_card.dart';
+import 'package:chudder/screens/control_panel/widgets/control_progress_bar.dart';
 import 'package:chudder/screens/control_panel/widgets/control_panel_card.dart';
 import 'package:chudder/screens/control_panel/widgets/control_panel_info_item.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
@@ -89,7 +90,7 @@ class _ControlDashboardPageState extends ConsumerState<ControlDashboardPage> {
                             spacing: 12,
                             children: [
                               Flexible(
-                                child: _ProgressBar(
+                                child: ControlProgressBar(
                                   value: (e.currentProgressPercentage != null)
                                       ? (e.currentProgressPercentage! / 100)
                                       : null,
@@ -184,7 +185,7 @@ class _StoragePaths extends StatelessWidget {
                         ),
                   ),
                   Text(storage.path ?? "--"),
-                  _ProgressBar(value: totalSpace == 0 ? 0 : usedSpace / totalSpace),
+                  ControlProgressBar(value: totalSpace == 0 ? 0 : usedSpace / totalSpace),
                   Align(
                       alignment: Alignment.centerRight,
                       child: Text(
@@ -277,26 +278,6 @@ class _ItemCount extends StatelessWidget {
           );
         },
       ),
-    );
-  }
-}
-
-/// A task's or a disk's progress: the part done in the accent at full
-/// strength on a faint track. It was drawn the other way round, the done
-/// part dark and the rest bright, and read as nearly finished.
-class _ProgressBar extends StatelessWidget {
-  final double? value;
-  const _ProgressBar({required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return LinearProgressIndicator(
-      value: value,
-      minHeight: 6,
-      borderRadius: BorderRadius.circular(16),
-      backgroundColor: scheme.onSurface.withValues(alpha: 0.14),
-      color: scheme.primary,
     );
   }
 }

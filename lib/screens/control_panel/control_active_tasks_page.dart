@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/control_panel/control_active_tasks_provider.dart';
 import 'package:chudder/screens/control_panel/widgets/control_panel_card.dart';
+import 'package:chudder/screens/control_panel/widgets/control_progress_bar.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
@@ -101,14 +102,10 @@ class ControlActiveTasksPage extends ConsumerWidget {
                                       children: [
                                         if (e.state == TaskState.running) ...[
                                           Flexible(
-                                            child: LinearProgressIndicator(
+                                            child: ControlProgressBar(
                                               value: (e.currentProgressPercentage != null)
                                                   ? (e.currentProgressPercentage! / 100)
                                                   : null,
-                                              minHeight: 8,
-                                              borderRadius: BorderRadius.circular(16),
-                                              backgroundColor: Theme.of(context).colorScheme.primary,
-                                              color: Theme.of(context).colorScheme.primaryContainer,
                                             ),
                                           ),
                                           Text("${e.currentProgressPercentage?.round() ?? 0}%"),

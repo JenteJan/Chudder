@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/collection_types.dart';
+import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/control_panel/control_libraries_provider.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/screens/control_panel/control_library_edit/segments/basic_options_section.dart';
 import 'package:chudder/screens/control_panel/control_library_edit/segments/chapter_images_section.dart';
 import 'package:chudder/screens/control_panel/control_library_edit/segments/fetchers_section.dart';
@@ -17,6 +19,7 @@ import 'package:chudder/screens/control_panel/control_library_edit/segments/save
 import 'package:chudder/screens/control_panel/control_library_edit/segments/segment_providers_section.dart';
 import 'package:chudder/screens/control_panel/control_library_edit/segments/subtitle_downloads_section.dart';
 import 'package:chudder/screens/control_panel/control_library_edit/segments/trickplay_section.dart';
+import 'package:chudder/screens/control_panel/widgets/control_progress_bar.dart';
 import 'package:chudder/screens/library/library_screen.dart';
 import 'package:chudder/screens/metadata/edit_item.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
@@ -150,6 +153,7 @@ class ControlLibrariesPage extends ConsumerWidget {
                 ),
               ],
             ),
+            _LibraryScanProgress(libraries: libraries.availableLibraries),
             if (selectedFolder == null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 32),
@@ -195,6 +199,46 @@ class ControlLibrariesPage extends ConsumerWidget {
               ].addInBetween(const SizedBox(height: 16)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// How far the server's scan of each library being scanned has got, from the
+/// server's own progress messages ([libraryScanProgressProvider]): nothing
+/// at all while none is. Not focusable - there is nothing to do with it.
+class _LibraryScanProgress extends ConsumerWidget {
+  const _LibraryScanProgress({required this.libraries});
+
+  final List<ViewModel> libraries;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(libraryScanProgressProvider);
+    final scanning = [
+      for (final library in libraries)
+        if (progress[LibraryChange.normaliseId(library.id)] case final value?) (library, value),
+    ];
+    if (scanning.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          for (final (library, value) in scanning)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                Text(
+                  '${context.localized.scanningName(library.name)} ${value.round()}%',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                ControlProgressBar(value: (value / 100).clamp(0.0, 1.0)),
+              ],
+            ),
+        ],
       ),
     );
   }
