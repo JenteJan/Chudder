@@ -17,10 +17,12 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/hidden_series.dart';
 
 /// What the launcher row (Android TV / Google TV "Continue watching", the
 /// system's Watch Next) should do next.
@@ -93,13 +95,10 @@ class WatchNextPublish extends WatchNextAction {
 
 const _videoKinds = {BaseItemKind.movie, BaseItemKind.episode, BaseItemKind.video, BaseItemKind.musicvideo};
 
-/// The shows the user hid from the app's rows, by id.
-///
-/// TODO(watch-next): feed this from the shared hidden-series filter
-/// (`withoutHiddenSeries`, branch feat/trailer-hide-sleep) once it is on main:
-/// filter [_rowItems] through it and pass its series ids here, so the hourly
-/// job (which asks the server itself) leaves the same shows out.
-List<String> _hiddenSeriesIds(Ref ref) => const [];
+/// The shows the user hid from Next up and Continue watching, by id, sorted so
+/// the same set is the same list. The hourly job asks the server itself, and
+/// leaves these out as the app's rows do.
+List<String> _hiddenSeriesIds(Ref ref) => ref.read(hiddenSeriesIdsProvider).toList()..sort();
 
 /// The video items of the app's Continue row, in its order.
 List<ItemBaseModel> _rowItems(HomeModel home) => home.continueWatching
@@ -132,8 +131,9 @@ WatchNextAction watchNextAction({
   // seconds, and the stop brings the rows the server settled on anyway.
   if (playerOpen) return const WatchNextWait();
 
-  final hidden = hiddenSeries.toSet();
-  final items = _rowItems(home).where((item) => item is! EpisodeModel || !hidden.contains(item.parentId)).toList();
+  // The dashboard's rows have been through the same filter already; this
+  // keeps the rule in one place for a row built before a show was hidden.
+  final items = withoutHiddenSeries(_rowItems(home), hiddenSeries.toSet());
   return WatchNextPublish(
     server: serverUrl,
     userId: user.id,
@@ -199,6 +199,9 @@ class WatchNextSync {
     ref.listen(serverUrlProvider, (_, _) => _schedule());
     ref.listen(connectivityStatusProvider, (_, _) => _schedule());
     ref.listen(dashboardProvider, (_, _) => _schedule());
+    // A show put back changes what the hourly job leaves out, even when the
+    // rows look the same until the server answers.
+    ref.listen(hiddenSeriesIdsProvider, (_, _) => _schedule());
     ref.listen(isVideoPlayerRouteOpenProvider, (_, _) => _schedule());
     _schedule();
   }
