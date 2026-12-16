@@ -178,6 +178,20 @@ class VideoOptions extends ConsumerStatefulWidget {
 class _VideoOptionsState extends ConsumerState<VideoOptions> {
   bool _debandHelp = false;
 
+  /// Whether this computer can show HDR at all: Windows, on an engine built
+  /// for it. The HDR rows are offered here only.
+  bool get _hdrHere =>
+      SettingFields.hdrVideo.appliesHere && ref.watch(windowsHdrSupportedProvider).value == true;
+
+  @override
+  void initState() {
+    super.initState();
+    // The display's HDR is only asked while an HDR video plays; an SDR one
+    // left it unasked, and the reason under the HDR rows said the display
+    // was not in HDR when it was. Asked afresh as the sheet opens.
+    if (SettingFields.hdrVideo.appliesHere) unawaited(WindowsHdr.displayHdr());
+  }
+
   /// The Download row's lookup, asked once per item rather than on every
   /// rebuild of the sheet.
   ({String id, Future<SyncedItem?> synced})? _syncLookup;
@@ -472,32 +486,49 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
             title: localized.chapter(2),
             onTap: () => _then((host) => showChapterPicker(host)),
           ),
-        // Only for an HDR film on a display in HDR, on an engine that can
-        // show it: off, the film is tone-mapped to SDR instead.
-        ValueListenableBuilder<bool>(
-          valueListenable: WindowsHdr.available,
-          builder: (context, available, _) => !available
-              ? const SizedBox.shrink()
-              : _SwitchRow(
-                  icon: PlayerOptionIcon.hdr,
-                  title: localized.hdrVideoTitle,
-                  value: videoSettings.hdrVideo,
-                  onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setHdrVideo(value),
-                  beside: showDebanding ? const SizedBox(width: _besideSlot) : null,
-                ),
-        ),
-        // Only while the picture is in HDR: the level means nothing to an
-        // SDR film, a stock engine, a display without HDR or HDR switched off.
-        ValueListenableBuilder<bool>(
-          valueListenable: WindowsHdr.active,
-          builder: (context, hdr, _) => !hdr
-              ? const SizedBox.shrink()
-              : LookActionRow(
-                  leading: const PlayerOptionGlyph(PlayerOptionIcon.hdr),
-                  title: localized.hdrBrightnessTitle,
-                  value: videoSettings.hdrBrightness.label(context),
-                  onTap: () => _then((host) => _showHdrBrightnessPicker(host, anchorKey: anchorKey)),
-                ),
+        // On a computer that can show HDR at all, always: greyed out, with
+        // the reason under them, while they can do nothing - an SDR video, a
+        // display not in HDR, HDR switched off. Hidden, they read as gone.
+        // Greyed out they are no stops for the remote, as every row here
+        // with nothing to do.
+        ListenableBuilder(
+          listenable: Listenable.merge([WindowsHdr.available, WindowsHdr.active, WindowsHdr.display]),
+          builder: (context, _) {
+            final hdr = PlayerHdrRows.of(
+              context,
+              supported: _hdrHere,
+              available: WindowsHdr.available.value,
+              active: WindowsHdr.active.value,
+              display: WindowsHdr.display.value,
+              switchedOn: videoSettings.hdrVideo,
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hdr.showSwitch)
+                  _SwitchRow(
+                    icon: PlayerOptionIcon.hdr,
+                    title: localized.hdrVideoTitle,
+                    subtitle: hdr.switchReason,
+                    value: videoSettings.hdrVideo,
+                    onChanged: !hdr.switchEnabled
+                        ? null
+                        : (value) => ref.read(videoPlayerSettingsProvider.notifier).setHdrVideo(value),
+                    beside: showDebanding ? const SizedBox(width: _besideSlot) : null,
+                  ),
+                if (hdr.showBrightness)
+                  LookActionRow(
+                    leading: const PlayerOptionGlyph(PlayerOptionIcon.hdr),
+                    title: localized.hdrBrightnessTitle,
+                    subtitle: hdr.brightnessReason,
+                    value: videoSettings.hdrBrightness.label(context),
+                    onTap: !hdr.brightnessEnabled
+                        ? null
+                        : () => _then((host) => _showHdrBrightnessPicker(host, anchorKey: anchorKey)),
+                  ),
+              ],
+            );
+          },
         ),
         if (currentItem != null) ...[
           if (currentItem is EpisodeModel)
@@ -592,32 +623,99 @@ const double _besideSlot = 40;
 /// A setting that is on or off: the row is the stop and OK flips it; the
 /// switch only shows the state, at the row's own height (Material's 48 tap
 /// target made the switch rows taller than the rows round them).
+/// What the player's two HDR rows - the HDR switch and HDR brightness - show,
+/// and why they are greyed out when they are.
+///
+/// On a computer that can show HDR at all ([supported]: Windows, on an engine
+/// built for it) both are always there, so they do not come and go with the
+/// film: greyed out with the reason under them while they can do nothing.
+/// Elsewhere only what does something shows - the brightness of a picture
+/// already in HDR - as before.
+class PlayerHdrRows {
+  const PlayerHdrRows._({
+    required this.showSwitch,
+    required this.switchEnabled,
+    required this.showBrightness,
+    required this.brightnessEnabled,
+    this.switchReason,
+    this.brightnessReason,
+  });
+
+  final bool showSwitch;
+  final bool switchEnabled;
+  final String? switchReason;
+  final bool showBrightness;
+  final bool brightnessEnabled;
+  final String? brightnessReason;
+
+  /// [available]: an HDR video on a display in HDR (WindowsHdr.available).
+  /// [active]: the picture is in HDR now (WindowsHdr.active). [display]: the
+  /// window's display is in HDR. [switchedOn]: the HDR setting.
+  static PlayerHdrRows of(
+    BuildContext context, {
+    required bool supported,
+    required bool available,
+    required bool active,
+    required bool display,
+    required bool switchedOn,
+  }) {
+    final localized = context.localized;
+    // Not possible: the display first, the one a person can change.
+    final why = display ? localized.hdrUnavailableVideo : localized.hdrUnavailableDisplay;
+    return PlayerHdrRows._(
+      showSwitch: supported || available,
+      switchEnabled: available,
+      switchReason: available ? null : why,
+      showBrightness: supported || active,
+      brightnessEnabled: active,
+      // Possible but not on: switched off here, or on its way on.
+      brightnessReason: active
+          ? null
+          : !available
+              ? why
+              : !switchedOn
+                  ? localized.hdrBrightnessSwitchedOff
+                  : null,
+    );
+  }
+}
+
 class _SwitchRow extends StatelessWidget {
   const _SwitchRow({
     required this.icon,
     required this.title,
     required this.value,
     required this.onChanged,
+    this.subtitle,
     this.beside,
   });
 
   final PlayerOptionIcon icon;
   final String title;
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// Null greys the row out: nothing to switch.
+  final ValueChanged<bool>? onChanged;
+
+  /// Under the title: why it is greyed out.
+  final String? subtitle;
 
   /// See [LookActionRow.beside]; [_besideSlot] of room keeps the switches in
   /// line with the debanding row's.
   final Widget? beside;
 
   @override
-  Widget build(BuildContext context) => LookActionRow(
-        leading: PlayerOptionGlyph(icon),
-        title: title,
-        onTap: () => onChanged(!value),
-        trailing: Switch(value: value, onChanged: onChanged, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
-        beside: beside,
-      );
+  Widget build(BuildContext context) {
+    final onChanged = this.onChanged;
+    return LookActionRow(
+      leading: PlayerOptionGlyph(icon),
+      title: title,
+      subtitle: subtitle,
+      onTap: onChanged == null ? null : () => onChanged(!value),
+      trailing: Switch(value: value, onChanged: onChanged, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      beside: beside,
+    );
+  }
 }
 
 /// A row holding a slider of its own (brightness, volume): the slider is the

@@ -4246,6 +4246,18 @@
   "@hdrBrightnessDaylight": {
     "description": "Brightest HDR brightness step, for a sunny room"
   },
+  "hdrUnavailableDisplay": "Your display is not in HDR",
+  "@hdrUnavailableDisplay": {
+    "description": "Under the greyed-out HDR rows in the player's options: the window's display is not in HDR (an SDR monitor, or Windows' HDR switch off)"
+  },
+  "hdrUnavailableVideo": "This video is not HDR",
+  "@hdrUnavailableVideo": {
+    "description": "Under the greyed-out HDR rows in the player's options: the video playing is SDR"
+  },
+  "hdrBrightnessSwitchedOff": "HDR is switched off",
+  "@hdrBrightnessSwitchedOff": {
+    "description": "Under the greyed-out HDR brightness row in the player's options: the HDR switch above it is off"
+  },
   "lowMemoryMode": "Low memory mode",
   "@lowMemoryMode": {
     "description": "Setting that makes the app use less memory"
