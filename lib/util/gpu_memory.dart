@@ -73,10 +73,43 @@ class GpuMemory {
   }
 }
 
-/// Whether a game - any other program in full screen - is in front, checked
-/// every five seconds on Windows. True at the first reading that says so;
-/// false only once half a minute of readings agree, so a game left for a
-/// moment with alt-tab does not set everything going back and forth.
+/// The one reading of the card's memory the app takes, every five seconds on
+/// Windows, shared by everything that wants it: [GameInFront], the
+/// [GpuMemoryLog] line and low memory mode used to ask the driver each on
+/// their own timer, three calls where one says the same.
+class GpuMemoryWatch {
+  GpuMemoryWatch._();
+
+  static const every = Duration(seconds: 5);
+
+  /// The latest reading; null before the first and where it cannot be read.
+  /// Every reading is a new value, so listeners hear each one.
+  static final ValueNotifier<GpuMemory?> latest = ValueNotifier(null);
+
+  static Timer? _timer;
+
+  static void start() {
+    if (!GpuMemory.supported || _timer != null) return;
+    GameInFront._listen();
+    GpuMemoryLog._listen();
+    _timer = Timer.periodic(every, (_) => _read());
+    unawaited(_read());
+  }
+
+  static Future<void> _read() async {
+    final memory = await GpuMemory.read();
+    if (memory == null) {
+      _timer?.cancel();
+      return;
+    }
+    latest.value = memory;
+  }
+}
+
+/// Whether a game - any other program in full screen - is in front, from
+/// every [GpuMemoryWatch] reading on Windows. True at the first reading that
+/// says so; false only once half a minute of readings agree, so a game left
+/// for a moment with alt-tab does not set everything going back and forth.
 ///
 /// With a game in front, the card is the game's: Windows moves what a
 /// background app holds off the card when it runs short, and a playing
@@ -89,24 +122,22 @@ class GameInFront {
 
   static bool get value => notifier.value;
 
-  static const _checkEvery = Duration(seconds: 5);
   static const _leaveAfter = Duration(seconds: 30);
   static final _log = Logger('LowMemory');
 
-  static Timer? _timer;
   static DateTime? _lastSeen;
+  static bool _listening = false;
 
-  static void start() {
-    if (!GpuMemory.supported || _timer != null) return;
-    _timer = Timer.periodic(_checkEvery, (_) => _check());
+  static void _listen() {
+    if (_listening) return;
+    _listening = true;
+    GpuMemoryWatch.latest.addListener(() {
+      final memory = GpuMemoryWatch.latest.value;
+      if (memory != null) _check(memory);
+    });
   }
 
-  static Future<void> _check() async {
-    final memory = await GpuMemory.read();
-    if (memory == null) {
-      _timer?.cancel();
-      return;
-    }
+  static void _check(GpuMemory memory) {
     final now = DateTime.now();
     if (memory.gameInFront) _lastSeen = now;
     final inFront = _lastSeen != null && now.difference(_lastSeen!) < _leaveAfter;
@@ -120,50 +151,79 @@ class GameInFront {
   }
 }
 
-/// One line a minute in the diagnostic log: the card's memory this process
-/// holds against its budget, and the decoded artwork behind it. A copy that
-/// has run all day held three times what a fresh one does; this says when it
-/// grew and whether the artwork grew with it. Crossing the budget is logged
-/// at once, each way.
+/// The card's memory this process holds against its budget, and the decoded
+/// artwork behind it, in the diagnostic log when it says something new: the
+/// first reading, a move of more than [minChange] that is also more than a
+/// tenth, crossing the budget either way, a game coming to the front or
+/// leaving, and otherwise once an hour. A copy that has run all day held
+/// three times what a fresh one does; this says when it grew and whether the
+/// artwork grew with it.
+///
+/// It used to write a line every minute whatever it said - four in five lines
+/// of the log, which then held two days instead of weeks.
 class GpuMemoryLog {
-  GpuMemoryLog._();
+  GpuMemoryLog({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
-  static final _log = Logger('LowMemory');
-  static const _checkEvery = Duration(seconds: 10);
-  static const _reportEvery = 6;
+  static const minChange = 32 << 20;
+  static const heartbeat = Duration(hours: 1);
 
-  static Timer? _timer;
-  static int _ticks = 0;
-  static bool _over = false;
+  static final _logger = Logger('LowMemory');
+  static GpuMemoryLog? _instance;
 
-  static void start() {
-    if (!GpuMemory.supported || _timer != null) return;
-    _timer = Timer.periodic(_checkEvery, (_) => _check());
-    unawaited(_check());
+  static void _listen() {
+    if (_instance != null) return;
+    final log = _instance = GpuMemoryLog();
+    GpuMemoryWatch.latest.addListener(() {
+      final memory = GpuMemoryWatch.latest.value;
+      if (memory == null) return;
+      final line = log.lineFor(memory);
+      if (line != null) _logger.info('$line${_artwork()}');
+    });
   }
 
-  static Future<void> _check() async {
-    final memory = await GpuMemory.read();
-    if (memory == null) {
-      _timer?.cancel();
-      return;
+  final DateTime Function() _clock;
+  GpuMemory? _logged;
+  DateTime? _loggedAt;
+
+  /// The line [memory] is worth, without the artwork part, or null when it
+  /// says nothing the last line did not.
+  String? lineFor(GpuMemory memory) {
+    final now = _clock();
+    final last = _logged;
+    final String prefix;
+    if (last == null) {
+      prefix = memory.overBudget ? 'Over the GPU budget: ' : '';
+    } else if (memory.overBudget != last.overBudget) {
+      prefix = memory.overBudget ? 'Over the GPU budget: ' : 'Back under the GPU budget: ';
+    } else if (_moved(last.localUsage, memory.localUsage) ||
+        _moved(last.nonLocalUsage, memory.nonLocalUsage) ||
+        memory.gameInFront != last.gameInFront ||
+        memory.priority != last.priority ||
+        now.difference(_loggedAt!) >= heartbeat) {
+      prefix = '';
+    } else {
+      return null;
     }
-    final crossed = memory.overBudget != _over;
-    _over = memory.overBudget;
-    if (crossed || _ticks++ % _reportEvery == 0) {
-      _log.info(
-        '${crossed ? (_over ? 'Over the GPU budget: ' : 'Back under the GPU budget: ') : ''}${_describe(memory)}',
-      );
-    }
+    _logged = memory;
+    _loggedAt = now;
+    return '$prefix${describe(memory)}';
   }
 
-  static String _describe(GpuMemory memory) {
-    String mb(int bytes) => '${bytes >> 20} MB';
+  static bool _moved(int from, int to) {
+    final change = (to - from).abs();
+    return change > minChange && change * 10 > from;
+  }
+
+  static String _mb(int bytes) => '${bytes >> 20} MB';
+
+  static String describe(GpuMemory memory) =>
+      'GPU memory ${_mb(memory.localUsage)} of ${_mb(memory.localBudget)} budget, '
+      '${_mb(memory.nonLocalUsage)} in system RAM; '
+      'GPU scheduling class ${memory.priority ?? 'unknown'}'
+      '${memory.gameInFront ? ', full-screen program in front' : ''}';
+
+  static String _artwork() {
     final cache = PaintingBinding.instance.imageCache;
-    return 'GPU memory ${mb(memory.localUsage)} of ${mb(memory.localBudget)} budget, '
-        '${mb(memory.nonLocalUsage)} in system RAM; '
-        'GPU scheduling class ${memory.priority ?? 'unknown'}, '
-        '${memory.gameInFront ? 'full-screen program in front, ' : ''}'
-        'artwork ${cache.currentSize} cached (${mb(cache.currentSizeBytes)}), ${cache.liveImageCount} live';
+    return ', artwork ${cache.currentSize} cached (${_mb(cache.currentSizeBytes)}), ${cache.liveImageCount} live';
   }
 }

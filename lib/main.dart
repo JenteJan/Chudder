@@ -64,9 +64,9 @@ void main(List<String> args) async {
   // a few milliseconds on a background isolate, done before any film starts.
   unawaited(probeMpvAudioFilters());
   final bootstrap = await bootstrapApplication(args);
-  // The card's memory against Windows' budget, once a minute in the log.
-  GpuMemoryLog.start();
-  GameInFront.start();
+  // The card's memory against Windows' budget: whether a game is in front,
+  // and a line in the log when it changes.
+  GpuMemoryWatch.start();
 
   // A television has no touch screen: the selection is always marked.
   // Flutter decides by the last input, and since 3.47 takes no key from
