@@ -43,6 +43,9 @@ import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 /// for a machine short of memory or a slow, uneven connection.
 const _bufferSizeChoices = [16, 32, 64, 128, 256];
 
+/// How many episodes may play by themselves before "Are you still watching?".
+const _stillWatchingEpisodeChoices = [2, 3, 4, 5, 6];
+
 const _passthroughFormats = [
   ('ac3', 'Dolby Digital'),
   ('eac3', 'Dolby Digital Plus (Atmos)'),
@@ -584,6 +587,25 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             subLabel: Text(context.localized.settingsRecommendNextDesc),
             onTap: () => provider.setRecommendNextItem(!videoSettings.recommendNextItem),
             trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.recommendNextItem),
+          ),
+          SettingsWithDependents(
+            show: videoSettings.stillWatchingPrompt,
+            parent: SettingsListTile(
+              label: Text(context.localized.settingsStillWatchingTitle),
+              subLabel: Text(context.localized.settingsStillWatchingDesc),
+              onTap: () => provider.setStillWatchingPrompt(!videoSettings.stillWatchingPrompt),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.stillWatchingPrompt),
+            ),
+            dependents: [
+              SettingsListTileEnum.choice(
+                context,
+                label: Text(context.localized.settingsStillWatchingEpisodesTitle),
+                value: videoSettings.stillWatchingEpisodes,
+                choices: _stillWatchingEpisodeChoices,
+                labelOf: (context, episodes) => '$episodes',
+                onChanged: provider.setStillWatchingEpisodes,
+              ),
+            ],
           ),
           if (currentPlayer == PlayerOptions.libMPV) SettingsLabelDivider(label: context.localized.audio(1)),
           if (currentPlayer == PlayerOptions.libMPV && SettingFields.audioDevice.appliesHere) const _AudioOutputSetting(),

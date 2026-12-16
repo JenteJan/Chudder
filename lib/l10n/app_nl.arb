@@ -3138,5 +3138,17 @@
     "hiddenFromNextUpNone": "Geen series verborgen",
     "hiddenFromNextUpCount": "{count, plural, one{1 serie} other{{count} series}}",
     "hiddenFromNextUpDesc": "Series die je via het menu van een aflevering hebt verborgen, op elk apparaat van je account. Elke serie komt vanzelf terug als er een nieuwe aflevering bijkomt.",
-    "showAgain": "Weer tonen"
+    "showAgain": "Weer tonen",
+    "sleepTimer": "Slaaptimer",
+    "sleepTimerEndOfItem": "Als dit afgelopen is",
+    "sleepTimerLeft": "nog {time}",
+    "sleepTimerSet": "Afspelen stopt over {time}",
+    "sleepTimerSetEndOfItem": "Afspelen stopt als dit afgelopen is",
+    "sleepTimerCancelled": "Slaaptimer uit",
+    "stillWatchingTitle": "Kijk je nog?",
+    "stillWatchingDesc": "Afspelen stopt over {seconds} s als je niet antwoordt.",
+    "stillWatchingContinue": "Verder kijken",
+    "settingsStillWatchingTitle": "Vragen of ik nog kijk",
+    "settingsStillWatchingDesc": "Voordat de volgende aflevering vanzelf begint, na een paar op rij of tweeënhalf uur zonder dat er iets is ingedrukt. Geen antwoord stopt het afspelen.",
+    "settingsStillWatchingEpisodesTitle": "Afleveringen op rij voor de vraag"
 }

@@ -34,6 +34,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/sleep_timer_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/window_title_provider.dart';
@@ -1938,7 +1939,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
     final autoNext = ref.read(videoPlayerSettingsProvider).nextVideoType;
     final nextVideo = model.nextVideo;
-    if (autoNext != AutoNextType.off && nextVideo != null) {
+    // The sleep timer, or nobody there to say they are still watching, ends
+    // it here instead.
+    if (autoNext != AutoNextType.off && nextVideo != null && await ref.read(autoAdvanceGateProvider).mayGoOn()) {
       log('Cast reached the end — advancing to "${nextVideo.name}"');
       await ref.read(playbackModelHelper).loadNewVideo(nextVideo);
     } else {
@@ -2017,6 +2020,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // stays off in the player.
       await setSubtitleTrack(playback.mediaStreams?.currentSubStream, playback);
     }
+  }
+
+  /// Lowers what is heard to [factor] of the volume it plays at, for the
+  /// sleep timer's fade; 1 puts it back. The setting itself is left alone.
+  /// Not while casting: the device's own volume is not the app's to sink.
+  Future<void> setOutputFade(double factor) async {
+    if (isCasting) return;
+    await _player?.setVolume(ref.read(videoPlayerSettingsProvider).volume * factor.clamp(0.0, 1.0));
   }
 
   Future<void> setVolume(double volume) async {

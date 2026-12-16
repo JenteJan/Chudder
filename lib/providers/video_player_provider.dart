@@ -15,6 +15,7 @@ import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/sleep_timer_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/src/video_player_helper.g.dart' show PlaybackChangeSource, SyncPlayCommandType;
@@ -81,6 +82,8 @@ final videoPlayerProvider = StateNotifierProvider<VideoPlayerNotifier, MediaCont
   ref.read(watchedLanguagesProvider);
   // Steps a stalling stream's quality down and back up.
   ref.read(adaptiveQualityProvider);
+  // Notes the presses "Are you still watching?" goes by.
+  ref.read(viewerPresenceProvider);
   return videoPlayer;
 });
 
@@ -330,17 +333,30 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // A leftover flag from the file before this one is no end.
       if (playbackState.duration - playbackState.position > const Duration(seconds: 10)) return;
       final next = current?.nextVideo;
-      if (next != null) {
-        _playbackLog.info('group: end of the file; going on to ${next.name}');
-        unawaited(ref.read(playbackModelHelper).loadNewVideo(next, finishedCurrent: true));
-      } else if (ref.read(syncPlayProvider.notifier).nextQueuedItemId != null) {
-        // The group's queue goes on where this player's own does not know of it.
-        _playbackLog.info('group: end of the file; stepping on through the queue of the group');
-        unawaited(ref.read(syncPlayProvider.notifier).requestNextItem());
-      } else {
+      final queued = ref.read(syncPlayProvider.notifier).nextQueuedItemId != null;
+      if (next == null && !queued) {
         _playbackLog.info('group: reached the end of the queue');
+        return;
       }
+      unawaited(_groupGoesOn(itemId, next));
     });
+  }
+
+  /// Steps the group on from [itemId] - unless the sleep timer ends it here,
+  /// or nobody answers "Are you still watching?". Either takes this player
+  /// out of the group, and the others carry on.
+  Future<void> _groupGoesOn(String itemId, ItemBaseModel? next) async {
+    if (!await ref.read(autoAdvanceGateProvider).mayGoOn()) return;
+    // The question can take a while, and the group may have gone on meanwhile.
+    if (!_isSyncPlayActive || ref.read(playBackModel)?.item.id != itemId) return;
+    if (next != null) {
+      _playbackLog.info('group: end of the file; going on to ${next.name}');
+      unawaited(ref.read(playbackModelHelper).loadNewVideo(next, finishedCurrent: true));
+    } else {
+      // The group's queue goes on where this player's own does not know of it.
+      _playbackLog.info('group: end of the file; stepping on through the queue of the group');
+      unawaited(ref.read(syncPlayProvider.notifier).requestNextItem());
+    }
   }
 
   /// Set up listener to forward SyncPlay command state to native player
@@ -1288,6 +1304,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// [MediaControlsWrapper.pause].
   Future<void> mediaCommand(MediaCommand command, MediaCommandSource source) async {
     void note(String outcome) => logMediaCommand(command, source, outcome);
+    // A media key or the notification's buttons: somebody is there.
+    ref.read(viewerPresenceProvider).noteInput();
     final fromKey = source == MediaCommandSource.keyEvent;
     // The player's own word first: the screen's copy follows it a step behind.
     final playing = state.lastState?.playing ?? playbackState.playing;

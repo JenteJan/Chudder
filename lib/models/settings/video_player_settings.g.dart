@@ -31,6 +31,8 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
       $enumDecodeNullable(_$AutoNextTypeEnumMap, json['nextVideoType']) ??
       AutoNextType.smart,
   recommendNextItem: json['recommendNextItem'] as bool? ?? true,
+  stillWatchingPrompt: json['stillWatchingPrompt'] as bool? ?? false,
+  stillWatchingEpisodes: (json['stillWatchingEpisodes'] as num?)?.toInt() ?? 3,
   maxHomeBitrate:
       $enumDecodeNullable(_$BitrateEnumMap, json['maxHomeBitrate']) ??
       Bitrate.original,
@@ -130,6 +132,8 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
       .toList(),
   'nextVideoType': _$AutoNextTypeEnumMap[instance.nextVideoType]!,
   'recommendNextItem': instance.recommendNextItem,
+  'stillWatchingPrompt': instance.stillWatchingPrompt,
+  'stillWatchingEpisodes': instance.stillWatchingEpisodes,
   'maxHomeBitrate': _$BitrateEnumMap[instance.maxHomeBitrate]!,
   'maxInternetBitrate': _$BitrateEnumMap[instance.maxInternetBitrate]!,
   'adaptiveQuality': instance.adaptiveQuality,
