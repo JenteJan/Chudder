@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:chopper/chopper.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,7 @@ import 'package:chudder/models/view_model.dart';
 import 'package:chudder/models/views_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
@@ -434,5 +436,107 @@ void main() {
     expect(t.api.called('itemSummariesGet'), 2, reason: 'one whole-library load per library, for the deal');
     expect(t.api.calls.where((call) => call.name == 'itemsGet').every((call) => call.args[#ids] != null), isTrue,
         reason: 'the posters themselves are only fetched by id, a page at a time');
+  });
+
+  group('live library updates', () {
+    /// What the grid's page does with each batch - see the library search
+    /// screen's `liveUpdates` - against the real notifier and a fake socket.
+    void scan(
+      LibrarySearchNotifier grid,
+      void Function(StreamController<Map<String, dynamic>> socket, FakeAsync async) send,
+    ) {
+      fakeAsync((async) {
+        final socket = StreamController<Map<String, dynamic>>.broadcast();
+        final changes = LibraryChangesNotifier(socket.stream, inUse: ValueNotifier(true));
+        changes.addListener((batch) {
+          if (batch == null) return;
+          grid.removeFromPosters(batch.removed);
+          if (grid.libraryChangeAffects(batch)) grid.refreshInPlace();
+        }, fireImmediately: false);
+        send(socket, async);
+        async.elapse(const Duration(seconds: 30));
+        changes.dispose();
+        socket.close();
+      });
+    }
+
+    Map<String, dynamic> message({
+      List<String> added = const [],
+      List<String> removed = const [],
+      String library = 'movies',
+    }) => {
+      'MessageType': 'LibraryChanged',
+      'Data': {
+        'ItemsAdded': added,
+        'ItemsRemoved': removed,
+        'ItemsUpdated': const <String>[],
+        'FoldersAddedTo': [if (added.isNotEmpty) library],
+        'FoldersRemovedFrom': [if (removed.isNotEmpty) library],
+        'CollectionFolders': [library],
+      },
+    };
+
+    Future<
+      ({ProviderContainer container, _FakeJellyService api, LibrarySearchNotifier notifier, List<String> refreshes})
+    >
+    openMovies() async {
+      final t = setUp(known: [movies, shows]);
+      t.api.contents['movies'] = [for (var i = 0; i < 30; i++) _item('movies', 'm$i')];
+      final run = t.notifier.initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);
+      t.api.filterLists.complete();
+      if (!t.api.libraries.isCompleted) t.api.libraries.complete();
+      await run;
+      return t;
+    }
+
+    test('a scan adding 500 films over a minute asks for the open grid a handful of times', () async {
+      final t = await openMovies();
+      final pages = t.api.called('itemsGet');
+      final filterLists = t.api.called('itemsFilters2Get');
+
+      scan(t.notifier, (socket, async) {
+        for (var n = 0; n < 500; n++) {
+          final film = _item('movies', 'new$n');
+          t.api.contents['movies'] = [film, ...t.api.contents['movies']!];
+          socket.add(message(added: [film.id]));
+          async.elapse(const Duration(milliseconds: 120));
+        }
+      });
+
+      final asked = t.api.called('itemsGet') - pages;
+      // ignore: avoid_print
+      print('live updates cost (library grid): 500 LibraryChanged messages over 60 s -> $asked page requests');
+      expect(asked, inInclusiveRange(3, 4));
+      expect(t.api.called('itemsFilters2Get'), filterLists, reason: 'the filter lists are not asked for again');
+      final posters = t.container.read(librarySearchProvider(const Key('movies'))).posters;
+      expect(posters.first.name, 'new499', reason: 'the newest film is in the grid');
+    });
+
+    test('a removed film leaves the grid without a request', () async {
+      final t = await openMovies();
+      final pages = t.api.called('itemsGet');
+      scan(t.notifier, (socket, async) => socket.add(message(removed: ['movies/m3'])));
+      final posters = t.container.read(librarySearchProvider(const Key('movies'))).posters;
+      expect(posters.map((item) => item.id), isNot(contains('movies/m3')));
+      expect(posters, hasLength(29));
+      expect(t.api.called('itemsGet'), pages);
+    });
+
+    test('a film added to another library asks nothing of this grid', () async {
+      final t = await openMovies();
+      final pages = t.api.called('itemsGet');
+      scan(t.notifier, (socket, async) => socket.add(message(added: ['shows/new'], library: 'shows')));
+      expect(t.api.called('itemsGet'), pages);
+    });
+
+    test('a grid paged past its first page is not shrunk back under the reader', () async {
+      final t = await openMovies();
+      t.container.read(librarySearchProvider(const Key('movies')).notifier).state = t.container
+          .read(librarySearchProvider(const Key('movies')))
+          .copyWith(posters: [for (var i = 0; i < t.notifier.pageSize + 1; i++) _item('movies', 'p$i')]);
+      final pages = t.api.called('itemsGet');
+      scan(t.notifier, (socket, async) => socket.add(message(added: ['movies/new'])));
+      expect(t.api.called('itemsGet'), pages);
+    });
   });
 }

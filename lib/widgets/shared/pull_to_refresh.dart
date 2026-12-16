@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/refresh_state.dart';
 
@@ -20,6 +22,26 @@ import 'package:chudder/util/refresh_state.dart';
 /// appears for one that is still going after this long.
 const Duration kRefreshIndicatorDelay = Duration(milliseconds: 300);
 
+/// What a page does when the server says the libraries changed; see
+/// [PullToRefresh.liveUpdates].
+class LiveLibraryUpdates {
+  const LiveLibraryUpdates({required this.affects, this.refresh, this.applyNow});
+
+  /// Whether the page shows anything [change] touches. Asked of every batch,
+  /// so it should only look at what the page already holds.
+  final bool Function(LibraryChange change) affects;
+
+  /// The page's refresh for [change], when it can do with less than its whole
+  /// refresh ([PullToRefresh.onRefresh], used otherwise) - or must do without
+  /// something a refresh somebody asked for does, like dealing a new backdrop.
+  final Future<void> Function(LibraryChange change)? refresh;
+
+  /// What the page can do with [change] without asking the server - taking
+  /// out what was removed - done as soon as it arrives, on screen or not.
+  /// Runs before [affects], which can then leave out what it took care of.
+  final void Function(LibraryChange change)? applyNow;
+}
+
 class PullToRefresh extends ConsumerStatefulWidget {
   final GlobalKey<RefreshIndicatorState>? refreshKey;
   final double? displacement;
@@ -27,6 +49,13 @@ class PullToRefresh extends ConsumerStatefulWidget {
   final bool autoFocus;
   final bool contextRefresh;
   final Future<void> Function()? onRefresh;
+
+  /// Refreshes the page when the server says something it shows was added,
+  /// changed or removed ([libraryChangesProvider]). Quietly - no indicator -
+  /// and only while the page is on screen: a page covered by another or on a
+  /// tab out of sight owes the refresh and has it when it is shown again, a
+  /// single one however many batches came meanwhile.
+  final LiveLibraryUpdates? liveUpdates;
   final Widget Function(BuildContext context) child;
   const PullToRefresh({
     required this.child,
@@ -36,6 +65,7 @@ class PullToRefresh extends ConsumerStatefulWidget {
     this.contextRefresh = true,
     required this.onRefresh,
     this.refreshKey,
+    this.liveUpdates,
     super.key,
   });
 
@@ -75,6 +105,18 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   bool _loadStale = false;
   Timer? _staleTimer;
 
+  /// What the server said changed that this page has yet to refresh for; see
+  /// [PullToRefresh.liveUpdates].
+  LibraryChange? _owedChange;
+
+  /// Whether that refresh waits for the load under way to finish.
+  bool _waitingForLoad = false;
+  ValueListenable<TickerModeData>? _tickerMode;
+
+  /// Whether the page is on screen: not covered by another, not on a tab out
+  /// of sight.
+  bool get _shown => _tickerMode?.value.enabled ?? true;
+
   GlobalKey<RefreshIndicatorState> get refreshKey {
     return (widget.refreshKey ?? _refreshIndicatorKey);
   }
@@ -92,10 +134,73 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.liveUpdates == null) return;
+    final tickerMode = TickerMode.getValuesNotifier(context);
+    if (!identical(tickerMode, _tickerMode)) {
+      _tickerMode?.removeListener(_onTickerMode);
+      _tickerMode = tickerMode..addListener(_onTickerMode);
+    }
+  }
+
+  /// Shown again, or hidden. Told while the tree is building, which is no
+  /// time to write to providers; a microtask later the frame is done.
+  void _onTickerMode() {
+    if (_shown && _owedChange != null) Future.microtask(_refreshOwedChange);
+  }
+
+  @override
   void dispose() {
+    _tickerMode?.removeListener(_onTickerMode);
     _indicatorTimer?.cancel();
     _staleTimer?.cancel();
     super.dispose();
+  }
+
+  void _onLibraryChange(LibraryChange? change) {
+    final live = widget.liveUpdates;
+    if (change == null || live == null || !mounted) return;
+    live.applyNow?.call(change);
+    if (!live.affects(change)) return;
+    _owedChange = _owedChange?.merge(change) ?? change;
+    _refreshOwedChange();
+  }
+
+  void _refreshOwedChange() => _refreshOwed();
+
+  /// Refreshes for what is owed, if the page is on screen. After a load
+  /// already under way rather than joining it: that one asked the server
+  /// before the change.
+  void _refreshOwed({bool afterLoad = false}) {
+    final live = widget.liveUpdates;
+    if (_owedChange == null || live == null || !mounted || !_shown || _waitingForLoad) return;
+    // Offline the page is made of what is downloaded, and coming back online
+    // refreshes it whole anyway (see [build]).
+    if (ref.read(offlineStateProvider)) {
+      _owedChange = null;
+      return;
+    }
+    final running = _load;
+    if (running != null && !afterLoad) {
+      _waitingForLoad = true;
+      running.then<void>((_) {}, onError: (_) {}).whenComplete(() {
+        _waitingForLoad = false;
+        // Done, even if an indicator it brought down still holds it: this
+        // one takes its place, and is what that indicator then waits on.
+        _refreshOwed(afterLoad: true);
+      });
+      return;
+    }
+    final change = _owedChange!;
+    _owedChange = null;
+    final future = live.refresh?.call(change) ?? widget.onRefresh?.call() ?? Future<void>.value();
+    // A pull or F5 meanwhile joins this one rather than starting another.
+    _load = future;
+    future.then<void>((_) {}, onError: (_) {}).whenComplete(() {
+      if (identical(_load, future)) _load = null;
+      _refreshOwedChange();
+    });
   }
 
   Future<void> load() {
@@ -198,6 +303,9 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.liveUpdates != null) {
+      ref.listen<LibraryChange?>(libraryChangesProvider, (_, next) => _onLibraryChange(next));
+    }
     // Reload on either transition. Coming back online, nothing reloads by
     // itself - the banner clears but the content stays stale until a manual
     // pull. Going offline is the same problem pointing the other way: the

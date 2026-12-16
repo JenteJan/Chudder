@@ -16,6 +16,7 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/update_notifications_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
@@ -159,10 +160,13 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
     // The provider connects/disconnects itself off userProvider; this
     // watch only ensures the keepAlive provider is instantiated.
     ref.watch(jellyfinWebSocketControllerProvider);
-    // And the listener that folds the server's own account of what you have
-    // watched into whatever is on screen. It subscribes when it is built and
-    // to nothing else, so something has to build it.
-    ref.watch(userDataUpdatesProvider);
+    // And the listeners that fold the server's own account of what you have
+    // watched, and of what changed in the libraries, into whatever is on
+    // screen. They subscribe when they are built and to nothing else, so
+    // something has to build them - listened to, not watched: watched, every
+    // message the server sent rebuilt the whole app under this wrapper.
+    ref.listen(userDataUpdatesProvider, (_, _) {});
+    ref.listen(libraryChangesProvider, (_, _) {});
     return widget.builder(
       context,
       autoRouter,

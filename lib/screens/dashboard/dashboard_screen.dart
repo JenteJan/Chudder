@@ -18,6 +18,7 @@ import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
@@ -129,6 +130,40 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     if (!_refreshOwed || !mounted || !_isVisible || !appInUse.value) return;
     _refreshOwed = false;
     _refreshIndicatorKey.currentState?.show();
+  }
+
+  /// Whether the server's [change] concerns the rows on this page: one of
+  /// its libraries gained or lost something - a Latest row, or Next up for a
+  /// new episode - or something in a row was changed or removed.
+  bool _libraryChangeAffects(LibraryChange change) {
+    final views = ref.read(viewsProvider).dashboardViews;
+    if (change.contentsChangedIn(views.map((view) => view.id))) return true;
+    // A batch that names no library at all: a server that could not work
+    // them out. Better a refresh too many than a new film that never shows.
+    if (change.addsOrRemoves && change.collectionFolders.isEmpty) return true;
+    final home = ref.read(dashboardProvider);
+    return change.touches([
+      for (final items in [
+        home.continueWatching,
+        home.nextUp,
+        home.resumeVideo,
+        home.resumeAudio,
+        home.resumeBooks,
+        home.bannerItems,
+        for (final view in views) view.recentlyAdded,
+      ])
+        for (final item in items) item.id,
+    ]);
+  }
+
+  /// The rows a change in the libraries can move - every library's Latest
+  /// row, Continue and Next up - and not the rest of [_refreshHome]: the
+  /// account, the banner and the genre and suggestion rows stay as they are.
+  Future<void> _refreshForLibraryChange() async {
+    await Future.wait([
+      ref.read(viewsProvider.notifier).fetchViews().then<void>((_) {}, onError: (_) {}),
+      ref.read(dashboardProvider.notifier).fetchNextUpAndResume().then<void>((_) {}, onError: (_) {}),
+    ]);
   }
 
   Future<void> _refreshHome() async {
@@ -262,6 +297,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         refreshKey: _refreshIndicatorKey,
         displacement: 80 + MediaQuery.viewPaddingOf(context).top,
         onRefresh: () async => await _refreshHome(),
+        liveUpdates: LiveLibraryUpdates(
+          affects: _libraryChangeAffects,
+          refresh: (_) => _refreshForLibraryChange(),
+        ),
         child: (context) => PinchPosterZoom(
           scaleDifference: (difference) => ref.read(clientSettingsProvider.notifier).addPosterSize(difference),
           child: CustomScrollView(

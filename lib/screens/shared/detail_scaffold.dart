@@ -158,6 +158,15 @@ class DetailScaffold extends ConsumerStatefulWidget {
   /// [DetailColumnClip], as [content] is.
   final List<Widget> Function(BuildContext context, EdgeInsets padding)? slivers;
   final Future<void> Function()? onRefresh;
+
+  /// The items whose change on the server refreshes this page - see
+  /// [PullToRefresh.liveUpdates]. The page's [item] when not given; a show's
+  /// page adds its seasons and episodes.
+  final Iterable<String> Function()? liveIds;
+
+  /// The refresh for such a change, when it should be quieter than
+  /// [onRefresh]; [onRefresh] otherwise.
+  final Future<void> Function()? liveRefresh;
   final bool posterFillsContent;
   final Color? dominantColor;
   const DetailScaffold({
@@ -170,6 +179,8 @@ class DetailScaffold extends ConsumerStatefulWidget {
     this.slivers,
     this.backDrops,
     this.onRefresh,
+    this.liveIds,
+    this.liveRefresh,
     this.posterFillsContent = false,
     this.dominantColor,
     super.key,
@@ -465,6 +476,14 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
             }
           },
           refreshOnStart: true,
+          // Straight to the page's own refresh, not through the one above: a
+          // change on the server is no reason to deal another backdrop.
+          liveUpdates: widget.onRefresh == null
+              ? null
+              : LiveLibraryUpdates(
+                  affects: (change) => change.concerns(widget.liveIds?.call().toList() ?? [?widget.item?.id]),
+                  refresh: (_) async => await (widget.liveRefresh ?? widget.onRefresh)?.call(),
+                ),
           child: (context) => Scaffold(
             backgroundColor: Theme.of(context).colorScheme.surface,
             extendBodyBehindAppBar: true,

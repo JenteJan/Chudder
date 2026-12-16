@@ -801,6 +801,15 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                           }
                         },
                         refreshOnStart: false,
+                        liveUpdates: LiveLibraryUpdates(
+                          applyNow: (change) {
+                            if (libraryProvider.mounted) libraryProvider.removeFromPosters(change.removed);
+                          },
+                          affects: (change) => libraryProvider.mounted && libraryProvider.libraryChangeAffects(change),
+                          refresh: (_) async {
+                            if (libraryProvider.mounted) await libraryProvider.refreshInPlace();
+                          },
+                        ),
                         child: (context) {
                           return CustomScrollView(
                             scrollCacheExtent: posterCacheExtent(ref),

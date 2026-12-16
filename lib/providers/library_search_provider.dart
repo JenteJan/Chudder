@@ -29,6 +29,7 @@ import 'package:chudder/models/library_search/library_sort.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/language_index_provider.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_filters_provider.dart';
@@ -1175,9 +1176,49 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     }));
   }
 
-  void removeFromPosters(List<String> ids) {
-    final newPosters = state.posters;
-    state = state.copyWith(posters: newPosters..removeWhere((element) => ids.contains(element.id)));
+  /// Takes [ids] out of the grid and out of what is selected. A new list, and
+  /// no state change at all when none of them is in the grid: the old one
+  /// was emptied in place - under everything still holding it - and set
+  /// again whether or not anything was in it.
+  void removeFromPosters(Iterable<String> ids) {
+    final gone = ids is Set<String> ? ids : ids.toSet();
+    if (gone.isEmpty || !state.posters.any((poster) => gone.contains(poster.id))) return;
+    state = state.copyWith(
+      posters: state.posters.where((poster) => !gone.contains(poster.id)).toList(),
+      selectedPosters: state.selectedPosters.where((poster) => !gone.contains(poster.id)).toList(),
+    );
+  }
+
+  /// The libraries or folders the grid is made of; none on the Search tab.
+  Iterable<String> get sourceIds => state.folderOverwrite.isNotEmpty
+      ? state.folderOverwrite.included.map((folder) => folder.id)
+      : state.views.included.map((view) => view.id);
+
+  /// Whether the server's [change] adds to or changes what the grid shows.
+  /// What it removes is taken out without asking ([removeFromPosters]).
+  bool libraryChangeAffects(LibraryChange change) {
+    if (!wasInitialized) return false;
+    final sources = sourceIds.toList();
+    return change.addedTo(sources) ||
+        change.updatedAny([...sources, ...state.posters.map((poster) => poster.id)]);
+  }
+
+  /// The grid fetched again where it stands, for something the server says
+  /// was added or changed: the posters stay up until the new ones are in, and
+  /// the filter lists are not asked for again.
+  ///
+  /// Not while somebody is choosing posters, not in a shuffled order - it
+  /// would be dealt again - and not once the grid has paged past its first
+  /// page: it would shrink back to one under the reader. A pull still does.
+  Future<void> refreshInPlace() async {
+    if (!wasInitialized || loading || state.selecteMode) return;
+    if (state.filters.sortingOption == SortingOptions.random) return;
+    if (pageSize > 0 && state.posters.length > pageSize) return;
+    _generation++;
+    _randomOrder = null;
+    _languageOrder = null;
+    state = state.resetLazyLoad();
+    await loadMore(init: true);
   }
 
   void updateItems(List<ItemBaseModel> items) {}
