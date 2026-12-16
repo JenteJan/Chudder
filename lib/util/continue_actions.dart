@@ -9,28 +9,32 @@ import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/util/action_site.dart';
 import 'package:chudder/util/hidden_series.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 
 /// Takes [item] out of Continue watching: its resume point cleared on the
 /// server. The rows are asked for again, as the server now sees them.
+///
+/// Finishes when the page it started on has gone (see [ActionSite]): the menu
+/// that started it may close before the server answers.
 Future<void> removeFromContinueWatching(
   BuildContext context,
-  WidgetRef ref,
   ItemBaseModel item, {
   void Function(UserData? newData)? onUserDataChanged,
 }) async {
+  final site = ActionSite.of(context);
   try {
-    final response = await ref.read(userProvider.notifier).clearResumePoint(item.id);
+    final response = await site.read(userProvider.notifier).clearResumePoint(item.id);
     final data = response?.body;
     if (data != null) onUserDataChanged?.call(data);
   } catch (_) {
-    if (context.mounted) FladderSnack.show(context.localized.somethingWentWrong, context: context);
+    site.snack(site.l10n.somethingWentWrong);
     return;
   }
-  ref.read(dashboardProvider.notifier).refetchContinue().ignore();
-  if (context.mounted) await context.refreshData();
+  site.read(dashboardProvider.notifier).refetchContinue().ignore();
+  await site.refreshOrigin();
 }
 
 /// The show's name, as the hidden list shows it.

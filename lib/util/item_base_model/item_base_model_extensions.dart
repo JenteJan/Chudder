@@ -340,7 +340,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
           kind: ItemActions.removeFromContinue,
           icon: const Icon(IconsaxPlusLinear.forward_item),
           label: Text(context.localized.removeFromContinueWatching),
-          action: () => removeFromContinueWatching(context, ref, this, onUserDataChanged: onUserDataChanged),
+          action: () => removeFromContinueWatching(context, this, onUserDataChanged: onUserDataChanged),
         ),
       if (!exclude.contains(ItemActions.hideFromNextUp))
         if (seriesIdOf(this) case final seriesId?)
