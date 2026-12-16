@@ -32,6 +32,7 @@ import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/map_bool_helper.dart';
+import 'package:chudder/util/search_relevance.dart';
 
 class _Call {
   _Call(this.name, this.args);
@@ -176,6 +177,30 @@ void main() {
     final notifier = container.read(librarySearchProvider(key).notifier);
     return (container: container, api: api, notifier: notifier, refreshes: refreshes);
   }
+
+  test('suggestions rank names, then fetch only the ones shown, in the order whole items ranked', () async {
+    final t = setUp();
+    t.api.contents['movies'] = [
+      for (final name in ['Alpha', 'Beta', 'Bob', 'Ab', 'Cab', 'Robber', 'B', 'Baby Driver', 'Zeta', 'Boba'])
+        _item('movies', name),
+    ];
+    final run = t.notifier.initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);
+    t.api.filterLists.complete();
+    if (!t.api.libraries.isCompleted) t.api.libraries.complete();
+    await run;
+    t.api.calls.clear();
+
+    final shown = await t.notifier.fetchSuggestions('b', limit: 4);
+
+    final whole = t.api.contents['movies']!.rankedFor('b').take(4).map((item) => item.id).toList();
+    expect(shown.map((item) => item.id), whole);
+    final summaries = t.api.calls.where((call) => call.name == 'itemSummariesGet').toList();
+    expect(summaries, isNotEmpty);
+    expect(summaries.every((call) => call.args[#withFavourites] == true && call.args[#searchTerm] == 'b'), isTrue);
+    final pages = t.api.calls.where((call) => call.name == 'itemsGet').toList();
+    expect(pages, hasLength(1), reason: 'only the ones shown, whole');
+    expect(pages.single.args[#ids], whole);
+  });
 
   test('the first load asks for its first page once, and nothing asks for it again', () async {
     final t = setUp();

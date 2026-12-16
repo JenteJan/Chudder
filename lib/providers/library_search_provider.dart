@@ -761,15 +761,16 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   /// The items for [ids], as posters, in the order of [ids] - the server
   /// returns them in an order of its own.
-  Future<List<ItemBaseModel>> _loadByIds(List<String> ids) async {
+  Future<List<ItemBaseModel>> _loadByIds(List<String> ids, {bool? childCount}) async {
     if (ids.isEmpty) return const [];
     final response = await api.itemsGet(
       ids: ids,
       imageTypeLimit: 1,
       enableImageTypes: _posterImageTypes,
       enableTotalRecordCount: false,
-      fields:
-          _posterFields(childCount: state.views.included.any((view) => view.collectionType == CollectionType.tvshows)),
+      fields: _posterFields(
+        childCount: childCount ?? state.views.included.any((view) => view.collectionType == CollectionType.tvshows),
+      ),
     );
     final byId = {for (final item in response.body?.items ?? const <ItemBaseModel>[]) item.id: item};
     return ids.map((id) => byId[id]).nonNulls.toList();
@@ -811,19 +812,49 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     // to the things you watch keeps them in the running. Not when the types
     // have been narrowed by hand: that is the user asking for one kind.
     final narrowedByHand = state.filters.types.included.isNotEmpty;
-    final pools = await Future.wait([
+
+    // Offline the pools are models already in memory: ranked as they are.
+    if (ref.read(offlineStateProvider)) {
+      final pools = await Future.wait([
+        _suggestionPool(searchTerm, poolLimit, null),
+        if (!narrowedByHand) _suggestionPool(searchTerm, poolLimit, _watchableKinds),
+      ]);
+      final seen = <String>{};
+      final candidates = pools.expand((pool) => pool).where((item) => seen.add(item.id)).toList();
+      return candidates.rankedFor(searchTerm).take(limit).toList();
+    }
+
+    // The pools are names only - id, name, kind, favourite, read off the
+    // UI thread - and only what makes the list is fetched whole, with its
+    // pictures. Up to three hundred full items, about two megabytes, came
+    // over the wire on every keystroke to show twenty-five.
+    final results = await Future.wait([
       // People first, so the copy that knows how much of the library someone
       // is in wins the de-duplication below. /Items returns the same person
-      // without those counts.
+      // without those counts. Already whole: there are few, and the count
+      // comes only with the whole person.
       if (!narrowedByHand) _peoplePool(searchTerm, limit),
-      _suggestionPool(searchTerm, poolLimit, null),
-      if (!narrowedByHand) _suggestionPool(searchTerm, poolLimit, _watchableKinds),
+      _suggestionNames(searchTerm, poolLimit, null),
+      if (!narrowedByHand) _suggestionNames(searchTerm, poolLimit, _watchableKinds),
     ]);
 
     final seen = <String>{};
-    final candidates = pools.expand((pool) => pool).where((item) => seen.add(item.id)).toList();
+    final candidates = <_Suggestion>[];
+    for (final entry in results.expand((pool) => pool)) {
+      final suggestion = switch (entry) {
+        ItemBaseModel item => _Suggestion.whole(item),
+        ItemSummary summary => _Suggestion.named(summary),
+        _ => null,
+      };
+      if (suggestion != null && seen.add(suggestion.id)) candidates.add(suggestion);
+    }
 
-    if (candidates.isNotEmpty) return candidates.rankedFor(searchTerm).take(limit).toList();
+    if (candidates.isNotEmpty) {
+      final best = rankBySearch(candidates, searchTerm, (entry) => entry.candidate).take(limit).toList();
+      final wanted = [for (final entry in best) if (entry.whole == null) entry.id];
+      final fetched = {for (final item in await _loadByIds(wanted, childCount: _scopeHasShows)) item.id: item};
+      return [for (final entry in best) ?entry.whole ?? fetched[entry.id]];
+    }
 
     // Nothing contains what was typed, so either the library has not got it or
     // it is spelled differently to how you remember. Only now is the index
@@ -872,28 +903,71 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     }
   }
 
-  /// One pass over whatever the search is scoped to - chosen folders, chosen
-  /// libraries, or everything - optionally restricted to certain kinds.
+  /// Each of the places the search is scoped to - chosen folders, chosen
+  /// libraries, or everything - loaded by [load] (its id, and its library
+  /// when it is one), the results one after the other.
+  Future<List<T>> _overScope<T>(Future<List<T>> Function(String? parentId, ViewModel? view) load) async {
+    final List<List<T>> results;
+    if (state.folderOverwrite.isNotEmpty) {
+      results = await Future.wait(state.folderOverwrite.included.map((folder) => load(folder.id, null)));
+    } else if (state.views.hasEnabled) {
+      results = await Future.wait(state.views.included.map((view) => load(view.id, view)));
+    } else {
+      results = [await load(null, null)];
+    }
+    return [for (final result in results) ...result];
+  }
+
+  /// Whether the search covers a library of shows: its items then carry how
+  /// many seasons or episodes they hold.
+  bool get _scopeHasShows =>
+      state.folderOverwrite.isEmpty &&
+      state.views.hasEnabled &&
+      state.views.included.any((view) => view.collectionType == CollectionType.tvshows);
+
+  /// One pass over whatever the search is scoped to, optionally restricted to
+  /// certain kinds, as whole items.
   ///
   /// No counts: nothing reads them, and the server runs one over the whole
   /// match for each of these on every keystroke.
-  Future<List<ItemBaseModel>> _suggestionPool(String searchTerm, int poolLimit, List<BaseItemKind>? types) async {
-    if (state.folderOverwrite.isNotEmpty) {
-      final results = await Future.wait(state.folderOverwrite.included.map((folder) => _loadLibrary(
-          id: folder.id, limit: poolLimit, searchTerm: searchTerm, types: types, enableTotalRecordCount: false)));
-      return results.expand((result) => result?.items ?? const <ItemBaseModel>[]).toList();
-    }
+  Future<List<ItemBaseModel>> _suggestionPool(String searchTerm, int poolLimit, List<BaseItemKind>? types) =>
+      _overScope((parentId, view) async {
+        final result = await _loadLibrary(
+          viewModel: view,
+          id: view == null ? parentId : null,
+          recursive: parentId == null ? true : null,
+          limit: poolLimit,
+          searchTerm: searchTerm,
+          types: types,
+          enableTotalRecordCount: false,
+        );
+        return result?.items ?? const <ItemBaseModel>[];
+      });
 
-    if (state.views.hasEnabled) {
-      final results = await Future.wait(state.views.included.map((view) => _loadLibrary(
-          viewModel: view, limit: poolLimit, searchTerm: searchTerm, types: types, enableTotalRecordCount: false)));
-      return results.expand((result) => result?.items ?? const <ItemBaseModel>[]).toList();
-    }
-
-    final response = await _loadLibrary(
-        limit: poolLimit, recursive: true, searchTerm: searchTerm, types: types, enableTotalRecordCount: false);
-    return response?.items ?? const [];
-  }
+  /// [_suggestionPool] as names: the same request, the same matches in the
+  /// same order, without fields or pictures.
+  Future<List<ItemSummary>> _suggestionNames(String searchTerm, int poolLimit, List<BaseItemKind>? types) =>
+      _overScope(
+        (parentId, _) => api.itemSummariesGet(
+          parentId: parentId,
+          searchTerm: searchTerm,
+          genres: state.filters.genres.included,
+          tags: state.filters.tags.included,
+          recursive: true,
+          officialRatings: state.filters.officialRatings.included,
+          years: state.filters.years.included,
+          isMissing: false,
+          limit: poolLimit,
+          collapseBoxSetItems: state.filters.types[FladderItemType.boxset] == true ? null : false,
+          studioIds: state.filters.studios.included.map((e) => e.id).toList(),
+          sortBy: state.filters.sortingOption.toSortBy,
+          sortOrder: [state.filters.sortOrder.sortOrder],
+          isFavorite: state.filters.favourites,
+          filters: state.filters.itemFilters.included,
+          includeItemTypes: types ?? state.filters.types.included.map((e) => e.dtoKind).expand((e) => e).toList(),
+          withFavourites: true,
+        ),
+      );
 
   void setSearch(String query) {
     state = state.copyWith(filters: state.filters.copyWith(searchQuery: query));
@@ -1570,4 +1644,19 @@ extension SimpleSorter on List<ItemBaseModel> {
       return this;
     }
   }
+}
+
+/// A search suggestion on its way to the list: whole already (a person), or
+/// only named until it makes the list.
+class _Suggestion {
+  _Suggestion.whole(ItemBaseModel this.whole) : id = whole.id, candidate = SearchCandidate.of(whole);
+
+  _Suggestion.named(ItemSummary summary)
+    : id = summary.id,
+      whole = null,
+      candidate = SearchCandidate.ofSummary(summary);
+
+  final String id;
+  final ItemBaseModel? whole;
+  final SearchCandidate candidate;
 }
