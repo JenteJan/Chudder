@@ -32,6 +32,9 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Android TV launcher: the Continue watching (Watch Next) row. -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+
     <uses-feature
         android:name="android.hardware.touchscreen"
         android:required="false" />
@@ -143,6 +146,14 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+
+        <!-- Pictures for the Android TV launcher's Continue watching cards
+             (watchnext/WatchNextImageProvider.kt): read-only, and only those
+             of cards on the row. Exported, because the launcher reads them. -->
+        <provider
+            android:name=".watchnext.WatchNextImageProvider"
+            android:authorities="${applicationId}.watchnext"
+            android:exported="true" />
 
         <provider android:name=".WallpaperFileProvider" android:authorities="${applicationId}.wallpaper_provider" android:exported="false" android:grantUriPermissions="true" tools:replace="android:authorities,android:name">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/wallpaper_file_paths" />

@@ -55,6 +55,7 @@ import uk.jentejan.chudder.utility.leanBackEnabled
 import androidx.core.net.toUri
 import uk.jentejan.chudder.wallpaper.WallpaperApi
 import uk.jentejan.chudder.wallpaper.WallpaperApiUtility
+import uk.jentejan.chudder.watchnext.WatchNextChannel
 import java.io.File
 import java.util.Objects
 
@@ -281,6 +282,8 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
         // to the Jellyfin Cast receiver (which uses its own protocol rather than
         // the default media receiver). Uses the same CastContext singleton that
         // flutter_chrome_cast manages, so `currentCastSession` is the live session.
+        WatchNextChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+
         castChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/cast")
         castChannel!!.setMethodCallHandler { call, result ->
             val session = try {

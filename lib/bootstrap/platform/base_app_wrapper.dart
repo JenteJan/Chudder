@@ -16,6 +16,7 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/update_notifications_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/watch_next_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
@@ -163,6 +164,8 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
     // watched into whatever is on screen. It subscribes when it is built and
     // to nothing else, so something has to build it.
     ref.watch(userDataUpdatesProvider);
+    // The Android TV launcher's Continue watching row; nothing elsewhere.
+    ref.watch(watchNextProvider);
     return widget.builder(
       context,
       autoRouter,
