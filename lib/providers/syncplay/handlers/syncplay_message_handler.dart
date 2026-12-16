@@ -1,3 +1,4 @@
+import 'package:chudder/providers/syncplay/syncplay_group_gone.dart';
 import 'package:chudder/providers/syncplay/syncplay_group_queue.dart';
 import 'package:chudder/providers/syncplay/syncplay_log.dart';
 
@@ -77,10 +78,9 @@ class SyncPlayMessageHandler {
   /// Called when group state becomes Playing so controller can ensure player is actually playing (per docs).
   final void Function()? onStateUpdateToPlaying;
 
-  /// Called when the user is no longer part of the group from the
-  /// server's perspective (kicked, group disposed, etc.) so that the
-  /// controller can surface a user-visible notification.
-  final void Function({required bool wasKicked})? onGroupGone;
+  /// Told of every frame that says this session is in no group, and whether
+  /// it believed it was in one; [decideGroupGone] makes of it what to say.
+  final void Function(SyncPlayGoneFrame frame, {required bool wasInGroup})? onGroupGone;
 
   /// Called when the group enters Waiting because another client is
   /// buffering. Mirrors the group state locally before reporting Ready
@@ -186,7 +186,7 @@ class SyncPlayMessageHandler {
     onStateUpdate((state) => state.copyWith(participants: participants));
     _refreshParticipants();
 
-    _showSnackbar((l) => l.syncPlayUserJoined(userName));
+    showSnack((l) => l.syncPlayUserJoined(userName));
     log('SyncPlay: User joined: $userName');
   }
 
@@ -203,7 +203,7 @@ class SyncPlayMessageHandler {
     onStateUpdate((state) => state.copyWith(participants: participants));
     _refreshParticipants();
 
-    _showSnackbar((l) => l.syncPlayUserLeft(userName));
+    showSnack((l) => l.syncPlayUserLeft(userName));
     log('SyncPlay: User left: $userName');
   }
 
@@ -230,13 +230,14 @@ class SyncPlayMessageHandler {
     });
   }
 
-  /// Render a snackbar through the global notification overlay. We
-  /// deliberately do NOT pass the navigator-key context here: that
-  /// context lives under `Navigator` but not under any `Overlay`, so
-  /// `Overlay.of(context)` throws. `FladderSnack` keeps a stored root
-  /// context (set by `NotificationManagerInitializer`) that already
-  /// resolves to the root overlay.
-  void _showSnackbar(String Function(AppLocalizations l) builder) {
+  /// Render a snackbar through the global notification overlay, in the app's
+  /// language: every SyncPlay notice goes through here. We deliberately do
+  /// NOT pass the navigator-key context here: that context lives under
+  /// `Navigator` but not under any `Overlay`, so `Overlay.of(context)`
+  /// throws. `FladderSnack` keeps a stored root context (set by
+  /// `NotificationManagerInitializer`) that already resolves to the root
+  /// overlay.
+  void showSnack(String Function(AppLocalizations l) builder) {
     final context = getContext();
     if (context != null) {
       FladderSnack.show(builder(context.localized));
@@ -251,21 +252,12 @@ class SyncPlayMessageHandler {
   }
 
   void _handleGroupLeft() {
-    onStateUpdate((state) => state.copyWith(
-          isInGroup: false,
-          groupId: null,
-          groupName: null,
-          groupState: SyncPlayGroupState.idle,
-          participants: [],
-          isProcessingCommand: false,
-          processingCommandType: null,
-        ));
-    onGroupLeftOrKicked?.call();
+    _clearGroup();
     log('SyncPlay: Left group');
   }
 
-  void _handleGroupDoesNotExist() {
-    final wasInGroup = _wasInGroupAtLastUpdate;
+  /// Out of the group, as far as this member's state goes.
+  void _clearGroup() {
     onStateUpdate((state) => state.copyWith(
           isInGroup: false,
           groupId: null,
@@ -276,13 +268,14 @@ class SyncPlayMessageHandler {
           processingCommandType: null,
         ));
     onGroupLeftOrKicked?.call();
-    log('SyncPlay: Group does not exist');
+  }
 
-    if (wasInGroup) {
-      onGroupGone?.call(wasKicked: false);
-    }
-
-    // Notify controller that group join failed
+  /// The answer to a join for a group the server does not have, and so the
+  /// end of that join.
+  void _handleGroupDoesNotExist() {
+    final wasInGroup = _wasInGroupAtLastUpdate;
+    _clearGroup();
+    onGroupGone?.call(SyncPlayGoneFrame.groupDoesNotExist, wasInGroup: wasInGroup);
     onGroupJoinFailed();
   }
 
@@ -295,30 +288,20 @@ class SyncPlayMessageHandler {
   /// explained. Fail fast, and say why.
   void _handleLibraryAccessDenied() {
     log('SyncPlay: Failed to join group - no access to the group\'s library item');
-    _showSnackbar((l) => l.syncPlayFailedToJoinGroup);
+    showSnack((l) => l.syncPlayFailedToJoinGroup);
     onGroupJoinFailed();
   }
 
+  /// A request that needs a group came from a session the server has in
+  /// none. Never the answer to a join - the server answers a join with
+  /// GroupJoined, GroupDoesNotExist or LibraryAccessDenied - so it does not end
+  /// one: taken for a refused join, the ping that crossed a rejoin after a
+  /// dropped connection failed that rejoin, and told the person they had been
+  /// removed from a group the drop had taken them out of.
   void _handleNotInGroup() {
     final wasInGroup = _wasInGroupAtLastUpdate;
-    onStateUpdate((state) => state.copyWith(
-          isInGroup: false,
-          groupId: null,
-          groupName: null,
-          groupState: SyncPlayGroupState.idle,
-          participants: [],
-          isProcessingCommand: false,
-          processingCommandType: null,
-        ));
-    onGroupLeftOrKicked?.call();
-    log('SyncPlay: Not in group - server rejected operation');
-
-    if (wasInGroup) {
-      onGroupGone?.call(wasKicked: true);
-    }
-
-    // Notify controller that group join failed
-    onGroupJoinFailed();
+    _clearGroup();
+    onGroupGone?.call(SyncPlayGoneFrame.notInGroup, wasInGroup: wasInGroup);
   }
 
   bool _wasInGroupAtLastUpdate = false;

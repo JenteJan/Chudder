@@ -624,6 +624,13 @@
     "syncPlayReset": "Herstellen",
     "syncPlayKickedFromGroup": "Je bent uit de SyncPlay-groep verwijderd",
     "syncPlayGroupNoLongerExists": "De SyncPlay-groep bestaat niet meer",
+    "syncPlayGroupEndedByConnection": "De SyncPlay-groep is gestopt toen de verbinding wegviel",
+    "syncPlayRejoinTitle": "Opnieuw meedoen met \"{groupName}\"?",
+    "syncPlayRejoinMessage": "Je zat in deze groep toen de app werd afgesloten.",
+    "syncPlayRejoin": "Opnieuw meedoen",
+    "syncPlayGroupEnded": "\"{groupName}\" is gestopt",
+    "syncPlayStartAgainMessage": "Een nieuwe groep starten met {item} op {position}?",
+    "syncPlayStartAgain": "Groep starten",
     "syncDeleteItemDesc": "Alle gesynchroniseerde gegevens verwijderen voor {item}?",
     "@syncDeleteItemDesc": {
         "description": "Pop-upvenster voor synchronisatie van te verwijderen item",

@@ -36,6 +36,7 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/syncplay/syncplay_session_record.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
@@ -362,7 +363,9 @@ class _RefOwner {
 final _refOwnerProvider = Provider.family<_RefOwner, SimMember>((ref, member) => _RefOwner(ref, member));
 
 class SimMember {
-  SimMember(this.world, this.name, this.link, SharedPreferences prefs) : sim = SimPlayer(world.random) {
+  SimMember(this.world, this.name, this.link, SharedPreferences prefs, {SyncPlaySessionStore? sessionStore})
+      : sim = SimPlayer(world.random),
+        sessionStore = sessionStore ?? MemorySyncPlaySessionStore() {
     final account = AccountModel(
       name: name,
       id: 'user-$name',
@@ -379,6 +382,7 @@ class SimMember {
       jellyfinWebSocketControllerProvider.overrideWith(() => SimSocket(this)),
       videoPlayerProvider.overrideWith((ref) => _Notifier(ref, sim)),
       playbackModelHelper.overrideWith((ref) => _Helper(ref: ref, member: this)),
+      syncPlaySessionStoreProvider.overrideWithValue(this.sessionStore),
     ]);
     session = _newSession();
     container.read(isVideoPlayerRouteOpenProvider.notifier).state = true;
@@ -388,6 +392,10 @@ class SimMember {
   }
 
   final SimWorld world;
+
+  /// What this member keeps of its group for after a restart: hand the same
+  /// one to a new member to play the same app started again.
+  final SyncPlaySessionStore sessionStore;
   final String name;
   final Link link;
   final SimPlayer sim;

@@ -30,7 +30,21 @@ class TimeSyncService {
   // makes SyncPlay perceive drift that isn't there and over-correct. Re-probing
   // every 20 s is still negligible traffic (one small GET) but tracks the link.
   static const Duration _lowProfileInterval = Duration(seconds: 20);
+  // While nobody is playing with anyone - the group paused or idle, or this
+  // member alone in it - the clock only has to be close for the next resume,
+  // and a clock does not wander far in a minute and a half.
+  static const Duration _idleInterval = Duration(seconds: 90);
   static const int _greedyPingCount = 3;
+
+  /// Whether the clock has to be followed closely just now: playing with
+  /// others. Asked before each wait between measurements; null is always.
+  bool Function()? needsFastSync;
+
+  /// The wait the next measurement is behind, while one is.
+  Duration? _waitingFor;
+
+  int? _loggedOffsetMs;
+  int? _loggedPingMs;
 
   // Staleness threshold
   static const Duration _staleThreshold = Duration(seconds: 30);
@@ -126,6 +140,25 @@ class TimeSyncService {
     _isActive = false;
     _pollingTimer?.cancel();
     _pollingTimer = null;
+    _waitingFor = null;
+  }
+
+  /// The group started playing with others: a measurement put off for the
+  /// slow pace comes when the fast pace would have had it.
+  void hurry() {
+    if (!_isActive || _waitingFor == null || _waitingFor! <= _lowProfileInterval) return;
+    final since = _lastMeasurementTime == null ? _lowProfileInterval : clock.now().difference(_lastMeasurementTime!);
+    final left = _lowProfileInterval - since;
+    _schedule(left.isNegative ? Duration.zero : left);
+  }
+
+  void _schedule(Duration wait) {
+    _pollingTimer?.cancel();
+    _waitingFor = wait;
+    _pollingTimer = Timer(wait, () {
+      _waitingFor = null;
+      _poll();
+    });
   }
 
   /// Force an immediate sync update
@@ -154,10 +187,12 @@ class TimeSyncService {
         stop();
         return;
       }
-      final interval = greedy ? _greedyInterval : _lowProfileInterval;
-
-      _pollingTimer?.cancel();
-      _pollingTimer = Timer(interval, _poll);
+      final interval = greedy
+          ? _greedyInterval
+          : needsFastSync?.call() == false
+              ? _idleInterval
+              : _lowProfileInterval;
+      _schedule(interval);
     });
   }
 
@@ -197,7 +232,15 @@ class TimeSyncService {
       _addMeasurement(measurement);
       _lastMeasurementTime = clock.now();
 
-      log('Time sync: offset=${offset.inMilliseconds}ms, ping=${ping.inMilliseconds}ms');
+      // Only when the estimate moved: the best of the last eight seldom does,
+      // and the same line every measurement filled the log.
+      final offsetMs = offset.inMilliseconds;
+      final pingMs = ping.inMilliseconds;
+      if (offsetMs != _loggedOffsetMs || pingMs != _loggedPingMs) {
+        _loggedOffsetMs = offsetMs;
+        _loggedPingMs = pingMs;
+        log('Time sync: offset=${offsetMs}ms, ping=${pingMs}ms');
+      }
       onMeasurement?.call();
     } catch (e) {
       log('Time sync failed: $e');

@@ -1243,6 +1243,41 @@
   "@syncPlayKickedFromGroup": {},
   "syncPlayGroupNoLongerExists": "The SyncPlay group is no longer available",
   "@syncPlayGroupNoLongerExists": {},
+  "syncPlayGroupEndedByConnection": "The SyncPlay group ended when the connection dropped",
+  "@syncPlayGroupEndedByConnection": {},
+  "syncPlayRejoinTitle": "Rejoin \"{groupName}\"?",
+  "@syncPlayRejoinTitle": {
+    "placeholders": {
+      "groupName": {
+        "type": "String"
+      }
+    }
+  },
+  "syncPlayRejoinMessage": "You were in this group when the app closed.",
+  "@syncPlayRejoinMessage": {},
+  "syncPlayRejoin": "Rejoin",
+  "@syncPlayRejoin": {},
+  "syncPlayGroupEnded": "\"{groupName}\" has ended",
+  "@syncPlayGroupEnded": {
+    "placeholders": {
+      "groupName": {
+        "type": "String"
+      }
+    }
+  },
+  "syncPlayStartAgainMessage": "Start a new group with {item} at {position}?",
+  "@syncPlayStartAgainMessage": {
+    "placeholders": {
+      "item": {
+        "type": "String"
+      },
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "syncPlayStartAgain": "Start group",
+  "@syncPlayStartAgain": {},
   "syncDeleteItemDesc": "Delete all synced data for {item}?",
   "@syncDeleteItemDesc": {
     "description": "Sync delete item pop-up window",
