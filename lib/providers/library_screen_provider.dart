@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/book_model.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -336,16 +337,10 @@ class LibraryScreen extends _$LibraryScreen {
       parentId: viewModel.id,
       limit: kRowItemLimit,
       enableUserData: true,
-      // The same shape the dashboard's rows hand over: with streams, so the
-      // page an episode opens has its language pickers on the first frame
-      // instead of a request later. See [DashboardNotifier].
-      fields: [
-        ItemFields.parentid,
-        ItemFields.mediastreams,
-        ItemFields.mediasources,
-        ItemFields.overview,
-        ItemFields.primaryimageaspectratio,
-      ],
+      // The same shape the dashboard's rows hand over: with streams (inside
+      // MediaSources), so the page an episode opens has its language pickers
+      // on the first frame instead of a request later. See [DashboardNotifier].
+      fields: rowItemFields(),
       enableImageTypes: [
         ImageType.primary,
         ImageType.banner,
@@ -374,13 +369,7 @@ class LibraryScreen extends _$LibraryScreen {
       limit: kRowItemLimit,
       imageTypeLimit: 1,
       // As above: the same shape as the dashboard's next-up row.
-      fields: [
-        ItemFields.parentid,
-        ItemFields.mediastreams,
-        ItemFields.mediasources,
-        ItemFields.primaryimageaspectratio,
-        ItemFields.overview,
-      ],
+      fields: rowItemFields(),
       // One episode per show, the one you are part-way through where there is
       // one - what the combined row is built from, as on the dashboard. Shown
       // as a row of its own, the ones Continue already has are left out.

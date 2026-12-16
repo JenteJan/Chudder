@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
@@ -83,13 +84,7 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel> {
       enableUserData: true,
       enableImages: true,
       imageTypeLimit: 1,
-      fields: [
-        ItemFields.primaryimageaspectratio,
-        // Streams come inside MediaSources; see the fields below.
-        ItemFields.mediasources,
-        ItemFields.parentid,
-        ItemFields.overview,
-      ],
+      fields: rowItemFields(),
       limit: limit,
     );
 
@@ -107,19 +102,12 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel> {
       ImageType.logo,
     ];
 
-    final fields = {
-      ItemFields.parentid,
-      // No MediaStreams: the cards build their streams from MediaSources, which
-      // carry them too, and asking for both sent every stream twice - a third
-      // of a row's bytes.
-      ItemFields.mediasources,
+    final fields = rowItemFields([
       ItemFields.candelete,
       ItemFields.candownload,
-      ItemFields.primaryimageaspectratio,
-      ItemFields.overview,
       ItemFields.datecreated,
       ItemFields.tags,
-    }.toList();
+    ]);
 
     try {
       const posterLimit = 16;

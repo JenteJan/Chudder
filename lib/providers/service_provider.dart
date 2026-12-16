@@ -9,6 +9,7 @@ import 'package:chudder/jellyfin/item_summary.dart';
 import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as enums;
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -1535,7 +1536,7 @@ class JellyService {
       userId: account?.id,
       itemId: itemId,
       limit: limit,
-      fields: [ItemFields.primaryimageaspectratio, ItemFields.mediasources, ItemFields.mediastreams],
+      fields: rowItemFields(),
       enableImages: true,
       enableUserData: true,
       imageTypeLimit: 1,
@@ -1554,7 +1555,7 @@ class JellyService {
       userId: account?.id,
       itemId: itemId,
       limit: limit,
-      fields: [ItemFields.primaryimageaspectratio, ItemFields.mediasources, ItemFields.mediastreams],
+      fields: rowItemFields(),
       enableImages: true,
       enableUserData: true,
       imageTypeLimit: 1,
@@ -1573,7 +1574,7 @@ class JellyService {
       userId: account?.id,
       itemId: itemId,
       limit: limit,
-      fields: [ItemFields.primaryimageaspectratio, ItemFields.mediasources, ItemFields.mediastreams],
+      fields: rowItemFields(),
       enableImages: true,
       enableUserData: true,
       imageTypeLimit: 1,

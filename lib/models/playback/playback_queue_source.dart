@@ -2,6 +2,7 @@ import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/misc.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
@@ -160,13 +161,7 @@ class PlaylistAudioQueueSource extends PlaybackQueueSource {
         enableUserData: true,
         enableImages: true,
         imageTypeLimit: 1,
-        fields: [
-          ItemFields.primaryimageaspectratio,
-          ItemFields.mediasources,
-          ItemFields.mediastreams,
-          ItemFields.parentid,
-          ItemFields.overview,
-        ],
+        fields: rowItemFields(),
       );
     }
 
@@ -273,13 +268,7 @@ class LibraryMusicQueueSource extends PlaybackQueueSource {
           studioIds: filters.studios.included.map((e) => e.id).toList(),
           sortBy: shuffle ? [ItemSortBy.random] : filters.sortingOption.toSortBy,
           sortOrder: [filters.sortOrder.sortOrder],
-          fields: [
-            ItemFields.primaryimageaspectratio,
-            ItemFields.mediasources,
-            ItemFields.mediastreams,
-            ItemFields.parentid,
-            ItemFields.overview,
-          ],
+          fields: rowItemFields(),
           filters: [
             ...filters.itemFilters.included,
             if (filters.favourites == true) ItemFilter.isfavorite,

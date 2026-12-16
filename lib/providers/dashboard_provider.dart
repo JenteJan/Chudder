@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/collection_types.dart';
@@ -370,16 +371,9 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       ImageType.banner,
     }.toList();
 
-    final fieldsToFetch = {
-      ItemFields.parentid,
-      // No MediaStreams: the cards build their streams from MediaSources, which
-      // carry them too, and asking for both sent every stream twice - a third
-      // of a Latest row's bytes.
-      ItemFields.mediasources,
+    final fieldsToFetch = rowItemFields([
       ItemFields.candelete,
       ItemFields.candownload,
-      ItemFields.primaryimageaspectratio,
-      ItemFields.overview,
       ItemFields.airtime,
       // So a show or film opened from one of these cards already knows its own
       // genres. They belong to the item, and without asking for them here the
@@ -387,7 +381,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       // after everything around it has arrived. Episode cards carry none —
       // genres live on the show — which costs nothing.
       ItemFields.genres,
-    };
+    ]);
 
     // One request per kind of thing that can be resumed, plus next up. They
     // are independent, so they go out together and the dashboard is ready

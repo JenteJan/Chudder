@@ -6,6 +6,7 @@ import 'package:async/async.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:collection/collection.dart';
 
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
@@ -528,7 +529,7 @@ Future<List<ItemBaseModel>> _fetchAlbumQueue(AlbumModel album, WidgetRef ref) as
         enableUserData: true,
         enableImages: true,
         imageTypeLimit: 1,
-        fields: [ItemFields.primaryimageaspectratio, ItemFields.mediasources, ItemFields.mediastreams],
+        fields: rowItemFields(),
         sortBy: [ItemSortBy.sortname, ItemSortBy.parentindexnumber],
         sortOrder: [SortOrder.ascending],
         limit: 200,
@@ -550,7 +551,7 @@ Future<List<ItemBaseModel>> _fetchAudioTrackQueue(AudioModel audio, WidgetRef re
         enableUserData: true,
         enableImages: true,
         imageTypeLimit: 1,
-        fields: [ItemFields.primaryimageaspectratio, ItemFields.mediasources, ItemFields.mediastreams],
+        fields: rowItemFields(),
         sortBy: [ItemSortBy.sortname, ItemSortBy.parentindexnumber],
         sortOrder: [SortOrder.ascending],
         limit: 200,
