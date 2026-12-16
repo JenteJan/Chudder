@@ -94,13 +94,15 @@ void main() {
     await pumpDpad(
       tester,
       overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
-      child: SingleChildScrollView(
-        child: EpisodeDetailsList(
-          episodes: episodes,
-          selectedEpisode: episodes[0],
-          onEpisodeTap: (_) {},
-          onPlayEpisode: (_) {},
-        ),
+      child: CustomScrollView(
+        slivers: [
+          EpisodeDetailsList(
+            episodes: episodes,
+            selectedEpisode: episodes[0],
+            onEpisodeTap: (_) {},
+            onPlayEpisode: (_) {},
+          ),
+        ],
       ),
     );
     final all = drawnText(tester);

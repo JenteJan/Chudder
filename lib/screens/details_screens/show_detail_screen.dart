@@ -527,8 +527,10 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
           ? (!loading && ref.watch(offlineStateProvider)
               ? Padding(padding: padding, child: const OfflineEmptyState())
               : _ShowSkeleton(padding: padding))
+          // The header and the summary; the episodes and the rows under them
+          // follow as [DetailScaffold.slivers], half a section's gap below.
           : Padding(
-              padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
+              padding: const EdgeInsets.only(bottom: sectionSpacing / 2),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -777,126 +779,158 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                       ),
                     ),
                   ),
-                  if (allEpisodes.isEmpty && loading)
-                    ShimmerPosterRow(
-                      label: detailsContext.localized.episode(2),
-                      contentPadding: padding,
-                      aspectRatio: 1.76,
-                    )
-                  else if (allEpisodes.isNotEmpty)
-                    Builder(builder: (context) {
-                      return _EpisodeSection(
-                        padding: padding,
-                        label: detailsContext.localized.episode(allEpisodes.length),
-                        allEpisodes: allEpisodes,
-                        seasonEpisodes: seasonEpisodes,
-                        seasons: details.seasons ?? const [],
-                        selectedEpisode: selectedEpisode ?? details.nextUp,
-                        selectedSeason: activeSeason,
-                        viewType: episodeView,
-                        onViewTypeChanged: (value) => setState(() => episodeView = value),
-                        onSeasonChanged: _selectSeason,
-                        onEpisodeSelected: _selectEpisode,
-                        onPlayEpisode: (episode) async {
-                          await episode.play(context, ref);
-                          _refresh();
-                        },
-                      );
-                    }),
-                  // An episode's own chapters, so they arrive and leave with it.
-                  // Below the fold, so it waits for the transition rather
-                  // than competing with it. See [DeferUntilSettled].
-                  DeferUntilSettled(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (focused)
-                          ChapterRow(
-                            key: ValueKey('chapters-${selectedEpisode.id}'),
-                            chapters: selectedEpisode.chapters,
-                            holdPlace: true,
-                            contentPadding: padding,
-                            onPressed: (chapter) async {
-                              await selectedEpisode.play(detailsContext, ref, startPosition: chapter.startPosition);
-                              _refresh();
-                            },
-                          ),
-                        if ((details.seasons?.isEmpty ?? true) && loading)
-                          ShimmerPosterRow(
-                            label: detailsContext.localized.season(2),
-                            contentPadding: padding,
-                            aspectRatio: seasonMetrics.ratio,
-                            height: seasonMetrics.height,
-                          )
-                        else if (details.seasons?.isNotEmpty ?? false)
-                          SeasonsRow(
-                            contentPadding: padding,
-                            seasons: details.seasons,
-                            currentSeason: activeSeason ?? headerEpisode?.season,
-                            // A season no longer opens anything; it narrows the row
-                            // above and takes the header to where you left off in it.
-                            onSeasonTap: (season) => _selectSeason(season.season),
-                          ),
-                        // The guest cast of the episode you are on, ahead of the
-                        // show's regulars — it is the part that just changed.
-                        if (focused && selectedEpisode.overview.people.guestActors.isNotEmpty)
-                          PeopleRow(
-                            key: ValueKey('guests-${selectedEpisode.id}'),
-                            people: selectedEpisode.overview.people.guestActors,
-                            contentPadding: padding,
-                          )
-                        // Its space while the episode's own request is still
-                        // out. The guest cast comes with that request, and a
-                        // row of faces appearing after the page has settled
-                        // pulls everything under it up a row's height.
-                        else if (focused && episodeFilling)
-                          ShimmerPosterRow(
-                            label: detailsContext.localized.guestActor(2),
-                            contentPadding: padding,
-                            aspectRatio: castMetrics.ratio,
-                            height: castMetrics.height,
-                          ),
-                        if (details.overview.people.isNotEmpty)
-                          PeopleRow(
-                            people: details.overview.people,
-                            contentPadding: padding,
-                          ),
-                        if (details.specialFeatures?.isNotEmpty ?? false)
-                          SpecialFeaturesRow(
-                              contentPadding: padding,
-                              label: detailsContext.localized.specialFeature(details.specialFeatures?.length ?? 2),
-                              specialFeatures: details.specialFeatures ?? []),
-                        if (details.related.isNotEmpty)
-                          PosterRow(
-                            posters: details.related,
-                            contentPadding: padding,
-                            label: detailsContext.localized.related,
-                          ),
-                        // Last: these are things to request elsewhere, not things in
-                        // the library you can press play on.
-                        if (details.seerrRecommended.isNotEmpty)
-                          SeerrPosterRow(
-                            posters: details.seerrRecommended,
-                            label:
-                                "${detailsContext.localized.discover} ${detailsContext.localized.recommended.toLowerCase()}",
-                            contentPadding: padding,
-                          ),
-                        if (details.seerrRelated.isNotEmpty)
-                          SeerrPosterRow(
-                            posters: details.seerrRelated,
-                            label:
-                                "${detailsContext.localized.discover} ${detailsContext.localized.related.toLowerCase()}",
-                            contentPadding: padding,
-                          )
-                      ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
-                    ),
-                  ),
                 ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
               ),
             ),
+      // Built as they scroll in: in the column above, a long season in the
+      // list view built every one of its rows when it was picked.
+      slivers: (detailsContext, padding) => details == null
+          ? const []
+          : [
+              if (allEpisodes.isEmpty && loading)
+                _SectionBox(
+                  child: ShimmerPosterRow(
+                    label: detailsContext.localized.episode(2),
+                    contentPadding: padding,
+                    aspectRatio: 1.76,
+                  ),
+                )
+              else if (allEpisodes.isNotEmpty)
+                _EpisodeSection(
+                  padding: padding,
+                  label: detailsContext.localized.episode(allEpisodes.length),
+                  allEpisodes: allEpisodes,
+                  seasonEpisodes: seasonEpisodes,
+                  seasons: details.seasons ?? const [],
+                  selectedEpisode: selectedEpisode ?? details.nextUp,
+                  selectedSeason: activeSeason,
+                  viewType: episodeView,
+                  onViewTypeChanged: (value) => setState(() => episodeView = value),
+                  onSeasonChanged: _selectSeason,
+                  onEpisodeSelected: _selectEpisode,
+                  onPlayEpisode: (episode) async {
+                    await episode.play(detailsContext, ref);
+                    _refresh();
+                  },
+                ),
+              // An episode's own chapters, so they arrive and leave with it.
+              // Below the fold, so it waits for the transition rather
+              // than competing with it. See [DeferUntilSettled].
+              _SectionBox(
+                // The page's own room below its last row: clear of the
+                // phone's bottom bar, and of the player bar when one is up.
+                bottom: 64 + MediaQuery.paddingOf(context).bottom,
+                child: DeferUntilSettled(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (focused)
+                        ChapterRow(
+                          key: ValueKey('chapters-${selectedEpisode.id}'),
+                          chapters: selectedEpisode.chapters,
+                          holdPlace: true,
+                          contentPadding: padding,
+                          onPressed: (chapter) async {
+                            await selectedEpisode.play(detailsContext, ref, startPosition: chapter.startPosition);
+                            _refresh();
+                          },
+                        ),
+                      if ((details.seasons?.isEmpty ?? true) && loading)
+                        ShimmerPosterRow(
+                          label: detailsContext.localized.season(2),
+                          contentPadding: padding,
+                          aspectRatio: seasonMetrics.ratio,
+                          height: seasonMetrics.height,
+                        )
+                      else if (details.seasons?.isNotEmpty ?? false)
+                        SeasonsRow(
+                          contentPadding: padding,
+                          seasons: details.seasons,
+                          currentSeason: activeSeason ?? headerEpisode?.season,
+                          // A season no longer opens anything; it narrows the row
+                          // above and takes the header to where you left off in it.
+                          onSeasonTap: (season) => _selectSeason(season.season),
+                        ),
+                      // The guest cast of the episode you are on, ahead of the
+                      // show's regulars — it is the part that just changed.
+                      if (focused && selectedEpisode.overview.people.guestActors.isNotEmpty)
+                        PeopleRow(
+                          key: ValueKey('guests-${selectedEpisode.id}'),
+                          people: selectedEpisode.overview.people.guestActors,
+                          contentPadding: padding,
+                        )
+                      // Its space while the episode's own request is still
+                      // out. The guest cast comes with that request, and a
+                      // row of faces appearing after the page has settled
+                      // pulls everything under it up a row's height.
+                      else if (focused && episodeFilling)
+                        ShimmerPosterRow(
+                          label: detailsContext.localized.guestActor(2),
+                          contentPadding: padding,
+                          aspectRatio: castMetrics.ratio,
+                          height: castMetrics.height,
+                        ),
+                      if (details.overview.people.isNotEmpty)
+                        PeopleRow(
+                          people: details.overview.people,
+                          contentPadding: padding,
+                        ),
+                      if (details.specialFeatures?.isNotEmpty ?? false)
+                        SpecialFeaturesRow(
+                            contentPadding: padding,
+                            label: detailsContext.localized.specialFeature(details.specialFeatures?.length ?? 2),
+                            specialFeatures: details.specialFeatures ?? []),
+                      if (details.related.isNotEmpty)
+                        PosterRow(
+                          posters: details.related,
+                          contentPadding: padding,
+                          label: detailsContext.localized.related,
+                        ),
+                      // Last: these are things to request elsewhere, not things in
+                      // the library you can press play on.
+                      if (details.seerrRecommended.isNotEmpty)
+                        SeerrPosterRow(
+                          posters: details.seerrRecommended,
+                          label:
+                              "${detailsContext.localized.discover} ${detailsContext.localized.recommended.toLowerCase()}",
+                          contentPadding: padding,
+                        ),
+                      if (details.seerrRelated.isNotEmpty)
+                        SeerrPosterRow(
+                          posters: details.seerrRelated,
+                          label:
+                              "${detailsContext.localized.discover} ${detailsContext.localized.related.toLowerCase()}",
+                          contentPadding: padding,
+                        )
+                    ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
+                  ),
+                ),
+              ),
+            ],
     );
   }
+}
+
+/// A box among the page's slivers, spaced and clipped as the rows in its
+/// column are: half a section's gap above and below, ended at the side bar.
+class _SectionBox extends StatelessWidget {
+  const _SectionBox({required this.child, this.bottom = sectionSpacing / 2});
+
+  final Widget child;
+
+  /// The room below: the page's last box has its own.
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) => SliverToBoxAdapter(
+        child: DetailColumnClip(
+          child: Padding(
+            padding: EdgeInsets.only(top: sectionSpacing / 2, bottom: bottom),
+            child: child,
+          ),
+        ),
+      );
 }
 
 /// The page before the show has arrived.
@@ -956,9 +990,9 @@ class _ShowSkeleton extends ConsumerWidget {
   }
 }
 
-/// The episode picker, in whichever of the three shapes is selected: the row
-/// the series page has always had, or the grid and list the season page used to
-/// own. All three select in place rather than opening anything.
+/// The episode picker, as a sliver, in whichever shape is selected: the row
+/// the series page has always had, or the list the season page used to own.
+/// Both select in place rather than opening anything.
 class _EpisodeSection extends StatelessWidget {
   final EdgeInsets padding;
   final String label;
@@ -1015,51 +1049,62 @@ class _EpisodeSection extends StatelessWidget {
         : null;
 
     if (viewType == EpisodeDetailsViewType.row) {
-      return EpisodePosters(
-        contentPadding: padding,
-        selectedEpisode: selectedEpisode,
-        seasons: seasons,
-        selectedSeason: selectedSeason,
-        onSeasonChanged: onSeasonChanged,
-        // Above the row, like every other row on the page. A d-pad still gets
-        // neither, because there the focus says where you are and the header
-        // only competes.
-        titleActionsPosition: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? null : VerticalDirection.up,
-        label: label,
-        trailingTitleActions: [viewSwitch],
-        // Low on the page, under the episode's own summary.
-        revealAlignment: 0.8,
-        onEpisodeTap: (_, episode) => _tapEpisode(episode),
-        currentTapPlays: true,
-        playEpisode: onPlayEpisode,
-        episodes: allEpisodes,
+      return _SectionBox(
+        child: EpisodePosters(
+          contentPadding: padding,
+          selectedEpisode: selectedEpisode,
+          seasons: seasons,
+          selectedSeason: selectedSeason,
+          onSeasonChanged: onSeasonChanged,
+          // Above the row, like every other row on the page. A d-pad still gets
+          // neither, because there the focus says where you are and the header
+          // only competes.
+          titleActionsPosition: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? null : VerticalDirection.up,
+          label: label,
+          trailingTitleActions: [viewSwitch],
+          // Low on the page, under the episode's own summary.
+          revealAlignment: 0.8,
+          onEpisodeTap: (_, episode) => _tapEpisode(episode),
+          currentTapPlays: true,
+          playEpisode: onPlayEpisode,
+          episodes: allEpisodes,
+        ),
       );
     }
 
     // The same bar the row draws above itself, so the switch that got us here
-    // has not moved by so much as a pixel.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [
-        HorizontalListTitleBar(
-          contentPadding: padding,
-          label: label,
-          titleActions: [
-            if (seasonPicker != null) ...[
-              const SizedBox(width: 16),
-              seasonPicker,
-            ]
-          ],
-          trailingTitleActions: [viewSwitch],
-        ),
-        EpisodeDetailsList(
-          episodes: seasonEpisodes,
-          padding: padding,
-          selectedEpisode: selectedEpisode,
-          onEpisodeTap: _tapEpisode,
-        ),
-      ],
+    // has not moved by so much as a pixel; the rows under it are built as
+    // they scroll in.
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(vertical: sectionSpacing / 2),
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: DetailColumnClip(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: HorizontalListTitleBar(
+                  contentPadding: padding,
+                  label: label,
+                  titleActions: [
+                    if (seasonPicker != null) ...[
+                      const SizedBox(width: 16),
+                      seasonPicker,
+                    ]
+                  ],
+                  trailingTitleActions: [viewSwitch],
+                ),
+              ),
+            ),
+          ),
+          EpisodeDetailsList(
+            episodes: seasonEpisodes,
+            padding: padding,
+            selectedEpisode: selectedEpisode,
+            onEpisodeTap: _tapEpisode,
+          ),
+        ],
+      ),
     );
   }
 }

@@ -24,8 +24,10 @@ void main() {
     String top() => r.router.topRoute.name;
     expect(top(), DetailsRoute.name);
 
+    // Scrolled to by the type: the seasons are built only as the page
+    // nears them, and a `.first` of nothing yet throws.
+    await r.scrollTo(find.byType(SeasonPoster));
     final season = find.byType(SeasonPoster).first;
-    await r.scrollTo(season);
     await tester.tap(season, buttons: kSecondaryButton);
     await r.settle();
     expect(
