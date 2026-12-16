@@ -15,6 +15,7 @@ import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/live_tv_provider.dart';
@@ -24,6 +25,7 @@ import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/continue_row.dart';
+import 'package:chudder/util/hidden_series.dart';
 import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/row_limits.dart';
 
@@ -76,6 +78,17 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
     ref.listen(userDataUpdatesProvider, (previous, next) => _applyUserData(next));
 
+    // A show hidden leaves the rows at once; one put back - here, on another
+    // device, or by itself for a new episode - is only in the server's rows,
+    // which are asked for again.
+    ref.listen(hiddenSeriesIdsProvider, (previous, next) {
+      if (previous != null && next.containsAll(previous)) {
+        state = state;
+      } else {
+        refetchContinue();
+      }
+    });
+
     // What comes after something just played - the next episode, a film now
     // finished leaving Continue watching - is the server's to say, and it
     // can only say so once it has the stop report. Until then the rows only
@@ -86,9 +99,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       if (next == null) return;
       next.reported.then((_) {
         if (!mounted) return;
-        _generation++;
-        _inFlight = null;
-        fetchNextUpAndResume().ignore();
+        refetchContinue().ignore();
       });
     });
 
@@ -107,6 +118,28 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   }
 
   ContinueEpisodes get _continueEpisodes => ref.read(homeSettingsProvider).continueEpisodes;
+
+  /// Every state goes through the one filter of hidden shows (see
+  /// [withoutHiddenSeries]): the server's rows, last session's and the
+  /// downloads' alike. A hidden show in the rows as they came is looked at for
+  /// a new episode, which brings it back.
+  @override
+  set state(HomeModel value) {
+    final hidden = ref.read(hiddenSeriesIdsProvider);
+    if (hidden.isNotEmpty) {
+      ref.read(hiddenSeriesProvider.notifier).bringBackNewEpisodes([...value.resumeVideo, ...value.nextUp]).ignore();
+    }
+    super.state = value.withoutHidden(hidden);
+  }
+
+  /// The rows to carry on with, asked for again now - after something here
+  /// changed what the server will answer (a resume point cleared, a show put
+  /// back). A fetch under way was asked before that, so it is replaced.
+  Future<void> refetchContinue() {
+    _generation++;
+    _inFlight = null;
+    return fetchNextUpAndResume();
+  }
 
   /// When each show was last watched, from its most recently played episode:
   /// where a Next up episode never started goes among the films.

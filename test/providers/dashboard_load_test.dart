@@ -13,6 +13,7 @@ import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
@@ -441,6 +442,34 @@ void main() {
     unawaited(dashboard.fetchNextUpAndResume());
     await settle();
     expect(api.count('nextup'), 2);
+  });
+
+  test('a show hidden from Next up stays out of the rows, and leaves rows already up at once', () async {
+    container.read(hiddenSeriesProvider.notifier).hide('hidden-show', 'Hidden');
+    final done = refresh();
+    await settle();
+    api.answer('views', _libraries([('shows', CollectionType.tvshows)]));
+    api.answer('me', _FakeService.ok(const UserDto(id: 'user')));
+    await settle();
+    api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+    for (final name in ['resume-Video', 'resume-Audio', 'resume-Book']) {
+      api.answer(name, _emptyItems);
+    }
+    BaseItemDto episode(String show) =>
+        BaseItemDto(id: '$show-1', name: '$show 1', type: BaseItemKind.episode, seriesId: show, seriesName: show);
+    api.answer(
+      'nextup',
+      _FakeService.ok(BaseItemDtoQueryResult(items: [episode('hidden-show'), episode('other-show')])),
+    );
+    await done;
+    final dashboard = container.read(dashboardProvider);
+    expect(dashboard.nextUp.map((item) => item.id), ['other-show-1']);
+    expect(dashboard.continueWatching.map((item) => item.id), ['other-show-1']);
+
+    container.read(hiddenSeriesProvider.notifier).hide('other-show', 'Other');
+    await settle();
+    expect(container.read(dashboardProvider).nextUp, isEmpty);
+    expect(container.read(dashboardProvider).continueWatching, isEmpty);
   });
 
   group('the libraries of last time', () {

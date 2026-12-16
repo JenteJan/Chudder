@@ -329,10 +329,12 @@ class SyncEngine {
     }
     final queues = _decoded(SettingsSection.collectionQueues);
     final watched = _decoded(SettingsSection.watchedLanguages);
+    final hidden = _decoded(SettingsSection.hiddenSeries);
     return SyncMemories.fromJson({
       'remembered': remembered,
       'queues': queues is List ? queues : const [],
       'watched': watched is Map ? watched : const {},
+      'hidden': hidden is List ? hidden : const [],
     });
   }
 
@@ -343,6 +345,7 @@ class SyncEngine {
     await local.setString(SettingsSection.languages.key, jsonEncode(languageMap));
     await local.setString(SettingsSection.collectionQueues.key, jsonEncode(memories.queues));
     await local.setString(SettingsSection.watchedLanguages.key, jsonEncode(memories.watched));
+    await local.setString(SettingsSection.hiddenSeries.key, jsonEncode(memories.hidden));
   }
 
   // ---- Keeping track of changes here ----
@@ -503,8 +506,7 @@ class SyncEngine {
         memoriesChanged = true;
       }
       if (!merged.sameAs(record.memories)) {
-        record = record.withMemories(SyncMemories(
-            remembered: merged.remembered, queues: merged.queues, watched: merged.watched, updatedAt: now));
+        record = record.withMemories(merged.stampedAt(now));
         dirty = true;
       }
     }
@@ -593,8 +595,7 @@ class SyncEngine {
     // device to set up from it.
     if (setup.shareMemories) {
       final merged = SyncMemories.merge(record.memories, localMemories());
-      updated = updated.withMemories(
-          SyncMemories(remembered: merged.remembered, queues: merged.queues, watched: merged.watched, updatedAt: now));
+      updated = updated.withMemories(merged.stampedAt(now));
     }
     updated = _seen(updated, withId.copyWith(profileId: () => profile.id), name: deviceName, kind: kind, now: now);
     if (!await remote.write(updated)) return (setup: setup, record: record, error: SyncError.writeFailed);

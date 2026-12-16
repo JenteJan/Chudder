@@ -1,10 +1,12 @@
 // The item menu's newer entries, by remote: "Watch trailer" for a film with a
 // trailer - at once when its page knew, after the server's answer when not,
-// never when it has none.
+// never when it has none; "Remove from Continue watching" for something
+// half-watched; "Hide series from Next up" on an episode, and back.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -14,12 +16,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
@@ -128,5 +132,67 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Watch trailer'), findsNothing);
+  });
+
+  testWidgets('a half-watched episode: remove from Continue watching, and hide its show and put it back', (
+    tester,
+  ) async {
+    final episode = EpisodeModel(
+      seriesName: 'Show',
+      season: 1,
+      episode: 2,
+      episodeEnd: null,
+      name: 'Two',
+      id: 'show-1-2',
+      overview: const OverviewModel(),
+      parentId: 'show',
+      playlistId: null,
+      images: null,
+      childCount: null,
+      primaryRatio: null,
+      userData: const UserData(progress: 40, playbackPositionTicks: 100),
+      parentImages: null,
+      mediaStreams: MediaStreamsModel(versionStreams: const []),
+      canDownload: null,
+      canDelete: null,
+    );
+    late WidgetRef pageRef;
+    await openDpad(tester, (context) {
+      pageRef = context as WidgetRef;
+      showItemActionsSheet(context, pageRef, episode);
+    }, overrides: await _overrides(lookup: trailerLookupProvider.overrideWith(TrailerLookup.new)));
+    expect(find.text('Remove from Continue watching'), findsOneWidget);
+    expect(find.text('Hide series from Next up'), findsOneWidget);
+    expect(find.text('Watch trailer'), findsNothing, reason: 'an episode has no trailer entry');
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(BottomSheet));
+
+    Focus.of(tester.element(find.text('Hide series from Next up'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(pageRef.read(hiddenSeriesIdsProvider), {'show'});
+
+    // Opened again, the entry puts the show back.
+    showItemActionsSheet(tester.element(find.byType(Scaffold).first), pageRef, episode);
+    await tester.pumpAndSettle();
+    expect(find.text('Show series in Next up again'), findsOneWidget);
+    Focus.of(tester.element(find.text('Show series in Next up again'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(pageRef.read(hiddenSeriesIdsProvider), isEmpty);
+    // The notices' time, and the push of the change to the account.
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('something played to the end or never started offers no removal', (tester) async {
+    await _openSheet(
+      tester,
+      _film('watched', userData: const UserData(played: true)),
+      await _overrides(lookup: trailerLookupProvider.overrideWith(TrailerLookup.new)),
+    );
+    expect(find.text('Remove from Continue watching'), findsNothing);
+    expect(find.text('Hide series from Next up'), findsNothing, reason: 'a film has no show');
   });
 }
