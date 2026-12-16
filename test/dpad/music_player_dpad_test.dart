@@ -223,6 +223,35 @@ void main() {
     expect(find.textContaining('items'), findsNothing);
   });
 
+  testWidgets('a long queue builds the rows in view, not all of them, and down still reaches the last', (tester) async {
+    final long = [for (var i = 1; i <= 300; i++) _track(i)];
+    final PlaybackModel longPlaying = DirectPlaybackModel(
+      item: long.first,
+      media: const Media(url: 'track'),
+      queue: long,
+      playbackQueue: PlaybackQueueState.fromQueue(long, initialItemId: long.first.id),
+    );
+    await openDpad(
+      tester,
+      (context) => showPlayerQueue(context, context as WidgetRef),
+      overrides: [
+        ...playerFakes,
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        playBackModel.overrideWith((ref) => longPlaying),
+        audioLyricsProvider.overrideWith((ref) => _NoLyrics(ref)),
+        syncProvider.overrideWith((ref) => _NoSync()),
+      ],
+    );
+    expect(find.text('Track 2'), findsOneWidget);
+    expect(find.text('Track 300', skipOffstage: false), findsNothing, reason: 'built only as it scrolls into view');
+
+    for (var i = 0; i < 320 && find.text('Track 300').evaluate().isEmpty; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('Track 300'), findsOneWidget);
+  });
+
   testWidgets("the phone bar's play goes through SyncPlay's userPlayOrPause", (tester) async {
     _CountingPlayer.userPlayOrPauseCalls = 0;
     await pumpDpad(
