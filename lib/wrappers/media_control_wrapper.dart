@@ -1792,6 +1792,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       final reported = playbackModel
           .playbackStopped(finished && end != null ? end : position, totalDuration, ref)
           .then<void>((_) {}, onError: (Object e) => log('Failed to report playback stopped: $e'));
+      // The next item's start report waits on it, as after [stop]: landing
+      // after that start, the stop of the item left cleared what the server
+      // says this device plays, and an app controlling it took that for a
+      // stop.
+      _pendingStopReport = reported;
       _noteStopped(playbackModel, position, totalDuration, finished: finished, reported: reported);
     }
   }
@@ -2057,6 +2062,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _player?.seek(position);
     if (_player?.lastState.playing == false) {
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
+      // Paused, the position stream has nothing to report, so the server
+      // (and another app controlling this one) kept the old spot until play.
+      final model = ref.read(playBackModel);
+      if (model != null && !remoteReportsProgress) unawaited(_updatePositionWithRetry(model, position, false));
     }
     return super.seek(position);
   }
