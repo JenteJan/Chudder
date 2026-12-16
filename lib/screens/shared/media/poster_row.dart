@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as jelly;
 import 'package:chudder/models/item_base_model.dart';
-import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -104,7 +104,7 @@ class PosterRow extends ConsumerWidget {
       height: metrics.height,
       contentPadding: contentPadding,
       label: label,
-      autoFocus: ref.read(argumentsStateProvider).htpcMode ? FocusProvider.autoFocusOf(context) : false,
+      autoFocus: AdaptiveLayout.televisionOf(context) ? FocusProvider.autoFocusOf(context) : false,
       onLabelClick: onLabelClick,
       dominantRatio: metrics.ratio,
       items: posters,

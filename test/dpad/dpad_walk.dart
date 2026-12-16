@@ -37,10 +37,14 @@ import 'package:chudder/widgets/shared/look_button.dart';
 
 const tvSize = Size(1920, 1080);
 
-AdaptiveLayoutModel dpadLayout(Size size) => AdaptiveLayoutModel(
+/// A remote in hand. On a television unless [television] is false: then a
+/// desk steered with the arrow keys, which keeps a desk's ways (see
+/// AdaptiveLayout.televisionOf).
+AdaptiveLayoutModel dpadLayout(Size size, {bool television = true}) => AdaptiveLayoutModel(
       viewSize: size.width < 600 ? ViewSize.phone : (size.width >= 1920 ? ViewSize.desktop : ViewSize.tablet),
       layoutMode: size.width < 600 ? LayoutMode.single : LayoutMode.dual,
       inputDevice: InputDevice.dPad,
+      television: television,
       platform: TargetPlatform.android,
       isDesktop: false,
       posterDefaults: const PosterDefaults(size: 350, ratio: 0.55),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -84,6 +85,9 @@ class SideNavigationButtons extends ConsumerWidget {
     // one before it - so that select could only ever say "changed", and the
     // whole bar was rebuilt every time anything in the user's settings moved.
     final filters = ref.watch(userLibraryFilters).where((element) => element.showInSideBar).toList();
+    // A library entry lit for the page on screen leaves every tab dark: one
+    // lit entry, the place the page came from.
+    final libraryLit = sideBarLibraryLit(ref, context.router);
 
     final List<Widget> navItems = [
       if (filters.isNotEmpty) LabelDivider(label: context.localized.filter(2), shouldExpand: shouldExpand),
@@ -148,7 +152,7 @@ class SideNavigationButtons extends ConsumerWidget {
                   ),
             position: tooltipPosition,
             child: destination.toNavigationButton(
-              currentIndex == index,
+              currentIndex == index && !libraryLit,
               true,
               navFocusNode: useNavFocusNode && index == 0,
               focusNode: focusNodeFor?.call(destination),

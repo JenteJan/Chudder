@@ -25,7 +25,7 @@ Future<void> _pumpApp(WidgetTester tester, {InputDevice input = InputDevice.poin
   await tester.pumpWidget(
     ProviderScope(
       child: AdaptiveLayout(
-        data: dpadLayout(const Size(1600, 900)).copyWith(inputDevice: input, isDesktop: true),
+        data: dpadLayout(const Size(1600, 900)).copyWith(inputDevice: input, television: false, isDesktop: true),
         child: MaterialApp(
           navigatorKey: _navigator,
           localizationsDelegates: AppLocalizations.localizationsDelegates,

@@ -222,7 +222,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   /// Deferred a frame: until the rebuild lands the card is still excluded from
   /// traversal, and asking an excluded scope for its next node finds nothing.
   void _landFocusOnCard() {
-    if (!ref.read(argumentsStateProvider).htpcMode && !ref.read(argumentsStateProvider).leanBackMode) return;
+    if (!ref.read(televisionProvider)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !show) return;
       if (_holdsFocus(_nextUpScope)) return;
@@ -422,7 +422,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   Widget build(BuildContext context) {
     // A remote has nowhere else to be once the controls step out of the
     // focus order behind the card, so the card takes focus itself.
-    final onTelevision = ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode));
+    final onTelevision = AdaptiveLayout.televisionOf(context);
 
     // Published from here rather than from each of the half-dozen places that
     // flip `show`, so it cannot drift out of step with what is on screen. The

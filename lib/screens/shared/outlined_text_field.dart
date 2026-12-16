@@ -164,6 +164,19 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     super.dispose();
   }
 
+  /// Whether Select opens the app's own on-screen keyboard rather than putting
+  /// the caret in the field: a television's remote, which has no keys to type
+  /// with, unless the system keyboard was asked for. A desk steered with the
+  /// arrow keys types on its own keyboard.
+  bool _useCustomKeyboard({required bool watch}) {
+    if (widget.typeDirectly) return false;
+    if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad || !AdaptiveLayout.televisionOf(context)) {
+      return false;
+    }
+    final systemSelector = clientSettingsProvider.select((value) => value.useSystemIME);
+    return !(watch ? ref.watch(systemSelector) : ref.read(systemSelector));
+  }
+
   /// Gives the field the selection: on a pad with the app's own keyboard the
   /// wrapper that opens it on Select, otherwise the text itself, with its
   /// caret and whatever keyboard the platform brings.
@@ -173,10 +186,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     // being asked to type into, and the platform's keyboard came up over
     // the page on top.
     if (ModalRoute.isCurrentOf(context) == false) return;
-    final useCustomKeyboard = !widget.typeDirectly &&
-        AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
-        ref.read(clientSettingsProvider.select((value) => !value.useSystemIME));
-    if (useCustomKeyboard) {
+    if (_useCustomKeyboard(watch: false)) {
       _wrapperFocus.requestFocus();
     } else {
       _textFocus.requestFocus();
@@ -235,9 +245,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     // Under another page of its navigator. Read here so the field is built
     // again as that changes. See the ExcludeFocus below.
     final covered = ModalRoute.isCurrentOf(context) == false;
-    final useCustomKeyboard = !widget.typeDirectly &&
-        AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
-        ref.watch(clientSettingsProvider.select((value) => !value.useSystemIME));
+    final useCustomKeyboard = _useCustomKeyboard(watch: true);
 
     final textField = TextField(
       controller: controller,

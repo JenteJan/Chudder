@@ -10,7 +10,9 @@ import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/library_filters_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/widgets/library_views.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
@@ -184,21 +186,29 @@ List<Widget> buildMusicDashboardNavItems(
   ];
 }
 
-/// What the library page on top of the app was opened on - its libraries, a
-/// saved filter's key, "albums" and the like - or null when the page on top is
-/// not a library page.
+/// What the library page the app is on was opened on - its libraries, a saved
+/// filter's key, "albums" and the like - or null when it is on no library page.
+///
+/// The page on top, or the nearest page under it in the same stack: a film
+/// opened from Movies is still Movies', and its entry stays lit rather than
+/// the tab the library was opened on (which lit Dashboard for a film from
+/// Movies, and a show from Shows).
 ///
 /// Read from the page's own arguments, not from the address. auto_route takes
 /// the query off every page of a stack whenever one is popped from it, so
 /// after Back from a collection the library's address had no parentId left:
 /// its entry went dark, Home lit up, and Left off the grid went to Home.
 List<String>? libraryPageParents(StackRouter router) {
-  final top = router.root.topRoute;
-  if (top.name != LibrarySearchRoute.name) return null;
-  final args = top.args;
-  if (args is LibrarySearchRouteArgs) return args.parentId ?? const [];
-  // Opened from an address (the web), with no arguments made in the app.
-  return top.queryParams.optList('parentId') ?? const [];
+  final top = router.root.topMostRouter();
+  final pages = top is StackRouter ? top.stackData : [top.current];
+  for (final page in pages.reversed) {
+    if (page.name != LibrarySearchRoute.name) continue;
+    final args = page.args;
+    if (args is LibrarySearchRouteArgs) return args.parentId ?? const [];
+    // Opened from an address (the web), with no arguments made in the app.
+    return page.queryParams.optList('parentId') ?? const [];
+  }
+  return null;
 }
 
 /// Whether a library page opened on [parents] (see [libraryPageParents]) is
@@ -213,6 +223,16 @@ bool isLibraryPageOf(List<String>? parents, String viewId) =>
 bool sideBarEntryClaims(List<String>? parents, Iterable<ViewModel> views, Iterable<LibraryFiltersModel> filters) =>
     views.any((view) => isLibraryPageOf(parents, view.id)) ||
     filters.any((filter) => parents?.contains(filter.navKey.toString()) ?? false);
+
+/// Whether one of the bar's library or filter entries is lit for the page the
+/// app is on ([sideBarEntryClaims] on [libraryPageParents]): then no tab is.
+/// The one rule for every bar that lists them - the side bar over the pages
+/// and the drawer.
+bool sideBarLibraryLit(WidgetRef ref, StackRouter router) => sideBarEntryClaims(
+      libraryPageParents(router),
+      ref.watch(viewsProvider.select((value) => value.views)),
+      ref.watch(userLibraryFilters).where((filter) => filter.showInSideBar),
+    );
 
 class CombinedViewNavigationItem extends ConsumerWidget {
   final String label;

@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -37,8 +36,7 @@ bool portraitSplitFor(BuildContext context, WidgetRef ref) {
   final casting = ref.watch(videoPlayerProvider).isCasting;
   final pip = ref.watch(pipStateProvider).asData?.value ?? false;
   final desktop = AdaptiveLayout.of(context).isDesktop || kIsWeb;
-  final television = ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
-      AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+  final television = AdaptiveLayout.televisionOf(context);
   if (casting || pip || desktop || television) return false;
   return usePortraitSplit(
     upright: MediaQuery.orientationOf(context) == Orientation.portrait,
@@ -63,9 +61,7 @@ bool castPullable(BuildContext context, WidgetRef ref) =>
 /// here: on a screen this small they crowded play.
 bool playerOnPhone(BuildContext context, WidgetRef ref) {
   if (AdaptiveLayout.of(context).isDesktop || kIsWeb) return false;
-  final television =
-      ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
-      AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+  final television = AdaptiveLayout.televisionOf(context);
   return !television && MediaQuery.sizeOf(context).shortestSide < 600;
 }
 

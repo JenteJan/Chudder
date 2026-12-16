@@ -14,6 +14,7 @@ class _DeviceProfile {
   final double scale;
   final bool isDesktop;
   final InputDevice inputDevice;
+  final bool television;
   final ViewSize viewSize;
   final LayoutMode layoutMode;
   final TargetPlatform platform;
@@ -24,6 +25,7 @@ class _DeviceProfile {
     this.scale = 1.0,
     this.isDesktop = false,
     this.inputDevice = InputDevice.dPad,
+    this.television = false,
     required this.viewSize,
     required this.layoutMode,
     required this.platform,
@@ -145,6 +147,7 @@ class _ScreenshotRunnerState extends State<ScreenshotRunner> {
                                   viewSize: device.viewSize,
                                   layoutMode: device.layoutMode,
                                   inputDevice: device.inputDevice,
+                                  television: device.television,
                                   platform: device.platform,
                                   isDesktop: device.isDesktop,
                                   posterDefaults: const PosterDefaults(size: 350, ratio: 0.55),
@@ -245,6 +248,7 @@ const _defaultDeviceProfiles = [
     size: Size(1920, 1080),
     scale: 1.0,
     inputDevice: InputDevice.dPad,
+    television: true,
     viewSize: ViewSize.television,
     layoutMode: LayoutMode.dual,
     platform: TargetPlatform.android,

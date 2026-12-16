@@ -121,6 +121,7 @@ Future<void> _pumpPlayer(WidgetTester tester, {Override? player}) async {
           viewSize: ViewSize.television,
           layoutMode: LayoutMode.dual,
           inputDevice: InputDevice.dPad,
+          television: true,
           platform: TargetPlatform.android,
           isDesktop: false,
           posterDefaults: PosterDefaults(size: 350, ratio: 0.55),

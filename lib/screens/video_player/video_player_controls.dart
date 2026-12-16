@@ -11,7 +11,6 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
@@ -415,7 +414,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               skipTraversal: true,
               child: MouseRegion(
                 cursor: showOverlay ? SystemMouseCursors.basic : SystemMouseCursors.none,
-                onExit: (event) => toggleOverlay(value: false),
+                // Not when a pad takes over: the app shuts the pointer out
+                // then (see InputDetector), which reads here as the mouse
+                // leaving - and took the controls down under the first arrow
+                // key, so the next ones seeked instead of reaching a button.
+                onExit: (event) {
+                  if (_input == InputDevice.dPad) return;
+                  toggleOverlay(value: false);
+                },
                 onEnter: (event) => toggleOverlay(value: true),
                 onHover: AdaptiveLayout.of(context).isDesktop || kIsWeb ? (event) => toggleOverlay(value: true) : null,
                 child: Stack(
@@ -442,11 +448,16 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                     ),
                     if (!split) ?subtitleWidget,
                     if ((AdaptiveLayout.of(context).isDesktop || kIsWeb) && !casting && !_onTelevision)
-                      Consumer(builder: (context, ref, child) {
-                        final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
-                        final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
-                        return playButton(playing, buffering);
-                      }),
+                      // The mouse's big play over a paused picture. Not a
+                      // stop for the arrows, which have play on the bar.
+                      ExcludeFocus(
+                        excluding: _steered,
+                        child: Consumer(builder: (context, ref, child) {
+                          final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+                          final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
+                          return playButton(playing, buffering);
+                        }),
+                      ),
                     if (!casting && !split)
                     // The skip button shares the controls' scope, so the
                     // remote's arrows go between them; it stays reachable
@@ -1692,7 +1703,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               child: Focus(
                 focusNode: _scrubberFocus,
                 // Only somewhere a remote stops; a pointer scrubs it directly.
-                canRequestFocus: _onTelevision,
+                canRequestFocus: _steered,
                 // A plain Focus draws nothing, and a bar with no ring round it
                 // is the one control you cannot tell is selected. Leaving the
                 // bar with a walk pending withdraws the walk: the proposal
@@ -1709,7 +1720,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                     // The bar's own slider is a stop of its own on a pad, with
                     // steps of a twentieth; the walk above is the remote's way.
                     child: ExcludeFocus(
-                      excluding: _onTelevision,
+                      excluding: _steered,
                       child: VideoProgressBar(
                         wasPlayingChanged: (value) => wasPlaying = value,
                         wasPlaying: wasPlaying,
@@ -1724,7 +1735,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                         // Where the film still is, marked while the bar shows
                         // the walk instead: what Back goes back to.
                         origin: _scrubTarget == null ? null : mediaPlayback.position,
-                        remote: _onTelevision,
+                        remote: _steered,
                         buffer: mediaPlayback.buffer,
                         buffering: mediaPlayback.buffering,
                         timerReset: () => timer.reset(),
@@ -1927,25 +1938,26 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     _seekController.seekForward();
   }
 
-  /// Whether the app is running on a television.
-  ///
-  /// A television has no small player. Minimising into a bar or a floating
-  /// window, and picture-in-picture, are both answers to "I want to do
-  /// something else with this screen" - which is a thing you do at a desk and
-  /// not from a sofa. Judged on where the app is running rather than on what is
-  /// being held, so a desktop keeps them the moment an arrow key is used.
-  /// Whether the player is being driven from a sofa: a television build, or
-  /// any device whose input is a pad. A pad is what makes the sofa the sofa -
-  /// no pointer to hover the volume open with, no way to reach a minimized
-  /// window - so a controller on a desktop gets the television's controls too.
   /// The title-safe inset a television's chrome keeps from the panel's
   /// edges: overscan can crop the outer few percent of the picture.
   static const double _tvSafeX = 48;
   static const double _tvSafeY = 27;
 
-  bool get _onTelevision =>
-      ref.watch(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
-      AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+  /// Whether the app is running on a television.
+  ///
+  /// A television has no small player. Minimising into a bar or a floating
+  /// window is an answer to "I want to do something else with this screen" -
+  /// which is a thing you do at a desk and not from a sofa. Judged on where
+  /// the app runs rather than on what is being held, so a desktop keeps its
+  /// minimise, its stop and its title-safe-free edges when an arrow key is
+  /// used.
+  bool get _onTelevision => AdaptiveLayout.televisionOf(context);
+
+  /// Whether the controls are steered rather than pointed at: a television,
+  /// or a pad (a remote, or a desktop's arrow keys) in hand right now. The
+  /// scrubber and the volume are stops of their own then, walked with the
+  /// arrows.
+  bool get _steered => _onTelevision || AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
 
   static bool _isOkKey(LogicalKeyboardKey key) => key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter;
 
@@ -2275,7 +2287,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     // Not on a television, where the panel is open only because the remote
     // rests on the volume: held there, the controls never went. They go, the
     // focus goes back to the player, and the panel with it.
-    if (value == false && _volumePanelOpen && !(_onTelevision && _volumeFocus.hasFocus)) {
+    if (value == false && _volumePanelOpen && !(_steered && _volumeFocus.hasFocus)) {
       resetTimer();
       return;
     }
@@ -2314,14 +2326,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   }
 
   /// Back, Escape and the exit shortcut. A desk keeps the film going in a
-  /// small player. A television has nowhere to put one - the d-pad cannot
-  /// reach the floating window or the bar, so a film minimized from the sofa
-  /// could not be paused or stopped again - so leaving the player there stops
-  /// the film outright.
+  /// small player - also when it was steered with the arrow keys, which made
+  /// Esc stop the film. A television has nowhere to put one - the remote
+  /// cannot reach the floating window or the bar, so a film minimized from
+  /// the sofa could not be paused or stopped again - so leaving the player
+  /// there stops the film outright.
   void leavePlayer(BuildContext context) {
-    final onTelevision = ref.read(argumentsStateProvider.select((value) => value.htpcMode || value.leanBackMode)) ||
-        AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
-    if (onTelevision) {
+    if (AdaptiveLayout.televisionOf(context)) {
       closePlayer();
     } else {
       minimizePlayer(context);

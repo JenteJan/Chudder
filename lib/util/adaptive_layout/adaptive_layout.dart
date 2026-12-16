@@ -121,7 +121,20 @@ class AdaptiveLayout extends InheritedWidget {
   static LayoutMode layoutModeOf(BuildContext context) => maybeOf(context)!.data.layoutMode;
   static ViewSize viewSizeOf(BuildContext context) => maybeOf(context)!.data.viewSize;
 
+  /// What is in the user's hand this minute: a pad (a remote, or a desktop's
+  /// arrow keys), a pointer or a finger. Changes as the user does. For "is
+  /// this a television", ask [televisionOf]: a desktop that has been steered
+  /// with the arrows is still a desk.
   static InputDevice inputDeviceOf(BuildContext context) => maybeOf(context)!.data.inputDevice;
+
+  /// Whether the app runs as a television - a lean-back device, or a computer
+  /// started as a media centre (--htpc) - whatever is in the user's hand.
+  ///
+  /// The one answer to "is this the sofa": no small player to minimise into,
+  /// title-safe insets, the artwork's own play button, the app's own
+  /// keyboard. Not [inputDeviceOf] being a pad: the arrow keys on a desktop
+  /// made it a television in a dozen places, and Esc closed the film there.
+  static bool televisionOf(BuildContext context) => maybeOf(context)?.data.television ?? false;
 
   @override
   bool updateShouldNotify(AdaptiveLayout oldWidget) => data != oldWidget.data;
@@ -232,6 +245,7 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
     // and a change to any other argument rebuilt all of them.
     final (htpcMode, isAndroidTV) =
         ref.watch(argumentsStateProvider.select((value) => (value.htpcMode, value.leanBackMode)));
+    final television = ref.watch(televisionProvider);
     // The window's size decides, except in HTPC mode, which is a television
     // whatever the window.
     final selectedViewSize = htpcMode ? ViewSize.television : viewSize;
@@ -299,6 +313,7 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
                 viewSize: selectedViewSize,
                 layoutMode: selectedLayoutMode,
                 inputDevice: input,
+                television: television,
                 platform: currentPlatform,
                 isDesktop: isDesktop,
                 controller: scrollControllers,

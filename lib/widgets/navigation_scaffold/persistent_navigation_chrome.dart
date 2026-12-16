@@ -4,10 +4,8 @@ import 'package:auto_route/auto_route.dart' hide AutoRouter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/widgets/shared/adjusted_media_query.dart';
-import 'package:chudder/providers/library_filters_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
-import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/home_screen.dart';
@@ -227,11 +225,7 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
     final activeTab = widget.router.innerRouterOf<TabsRouter>(HomeRoute.name)?.activeIndex;
     // A library the bar lists, opened on a tab, lights its own entry instead
     // of the tab's: exactly one entry is lit.
-    final libraryClaimed = sideBarEntryClaims(
-      libraryPageParents(widget.router),
-      ref.watch(viewsProvider.select((value) => value.views)),
-      ref.watch(userLibraryFilters).where((filter) => filter.showInSideBar),
-    );
+    final libraryClaimed = sideBarLibraryLit(ref, widget.router);
     final currentIndex = libraryClaimed
         ? -1
         : routeName == HomeRoute.name && activeTab != null

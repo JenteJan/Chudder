@@ -113,10 +113,8 @@ class _ScreensaverHostState extends ConsumerState<ScreensaverHost> with WidgetsB
 
   Duration? get _delay {
     final setting = ref.read(clientSettingsProvider).screensaver;
-    final layout = AdaptiveLayout.maybeOf(context)?.data;
-    final television =
-        layout != null && (layout.inputDevice == InputDevice.dPad || layout.viewSize == ViewSize.television);
-    return setting.resolve(television: television);
+    // The device, not the keys last pressed or a wide monitor's view size.
+    return setting.resolve(television: AdaptiveLayout.televisionOf(context));
   }
 
   /// Sets the timer for the rest of the wait. It is not reset on every press:

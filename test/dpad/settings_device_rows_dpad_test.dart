@@ -100,7 +100,7 @@ Future<void> _rows(
     child: Builder(
       builder: (context) => AdaptiveLayout(
         data: pointer
-            ? dpadLayout(tvSize).copyWith(inputDevice: InputDevice.pointer, isDesktop: true)
+            ? dpadLayout(tvSize).copyWith(inputDevice: InputDevice.pointer, television: false, isDesktop: true)
             : dpadLayout(tvSize),
         child: Material(
           child: Consumer(

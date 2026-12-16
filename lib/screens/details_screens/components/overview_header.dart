@@ -277,8 +277,11 @@ class OverviewHeader extends ConsumerWidget {
   /// when there is something else to take it. Asking this rather than assuming
   /// matters on a television running at phone width, where there is no artwork
   /// to stand a button on and the action row has to keep the focus itself.
+  ///
+  /// A television's only: at a desk steered with the arrow keys the action
+  /// row's play is reached as easily, and the two read as two Resume buttons.
   static bool showsArtworkButton(BuildContext context) =>
-      AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && AdaptiveLayout.viewSizeOf(context) != ViewSize.phone;
+      AdaptiveLayout.televisionOf(context) && AdaptiveLayout.viewSizeOf(context) != ViewSize.phone;
 
   const OverviewHeader({
     required this.name,
