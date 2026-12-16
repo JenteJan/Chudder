@@ -229,6 +229,13 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   /// rebuilds, and only when this flips - not the page on every scroll frame.
   final ValueNotifier<bool> _scrolled = ValueNotifier(false);
 
+  /// Whether the page's own title has scrolled in under the top row, where
+  /// the back button sat on it. The top row then carries the name itself,
+  /// and the title under it makes way (see [DetailTitleLine]).
+  final ValueNotifier<bool> _titleUnder = ValueNotifier(false);
+  final Set<BuildContext> _titleLines = {};
+  double _chromeBottom = 0;
+
   /// How far down the top row's buttons reach: its padding, its tallest
   /// button (the touch back button, 48) and a little air.
   double _chromeExtent(double safeTop, double topBar) => safeTop + topBar + 12 + 48 + 8;
@@ -236,8 +243,35 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   bool _onScroll(ScrollNotification notification) {
     if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
       _scrolled.value = notification.metrics.pixels > 8;
+      _checkTitleSoon();
     }
     return false;
+  }
+
+  bool _titleCheckPending = false;
+
+  /// Once the frame the scroll asked for is laid out: the notification comes
+  /// before the content has moved, and read then the title is where it was.
+  void _checkTitleSoon() {
+    if (_titleCheckPending) return;
+    _titleCheckPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _titleCheckPending = false;
+      if (mounted) _titleUnder.value = _scrolled.value && _titlesUnderChrome();
+    });
+  }
+
+  /// Whether every title line on the page has its top above the top row's
+  /// lower edge. One position read per line, on a scroll frame.
+  bool _titlesUnderChrome() {
+    final page = context.findRenderObject();
+    if (_titleLines.isEmpty || page is! RenderBox) return false;
+    for (final line in _titleLines) {
+      final box = line.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+      if (box.localToGlobal(Offset.zero, ancestor: page).dy >= _chromeBottom) return false;
+    }
+    return true;
   }
 
   void _pushTitle() {
@@ -266,6 +300,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   void dispose() {
     _windowTitleNotifier?.removeTitle(this);
     _scrolled.dispose();
+    _titleUnder.dispose();
     super.dispose();
   }
 
@@ -397,6 +432,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
         .add(directionalSidePadding.resolve(Directionality.of(context)))
         .add(EdgeInsets.only(top: topBarPadding))
         .add(EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 12));
+    _chromeBottom = _chromeExtent(safeArea.top, topBarPadding);
 
     // What the opening zoom draws from: a picture of the page, taken again
     // when anything on it changes. See [ZoomOpening].
@@ -593,7 +629,9 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                                   icon: const BackButtonIcon(),
                                 ),
                               ),
-                            const Spacer(),
+                            Expanded(
+                              child: _TopRowTitle(title: widget.label, shown: _titleUnder),
+                            ),
                             const PlaybackChromeActions(),
                             if (item != null || widget.actions != null || widget.onRefresh != null)
                               Builder(
@@ -646,6 +684,100 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The name in the top row, once the page's own title has scrolled in under
+/// it: the back button sat on the title, and the title was nowhere to read.
+/// On a pane of its own, as the buttons beside it are: the page puts no
+/// shade behind its top row (see [ChromeVeil.top]).
+class _TopRowTitle extends StatelessWidget {
+  const _TopRowTitle({required this.title, required this.shown});
+
+  final String title;
+  final ValueNotifier<bool> shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold);
+    final radius = BorderRadius.circular(ChromeIconButton.backgroundSize / 2);
+    return ValueListenableBuilder<bool>(
+      valueListenable: shown,
+      builder: (context, shown, child) => IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: shown ? 1 : 0,
+          duration: const Duration(milliseconds: 150),
+          child: child,
+        ),
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: frostChrome(
+          context,
+          radius: radius,
+          DecoratedBox(
+            decoration: BoxDecoration(color: chromeOverArtFill(context), borderRadius: radius),
+            child: SizedBox(
+              height: ChromeIconButton.backgroundSize,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(title, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A line of a detail page's title. Once every one of them has scrolled in
+/// under the top row, the row carries the name and these make way, rather
+/// than sit under the back button.
+class DetailTitleLine extends StatefulWidget {
+  const DetailTitleLine({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<DetailTitleLine> createState() => _DetailTitleLineState();
+}
+
+class _DetailTitleLineState extends State<DetailTitleLine> {
+  _DetailScaffoldState? _page;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final page = context.findAncestorStateOfType<_DetailScaffoldState>();
+    if (identical(page, _page)) return;
+    _page?._titleLines.remove(context);
+    page?._titleLines.add(context);
+    _page = page;
+  }
+
+  @override
+  void dispose() {
+    _page?._titleLines.remove(context);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = _page;
+    if (page == null) return widget.child;
+    return ValueListenableBuilder<bool>(
+      valueListenable: page._titleUnder,
+      builder: (context, under, child) => AnimatedOpacity(
+        opacity: under ? 0 : 1,
+        duration: const Duration(milliseconds: 150),
+        child: child,
+      ),
+      child: widget.child,
     );
   }
 }

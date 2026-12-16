@@ -105,10 +105,10 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
                         context,
                         context.localized.downloadsClearTitle,
                         context.localized.downloadsClearDesc,
-                        (context) async {
+                        (dialogContext) async {
                           await ref.read(syncProvider.notifier).removeAllSyncedData();
-                          setState(() {});
-                          Navigator.of(context).pop();
+                          if (context.mounted) setState(() {});
+                          if (dialogContext.mounted) Navigator.of(dialogContext).pop();
                         },
                         context.localized.clear,
                         (context) => Navigator.of(context).pop(),

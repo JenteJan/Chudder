@@ -46,8 +46,7 @@ import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/refresh_state.dart';
-import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
+import 'package:chudder/util/action_site.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/modal_dim.dart';
@@ -78,23 +77,23 @@ extension BookBaseModelExtension on BookModel? {
     if (this == null) {
       return;
     }
+    final site = ActionSite.of(context);
+    final parentRefresh = parentContext == null ? null : ActionSite.of(parentContext);
     var newProvider = provider;
 
     if (newProvider == null) {
       newProvider = bookDetailsProvider(this?.id ?? "");
-      await ref.watch(bookDetailsProvider(this?.id ?? "").notifier).fetchDetails(this!);
+      await site.read(bookDetailsProvider(this?.id ?? "").notifier).fetchDetails(this!);
     }
 
-    ref.read(bookViewerProvider.notifier).fetchBook(this);
+    site.read(bookViewerProvider.notifier).fetchBook(this);
     await openBookViewer(
-      context,
+      site.context,
       newProvider,
       initialPage: currentPage ?? this?.currentPage,
     );
-    parentContext?.refreshData();
-    if (context.mounted) {
-      await context.refreshData();
-    }
+    unawaited(parentRefresh?.refreshOrigin());
+    await site.refreshOrigin();
   }
 }
 
@@ -108,8 +107,10 @@ extension PhotoAlbumExtension on PhotoAlbumModel? {
   }) async {
     final albumModel = this;
     if (albumModel == null) return;
+    final site = ActionSite.of(context);
+    final router = context.router;
 
-    final api = ref.read(jellyApiProvider);
+    final api = site.read(jellyApiProvider);
     final op = CancelableOperation.fromFuture(api.itemsGet(
         parentId: albumModel.id,
         includeItemTypes: FladderItemType.galleryItem.map((e) => e.dtoKind).expand((e) => e).toList(),
@@ -118,32 +119,21 @@ extension PhotoAlbumExtension on PhotoAlbumModel? {
     _showLoadingIndicator(context, albumModel, op);
 
     final getChildItems = await op.valueOrCancellation(null);
-    if (op.isCanceled || getChildItems == null) {
-      if (!op.isCanceled) {
-        log('unableToPlayMedia [PhotoAlbumModel.play]: '
-            'getChildItems was null for album=${albumModel.id}');
-        _closeLoadingDialog(context);
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
+    if (op.isCanceled) return;
+    _closeLoadingDialog(site.navigator.context);
+    if (getChildItems == null) {
+      log('unableToPlayMedia [PhotoAlbumModel.play]: '
+          'getChildItems was null for album=${albumModel.id}');
+      return _unableToPlay(site);
     }
 
     final photos = getChildItems.body?.items.whereType<PhotoModel>() ?? [];
+    if (photos.isEmpty) return;
 
-    _closeLoadingDialog(context);
-
-    if (photos.isEmpty) {
-      return;
-    }
-
-    await context.pushRoute(PhotoViewerRoute(
+    await router.push(PhotoViewerRoute(
       items: photos.toList(),
     ));
-
-    if (context.mounted) {
-      await context.refreshData();
-    }
-    return;
+    await site.refreshOrigin();
   }
 }
 
@@ -156,8 +146,9 @@ extension ChannelModelExtension on ChannelModel? {
     BuildContext? parentContext,
   }) async {
     if (this == null) return;
+    final site = ActionSite.of(context);
 
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
+    final op = CancelableOperation.fromFuture(site.read(playbackModelHelper).createPlaybackModel(
           context,
           this,
           forcedPlaybackType: PlaybackType.tv,
@@ -165,23 +156,22 @@ extension ChannelModelExtension on ChannelModel? {
           startPosition: Duration.zero,
         ));
 
-    final early = _showVideoLoading(context, ref, op, this);
+    final early = _showVideoLoading(site, op, this);
 
     final model = await op.valueOrCancellation(null);
 
     if (op.isCanceled || model is! TvPlaybackModel) {
-      _videoStartFailed(context, ref, op, early,
+      _videoStartFailed(site, op, early,
           why: '[ChannelModel.play]: createPlaybackModel returned $model for channel=${this!.id}');
       return;
     }
 
     await _playVideo(
-      context,
+      site,
       startPosition: Duration.zero,
       current: model.copyWith(
         channel: this,
       ),
-      ref: ref,
       cancelOperation: op,
       early: early,
     );
@@ -197,38 +187,15 @@ extension AudioModelAudioPlayback on AudioModel? {
   }) async {
     final audio = this;
     if (audio == null) return;
+    final site = ActionSite.of(context);
 
-    final queue = await _fetchAudioTrackQueue(audio, ref);
-    if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
-
-    final currentIndex = queue.indexWhere((element) => element.id == audio.id).clamp(0, queue.length - 1);
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
-          audio,
-          libraryQueue: queue,
-          showPlaybackOptions: showPlaybackOption,
-          startPosition: startPosition,
-        ));
-
-    final model = await op.valueOrCancellation(null);
-    if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
-
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
-          model,
-          queue,
-          currentIndex,
-          actualStartPosition,
-        );
+    await playAudioQueue(
+      site,
+      await _fetchAudioTrackQueue(audio, site.read),
+      first: audio,
+      startPosition: startPosition,
+      showPlaybackOption: showPlaybackOption,
+    );
   }
 }
 
@@ -241,39 +208,15 @@ extension PlayQueueSource on PlaybackQueueSource? {
   }) async {
     final queueSource = this;
     if (queueSource == null) return;
+    final site = ActionSite.of(context);
 
-    final queue = await queueSource.fetchQueue(ref.read);
-    if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
-
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
-          queue.firstOrNull,
-          libraryQueue: queue,
-          queueSource: queueSource,
-          showPlaybackOptions: showPlaybackOption,
-          startPosition: startPosition,
-        ));
-
-    final model = await op.valueOrCancellation(null);
-    if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    final currentIndex = queue.indexWhere((element) => element.id == model.item.id).clamp(0, queue.length - 1);
-    final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
-
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
-          model,
-          queue,
-          currentIndex,
-          actualStartPosition,
-        );
+    await playAudioQueue(
+      site,
+      await queueSource.fetchQueue(site.read),
+      queueSource: queueSource,
+      startPosition: startPosition,
+      showPlaybackOption: showPlaybackOption,
+    );
   }
 }
 
@@ -288,51 +231,31 @@ extension ArtistModelLatestTracksPlayback on ArtistModel? {
   }) async {
     final artist = this;
     if (artist == null) return;
+    final site = ActionSite.of(context);
 
     if (shuffleEnabled != null) {
-      ref.read(mediaPlaybackProvider.notifier).update((s) => s.copyWith(shuffleEnabled: shuffleEnabled));
+      site.read(mediaPlaybackProvider.notifier).update((s) => s.copyWith(shuffleEnabled: shuffleEnabled));
     }
 
     final queueSource = ArtistCatalogQueueSource(artistId: artist.id, limit: 300);
-    final queue = await queueSource.fetchQueue(ref.read);
+    final queue = await queueSource.fetchQueue(site.read);
 
-    if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
+    final selectedItem = queue.isEmpty
+        ? null
+        : startTrack != null
+            ? queue.firstWhereOrNull((element) => element.id == startTrack.id) ?? queue.first
+            : (shuffleEnabled == true && queue.length > 1)
+                ? queue[Random().nextInt(queue.length)]
+                : queue.first;
 
-    final selectedItem = startTrack != null
-        ? queue.firstWhereOrNull((element) => element.id == startTrack.id) ?? queue.first
-        : (shuffleEnabled == true && queue.length > 1)
-            ? queue[Random().nextInt(queue.length)]
-            : queue.first;
-    final currentIndex = queue.indexWhere((element) => element.id == selectedItem.id).clamp(0, queue.length - 1);
-
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
-          selectedItem,
-          libraryQueue: queue,
-          queueSource: queueSource,
-          showPlaybackOptions: showPlaybackOption,
-          startPosition: startPosition,
-        ));
-
-    final model = await op.valueOrCancellation(null);
-    if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
-
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
-          model,
-          queue,
-          currentIndex,
-          actualStartPosition,
-        );
+    await playAudioQueue(
+      site,
+      queue,
+      first: selectedItem,
+      queueSource: queueSource,
+      startPosition: startPosition,
+      showPlaybackOption: showPlaybackOption,
+    );
   }
 }
 
@@ -344,33 +267,12 @@ extension AudioModelListPlayback on List<AudioModel> {
     bool showPlaybackOption = false,
   }) async {
     if (isEmpty) return;
-
-    final queue = cast<ItemBaseModel>().toList();
-
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
-          queue.first,
-          libraryQueue: queue,
-          showPlaybackOptions: showPlaybackOption,
-          startPosition: startPosition,
-        ));
-
-    final model = await op.valueOrCancellation(null);
-    if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
-
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
-          model,
-          queue,
-          0,
-          actualStartPosition,
-        );
+    await playAudioQueue(
+      ActionSite.of(context),
+      cast<ItemBaseModel>().toList(),
+      startPosition: startPosition,
+      showPlaybackOption: showPlaybackOption,
+    );
   }
 }
 
@@ -383,38 +285,14 @@ extension AlbumModelInstantMixPlayback on AlbumModel? {
   }) async {
     final album = this;
     if (album == null) return;
+    final site = ActionSite.of(context);
 
-    final queue = await _fetchAlbumQueue(album, ref);
-    if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
-
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
-          queue.first,
-          libraryQueue: queue,
-          showPlaybackOptions: showPlaybackOption,
-          startPosition: startPosition,
-        ));
-
-    final model = await op.valueOrCancellation(null);
-    if (op.isCanceled || model == null) {
-      if (!op.isCanceled && !showPlaybackOption) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    final currentIndex = queue.indexWhere((element) => element.id == model.item.id).clamp(0, queue.length - 1);
-    final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
-
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
-          model,
-          queue,
-          currentIndex,
-          actualStartPosition,
-        );
+    await playAudioQueue(
+      site,
+      await _fetchAlbumQueue(album, site.read),
+      startPosition: startPosition,
+      showPlaybackOption: showPlaybackOption,
+    );
   }
 
   Future<void> playInstantMix(
@@ -427,8 +305,7 @@ extension AlbumModelInstantMixPlayback on AlbumModel? {
     if (album == null) return;
 
     await _playInstantMix(
-      context,
-      ref,
+      ActionSite.of(context),
       queueSource: AlbumInstantMixQueueSource(albumId: album.id, limit: 50),
       startPosition: startPosition,
       showPlaybackOption: showPlaybackOption,
@@ -438,17 +315,8 @@ extension AlbumModelInstantMixPlayback on AlbumModel? {
   Future<void> addToQueue(BuildContext context, WidgetRef ref) async {
     final album = this;
     if (album == null) return;
-
-    final queue = await _fetchAlbumQueue(album, ref);
-    if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
-
-    await ref.read(videoPlayerProvider.notifier).addToTemporaryQueue(queue);
-    if (context.mounted) {
-      FladderSnack.show(context.localized.addedToQueue(queue.length), context: context);
-    }
+    final site = ActionSite.of(context);
+    await _addToQueue(site, await _fetchAlbumQueue(album, site.read));
   }
 }
 
@@ -463,8 +331,7 @@ extension ArtistModelInstantMixPlayback on ArtistModel? {
     if (artist == null) return;
 
     await _playInstantMix(
-      context,
-      ref,
+      ActionSite.of(context),
       queueSource: ArtistInstantMixQueueSource(artistId: artist.id, limit: 50),
       startPosition: startPosition,
       showPlaybackOption: showPlaybackOption,
@@ -483,8 +350,7 @@ extension AudioModelInstantMixPlayback on AudioModel? {
     if (audio == null) return;
 
     await _playInstantMix(
-      context,
-      ref,
+      ActionSite.of(context),
       queueSource: AudioInstantMixQueueSource(audioId: audio.id, limit: 50),
       startPosition: startPosition,
       showPlaybackOption: showPlaybackOption,
@@ -496,9 +362,7 @@ extension AudioModelAddToQueue on AudioModel? {
   Future<void> addToQueue(BuildContext context, WidgetRef ref) async {
     final audio = this;
     if (audio == null) return;
-
-    await ref.read(videoPlayerProvider.notifier).addToTemporaryQueue([audio]);
-    FladderSnack.show(context.localized.addedToQueue(1), context: context);
+    await _addToQueue(ActionSite.of(context), [audio]);
   }
 }
 
@@ -506,24 +370,67 @@ extension ArtistModelAddToQueue on ArtistModel? {
   Future<void> addToQueue(BuildContext context, WidgetRef ref) async {
     final artist = this;
     if (artist == null) return;
+    final site = ActionSite.of(context);
 
     final queueSource = ArtistCatalogQueueSource(artistId: artist.id, limit: 300);
-    final queue = await queueSource.fetchQueue(ref.read);
-
-    if (queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
-
-    await ref.read(videoPlayerProvider.notifier).addToTemporaryQueue(queue);
-    if (context.mounted) {
-      FladderSnack.show(context.localized.addedToQueue(queue.length), context: context);
-    }
+    await _addToQueue(site, await queueSource.fetchQueue(site.read));
   }
 }
 
-Future<List<ItemBaseModel>> _fetchAlbumQueue(AlbumModel album, WidgetRef ref) async {
-  final response = await ref.read(jellyApiProvider).itemsGet(
+/// Says a play could not start, on the page it was started from while that is
+/// there and over whatever is showing after.
+void _unableToPlay(ActionSite site) => site.snack(site.l10n.unableToPlayMedia);
+
+/// Puts [queue] after what plays now, and says so.
+Future<void> _addToQueue(ActionSite site, List<ItemBaseModel> queue) async {
+  if (queue.isEmpty) return _unableToPlay(site);
+  await site.read(videoPlayerProvider.notifier).addToTemporaryQueue(queue);
+  site.snack(site.l10n.addedToQueue(queue.length));
+}
+
+/// The one way a queue of music starts: its playback model made for [first]
+/// (the queue's first when null), then loaded at [startPosition] or where it
+/// was left. Every audio play goes through here; each used to carry its own
+/// copy of these steps, reading the page's ref after every await. Take the
+/// [site] before the first await of the caller's own.
+Future<void> playAudioQueue(
+  ActionSite site,
+  List<ItemBaseModel> queue, {
+  ItemBaseModel? first,
+  PlaybackQueueSource? queueSource,
+  Duration? startPosition,
+  bool showPlaybackOption = false,
+}) async {
+  if (queue.isEmpty) return _unableToPlay(site);
+
+  final op = CancelableOperation.fromFuture(site.read(playbackModelHelper).createPlaybackModel(
+        site.context,
+        first ?? queue.first,
+        libraryQueue: queue,
+        queueSource: queueSource,
+        showPlaybackOptions: showPlaybackOption,
+        startPosition: startPosition,
+      ));
+
+  final model = await op.valueOrCancellation(null);
+  if (op.isCanceled || model == null) {
+    if (!op.isCanceled && !showPlaybackOption) _unableToPlay(site);
+    return;
+  }
+
+  final currentIndex = queue.indexWhere((element) => element.id == model.item.id).clamp(0, queue.length - 1);
+  final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
+
+  await site.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
+        model,
+        queue,
+        currentIndex,
+        actualStartPosition,
+      );
+}
+
+Future<List<ItemBaseModel>> _fetchAlbumQueue(AlbumModel album, ProviderReader read) async {
+  final response = await read(jellyApiProvider).itemsGet(
         parentId: album.id,
         includeItemTypes: [BaseItemKind.audio],
         enableUserData: true,
@@ -539,13 +446,13 @@ Future<List<ItemBaseModel>> _fetchAlbumQueue(AlbumModel album, WidgetRef ref) as
   return tracks;
 }
 
-Future<List<ItemBaseModel>> _fetchAudioTrackQueue(AudioModel audio, WidgetRef ref) async {
+Future<List<ItemBaseModel>> _fetchAudioTrackQueue(AudioModel audio, ProviderReader read) async {
   final albumId = audio.albumId ?? audio.parentId;
   if (albumId == null || albumId.isEmpty) {
     return [audio];
   }
 
-  final response = await ref.read(jellyApiProvider).itemsGet(
+  final response = await read(jellyApiProvider).itemsGet(
         parentId: albumId,
         includeItemTypes: [BaseItemKind.audio],
         enableUserData: true,
@@ -566,44 +473,18 @@ Future<List<ItemBaseModel>> _fetchAudioTrackQueue(AudioModel audio, WidgetRef re
 }
 
 Future<void> _playInstantMix(
-  BuildContext context,
-  WidgetRef ref, {
+  ActionSite site, {
   required PlaybackQueueSource queueSource,
   Duration? startPosition,
   bool showPlaybackOption = false,
 }) async {
-  final queue = await queueSource.fetchQueue(ref.read);
-  if (queue.isEmpty) {
-    FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-    return;
-  }
-
-  final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-        context,
-        queue.first,
-        libraryQueue: queue,
-        queueSource: queueSource,
-        showPlaybackOptions: showPlaybackOption,
-        startPosition: startPosition,
-      ));
-
-  final model = await op.valueOrCancellation(null);
-  if (op.isCanceled || model == null) {
-    if (!op.isCanceled && !showPlaybackOption) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-    }
-    return;
-  }
-
-  final currentIndex = queue.indexWhere((element) => element.id == model.item.id).clamp(0, queue.length - 1);
-  final actualStartPosition = startPosition ?? await model.startDuration() ?? Duration.zero;
-
-  await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
-        model,
-        queue,
-        currentIndex,
-        actualStartPosition,
-      );
+  await playAudioQueue(
+    site,
+    await queueSource.fetchQueue(site.read),
+    queueSource: queueSource,
+    startPosition: startPosition,
+    showPlaybackOption: showPlaybackOption,
+  );
 }
 
 extension ItemBaseModelExtensions on ItemBaseModel? {
@@ -649,16 +530,17 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
     bool preferDownloaded = false,
   }) async {
     if (itemModel == null) return;
+    final site = ActionSite.of(context);
 
     // Last played from a collection's page: it plays on in that queue, and
     // belongs to that collection. Otherwise a film on its own still belongs
     // to its collection, for the languages remembered there; anything else
     // played on its own belongs to nothing.
-    final remembered = ref.read(rememberedQueuesProvider).containing(itemModel.id);
+    final remembered = site.read(rememberedQueuesProvider).containing(itemModel.id);
     if (remembered != null) {
-      ref.read(playbackOriginProvider.notifier).state = remembered.scope;
+      site.read(playbackOriginProvider.notifier).state = remembered.scope;
     } else {
-      await _setOriginFromCollection(itemModel, ref);
+      await _setOriginFromCollection(itemModel, site.container);
     }
 
     // Already playing this, minimized: bring it back rather than start it
@@ -666,20 +548,20 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
     // is a request to load it afresh. Before the SyncPlay branch on purpose:
     // in a group this used to set the group's queue to the item it was
     // already playing, which threw everyone back to that queue's position.
-    if (startPosition == null && !showPlaybackOption && await _resumeIfCurrent(context, itemModel, ref)) return;
+    if (startPosition == null && !showPlaybackOption && await _resumeIfCurrent(site, itemModel)) return;
 
     // When SyncPlay is active, delegate to SyncPlay queue management.
     // _startPlayback (triggered by the server's PlayQueue response)
     // handles player init and route opening.
-    final isSyncPlayActive = ref.read(isSyncPlayActiveProvider);
+    final isSyncPlayActive = site.read(isSyncPlayActiveProvider);
     if (isSyncPlayActive) {
-      await _playSyncPlay(context, itemModel, ref, startPosition: startPosition);
+      await _playSyncPlay(site, itemModel, startPosition: startPosition);
       return;
     }
 
     final modelTimer = Stopwatch()..start();
-    final op = CancelableOperation.fromFuture(ref.read(playbackModelHelper).createPlaybackModel(
-          context,
+    final op = CancelableOperation.fromFuture(site.read(playbackModelHelper).createPlaybackModel(
+          site.context,
           itemModel,
           showPlaybackOptions: showPlaybackOption,
           startPosition: startPosition,
@@ -690,13 +572,13 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
     // Nothing while the choice of direct or transcode is still being asked:
     // a loader under that dialog says something is already being launched,
     // and on a pad it took the focus and could not be sent away.
-    final early = !showPlaybackOption ? _showVideoLoading(context, ref, op, itemModel) : null;
+    final early = !showPlaybackOption ? _showVideoLoading(site, op, itemModel) : null;
 
     final model = await op.valueOrCancellation(null);
     _playbackLog.info('play: playback model ready after ${modelTimer.elapsedMilliseconds}ms');
     if (op.isCanceled || model == null) {
       // Cancelled from the choice of direct or transcode, nothing to say.
-      _videoStartFailed(context, ref, op, early,
+      _videoStartFailed(site, op, early,
           why: '[ItemBaseModel._default]: createPlaybackModel returned null for item=${itemModel.id}',
           quiet: showPlaybackOption);
       return;
@@ -707,15 +589,13 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
     // Started before the player opens, not after: [_playVideo] returns only
     // once the player is left again, and a queue put back then was never
     // seen. Each waits for the item to be the one playing.
-    final container = ProviderScope.containerOf(context, listen: false);
     unawaited(remembered != null
-        ? _restoreRememberedQueue(remembered, model.item, container)
-        : _queueRestOfCollection(model.item, container));
+        ? _restoreRememberedQueue(remembered, model.item, site.container)
+        : _queueRestOfCollection(model.item, site.container));
     await _playVideo(
-      context,
+      site,
       startPosition: actualStartPosition,
       current: model,
-      ref: ref,
       cancelOperation: op,
       early: early,
     );
@@ -756,57 +636,54 @@ class _EarlyPlayer {
   /// - casting, where the page is the receiver's remote and is built off its
   ///   state, and pausing what played before would pause the receiver;
   /// - the page already open: there is nothing to open.
-  static _EarlyPlayer? open(BuildContext context, WidgetRef ref, CancelableOperation op, {ItemBaseModel? item}) {
-    if (ref.read(videoPlayerSettingsProvider).wantedPlayer == PlayerOptions.nativePlayer) return null;
-    if (ref.read(isSyncPlayActiveProvider)) return null;
-    if (ref.read(isVideoPlayerRouteOpenProvider)) return null;
-    final player = ref.read(videoPlayerProvider);
+  static _EarlyPlayer? open(ActionSite site, CancelableOperation op, {ItemBaseModel? item}) {
+    if (site.read(videoPlayerSettingsProvider).wantedPlayer == PlayerOptions.nativePlayer) return null;
+    if (site.read(isSyncPlayActiveProvider)) return null;
+    if (site.read(isVideoPlayerRouteOpenProvider)) return null;
+    final player = site.read(videoPlayerProvider);
     if (player.isCasting) return null;
 
-    final replacing = ref.read(playBackModel);
-    final pause = replacing != null && ref.read(mediaPlaybackProvider).playing;
+    final replacing = site.read(playBackModel);
+    final pause = replacing != null && site.read(mediaPlaybackProvider).playing;
     if (pause) unawaited(player.pause());
     final opening = PlayerOpening(item, replacing: replacing);
-    ref.read(playerOpeningProvider.notifier).state = opening;
-    final route = Navigator.of(context, rootNavigator: true).push(VideoPlayerRoute());
+    site.read(playerOpeningProvider.notifier).state = opening;
+    final route = site.navigator.push(VideoPlayerRoute());
+    final early = _EarlyPlayer._(opening, route, pausedReplaced: pause);
     // Left before the video got there: what it was waiting for is not wanted.
     route.whenComplete(() {
       if (!op.isCompleted && !op.isCanceled) op.cancel();
-      try {
-        if (identical(ref.read(playerOpeningProvider), opening)) ref.read(playerOpeningProvider.notifier).state = null;
-      } catch (_) {
-        // The page it was started from is gone, and the providers with it.
-      }
+      early.arrived(site);
     });
-    return _EarlyPlayer._(opening, route, pausedReplaced: pause);
+    return early;
   }
 
   /// The video is on the page: the opening is over.
-  void arrived(WidgetRef ref) {
-    if (identical(ref.read(playerOpeningProvider), opening)) ref.read(playerOpeningProvider.notifier).state = null;
+  void arrived(ActionSite site) {
+    if (identical(site.read(playerOpeningProvider), opening)) site.read(playerOpeningProvider.notifier).state = null;
   }
 
   /// Takes the page down for a video that is not coming, and puts back what
   /// played before, minimized, as it was.
-  void end(BuildContext context, WidgetRef ref) {
-    arrived(ref);
-    final model = ref.read(playBackModel);
+  void end(ActionSite site) {
+    arrived(site);
+    final model = site.read(playBackModel);
     if (model == null) {
-      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.disposed));
+      site.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.disposed));
     } else if (identical(model, opening.replacing) && !loading && pausedReplaced) {
-      unawaited(ref.read(videoPlayerProvider).play());
+      unawaited(site.read(videoPlayerProvider).play());
     }
-    if (!context.mounted) return;
-    Navigator.of(context, rootNavigator: true).popUntil((route) => route is! VideoPlayerRoute);
+    if (!site.navigator.mounted) return;
+    site.navigator.popUntil((route) => route is! VideoPlayerRoute);
   }
 }
 
 /// What says a video is on its way: the player page, opened at once (see
 /// [_EarlyPlayer]), or where that cannot be, the loading card. Null for the
 /// card.
-_EarlyPlayer? _showVideoLoading(BuildContext context, WidgetRef ref, CancelableOperation op, ItemBaseModel? item) {
-  final early = _EarlyPlayer.open(context, ref, op, item: item);
-  if (early == null) _showLoadingIndicator(context, item, op);
+_EarlyPlayer? _showVideoLoading(ActionSite site, CancelableOperation op, ItemBaseModel? item) {
+  final early = _EarlyPlayer.open(site, op, item: item);
+  if (early == null) _showLoadingIndicator(site.context, item, op);
   return early;
 }
 
@@ -814,19 +691,18 @@ _EarlyPlayer? _showVideoLoading(BuildContext context, WidgetRef ref, CancelableO
 /// opened for it goes, or the card, and unless it was cancelled - or [quiet] -
 /// the snack says it could not be played. [why] goes to the log.
 void _videoStartFailed(
-  BuildContext context,
-  WidgetRef ref,
+  ActionSite site,
   CancelableOperation op,
   _EarlyPlayer? early, {
   required String why,
   bool quiet = false,
 }) {
-  early?.end(context, ref);
-  if (op.isCanceled || !context.mounted) return;
-  _closeLoadingDialog(context);
+  early?.end(site);
+  if (op.isCanceled) return;
+  _closeLoadingDialog(site.navigator.context);
   if (quiet) return;
   log('unableToPlayMedia $why');
-  FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+  _unableToPlay(site);
 }
 
 /// Whether [itemId] is (or within a while becomes) what plays.
@@ -906,7 +782,7 @@ Future<List<ItemBaseModel>> _filmQueue(MovieModel film, ProviderContainer ref) a
 /// film in one, and answers with that collection. Usually a single cached
 /// lookup; playback does not wait more than a moment for it - the origin is
 /// filled in once it comes, for the offer to remember a language change.
-Future<({String id, String name})?> _setOriginFromCollection(ItemBaseModel item, WidgetRef ref) async {
+Future<({String id, String name})?> _setOriginFromCollection(ItemBaseModel item, ProviderContainer ref) async {
   final origin = ref.read(playbackOriginProvider.notifier);
   origin.state = null;
   if (item is! MovieModel) return null;
@@ -945,9 +821,8 @@ Future<void> _queueRestOfCollection(ItemBaseModel film, ProviderContainer ref) a
 /// accepted while the server distributes the new queue and our own
 /// `_startPlayback` runs.
 Future<void> _playSyncPlay(
-  BuildContext context,
-  ItemBaseModel itemModel,
-  WidgetRef ref, {
+  ActionSite site,
+  ItemBaseModel itemModel, {
   Duration? startPosition,
 }) async {
   // Build the full play queue so episodes are sent to the group WITH their
@@ -957,24 +832,23 @@ Future<void> _playSyncPlay(
   // clients (e.g. the webOS TV app) even though movies — naturally
   // single-item — work fine. Movies return an empty seriesQueue and fall
   // back to a single item.
-  final helper = ref.read(playbackModelHelper);
+  final helper = site.read(playbackModelHelper);
 
   // The loader goes up before the queue is fetched, not after: the fetch is
   // a round trip, and the tap felt dead for the whole of it.
-  final notifier = ref.read(syncPlayProvider.notifier);
+  final notifier = site.read(syncPlayProvider.notifier);
   final pending = notifier.awaitNextStartPlayback(
     timeout: const Duration(seconds: 20),
   );
   final op = CancelableOperation.fromFuture(pending);
-  _showLoadingIndicator(context, itemModel, op, autoCloseOnComplete: true);
+  _showLoadingIndicator(site.context, itemModel, op, autoCloseOnComplete: true);
 
   final List<ItemBaseModel> seriesQueue = await helper.collectQueue(itemModel);
   // A film goes on with its collection, the way it does outside a group -
   // there the queue is put around it once it plays, here the group is
   // handed the whole of it, or every member's film ended in nothing.
-  final List<ItemBaseModel> queue = seriesQueue.isEmpty && itemModel is MovieModel && context.mounted
-      ? await _filmQueue(itemModel, ProviderScope.containerOf(context, listen: false))
-      : seriesQueue;
+  final List<ItemBaseModel> queue =
+      seriesQueue.isEmpty && itemModel is MovieModel ? await _filmQueue(itemModel, site.container) : seriesQueue;
 
   // Series/Season tiles resolve to their next-up episode (mirrors
   // createPlaybackModel's firstItemToPlay switch).
@@ -1023,11 +897,7 @@ Future<void> _playSyncPlay(
     // No player route has been pushed yet (no PlayQueue → no
     // _startPlayback), so popping the root navigator here safely closes
     // just the loader dialog.
-    if (context.mounted) {
-      try {
-        _closeLoadingDialog(context);
-      } catch (_) {}
-    }
+    _closeLoadingDialog(site.navigator.context);
     return;
   }
 
@@ -1036,10 +906,10 @@ Future<void> _playSyncPlay(
   // completes; do not pop the root navigator manually here, otherwise we
   // may pop the player route that `_startPlayback` pushed on top of the
   // dialog.
-  if (!op.isCanceled && !ok && context.mounted) {
+  if (!op.isCanceled && !ok) {
     log('unableToPlayMedia [_playSyncPlay]: '
         'awaitNextStartPlayback returned false for item=${itemModel.id}');
-    FladderSnack.show(context.localized.unableToPlayMedia, context: context);
+    _unableToPlay(site);
   }
 }
 
@@ -1063,13 +933,14 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
     LanguageScope? origin,
   }) async {
     if (isEmpty) return;
-    ref.read(playbackOriginProvider.notifier).state = origin;
+    final site = ActionSite.of(context);
+    site.read(playbackOriginProvider.notifier).state = origin;
 
     final op = CancelableOperation.fromFuture(Future(() async {
       final newList = await mapConcurrent(_libraryExpandConcurrency, (element) async {
         switch (element.type) {
           case FladderItemType.series:
-            return await ref.read(jellyApiProvider).fetchEpisodeFromShow(seriesId: element.id);
+            return await site.read(jellyApiProvider).fetchEpisodeFromShow(seriesId: element.id);
           default:
             return [element];
         }
@@ -1085,19 +956,19 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
       }
 
       // If in SyncPlay group, set the queue via SyncPlay
-      final isSyncPlayActive = ref.read(isSyncPlayActiveProvider);
+      final isSyncPlayActive = site.read(isSyncPlayActiveProvider);
       if (isSyncPlayActive) {
-        _closeLoadingDialog(context); // Pop loading indicator
+        _closeLoadingDialog(site.navigator.context); // Pop loading indicator
         final first = expandedList.firstOrNull;
         if (first == null) return (null, expandedList);
         final ids = expandedList.map((e) => e.id).toList();
-        final syncPlay = ref.read(syncPlayProvider.notifier);
+        final syncPlay = site.read(syncPlayProvider.notifier);
         // With the whole list, as a play outside a group has it: the model
         // made for the first item used to know only itself, and every
         // member's queue showed what played and what came next at most.
         syncPlay.prepareStart(first, startPosition ?? Duration.zero, queue: expandedList);
         // Remembered as it would be outside a group, before the group takes it.
-        if (origin != null) ref.read(rememberedQueuesProvider).remember(origin, ids);
+        if (origin != null) site.read(rememberedQueuesProvider).remember(origin, ids);
         await syncPlay.setNewQueue(
           itemIds: ids,
           playingItemPosition: 0,
@@ -1106,8 +977,8 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
         return (null, expandedList);
       }
 
-      PlaybackModel? model = await ref.read(playbackModelHelper).createPlaybackModel(
-            context,
+      PlaybackModel? model = await site.read(playbackModelHelper).createPlaybackModel(
+            site.context,
             expandedList.firstOrNull,
             libraryQueue: expandedList,
             startPosition: startPosition,
@@ -1118,11 +989,11 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
     }));
 
     // Shuffled, what plays first is not known until the list is in.
-    final early = _showVideoLoading(context, ref, op, shuffle ? null : firstOrNull);
+    final early = _showVideoLoading(site, op, shuffle ? null : firstOrNull);
 
     final result = await op.valueOrCancellation(null);
     if (op.isCanceled || result == null) {
-      _videoStartFailed(context, ref, op, early,
+      _videoStartFailed(site, op, early,
           why: '[playLibraryItems]: aggregated playback result was null (items=$length)');
       return;
     }
@@ -1132,32 +1003,27 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
     // SyncPlay path: queue was set via setNewQueue, no local PlaybackModel
     if (model == null && expandedList.isNotEmpty) {
-      if (context.mounted) {
-        RefreshState.maybeOf(context)?.refresh();
-      }
+      await site.refreshOrigin();
       return;
     }
 
-    if (origin != null) ref.read(rememberedQueuesProvider).remember(origin, expandedList.map((e) => e.id).toList());
+    if (origin != null) site.read(rememberedQueuesProvider).remember(origin, expandedList.map((e) => e.id).toList());
 
-    if (context.mounted) {
-      await _playVideo(
-        context,
-        ref: ref,
-        queue: expandedList,
-        current: model,
-        startPosition: startPosition,
-        cancelOperation: op,
-        early: early,
-      );
-      if (context.mounted) {
-        RefreshState.maybeOf(context)?.refresh();
-      }
-    }
+    // On whether or not the list it was started from is still there: the
+    // films are loaded, and skipping the player left them playing unseen.
+    await _playVideo(
+      site,
+      queue: expandedList,
+      current: model,
+      startPosition: startPosition,
+      cancelOperation: op,
+      early: early,
+    );
   }
 
   Future<void> playMusicItems(BuildContext context, WidgetRef ref, {bool shuffle = false}) async {
     if (isEmpty) return;
+    final site = ActionSite.of(context);
 
     final op = CancelableOperation.fromFuture(Future(() async {
       final newList = await mapConcurrent(_libraryExpandConcurrency, (element) async {
@@ -1165,9 +1031,9 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
           case AudioModel audio:
             return <ItemBaseModel>[audio];
           case AlbumModel album:
-            return await _fetchAlbumQueue(album, ref);
+            return await _fetchAlbumQueue(album, site.read);
           case ArtistModel artist:
-            return await ArtistCatalogQueueSource(artistId: artist.id, limit: 300).fetchQueue(ref.read);
+            return await ArtistCatalogQueueSource(artistId: artist.id, limit: 300).fetchQueue(site.read);
           default:
             return const <ItemBaseModel>[];
         }
@@ -1182,8 +1048,8 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
         expandedList.shuffle();
       }
 
-      final model = await ref.read(playbackModelHelper).createPlaybackModel(
-            context,
+      final model = await site.read(playbackModelHelper).createPlaybackModel(
+            site.context,
             expandedList.firstOrNull,
             libraryQueue: expandedList,
           );
@@ -1194,41 +1060,26 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
     _showLoadingIndicator(context, null, op);
 
     final result = await op.valueOrCancellation(null);
-    if (op.isCanceled || result == null) {
-      if (!op.isCanceled) {
-        _closeLoadingDialog(context);
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
+    if (op.isCanceled) return;
+    _closeLoadingDialog(site.navigator.context);
 
-    final PlaybackModel? model = result.$1;
-    final List<ItemBaseModel> expandedList = result.$2;
+    final PlaybackModel? model = result?.$1;
+    final List<ItemBaseModel> expandedList = result?.$2 ?? const [];
 
-    if (model == null || expandedList.isEmpty) {
-      _closeLoadingDialog(context);
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
+    if (model == null || expandedList.isEmpty) return _unableToPlay(site);
 
     final currentIndex =
         expandedList.indexWhere((element) => element.id == model.item.id).clamp(0, expandedList.length - 1);
     final actualStartPosition = await model.startDuration() ?? Duration.zero;
 
-    try {
-      _closeLoadingDialog(context);
-    } catch (_) {}
-
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
+    await site.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
           model,
           expandedList,
           currentIndex,
           actualStartPosition,
         );
 
-    if (context.mounted) {
-      RefreshState.maybeOf(context)?.refresh();
-    }
+    await site.refreshOrigin();
   }
 }
 
@@ -1426,26 +1277,25 @@ final _playbackLog = logging.Logger('Playback');
 
 /// Brings a minimized player showing [item] back to full screen. Returns
 /// whether it did; false means [item] is not what is playing.
-Future<bool> _resumeIfCurrent(BuildContext context, ItemBaseModel item, WidgetRef ref) async {
-  final playing = ref.read(playBackModel)?.item;
+Future<bool> _resumeIfCurrent(ActionSite site, ItemBaseModel item) async {
+  final playing = site.read(playBackModel)?.item;
   if (playing == null || playing.id != item.id) return false;
-  if (ref.read(mediaPlaybackProvider).state != VideoPlayerState.minimized) return false;
+  if (site.read(mediaPlaybackProvider).state != VideoPlayerState.minimized) return false;
   _playbackLog.info('play: ${item.name} is already playing; opening the player');
-  ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
-  await ref.read(videoPlayerProvider.notifier).openPlayer(context);
-  if (context.mounted && AdaptiveLayout.of(context).isDesktop && defaultTargetPlatform != TargetPlatform.macOS) {
-    fullScreenHelper.closeFullScreen(ref);
-  }
+  site.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
+  await site.read(videoPlayerProvider.notifier).openPlayer(site.navigator.context);
+  site.closeFullScreen();
   return true;
 }
 
+/// Loads [current] and opens the player on it, then waits for the player to
+/// be left. Everything after the first await goes through [site]: the page
+/// that pressed play may be gone by then.
 Future<void> _playVideo(
-  BuildContext context, {
+  ActionSite site, {
   required PlaybackModel? current,
   Duration? startPosition,
   List<ItemBaseModel>? queue,
-  required WidgetRef ref,
-  VoidCallback? onPlayerExit,
   CancelableOperation? cancelOperation,
 
   /// The player page, when it was opened ahead of [current] (see
@@ -1454,13 +1304,11 @@ Future<void> _playVideo(
 }) async {
   final openedRoute = early?.route;
   if (current == null) {
-    early?.end(context, ref);
-    if (context.mounted) {
-      _closeLoadingDialog(context);
-      log('unableToPlayMedia [_playVideo]: '
-          'current PlaybackModel was null (queue=${queue?.length ?? 0})');
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-    }
+    early?.end(site);
+    _closeLoadingDialog(site.navigator.context);
+    log('unableToPlayMedia [_playVideo]: '
+        'current PlaybackModel was null (queue=${queue?.length ?? 0})');
+    _unableToPlay(site);
     return;
   }
 
@@ -1478,7 +1326,7 @@ Future<void> _playVideo(
 
   final playTimer = Stopwatch()..start();
   early?.loading = true;
-  final loadedCorrectly = await ref.read(videoPlayerProvider.notifier).loadPlaybackItem(
+  final loadedCorrectly = await site.read(videoPlayerProvider.notifier).loadPlaybackItem(
         current,
         actualStartPosition,
         openFullScreen: true,
@@ -1493,26 +1341,22 @@ Future<void> _playVideo(
     await Future<void>.delayed(Duration.zero);
     if (!(cancelOperation?.isCanceled ?? false) && !pageLeft) return false;
     _playbackLog.info('play: ${current.item.name} left while loading; stopping it');
-    await ref.read(videoPlayerProvider).stop();
+    await site.read(videoPlayerProvider).stop();
     return true;
   }
 
-  early?.arrived(ref);
+  early?.arrived(site);
 
   if (!loadedCorrectly) {
-    early?.end(context, ref);
-    if (context.mounted) {
-      _closeLoadingDialog(context);
-      FladderSnack.show(context.localized.errorOpeningMedia, context: context);
-    }
+    early?.end(site);
+    _closeLoadingDialog(site.navigator.context);
+    site.snack(site.l10n.errorOpeningMedia);
     return;
   }
 
   if (await cancelledAfterLoading()) return;
 
-  try {
-    _closeLoadingDialog(context);
-  } catch (_) {}
+  _closeLoadingDialog(site.navigator.context);
 
   if (await cancelledAfterLoading()) return;
 
@@ -1522,17 +1366,10 @@ Future<void> _playVideo(
     watching = true;
     await openedRoute;
   } else {
-    await ref.read(videoPlayerProvider.notifier).openPlayer(context);
+    await site.read(videoPlayerProvider.notifier).openPlayer(site.navigator.context);
   }
   _playbackLog.info('play: player route opened at ${playTimer.elapsedMilliseconds}ms');
-  if (AdaptiveLayout.of(context).isDesktop && defaultTargetPlatform != TargetPlatform.macOS) {
-    fullScreenHelper.closeFullScreen(ref);
-  }
 
-  if (context.mounted) {
-    if (await cancelledAfterLoading()) return;
-    await context.refreshData();
-  }
-
-  onPlayerExit?.call();
+  if (await cancelledAfterLoading()) return;
+  await site.playerLeft();
 }

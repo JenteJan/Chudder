@@ -21,13 +21,14 @@ import 'package:chudder/screens/library/library_screen.dart';
 import 'package:chudder/screens/metadata/edit_item.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
-import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
+import 'package:chudder/util/action_site.dart';
 
 @RoutePage()
 class ControlLibrariesPage extends ConsumerWidget {
@@ -82,15 +83,12 @@ class ControlLibrariesPage extends ConsumerWidget {
               FilledButtonAwait(
                 onPressed: libraries.isSaveAble
                     ? () async {
-                        String? responseMessage = await provider.commitLibraryOptions(
-                          selectedFolder.itemId,
-                          currentOptions,
-                        );
-                        if (responseMessage != null) {
-                          FladderSnack.show(responseMessage, context: context);
-                        } else {
-                          FladderSnack.show(context.localized.saved, context: context);
-                        }
+                      final site = ActionSite.of(context);
+                      String? responseMessage = await provider.commitLibraryOptions(
+                        selectedFolder.itemId,
+                        currentOptions,
+                      );
+                      site.snack(responseMessage ?? site.l10n.saved);
                       }
                     : null,
                 child: Row(
@@ -151,12 +149,7 @@ class ControlLibrariesPage extends ConsumerWidget {
               ],
             ),
             if (selectedFolder == null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: Center(
-                  child: Text(context.localized.noLibrarySelected),
-                ),
-              )
+              EmptyState(icon: IconsaxPlusLinear.folder_2, title: context.localized.noLibrarySelected)
             else
               ...[
                 if (isNewFolder)

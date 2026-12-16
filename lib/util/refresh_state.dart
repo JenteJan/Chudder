@@ -33,10 +33,16 @@ class RefreshState extends InheritedWidget {
 
 extension RefreshContextExtension on BuildContext {
   Future<void> refreshData() async {
-    //Small delay to fix server not updating response based on successful query
-    await Future.delayed(const Duration(milliseconds: 250));
-    if (mounted) {
-      await RefreshState.maybeOf(this)?.refresh();
-    }
+    if (!mounted) return;
+    await refreshSoon(RefreshState.maybeOf(this));
   }
+}
+
+/// Refreshes [state]'s page a moment from now: the server answers with what
+/// it had before a change it has only just been told about. Nothing when the
+/// page has gone in the meantime.
+Future<void> refreshSoon(RefreshState? state) async {
+  if (state == null) return;
+  await Future.delayed(const Duration(milliseconds: 250));
+  await state.refresh();
 }

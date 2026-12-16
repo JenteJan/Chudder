@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -15,6 +16,7 @@ import 'package:chudder/screens/shared/media/poster_grid.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 /// A studio, and what of theirs you can watch.
 ///
@@ -106,14 +108,10 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
                     label: "${context.localized.discover} ${context.localized.mediaTypeMovie(2).toLowerCase()}",
                     contentPadding: padding,
                   ),
-                if (!details.loading && details.isEmpty)
+                if (contentStateOf(isEmpty: details.isEmpty, loading: details.loading) == ContentState.empty)
                   Padding(
-                    padding: padding.copyWith(top: 32, bottom: 32),
-                    child: Text(
-                      context.localized.noItemsToShow,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                    padding: padding,
+                    child: EmptyState(icon: IconsaxPlusLinear.airdrop, title: context.localized.noItemsToShow),
                   ),
                 const SizedBox(height: 64),
               ],

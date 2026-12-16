@@ -812,6 +812,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                           ChapterRow(
                             key: ValueKey('chapters-${selectedEpisode.id}'),
                             chapters: selectedEpisode.chapters,
+                            holdPlace: true,
                             contentPadding: padding,
                             onPressed: (chapter) async {
                               await selectedEpisode.play(detailsContext, ref, startPosition: chapter.startPosition);

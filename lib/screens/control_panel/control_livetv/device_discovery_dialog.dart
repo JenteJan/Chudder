@@ -10,6 +10,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 class DeviceDiscoveryDialog extends ConsumerStatefulWidget {
   final Future<List<TunerHostInfo>> Function() onDiscover;
 
@@ -40,16 +41,7 @@ class _DeviceDiscoveryDialogState extends ConsumerState<DeviceDiscoveryDialog> {
         child: state.isLoading
             ? const Center(child: LookSpinner())
             : state.devices.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.devices_other, size: 48),
-                        const SizedBox(height: 16),
-                        Text(context.localized.noDevicesFound),
-                      ],
-                    ),
-                  )
+                ? EmptyState(icon: Icons.devices_other, title: context.localized.noDevicesFound)
                 : ListView.builder(
                     itemCount: state.devices.length,
                     itemBuilder: (context, index) {

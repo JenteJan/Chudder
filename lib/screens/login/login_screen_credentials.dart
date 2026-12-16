@@ -444,8 +444,10 @@ class _LoginScreenCredentialsState extends ConsumerState<LoginScreenCredentials>
           usernameController.text,
           passwordController.text,
         );
+  // Left while signing in: nothing here to say how it went.
+  if (!mounted) return;
 
-    if (response?.isSuccessful == false) {
+  if (response?.isSuccessful == false) {
       FladderSnack.show(
           "(${response?.base.statusCode}) ${response?.base.reasonPhrase ?? context.localized.somethingWentWrongPasswordCheck}",
           context: context);
@@ -799,6 +801,7 @@ Future<void> _handleLogin(BuildContext context, AccountModel user, WidgetRef ref
       ));
   ref.read(userProvider.notifier).updateUser(user.copyWith(lastUsed: DateTime.now()));
 
+  if (!context.mounted) return;
   loggedInGoToHome(context, ref);
 }
 

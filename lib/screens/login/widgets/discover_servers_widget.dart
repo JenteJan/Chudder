@@ -19,6 +19,7 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 class DiscoverServersWidget extends ConsumerStatefulWidget {
   final List<CredentialsModel> serverCredentials;
   final Function(DiscoveryInfo server) onPressed;
@@ -145,38 +146,25 @@ class _DiscoverServersWidgetState extends ConsumerState<DiscoverServersWidget> {
               ],
             )
           else
-            discoverdServersStream.when(
-            data: (data) {
-              final servers = data.where((discoverdServer) => !existingServers.contains(discoverdServer));
-              return servers.isNotEmpty
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ...servers.map(
-                          (serverInfo) => _ServerInfoCard(
-                            server: serverInfo,
-                            onPressed: onPressed,
-                          ),
-                        )
-                      ].toList().addInBetween(const SizedBox(height: 8)),
-                    )
-                  : Center(
-                      child: Opacity(
-                      opacity: 0.65,
-                      child: Text(
-                        context.localized.noServersFound,
-                        style: context.textTheme.bodyLarge,
-                      ),
-                    ));
-            },
-            error: (error, stackTrace) => Text(context.localized.error),
-            loading: () => const Center(
-              child: SizedBox.square(
-                dimension: 24.0,
-                child: LookSpinner(),
-              ),
-            ),
-          ),
+            Builder(builder: (context) {
+              final servers = (discoverdServersStream.value ?? const <DiscoveryInfo>[])
+                  .where((discoverdServer) => !existingServers.contains(discoverdServer))
+                  .toList();
+              return ContentStateSwitch(
+                state: contentStateOfAsync(discoverdServersStream, isEmpty: (_) => servers.isEmpty),
+                loading: (context) => const Center(child: SizedBox.square(dimension: 24.0, child: LookSpinner())),
+                empty: (context) =>
+                    EmptyState(dense: true, icon: IconsaxPlusLinear.airdrop, title: context.localized.noServersFound),
+                error: (context) =>
+                    EmptyState(dense: true, icon: IconsaxPlusLinear.danger, title: context.localized.error),
+                content: (context) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ...servers.map((serverInfo) => _ServerInfoCard(server: serverInfo, onPressed: onPressed)),
+                  ].addInBetween(const SizedBox(height: 8)),
+                ),
+              );
+            }),
         ],
         const SizedBox(height: 32),
       ],

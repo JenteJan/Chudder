@@ -8,6 +8,7 @@ import 'package:chudder/routes/auto_router.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
+import 'package:chudder/widgets/navigation_scaffold/persistent_navigation_chrome.dart';
 import 'package:chudder/widgets/shared/modal_dim.dart';
 
 /// Pages on which the minimized player is not shown at all: places a playing
@@ -35,10 +36,9 @@ double rootPlayerBarInset(BuildContext context, WidgetRef ref, String routeName)
 /// The minimized player, above the router.
 ///
 /// The floating window lives here on every page, Home included: up here it
-/// is over the side bar as well as the content, so it can be dragged across
-/// the whole app window rather than stopping at the bar's edge - and it does
-/// not get covered when a details page, a sibling of Home on the root stack,
-/// opens over the scaffold.
+/// does not get covered when a details page, a sibling of Home on the root
+/// stack, opens over the scaffold. It keeps off the side bar all the same,
+/// which is told it here (see [sideNavigationWidth]).
 ///
 /// The bar is another matter. On Home it belongs inside the scaffold, where
 /// it pushes the content up and the tabs know about it; this overlay only
@@ -69,7 +69,7 @@ class MinimizedPlayerOverlay extends ConsumerWidget {
           child: Material(
             type: MaterialType.transparency,
             child: asWindow
-                ? const FloatingVideoWindow()
+                ? FloatingVideoWindow(sideBarWidth: sideNavigationWidth(context, ref, router))
                 : const Align(
                     alignment: Alignment.bottomCenter,
                     child: FloatingPlayerBar(),

@@ -31,8 +31,16 @@ abstract class LibrarySearchModel with _$LibrarySearchModel {
     /// place. Until then a change to either is the page setting itself up,
     /// not somebody asking for different results. See [shouldRefresh].
     @Default(false) bool initialized,
+
+    /// The filter lists still on their way from the server. Their chips hold
+    /// their place in the row meanwhile (see [LibraryFilterChips]), rather
+    /// than pushing the rest along when they arrive.
+    @Default(<FilterList>{}) Set<FilterList> pendingFilterLists,
   }) = _LibrarySearchModel;
 }
+
+/// The filter lists that come from the server after the page has opened.
+enum FilterList { genres, years, studios }
 
 extension LibrarySearchModelX on LibrarySearchModel {
   bool get hasActiveFilters => filters.hasActiveFilters;

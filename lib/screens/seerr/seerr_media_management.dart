@@ -250,7 +250,7 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
       confirmLabel: context.localized.delete,
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     await _handleAction(
       () async {
@@ -273,7 +273,7 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
       confirmLabel: context.localized.ok,
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     await _handleAction(
       () async {
@@ -299,7 +299,7 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
       confirmLabel: context.localized.delete,
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     await _handleAction(
       () async {

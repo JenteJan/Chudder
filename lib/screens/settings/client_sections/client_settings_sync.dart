@@ -31,6 +31,8 @@ import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
+import 'package:chudder/util/action_site.dart';
 
 /// "5 min ago" and the like.
 String syncWhen(BuildContext context, DateTime? time) {
@@ -69,9 +71,10 @@ String? syncErrorText(BuildContext context, SyncError? error) => switch (error) 
 String _parts(BuildContext context, Iterable<SettingsSection> sections) =>
     sections.map((section) => settingsSectionLabel(context, section)).join(', ');
 
-void _showError(BuildContext context, SyncError? error) {
-  final text = syncErrorText(context, error);
-  if (text != null && context.mounted) FladderSnack.show(text, context: context);
+/// Says what went wrong, if anything did, from where the change was asked.
+void _showError(ActionSite site, SyncError? error) {
+  final text = syncErrorText(site.context, error);
+  if (text != null) site.snack(text);
 }
 
 /// Settings > Settings profile: the profile this device is on, how it
@@ -230,13 +233,15 @@ class SyncProfilesDialog extends ConsumerWidget {
       initial: copyOf == null ? deviceKindLabel(context, notifier.deviceKind) : '',
     );
     if (name == null || name.isEmpty || !context.mounted) return;
-    _showError(context, await notifier.createProfile(name, copyFromId: copyOf?.id));
+    final site = ActionSite.of(context);
+    _showError(site, await notifier.createProfile(name, copyFromId: copyOf?.id));
   }
 
   Future<void> _rename(BuildContext context, WidgetRef ref, SyncProfile profile) async {
     final name = await _askName(context, title: context.localized.syncRename, initial: profile.name);
     if (name == null || name.isEmpty || !context.mounted) return;
-    _showError(context, await ref.read(settingsSyncProvider.notifier).rename(profile.id, name));
+    final site = ActionSite.of(context);
+    _showError(site, await ref.read(settingsSyncProvider.notifier).rename(profile.id, name));
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref, SyncProfile profile) async {
@@ -255,7 +260,8 @@ class SyncProfilesDialog extends ConsumerWidget {
       ),
     );
     if (sure != true || !context.mounted) return;
-    _showError(context, await ref.read(settingsSyncProvider.notifier).delete(profile.id));
+    final site = ActionSite.of(context);
+    _showError(site, await ref.read(settingsSyncProvider.notifier).delete(profile.id));
   }
 
   @override
@@ -293,7 +299,10 @@ class SyncProfilesDialog extends ConsumerWidget {
                     await notifier.follow(profile.id);
                     if (context.mounted) Navigator.of(context).pop();
                   },
-                  onTakeOnce: () async => _showError(context, await notifier.takeOnce(profile.id)),
+                  onTakeOnce: () async {
+                    final site = ActionSite.of(context);
+                    _showError(site, await notifier.takeOnce(profile.id));
+                  },
                   onCopy: () => _create(context, ref, copyOf: profile),
                   onRename: () => _rename(context, ref, profile),
                   onDelete: () => _delete(context, ref, profile),
@@ -443,7 +452,7 @@ class SyncChangesDialog extends ConsumerWidget {
       content: SizedBox(
         width: 500,
         child: changes.isEmpty
-            ? Padding(padding: const EdgeInsets.all(16), child: Text(context.localized.syncRecentChangesNone))
+            ? EmptyState(dense: true, icon: IconsaxPlusLinear.clock, title: context.localized.syncRecentChangesNone)
             : SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -475,10 +484,10 @@ class _UndoDialog extends ConsumerWidget {
   final ProfileChange change;
 
   Future<void> _undo(BuildContext context, WidgetRef ref, {Set<SettingsSection>? parts}) async {
+    final site = ActionSite.of(context);
     final error = await ref.read(settingsSyncProvider.notifier).undo(change, parts: parts);
-    if (!context.mounted) return;
-    FladderSnack.show(syncErrorText(context, error) ?? context.localized.syncUndone, context: context);
-    if (error == null) Navigator.of(context).pop();
+    site.snack(syncErrorText(site.context, error) ?? site.l10n.syncUndone);
+    if (error == null && context.mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -595,7 +604,10 @@ class SyncDevicesDialog extends ConsumerWidget {
                       ItemActionButton(
                         label: Text(context.localized.syncForgetDevice),
                         danger: true,
-                        action: () async => _showError(context, await notifier.forgetDevice(device.id)),
+                        action: () async {
+                          final site = ActionSite.of(context);
+                          _showError(site, await notifier.forgetDevice(device.id));
+                        },
                       ),
                     ],
                   ),

@@ -41,6 +41,7 @@ import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 @RoutePage()
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -295,7 +296,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                     )
                   else if (viewTypes.isEmpty)
                     SliverFillRemaining(
-                      child: Center(child: Text(context.localized.noResults)),
+                      hasScrollBody: false,
+                      child: EmptyState(icon: IconsaxPlusLinear.folder_2, title: context.localized.noItemsToShow),
                     )
                   else
                     // Built as they come into view. Each row was its own

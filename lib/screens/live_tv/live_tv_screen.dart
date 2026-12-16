@@ -15,6 +15,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 @RoutePage()
 class LiveTvScreen extends ConsumerStatefulWidget {
   final String viewId;
@@ -37,9 +38,27 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
     return Scaffold(
       body: Padding(
         padding: const EdgeInsets.all(8.0).add(AdaptiveLayout.adaptivePadding(context)),
-        child: state.channels.isEmpty
-            ? const Center(child: LookSpinner())
-            : Padding(
+        // A spinner only while the channels are on their way: one that kept
+        // turning was all a server without channels ever showed.
+        child: switch (contentStateOf(
+          isEmpty: state.channels.isEmpty,
+          loading: !state.channelsLoaded,
+          failed: state.channelsFailed,
+        )) {
+          ContentState.loading => const Center(child: LookSpinner()),
+          ContentState.error => EmptyState(
+              icon: IconsaxPlusLinear.danger,
+              title: context.localized.error,
+              actions: [
+                EmptyStateAction(
+                  label: context.localized.retry,
+                  icon: IconsaxPlusLinear.refresh,
+                  onTap: () => ref.read(liveTvProvider.notifier).fetchDashboard(),
+                ),
+              ],
+            ),
+          ContentState.empty => EmptyState(icon: IconsaxPlusLinear.monitor, title: context.localized.noItemsToShow),
+          ContentState.content => Padding(
                 padding: MediaQuery.paddingOf(context),
                 child: Column(
                   spacing: 16,
@@ -117,6 +136,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
                   ],
                 ),
               ),
+        },
       ),
     );
   }

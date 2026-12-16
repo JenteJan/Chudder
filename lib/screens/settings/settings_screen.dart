@@ -289,8 +289,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 // An ordinary row; only signing out is marked as one to mind.
                 icon: IconsaxPlusLinear.arrow_swap_horizontal,
                 onTap: () async {
+                  final router = context.router;
                   await ref.read(userProvider.notifier).logoutUser();
-                  context.router.replaceAll([LoginRoute()]);
+                  router.replaceAll([LoginRoute()]);
                 },
               ),
               SettingsListTile(

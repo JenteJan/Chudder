@@ -632,37 +632,6 @@ class DownloadedRow extends ConsumerWidget {
   }
 }
 
-class DownloadsEmptyState extends StatelessWidget {
-  const DownloadsEmptyState({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              Icon(IconsaxPlusLinear.document_download, size: 56, color: theme.colorScheme.primary),
-              Text(context.localized.downloadsEmptyTitle,
-                  textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
-              Text(
-                context.localized.downloadsEmptyDesc,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// What a download is doing, in words, with the icon and colour that go with
 /// it - one wording for the queue, the status card and the item view alike.
 ({IconData icon, String text, Color? color}) describeDownload(

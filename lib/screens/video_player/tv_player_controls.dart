@@ -136,7 +136,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                           ? () => ref.read(videoPlayerProvider.notifier).userPlayOrPause()
                           : () => toggleOverlay(),
                       onDoubleTap:
-                          initInputDevice == InputDevice.pointer ? () => fullScreenHelper.toggleFullScreen(ref) : null,
+                          initInputDevice == InputDevice.pointer ? () => fullScreenHelper.toggleFullScreen(ref.read) : null,
                     ),
                   ),
                   if (AdaptiveLayout.of(context).isDesktop)
@@ -745,7 +745,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   Future<void> disableFullScreen() async {
     resetTimer();
     if (AdaptiveLayout.of(context).isDesktop && defaultTargetPlatform != TargetPlatform.macOS) {
-      fullScreenHelper.closeFullScreen(ref);
+      fullScreenHelper.closeFullScreen(ref.read);
     }
   }
 
@@ -799,7 +799,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
         ref.read(videoPlayerSettingsProvider.notifier).steppedSpeed(-0.1);
         return true;
       case VideoHotKeys.fullScreen:
-        fullScreenHelper.toggleFullScreen(ref);
+        fullScreenHelper.toggleFullScreen(ref.read);
         return true;
       case VideoHotKeys.skipMediaSegment:
         if (segment != null) {

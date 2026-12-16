@@ -272,19 +272,22 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                   // poster was settling and stall its last frames, and
                   // building them all at once after it was a frame of its
                   // own several frames long. See [DeferUntilSettled].
-                  DeferUntilSettled(
-                    child: ChapterRow(
-                      chapters: details.chapters,
-                      contentPadding: padding,
-                      onPressed: (chapter) {
-                        details.play(
-                          detailsContext,
-                          ref,
-                          startPosition: chapter.startPosition,
-                        );
-                      },
+                  // No chapters is nothing on a film's page: one film, so no
+                  // place to hold for the next one's.
+                  if (details.chapters.isNotEmpty)
+                    DeferUntilSettled(
+                      child: ChapterRow(
+                        chapters: details.chapters,
+                        contentPadding: padding,
+                        onPressed: (chapter) {
+                          details.play(
+                            detailsContext,
+                            ref,
+                            startPosition: chapter.startPosition,
+                          );
+                        },
+                      ),
                     ),
-                  ),
                   if (details.overview.people.isNotEmpty)
                     DeferUntilSettled(
                       order: 1,

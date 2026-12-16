@@ -29,6 +29,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 /// The Downloads tab.
 ///
@@ -230,9 +231,13 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
               ),
             ],
             if (entries.isEmpty && stalled.isEmpty && overview.hasValue && queue.isEmpty)
-              const SliverFillRemaining(
+              SliverFillRemaining(
                 hasScrollBody: false,
-                child: DownloadsEmptyState(),
+                child: EmptyState(
+                  icon: IconsaxPlusLinear.document_download,
+                  title: context.localized.downloadsEmptyTitle,
+                  hint: context.localized.downloadsEmptyDesc,
+                ),
               ),
             const DefaultSliverBottomPadding(),
           ],

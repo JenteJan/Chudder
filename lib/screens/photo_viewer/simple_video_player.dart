@@ -220,7 +220,7 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
                               tooltip: context.localized.playPause,
                               onTap: () async {
                                 await player.playOrPause();
-                                if (AdaptiveLayout.isDesktop(context)) return;
+                                if (!context.mounted || AdaptiveLayout.isDesktop(context)) return;
                                 if (player.lastState.playing) {
                                   WakelockPlus.enable();
                                 } else {

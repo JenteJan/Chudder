@@ -16,6 +16,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 /// One language the finder offers as a chip.
 class FinderLanguage {
   const FinderLanguage(this.code, this.label);
@@ -476,53 +477,30 @@ class _SubtitleFinderViewState extends State<SubtitleFinderView> {
     };
     final translation = widget.translation;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 28, 32, 8),
-      child: Column(
-        spacing: 10,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, shape: BoxShape.circle),
-            child: Icon(icon, size: 30, color: theme.colorScheme.onSurfaceVariant),
+    return EmptyState(
+      icon: icon,
+      title: title,
+      hint: body,
+      actions: [
+        if (translation != null)
+          EmptyStateAction(
+            primary: true,
+            label: context.localized.subtitleFinderTranslateFrom(translation.fromLabel, translation.toLabel),
+            icon: Icons.translate_rounded,
+            onTap: widget.downloadingKey == null ? translation.onTranslate : null,
           ),
-          Text(title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
-          Text(
-            body,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        if (widget.onRetry != null && widget.emptyReason != FinderEmptyReason.notAllowed)
+          EmptyStateAction(label: context.localized.retry, icon: IconsaxPlusLinear.refresh, onTap: widget.onRetry),
+        if (widget.onConnectBazarr != null && !widget.bazarrConnected)
+          EmptyStateAction(
+            label: context.localized.subtitleFinderConnectBazarr,
+            icon: IconsaxPlusLinear.link,
+            onTap: widget.onConnectBazarr,
           ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            children: [
-              if (translation != null)
-                FilledButton.icon(
-                  onPressed: widget.downloadingKey == null ? translation.onTranslate : null,
-                  icon: const Icon(Icons.translate_rounded),
-                  label:
-                      Text(context.localized.subtitleFinderTranslateFrom(translation.fromLabel, translation.toLabel)),
-                ),
-              if (widget.onRetry != null && widget.emptyReason != FinderEmptyReason.notAllowed)
-                OutlinedButton.icon(
-                  onPressed: widget.onRetry,
-                  icon: const Icon(IconsaxPlusLinear.refresh),
-                  label: Text(context.localized.retry),
-                ),
-              if (widget.onConnectBazarr != null && !widget.bazarrConnected)
-                FilledButton.tonalIcon(
-                  onPressed: widget.onConnectBazarr,
-                  icon: const Icon(IconsaxPlusLinear.link),
-                  label: Text(context.localized.subtitleFinderConnectBazarr),
-                ),
-            ],
-          ),
-          if (translation != null && widget.downloadingKey != null)
-            Text(phaseLabel(context, widget.phase, widget.phaseSeconds), style: theme.textTheme.bodySmall),
-        ],
-      ),
+      ],
+      footer: translation != null && widget.downloadingKey != null
+          ? Text(phaseLabel(context, widget.phase, widget.phaseSeconds), style: theme.textTheme.bodySmall)
+          : null,
     );
   }
 }

@@ -38,9 +38,6 @@ import 'package:chudder/widgets/shared/hide_on_scroll.dart';
 import 'package:chudder/widgets/shared/status_banners.dart';
 import 'package:chudder/widgets/split_area/split_area.dart';
 
-/// The height of the row of entries in the phone's bottom bar.
-const double _phoneBarRowHeight = 56;
-
 class NavigationScaffold extends ConsumerStatefulWidget {
   /// Index into [destinations] of the active tab, or -1 when none matches.
   final int currentIndex;
@@ -263,7 +260,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
     // under it the moment it came back up.
     final contentBottomPadding = paddingOf.bottom +
         (showPlayerBar ? floatingPlayerHeight(context) + 12 : 0) +
-        (showsPhoneBar ? _phoneBarRowHeight + NestedBottomAppBar.verticalChrome : 0);
+        (showsPhoneBar ? phoneBarHeight : 0);
 
     // The phone's bottom bar, scrolling away with whichever page is on top -
     // a tab's own, or a library or film opened on it - and back with every
@@ -277,7 +274,7 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
         // long as the bar is wide enough to give each one that; narrower,
         // they share what there is.
         child: SizedBox(
-          height: _phoneBarRowHeight,
+          height: phoneBarRowHeight,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -170,6 +170,33 @@ Future<_Scene> _open(ScreenRender r, {bool minimized = false}) async {
   return _Scene(r, models, events);
 }
 
+/// Plays movie-0 from a sheet over its page, then takes the sheet away while
+/// the film loads. The root navigator, and the sheet's context.
+Future<(NavigatorState, BuildContext)> _playFromSheetThatGoes(ScreenRender r, _Scene s) async {
+  final page = r.tester.element(find.byType(MovieDetailScreen).first);
+  final navigator = Navigator.of(page, rootNavigator: true);
+  late BuildContext origin;
+  late WidgetRef originRef;
+  final sheet = DialogRoute<void>(
+    context: page,
+    builder: (_) => Consumer(
+      builder: (context, ref, _) {
+        origin = context;
+        originRef = ref;
+        return const SizedBox(width: 10, height: 10);
+      },
+    ),
+  );
+  unawaited(navigator.push(sheet));
+  await r.settle(rounds: 4);
+  unawaited(s.film('movie-0').play(origin, originRef));
+  await r.settle(rounds: 6);
+  expect(s.opening, isTrue);
+  navigator.removeRoute(sheet);
+  await r.settle(rounds: 6);
+  return (navigator, origin);
+}
+
 /// Whether the selection is on the opening's close.
 bool _onCancel() {
   final focused = FocusManager.instance.primaryFocus?.context;
@@ -283,6 +310,39 @@ void main() {
     expect(r.container.read(mediaPlaybackProvider).state, VideoPlayerState.minimized);
     expect(s.events, ['paused movie-1', 'played movie-1'], reason: 'the film before does not play on');
     expect(r.container.read(playerOpeningProvider), isNull);
+  });
+
+  // The page play was pressed on goes while the film loads - a sheet closed,
+  // a row rebuilt, a tab left. Its context and ref went with it: reading
+  // either after the await threw, and the film never got to the page opened
+  // for it.
+  renderScreen('play_origin_gone', sizes: const [ScreenSize.desktop, ScreenSize.phone], (r) async {
+    final s = await _open(r);
+    final (navigator, origin) = await _playFromSheetThatGoes(r, s);
+    expect(origin.mounted, isFalse, reason: 'the sheet is still there');
+    expect(s.opening, isTrue, reason: 'the player page went with the sheet');
+
+    s.models.ready('movie-0');
+    await r.settle(rounds: 8);
+    expect(s.events, ['loaded movie-0'], reason: 'the film did not come to the page opened for it');
+    expect(s.opening, isFalse);
+    expect(find.byType(DesktopControls), findsOneWidget);
+
+    // Leaving the player runs its after-steps without the sheet.
+    navigator.pop();
+    await r.settle(rounds: 8);
+    expect(find.byType(VideoPlayer), findsNothing);
+  });
+
+  renderScreen('play_origin_gone_fails', sizes: const [ScreenSize.desktop, ScreenSize.phone], (r) async {
+    final s = await _open(r);
+    final (_, origin) = await _playFromSheetThatGoes(r, s);
+    expect(origin.mounted, isFalse);
+
+    s.models.fail('movie-0');
+    await r.settle(rounds: 8);
+    expect(find.byType(VideoPlayer), findsNothing, reason: 'the page stayed up for a film that is not coming');
+    expect(find.text('There was an error finding a compatible media type'), findsOneWidget, reason: 'no snack');
   });
 
   // The loading cards left (music, photos, a playlist, a group's start) are

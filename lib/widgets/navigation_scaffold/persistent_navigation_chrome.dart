@@ -40,6 +40,16 @@ const _routesWithChrome = {
 bool _wantsBar(AutoRouter router, AdaptiveLayoutModel layout) =>
     _routesWithChrome.contains(router.current.name) && layout.viewSize != ViewSize.phone;
 
+/// How wide the side bar over the page on screen is, 0 when there is none.
+/// The pages are told through [AdaptiveLayoutModel.sideBarWidth]; what floats
+/// above the router (the mini player's window) asks here, as it sits outside
+/// the layout the pages get.
+double sideNavigationWidth(BuildContext context, WidgetRef ref, AutoRouter router) {
+  if (!_wantsBar(router, AdaptiveLayout.of(context))) return 0;
+  final expanded = ref.watch(clientSettingsProvider.select((value) => value.expandSideBar));
+  return SideNavigationRail.widthFor(context, expanded: expanded);
+}
+
 /// The one side bar, over Home and over every page you browse to from it.
 ///
 /// Home used to draw a bar of its own inside its scaffold, and a details page
@@ -108,8 +118,7 @@ class _PersistentNavigationChromeState extends ConsumerState<PersistentNavigatio
   @override
   Widget build(BuildContext context) {
     final layout = AdaptiveLayout.of(context);
-    final showBar = _wantsBar(widget.router, layout);
-    final expanded = ref.watch(clientSettingsProvider.select((value) => value.expandSideBar));
+    final sideBarWidth = sideNavigationWidth(context, ref, widget.router);
 
     // The mini player bar over a page that is not Home (see
     // [MinimizedPlayerOverlay]) covers the bottom of it, and the page was
@@ -124,7 +133,7 @@ class _PersistentNavigationChromeState extends ConsumerState<PersistentNavigatio
     // never rebuilt.
     return AdaptiveLayout(
       key: sideNavigationPageLayerKey,
-      data: showBar ? layout.copyWith(sideBarWidth: SideNavigationRail.widthFor(context, expanded: expanded)) : layout,
+      data: sideBarWidth > 0 ? layout.copyWith(sideBarWidth: sideBarWidth) : layout,
       child: AdjustedMediaQuery(
         padding: (padding) => padding.copyWith(bottom: padding.bottom + barInset),
         child: RootPlayerBarInset(inset: barInset, child: widget.child),

@@ -37,6 +37,7 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 @RoutePage()
 class PhotoViewerScreen extends ConsumerStatefulWidget {
   final List<PhotoModel>? items;
@@ -169,9 +170,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                   )
                 : null,
             body: photos.isEmpty
-                ? Center(
-                    child: Text(context.localized.noItemsToShow),
-                  )
+                ? EmptyState(icon: IconsaxPlusLinear.gallery, title: context.localized.noItemsToShow)
                 : buildViewer(context),
           ),
         ),

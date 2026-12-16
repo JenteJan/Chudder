@@ -32,7 +32,7 @@ import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/util/subtitle_names.dart';
 
-import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 /// Whether this account might be able to remove a subtitle file: an admin
 /// through Jellyfin, anyone with Bazarr for the files Bazarr knows.
 bool mightRemoveSubtitles(WidgetRef ref) {
@@ -368,6 +368,7 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
   /// "swap it" already. Blocked when Bazarr downloaded it, so it does not
   /// come back.
   Future<void> _removeQuietly(dto.MediaStream stream) async {
+    final localized = context.localized;
     final actions = ref.read(subtitleFileActionsProvider);
     try {
       // Numbers moved when the new file arrived: find the old one by path.
@@ -384,7 +385,7 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
       await actions.remove(plan, block: plan.canBlock);
       if (stream.path != null) _gone.add(stream.path!);
     } catch (error) {
-      FladderSnack.show(context.localized.subtitleRemoveFailed('$error'));
+      FladderSnack.show(localized.subtitleRemoveFailed('$error'));
     }
   }
 
@@ -611,25 +612,33 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
           ),
         ),
         Flexible(
-          child: lookup.isLoading && lookup.value == null
-              ? const Padding(padding: EdgeInsets.all(32), child: Center(child: LookSpinner()))
-              : streams.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        lookup.hasError ? '${lookup.error}' : context.localized.subtitleManagerNone,
-                        textAlign: TextAlign.center,
-                      ),
-                    )
-                  : ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final entry in _ordered(streams))
-                          entry is String
-                              ? LookSectionLabel(entry, padding: const EdgeInsets.fromLTRB(20, 14, 20, 4))
-                              : _row(context, entry as dto.MediaStream, canFind: canFind, canRemove: canRemove),
-                      ],
-                    ),
+          child: ContentStateSwitch(
+            state: contentStateOf(
+              isEmpty: streams.isEmpty,
+              loading: lookup.isLoading && lookup.value == null,
+              failed: lookup.hasError,
+            ),
+            empty: (context) => EmptyState(
+              dense: true,
+              icon: IconsaxPlusLinear.subtitle,
+              title: context.localized.subtitleManagerNone,
+            ),
+            error: (context) => EmptyState(
+              dense: true,
+              icon: IconsaxPlusLinear.danger,
+              title: context.localized.error,
+              hint: '${lookup.error}',
+            ),
+            content: (context) => ListView(
+              shrinkWrap: true,
+              children: [
+                for (final entry in _ordered(streams))
+                  entry is String
+                      ? LookSectionLabel(entry, padding: const EdgeInsets.fromLTRB(20, 14, 20, 4))
+                      : _row(context, entry as dto.MediaStream, canFind: canFind, canRemove: canRemove),
+              ],
+            ),
+          ),
         ),
         if (canFind)
           Padding(

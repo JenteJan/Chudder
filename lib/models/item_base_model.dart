@@ -128,7 +128,16 @@ class ItemBaseModel with ItemBaseModelMappable {
 
   bool get watched => userData.played;
 
-  WatchedState watchedState(AppLocalizations l10n) => userData.played ? const Played() : const Unplayed();
+  /// Started and not finished: what a progress bar is drawn for.
+  bool get inProgress => progress > 0 && progress < 100;
+
+  /// Watched, and not being watched again: a film played before and started
+  /// over showed the watched tick and its progress bar together, in Continue
+  /// Watching above all - one saying done, the other where it stopped. The
+  /// tick goes by this; the bar by [inProgress].
+  bool get playedThrough => userData.played && !inProgress;
+
+  WatchedState watchedState(AppLocalizations l10n) => playedThrough ? const Played() : const Unplayed();
 
   String? detailedName(AppLocalizations l10n) =>
       "$name${overview.yearAired != null || overview.productionYear != null ? " (${overview.yearAired ?? overview.productionYear})" : ""}";

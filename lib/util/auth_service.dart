@@ -18,6 +18,7 @@ class AuthService {
     bool stickyAuth = true,
     bool sensitiveTransaction = false,
   }) async {
+    final localized = context.localized;
     final LocalAuthentication localAuthentication = LocalAuthentication();
     bool isAuthenticated = false;
     bool isBiometricSupported = await localAuthentication.isDeviceSupported();
@@ -26,11 +27,11 @@ class AuthService {
       try {
         isAuthenticated = await localAuthentication.authenticate(
           localizedReason:
-              context.localized.authenticateWithBiometrics("(${user.name} - ${user.credentials.serverName})"),
+              localized.authenticateWithBiometrics("(${user.name} - ${user.credentials.serverName})"),
           authMessages: <AuthMessages>[
             AndroidAuthMessages(
               signInTitle: 'Chudder',
-              signInHint: context.localized.scanBiometricHint,
+              signInHint: localized.scanBiometricHint,
             ),
           ],
           persistAcrossBackgrounding: stickyAuth,

@@ -31,6 +31,7 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/fade_and_drop.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/full_screen_player_launcher.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/phone_bottom_bars.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -39,10 +40,53 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
 
-/// Where the user dragged the window to (top-left corner, logical pixels).
-/// Null until they move it — it then starts in the bottom-right corner. Kept
-/// in a provider so the position survives the scaffold rebuilding around it.
-final floatingVideoWindowOffsetProvider = StateProvider<Offset?>((ref) => null);
+/// Where the window sits: the corner of the free area it is nearest, and how
+/// far in from that corner. A top-left in pixels stayed put when the app
+/// window shrank or grew around it, and the window ended up stranded over
+/// the middle of a page; held to its corner, it goes along with it.
+@immutable
+class FloatingWindowAnchor {
+  const FloatingWindowAnchor({this.corner = Alignment.bottomRight, this.inset = Offset.zero});
+
+  /// One of the four corners: x and y are each -1 or 1.
+  final Alignment corner;
+
+  /// How far the window stands in from [corner], along each axis, in logical
+  /// pixels. Zero is snug in the corner.
+  final Offset inset;
+
+  /// The window's top-left for [bounds], the rect its top-left may be in.
+  Offset resolve(Rect bounds) {
+    final x = corner.x < 0 ? bounds.left + inset.dx : bounds.right - inset.dx;
+    final y = corner.y < 0 ? bounds.top + inset.dy : bounds.bottom - inset.dy;
+    return Offset(x.clamp(bounds.left, bounds.right), y.clamp(bounds.top, bounds.bottom));
+  }
+
+  /// The anchor for a window whose top-left is at [topLeft] in [bounds]: the
+  /// nearer side on each axis.
+  factory FloatingWindowAnchor.nearest(Offset topLeft, Rect bounds) {
+    final fromLeft = topLeft.dx - bounds.left;
+    final fromRight = bounds.right - topLeft.dx;
+    final fromTop = topLeft.dy - bounds.top;
+    final fromBottom = bounds.bottom - topLeft.dy;
+    final left = fromLeft < fromRight;
+    final top = fromTop < fromBottom;
+    return FloatingWindowAnchor(
+      corner: Alignment(left ? -1 : 1, top ? -1 : 1),
+      inset: Offset(max(0, left ? fromLeft : fromRight), max(0, top ? fromTop : fromBottom)),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) => other is FloatingWindowAnchor && other.corner == corner && other.inset == inset;
+
+  @override
+  int get hashCode => Object.hash(corner, inset);
+}
+
+/// Where the user left the window. Bottom right until they move it. Kept in
+/// a provider so the place survives the scaffold rebuilding around it.
+final floatingVideoWindowAnchorProvider = StateProvider<FloatingWindowAnchor>((ref) => const FloatingWindowAnchor());
 
 /// User's size for the window, as a multiple of the size the layout picks for
 /// this screen (see [floatingVideoWindowWidth]). Relative rather than absolute
@@ -88,7 +132,11 @@ bool useFloatingVideoWindow(BuildContext context, WidgetRef ref) {
 /// dragged anywhere, showing the full player's controls at its size when
 /// hovered (or tapped, on touch).
 class FloatingVideoWindow extends ConsumerStatefulWidget {
-  const FloatingVideoWindow({super.key});
+  const FloatingVideoWindow({this.sideBarWidth = 0, super.key});
+
+  /// The side bar's width at the start edge: the window keeps off it, so it
+  /// never covers the navigation.
+  final double sideBarWidth;
 
   @override
   ConsumerState<FloatingVideoWindow> createState() => _FloatingVideoWindowState();
@@ -144,9 +192,14 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
     }
   }
 
-  /// Top-left of the window. Null until placed (see [_defaultPosition]) and
-  /// allowed past the edges mid-drag, where [_springBack] pulls it in again.
+  /// Top-left of the window. Laid out from the stored anchor (see
+  /// [FloatingWindowAnchor]) at rest; allowed past the edges mid-drag, where
+  /// [_springBack] pulls it in again and anchors it where it lands.
   Offset? _position;
+
+  /// A resize handle is being dragged: the position follows the handle, kept
+  /// inside the bounds, rather than the anchor.
+  bool _resizing = false;
 
   /// Where in the window the gesture started, as a fraction of its size, so a
   /// move tracks the fingers exactly and a pinch scales around the same spot.
@@ -318,7 +371,7 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
     _spring.stop();
     _springTween = null;
     _dragging = true;
-    final position = _position ?? _defaultPosition;
+    final position = _position ?? _anchored;
     final size = Size(_width, _width / _ratio);
     _gestureStartWidth = _width;
     _grabFraction = Offset(
@@ -353,11 +406,13 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
   }
 
   /// Bounces the window off the wall it was dragged into and leaves it stuck
-  /// against that edge; a drop well inside the bounds just stays put.
+  /// against that edge; a drop well inside the bounds just stays put. Either
+  /// way it is anchored to the corner it is nearest from then on.
   void _springBack() {
-    final from = _position ?? _defaultPosition;
+    _resizing = false;
+    final from = _position ?? _anchored;
     final to = _clamp(from);
-    ref.read(floatingVideoWindowOffsetProvider.notifier).state = to;
+    ref.read(floatingVideoWindowAnchorProvider.notifier).state = FloatingWindowAnchor.nearest(to, _bounds);
     if (from == to) {
       setState(() => _position = to);
       return;
@@ -374,10 +429,11 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
     }
     _spring.stop();
     _springTween = null;
+    _resizing = true;
     _resizeAnchor = details.globalPosition;
     _resizeAx = ax;
     _resizeAy = ay;
-    _resizeStartRect = (_position ?? _defaultPosition) & Size(_width, _width / _ratio);
+    _resizeStartRect = (_position ?? _anchored) & Size(_width, _width / _ratio);
   }
 
   void _updateResize(DragUpdateDetails details) {
@@ -506,12 +562,8 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
     ];
   }
 
-  Offset get _defaultPosition {
-    // The phone's bottom navigation bar occupies exactly the corner the window
-    // would start in, so start above it. It can still be dragged down there.
-    final lift = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone ? 77.0 : 0.0;
-    return Offset(_bounds.right, max(_bounds.top, _bounds.bottom - lift));
-  }
+  /// Where the stored anchor puts the window in the current bounds.
+  Offset get _anchored => ref.read(floatingVideoWindowAnchorProvider).resolve(_bounds);
 
   void _setControlsVisible(bool value, {bool autoHide = false}) {
     _hideControls?.cancel();
@@ -660,26 +712,39 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
         // still has to be a usable shape.
         _ratio = _ratio.clamp(0.5, 3.2);
 
+        // The free area: the app window less the safe area, the side bar
+        // and, on a phone, the bottom bar. The window keeps to it, so it
+        // never covers the navigation - and on a phone it starts above the
+        // bottom bar, which sits in exactly the corner it starts in.
+        final ltr = Directionality.of(context) == TextDirection.ltr;
+        final phoneBar = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone ? phoneBarHeight : 0.0;
+        final freeLeft = max(padding.left, ltr ? widget.sideBarWidth : 0.0);
+        final freeRight = max(padding.right, ltr ? 0.0 : widget.sideBarWidth);
+        final freeBottom = padding.bottom + phoneBar;
+
         _baseWidth = _resolveBaseWidth(constraints, floatingVideoWindowWidth(context, constraints.maxWidth));
-        // Never wider than the screen, nor so tall it can't fit between the
+        // Never wider than the free area, nor so tall it can't fit between the
         // insets - a 2x scale on a short window would otherwise run off it.
         _widthLimit = max(
           120.0,
-          min(constraints.maxWidth - _margin * 2, (constraints.maxHeight - padding.vertical - _margin * 2) * _ratio),
+          min(
+            constraints.maxWidth - freeLeft - freeRight - _margin * 2,
+            (constraints.maxHeight - padding.top - freeBottom - _margin * 2) * _ratio,
+          ),
         );
         _minWidth = _FloatingVideoWindowControls.minWidth(_ratio, touch: !pointer);
         final scale = ref.watch(floatingVideoWindowScaleProvider).clamp(_minScale, _maxScale);
         final width = _width = min(max(_baseWidth * scale, _minWidth), max(_widthLimit, _minWidth));
         final height = width / _ratio;
 
-        final minX = padding.left + _margin;
-        final maxX = max(minX, constraints.maxWidth - padding.right - _margin - width);
+        final minX = freeLeft + _margin;
+        final maxX = max(minX, constraints.maxWidth - freeRight - _margin - width);
         final minY = padding.top + _margin;
-        final maxY = max(minY, constraints.maxHeight - padding.bottom - _margin - height);
+        final maxY = max(minY, constraints.maxHeight - freeBottom - _margin - height);
         // Rect of allowed *top-left* positions, not of the window itself.
         _bounds = Rect.fromLTRB(minX, minY, maxX, maxY);
 
-        final stored = ref.watch(floatingVideoWindowOffsetProvider);
+        final anchor = ref.watch(floatingVideoWindowAnchorProvider);
         // While the app window is being dragged or resized the live picture
         // gives way to a still of the item: every frame of that drag lays the
         // window out again, and a video texture riding along made the whole
@@ -693,14 +758,15 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
         // with a second copy of the picture. Layout stays, since the flight
         // is aimed at this box.
         final inFlight = ref.watch(videoPictureInFlightProvider);
-        // Start in the bottom-right corner, roughly where the bar used to sit —
-        // but clear of the phone's bottom navigation bar, which sits there too.
-        _position ??= stored ?? _defaultPosition;
-        // A resized app window can leave the last position out of bounds; pull
-        // it back in, but never while the drag or its bounce is in flight.
-        // Written back, not just painted clamped: a stale out-of-bounds
-        // position would make the next drag or bounce start from a jump.
-        final offset = _dragging || _spring.isAnimating ? _position! : (_position = _clamp(_position!));
+        // At rest the window goes where its anchor puts it in the free area
+        // as it is now, so a resized app window carries it along in its
+        // corner. Mid-drag and mid-bounce it is where the gesture has it;
+        // mid-resize too, though held inside the bounds, so growing pins the
+        // far side instead of pushing it off screen. Written back, not just
+        // painted: the next drag or bounce starts from where it is shown.
+        final offset = _dragging || _spring.isAnimating
+            ? _position!
+            : (_position = _resizing ? _clamp(_position ?? anchor.resolve(_bounds)) : anchor.resolve(_bounds));
 
         return Stack(
           children: [

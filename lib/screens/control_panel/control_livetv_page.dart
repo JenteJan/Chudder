@@ -21,6 +21,7 @@ import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 @RoutePage()
 class ControlLiveTvPage extends ConsumerWidget {
@@ -46,9 +47,10 @@ class ControlLiveTvPage extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (tunerHosts.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Text(context.localized.noTunerDevicesConfigured),
+                  EmptyState(
+                    dense: true,
+                    icon: Icons.router_outlined,
+                    title: context.localized.noTunerDevicesConfigured,
                   )
                 else
                   ...tunerHosts.map(
@@ -76,9 +78,10 @@ class ControlLiveTvPage extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (listingProviders.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Text(context.localized.noEpgProvidersConfigured),
+                  EmptyState(
+                    dense: true,
+                    icon: IconsaxPlusLinear.calendar_1,
+                    title: context.localized.noEpgProvidersConfigured,
                   )
                 else
                   ...listingProviders.map(

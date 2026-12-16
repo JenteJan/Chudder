@@ -31,6 +31,7 @@ import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/util/widget_extensions.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/subtle_icon_button.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 /// A collection as a real detail page — banner artwork, overview, a play
 /// button for the next unwatched entry, and the contents in release order —
@@ -261,14 +262,10 @@ class _CollectionDetailScreenState extends ConsumerState<CollectionDetailScreen>
                       label: "${detailsContext.localized.discover} ${detailsContext.localized.recommended.toLowerCase()}",
                       contentPadding: padding,
                     ),
-                  if (!details.loading && details.children.isEmpty)
+                  if (contentStateOf(isEmpty: details.children.isEmpty, loading: details.loading) == ContentState.empty)
                     Padding(
-                      padding: padding.copyWith(top: 32, bottom: 32),
-                      child: Text(
-                        context.localized.noItemsToShow,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
+                      padding: padding,
+                      child: EmptyState(icon: IconsaxPlusLinear.box, title: context.localized.noItemsToShow),
                     ),
                 ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
               ),

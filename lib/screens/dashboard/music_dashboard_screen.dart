@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
-import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/music_dashboard_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -17,7 +16,6 @@ import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/dashboard/music_playlist_row.dart';
 import 'package:chudder/screens/home_screen.dart';
-import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/screens/shared/media/track_list.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
@@ -36,6 +34,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pinch_poster_zoom.dart';
 import 'package:chudder/widgets/shared/poster_size_slider.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/util/action_site.dart';
 
 class MusicDashboardScreen extends ConsumerStatefulWidget {
   const MusicDashboardScreen({super.key});
@@ -295,35 +294,11 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
   }
 
   Future<void> _playTrackFromSection(AudioModel selectedTrack, {required MusicTrackSection section}) async {
-    await ref.read(videoPlayerProvider.notifier).init();
+    final site = ActionSite.of(context);
+    await site.read(videoPlayerProvider.notifier).init();
 
-    final fetchedQueue = await ref.read(musicDashboardProvider.notifier).fetchTrackQueue(section: section);
+    final fetchedQueue = await site.read(musicDashboardProvider.notifier).fetchTrackQueue(section: section);
     final queue = fetchedQueue.isNotEmpty ? fetchedQueue : <ItemBaseModel>[selectedTrack];
-
-    final selectedItem = queue.firstWhereOrNull((item) => item.id == selectedTrack.id) ?? queue.first;
-    final currentIndex = queue.indexWhere((item) => item.id == selectedItem.id).clamp(0, queue.length - 1);
-
-    final model = await ref.read(playbackModelHelper).createPlaybackModel(
-          context,
-          selectedItem,
-          libraryQueue: queue,
-          showPlaybackOptions: false,
-        );
-
-    if (model == null) {
-      if (mounted) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    final startPosition = await model.startDuration() ?? Duration.zero;
-
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
-          model,
-          queue,
-          currentIndex,
-          startPosition,
-        );
+    await playAudioQueue(site, queue, first: queue.firstWhereOrNull((item) => item.id == selectedTrack.id));
   }
 }

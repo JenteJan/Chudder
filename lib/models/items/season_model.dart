@@ -18,6 +18,13 @@ import 'package:chudder/models/items/watched_state.dart';
 
 part 'season_model.mapper.dart';
 
+/// What a season is called on screen, everywhere: the name the show gave
+/// it, with the server's English "Season" in the app's language, or - for a
+/// season the show sent no name for - the app's word and its [number]. The
+/// season picker said "Season 1" over posters that said "Seizoen 1".
+String seasonLabel(AppLocalizations l10n, int number, {String? name}) =>
+    name == null || name.isEmpty ? '${l10n.season(1)} $number' : name.replaceFirst('Season', l10n.season(1));
+
 @MappableClass()
 class SeasonModel extends ItemBaseModel with SeasonModelMappable {
   final ImagesData? parentImages;
@@ -106,7 +113,7 @@ class SeasonModel extends ItemBaseModel with SeasonModelMappable {
 
   static final _posters = Expando<ImagesData>('seasonPosters');
 
-  String localizedName(AppLocalizations l10n) => name.replaceFirst("Season", l10n.season(1));
+  String localizedName(AppLocalizations l10n) => seasonLabel(l10n, season, name: name);
 
   @override
   WatchedState watchedState(AppLocalizations l10n) => userData.played

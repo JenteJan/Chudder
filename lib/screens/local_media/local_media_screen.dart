@@ -36,6 +36,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 /// Asks the system for files and folders. A fake in the tests.
 abstract class LocalMediaPicker {
@@ -529,33 +530,17 @@ class _LocalMediaEmpty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              Icon(IconsaxPlusLinear.video_square, size: 56, color: theme.colorScheme.primary),
-              Text(context.localized.localFilesEmptyTitle,
-                  textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
-              Text(
-                context.localized.localFilesEmptyDesc,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-              if (defaultTargetPlatform == TargetPlatform.android)
-                Text(
-                  context.localized.localFilesAndroidHint,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-            ],
-          ),
-        ),
-      ),
+    return EmptyState(
+      icon: IconsaxPlusLinear.video_square,
+      title: context.localized.localFilesEmptyTitle,
+      hint: context.localized.localFilesEmptyDesc,
+      footer: defaultTargetPlatform == TargetPlatform.android
+          ? Text(
+              context.localized.localFilesAndroidHint,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            )
+          : null,
     );
   }
 }

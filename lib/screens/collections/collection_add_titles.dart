@@ -26,6 +26,7 @@ import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 /// Whether the signed-in account may change collections: administrators, and
 /// anyone the server allows to manage them.
 bool canManageCollections(WidgetRef ref) {
@@ -255,14 +256,13 @@ class _AddTitlesState extends ConsumerState<_AddTitles> {
                       child: Center(child: LookSpinner()),
                     )
                   : list!.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            typed ? context.localized.noResults : context.localized.collectionNoSuggestions,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                          ),
-                        )
+                      ? typed
+                          ? noResultsState(context, query: _query.text, dense: true)
+                          : EmptyState(
+                              dense: true,
+                              icon: IconsaxPlusLinear.box_add,
+                              title: context.localized.collectionNoSuggestions,
+                            )
                       : ListView.builder(
                           shrinkWrap: true,
                           itemCount: list.length,

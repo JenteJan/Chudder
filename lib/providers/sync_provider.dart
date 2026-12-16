@@ -74,8 +74,6 @@ final activeDownloadTasksProvider = StateProvider<List<DownloadTask>>((ref) {
 /// so a download that failed while the app was away still says so.
 final downloadQueueProvider = StateProvider<Map<String, DownloadStream>>((ref) => const {});
 
-const syncPathKey = "syncPathKey";
-
 int _sizeOfDirectory(String path) {
   var size = 0;
   for (final entity in Directory(path).listSync(recursive: true, followLinks: false)) {
@@ -605,7 +603,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       AudioModel _ || AlbumModel _ || ArtistModel _ || PlaylistModel _ => true,
       _ => false,
     };
-    return _askQuality(context, isMusic: isMusic, scope: isMusic ? null : await _downloadScope(item));
+    final scope = isMusic ? null : await _downloadScope(item);
+    if (!context.mounted) return null;
+    return _askQuality(context, isMusic: isMusic, scope: scope);
   }
 
   /// The quality for downloads started from the Downloads tab, where the

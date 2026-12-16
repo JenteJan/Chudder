@@ -12,14 +12,16 @@ extension PlaylistModelPlayback on PlaylistModel? {
   }) async {
     final playlist = this;
     if (playlist == null) return;
+    final site = ActionSite.of(context);
+    final router = context.router;
 
-    ref.read(playbackOriginProvider.notifier).state =
+    site.read(playbackOriginProvider.notifier).state =
         LanguageScope(id: playlist.id, name: playlist.name, kind: LanguageScopeKind.playlist);
 
-    await ref.read(videoPlayerProvider.notifier).init();
+    await site.read(videoPlayerProvider.notifier).init();
 
     final op = CancelableOperation.fromFuture(Future(() async {
-      final previewItems = await _fetchPlaylistItems(playlist.id, ref, maxItems: 50);
+      final previewItems = await _fetchPlaylistItems(playlist.id, site.read, maxItems: 50);
       final previewClassification = _classifyPlaylistItems(previewItems);
 
       if (!previewClassification.hasAny) return null;
@@ -47,13 +49,13 @@ extension PlaylistModelPlayback on PlaylistModel? {
           shuffle: false,
         );
         final initialQueue = await queueSource.fetchQueue(
-          ref.read,
+          site.read,
           limit: _playlistAudioInitialQueueLimit,
           startIndex: 0,
         );
         if (initialQueue.isEmpty) return null;
-        final model = await ref.read(playbackModelHelper).createPlaybackModel(
-              context,
+        final model = await site.read(playbackModelHelper).createPlaybackModel(
+              site.context,
               initialQueue.firstOrNull,
               libraryQueue: initialQueue,
               queueSource: queueSource,
@@ -61,13 +63,13 @@ extension PlaylistModelPlayback on PlaylistModel? {
         return (classification: null, model: model, queue: initialQueue, isAudio: true, photos: <PhotoModel>[]);
       }
 
-      final fullItems = await _fetchPlaylistItems(playlist.id, ref);
+      final fullItems = await _fetchPlaylistItems(playlist.id, site.read);
       final full = _classifyPlaylistItems(fullItems);
 
       if (previewClassification.hasPlayable) {
         if (full.playable.isEmpty) return null;
-        final model = await ref.read(playbackModelHelper).createPlaybackModel(
-              context,
+        final model = await site.read(playbackModelHelper).createPlaybackModel(
+              site.context,
               full.playable.firstOrNull,
               libraryQueue: full.playable,
             );
@@ -77,44 +79,35 @@ extension PlaylistModelPlayback on PlaylistModel? {
       return (classification: null, model: null, queue: <ItemBaseModel>[], isAudio: false, photos: full.gallery);
     }));
 
-    _showLoadingIndicator(context, playlist, op);
+    _showLoadingIndicator(site.context, playlist, op);
 
     final result = await op.valueOrCancellation(null);
 
     // Not known to be a video until it is in: the card, not the player page.
-    if (!op.isCanceled) _closeLoadingDialog(context);
-
-    if (op.isCanceled || result == null) {
-      if (!op.isCanceled && context.mounted) {
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    if (!context.mounted) return;
+    if (op.isCanceled) return;
+    _closeLoadingDialog(site.navigator.context);
+    if (result == null) return _unableToPlay(site);
 
     if (result.classification != null) {
       final classification = result.classification!;
+      final context = site.context;
       await showLibraryPlayOptions(
         context,
         context.localized.libraryPlayItems,
-        playVideos: classification.hasPlayable ? () => _playPlaylistVideos(context, ref, playlist.id) : null,
-        playMusic: classification.hasMusic ? () => _playPlaylistMusic(context, ref, playlist.id) : null,
-        viewGallery: classification.hasGallery ? () => _playPlaylistGallery(context, ref, playlist.id) : null,
+        playVideos: classification.hasPlayable ? () => _playPlaylistVideos(site, playlist.id) : null,
+        playMusic: classification.hasMusic ? () => _playPlaylistMusic(site, playlist.id) : null,
+        viewGallery: classification.hasGallery ? () => _playPlaylistGallery(site, router, playlist.id) : null,
       );
       return;
     }
 
     if (result.photos.isNotEmpty) {
-      await context.pushRoute(PhotoViewerRoute(items: result.photos));
-      if (context.mounted) await context.refreshData();
+      await router.push(PhotoViewerRoute(items: result.photos));
+      await site.refreshOrigin();
       return;
     }
 
-    if (result.model == null || result.queue.isEmpty) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      return;
-    }
+    if (result.model == null || result.queue.isEmpty) return _unableToPlay(site);
 
     final model = result.model!;
     final queue = result.queue;
@@ -126,13 +119,13 @@ extension PlaylistModelPlayback on PlaylistModel? {
           .read(videoPlayerProvider.notifier)
           .loadAudioPlaybackItem(model, queue, currentIndex, actualStartPosition);
     } else {
-      await _playVideo(context, current: model, startPosition: startPosition, queue: queue, ref: ref);
+      await _playVideo(site, current: model, startPosition: startPosition, queue: queue);
     }
   }
 }
 
-Future<void> _playPlaylistMusic(BuildContext context, WidgetRef ref, String playlistId) async {
-  await ref.read(videoPlayerProvider.notifier).init();
+Future<void> _playPlaylistMusic(ActionSite site, String playlistId) async {
+  await site.read(videoPlayerProvider.notifier).init();
 
   final op = CancelableOperation.fromFuture(Future(() async {
     final queueSource = PlaylistAudioQueueSource(
@@ -141,13 +134,13 @@ Future<void> _playPlaylistMusic(BuildContext context, WidgetRef ref, String play
       shuffle: false,
     );
     final initialQueue = await queueSource.fetchQueue(
-      ref.read,
+      site.read,
       limit: _playlistAudioInitialQueueLimit,
       startIndex: 0,
     );
     if (initialQueue.isEmpty) return null;
-    final model = await ref.read(playbackModelHelper).createPlaybackModel(
-          context,
+    final model = await site.read(playbackModelHelper).createPlaybackModel(
+          site.context,
           initialQueue.firstOrNull,
           libraryQueue: initialQueue,
           queueSource: queueSource,
@@ -156,34 +149,29 @@ Future<void> _playPlaylistMusic(BuildContext context, WidgetRef ref, String play
     return (model, initialQueue);
   }));
 
-  _showLoadingIndicator(context, null, op);
+  _showLoadingIndicator(site.context, null, op);
 
   final result = await op.valueOrCancellation(null);
 
-  if (!op.isCanceled) _closeLoadingDialog(context);
-
-  if (op.isCanceled || result == null) {
-    if (!op.isCanceled && context.mounted) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-    }
-    return;
-  }
+  if (op.isCanceled) return;
+  _closeLoadingDialog(site.navigator.context);
+  if (result == null) return _unableToPlay(site);
 
   final (model, queue) = result;
   final currentIndex = queue.indexWhere((e) => e.id == model.item.id).clamp(0, queue.length - 1);
   final actualStartPosition = await model.startDuration() ?? Duration.zero;
-  await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(model, queue, currentIndex, actualStartPosition);
+  await site.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(model, queue, currentIndex, actualStartPosition);
 }
 
-Future<void> _playPlaylistVideos(BuildContext context, WidgetRef ref, String playlistId) async {
-  await ref.read(videoPlayerProvider.notifier).init();
+Future<void> _playPlaylistVideos(ActionSite site, String playlistId) async {
+  await site.read(videoPlayerProvider.notifier).init();
 
   final op = CancelableOperation.fromFuture(Future(() async {
-    final items = await _fetchPlaylistItems(playlistId, ref);
+    final items = await _fetchPlaylistItems(playlistId, site.read);
     final classified = _classifyPlaylistItems(items);
     if (classified.playable.isEmpty) return null;
-    final model = await ref.read(playbackModelHelper).createPlaybackModel(
-          context,
+    final model = await site.read(playbackModelHelper).createPlaybackModel(
+          site.context,
           classified.playable.firstOrNull,
           libraryQueue: classified.playable,
         );
@@ -191,42 +179,35 @@ Future<void> _playPlaylistVideos(BuildContext context, WidgetRef ref, String pla
     return (model, classified.playable);
   }));
 
-  final early = _showVideoLoading(context, ref, op, null);
+  final early = _showVideoLoading(site, op, null);
 
   final result = await op.valueOrCancellation(null);
 
   if (op.isCanceled || result == null) {
-    _videoStartFailed(context, ref, op, early, why: '[_playPlaylistVideos]: nothing to play in playlist=$playlistId');
+    _videoStartFailed(site, op, early, why: '[_playPlaylistVideos]: nothing to play in playlist=$playlistId');
     return;
   }
 
   final (model, queue) = result;
-  await _playVideo(context, current: model, queue: queue, ref: ref, cancelOperation: op, early: early);
+  await _playVideo(site, current: model, queue: queue, cancelOperation: op, early: early);
 }
 
-Future<void> _playPlaylistGallery(BuildContext context, WidgetRef ref, String playlistId) async {
+Future<void> _playPlaylistGallery(ActionSite site, StackRouter router, String playlistId) async {
   final op = CancelableOperation.fromFuture(Future(() async {
-    final items = await _fetchPlaylistItems(playlistId, ref);
+    final items = await _fetchPlaylistItems(playlistId, site.read);
     return _classifyPlaylistItems(items).gallery;
   }));
 
-  _showLoadingIndicator(context, null, op);
+  _showLoadingIndicator(site.context, null, op);
 
   final photos = await op.valueOrCancellation(null);
 
-  if (!op.isCanceled) _closeLoadingDialog(context);
+  if (op.isCanceled) return;
+  _closeLoadingDialog(site.navigator.context);
+  if (photos == null || photos.isEmpty) return _unableToPlay(site);
 
-  if (op.isCanceled || photos == null || photos.isEmpty) {
-    if (!op.isCanceled && context.mounted) {
-      FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-    }
-    return;
-  }
-
-  if (context.mounted) {
-    await context.pushRoute(PhotoViewerRoute(items: photos));
-    if (context.mounted) await context.refreshData();
-  }
+  await router.push(PhotoViewerRoute(items: photos));
+  await site.refreshOrigin();
 }
 
 class _PlaylistClassification {
@@ -254,7 +235,7 @@ _PlaylistClassification _classifyPlaylistItems(List<ItemBaseModel> items) {
   );
 }
 
-Future<List<ItemBaseModel>> _fetchPlaylistItems(String playlistId, WidgetRef ref, {int? maxItems}) async {
+Future<List<ItemBaseModel>> _fetchPlaylistItems(String playlistId, ProviderReader read, {int? maxItems}) async {
   const pageSize = 100;
   var startIndex = 0;
   final items = <ItemBaseModel>[];
@@ -264,7 +245,7 @@ Future<List<ItemBaseModel>> _fetchPlaylistItems(String playlistId, WidgetRef ref
     if (remaining <= 0) break;
 
     final requestLimit = min(pageSize, remaining);
-    final response = await ref.read(jellyApiProvider).playlistsPlaylistIdItemsGet(
+    final response = await read(jellyApiProvider).playlistsPlaylistIdItemsGet(
       playlistId: playlistId,
       startIndex: startIndex,
       limit: requestLimit,

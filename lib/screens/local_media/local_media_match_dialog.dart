@@ -23,6 +23,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 /// Lets the user say what a local file is: a search of the library (and the
 /// server's metadata providers), a film or an episode, or nothing but its
@@ -191,10 +192,7 @@ class _LocalMatchDialogState extends ConsumerState<LocalMatchDialog> {
               child: Center(child: SizedBox.square(dimension: 28, child: LookSpinner())),
             )
           else if (found != null && found.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(localized.noResults, textAlign: TextAlign.center),
-            )
+            noResultsState(context, query: query.text, dense: true)
           else if (found != null)
             for (final (index, candidate) in found.indexed)
               _CandidateRow(

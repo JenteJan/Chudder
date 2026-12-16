@@ -5018,5 +5018,13 @@
   "cycleUpscaling": "Next sharper scaling",
   "@cycleUpscaling": {"description": "Player keyboard shortcut (Windows): steps sharper scaling from Off to Sharp to Best and round, for comparing them on the film playing"},
   "pressBackAgainToClose": "Press Back again to close Chudder",
-  "@pressBackAgainToClose": {"description": "TV notice after the first back on the home screen's first page: a second back within four seconds closes the app. Back is the remote's Back key"}
+  "@pressBackAgainToClose": {"description": "TV notice after the first back on the home screen's first page: a second back within four seconds closes the app. Back is the remote's Back key"},
+  "searchNothingFor": "Nothing found for “{query}”",
+  "@searchNothingFor": {"description": "Empty state title when a search returns nothing; query is what was typed", "placeholders": {"query": {"type": "String"}}},
+  "searchNothingHint": "Check the spelling, or search with fewer filters.",
+  "@searchNothingHint": {"description": "Hint under the empty search title, when filters are on"},
+  "searchNothingSpellingHint": "Check the spelling, or try another word.",
+  "@searchNothingSpellingHint": {"description": "Hint under the empty search title, when no filters are on"},
+  "filtersNothingTitle": "Nothing matches these filters",
+  "@filtersNothingTitle": {"description": "Empty state title for a library whose filters leave nothing"}
 }

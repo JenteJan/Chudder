@@ -130,8 +130,8 @@ class _ControlUserCreateState extends ConsumerState<ControlUserCreate> {
                         enableAllFolders: enableAllLibraries,
                         enabledFolders: enableAllLibraries ? [] : selectedLibraries.map((e) => e.id).toList(),
                       );
-                  Navigator.of(context).pop();
-                },
+                  if (context.mounted) Navigator.of(context).pop();
+                  },
               ),
             ],
           ),

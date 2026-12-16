@@ -24,6 +24,7 @@ import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pinch_poster_zoom.dart';
 import 'package:chudder/widgets/shared/poster_size_slider.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 @RoutePage()
 class FavouritesScreen extends ConsumerWidget {
@@ -112,11 +113,10 @@ class FavouritesScreen extends ConsumerWidget {
                   favourites.favourites.values.every((items) => items.isEmpty))
                 SliverFillRemaining(
                   hasScrollBody: false,
-                  child: OfflineEmptyState(
+                  child: EmptyState(
                     icon: IconsaxPlusLinear.heart,
                     title: context.localized.favouritesEmptyTitle,
-                    body: context.localized.favouritesEmptyBody,
-                    showDownloads: false,
+                    hint: context.localized.favouritesEmptyBody,
                   ),
                 ),
               const DefaultSliverBottomPadding(),

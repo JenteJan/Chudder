@@ -37,6 +37,7 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
+import 'package:chudder/models/items/season_model.dart';
 
 @RoutePage()
 class SeerrDetailsScreen extends ConsumerWidget {
@@ -421,7 +422,7 @@ class _SeasonCard extends StatelessWidget {
                             child: SeerrStatusBadge(color: status!.color, label: status!.label(context)),
                           ),
                         Text(
-                          "${context.localized.season(1)} $seasonNumber",
+                          seasonLabel(context.localized, seasonNumber),
                           style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                         ),
                         if (season.episodeCount != null)

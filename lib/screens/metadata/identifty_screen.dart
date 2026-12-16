@@ -23,6 +23,7 @@ import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 Future<void> showIdentifyScreen(BuildContext context, ItemBaseModel item) async {
   return showDialogAdaptive(
     context: context,
@@ -204,11 +205,7 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
 
   Widget resultsContent(BuildContext context, IdentifyModel state, List<dynamic> posters, bool processing) {
     if (posters.isEmpty) {
-      return Center(
-        child: processing
-            ? const LookSpinner()
-            : Text(context.localized.noResults),
-      );
+      return processing ? const Center(child: LookSpinner()) : noResultsState(context, dense: true);
     }
 
     return Column(
