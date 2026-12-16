@@ -16,6 +16,7 @@ import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/sleep_timer_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/minimized_video_surfaces.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
@@ -1187,7 +1188,7 @@ class _FloatingNextUpState extends ConsumerState<_FloatingNextUp> {
       if (currentId == null || currentId == _advancedFromId) return;
       if (model.duration - next < const Duration(milliseconds: 750)) {
         _advancedFromId = currentId;
-        ref.read(videoPlayerProvider).loadNextVideo();
+        unawaited(ref.read(autoAdvanceGateProvider).nextByItself());
       }
     });
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/sleep_timer_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 
@@ -39,7 +42,7 @@ class _PipNextUpStripState extends ConsumerState<PipNextUpStrip> {
       if (currentId == null || currentId == _advancedFromId) return;
       if (model.duration - next < const Duration(milliseconds: 750)) {
         _advancedFromId = currentId;
-        ref.read(videoPlayerProvider).loadNextVideo();
+        unawaited(ref.read(autoAdvanceGateProvider).nextByItself());
       }
     });
 

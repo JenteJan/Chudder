@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/remembered_queue_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
@@ -20,7 +21,8 @@ enum SettingsSection {
   books('bookViewSettings'),
   photos('photoViewSettings'),
   collectionQueues(rememberedQueuesKey),
-  watchedLanguages(watchedLanguagesKey);
+  watchedLanguages(watchedLanguagesKey),
+  hiddenSeries(hiddenSeriesKey);
 
   const SettingsSection(this.key);
   final String key;

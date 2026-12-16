@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:logging/logging.dart';
 
 import 'package:chudder/models/item_base_model.dart';
@@ -11,6 +13,7 @@ import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/sleep_timer_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
@@ -89,9 +92,23 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     const Duration(seconds: 30),
     const Duration(milliseconds: 33),
     onTimeout: () {
-      if (!inGroup) onTimeOut();
+      if (!inGroup) unawaited(goOnByItself());
     },
   );
+
+  /// The countdown ran out: on to the next item - unless the sleep timer ends
+  /// playback here, or nobody answers "Are you still watching?".
+  Future<void> goOnByItself() async {
+    timerController.cancel();
+    if (showOverwrite || nextItem == null) return onTimeOut();
+    final goOn = await ref.read(autoAdvanceGateProvider).mayGoOn();
+    if (disposed) return;
+    if (goOn) {
+      onTimeOut();
+    } else {
+      hideNextUp();
+    }
+  }
 
   /// In a group the card is an offer and never counts down by itself: every
   /// member has its own countdown and settings, and any one of them running

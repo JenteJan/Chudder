@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 
+import 'package:chudder/util/hidden_series.dart';
 import 'package:chudder/util/settings_transfer.dart';
 
 /// Settings sync, the shape of it.
@@ -162,7 +163,13 @@ class ProfileVersion {
 
 /// What the app remembers for the person, merged across devices.
 class SyncMemories {
-  const SyncMemories({this.remembered = const {}, this.queues = const [], this.watched = const {}, this.updatedAt});
+  const SyncMemories({
+    this.remembered = const {},
+    this.queues = const [],
+    this.watched = const {},
+    this.hidden = const [],
+    this.updatedAt,
+  });
 
   /// Language choices per show, collection or playlist, by their key, as the
   /// language preferences store them (each with its `savedAt`).
@@ -173,14 +180,19 @@ class SyncMemories {
 
   /// Languages watched in: code to [score, day].
   final Map<String, List<num>> watched;
+
+  /// Shows hidden from Next up and Continue watching, and put back (see
+  /// [HiddenSeries]), each with its `savedAt`.
+  final List<Map<String, Object?>> hidden;
   final DateTime? updatedAt;
 
-  bool get isEmpty => remembered.isEmpty && queues.isEmpty && watched.isEmpty;
+  bool get isEmpty => remembered.isEmpty && queues.isEmpty && watched.isEmpty && hidden.isEmpty;
 
   Map<String, Object?> toJson() => {
         'remembered': remembered,
         'queues': queues,
         'watched': watched,
+        'hidden': hidden,
         'updatedAt': updatedAt?.toUtc().toIso8601String(),
       };
 
@@ -207,10 +219,15 @@ class SyncMemories {
         }
       }
     }
+    final hidden = <Map<String, Object?>>[
+      for (final entry in (json['hidden'] is List ? json['hidden'] as List : const []))
+        if (HiddenSeries.fromMap(entry) != null) Map<String, Object?>.from(entry as Map),
+    ];
     return SyncMemories(
       remembered: remembered,
       queues: queues,
       watched: watched,
+      hidden: hidden,
       updatedAt: DateTime.tryParse('${json['updatedAt']}'),
     );
   }
@@ -247,9 +264,25 @@ class SyncMemories {
       if (mine == null || now(entry) > now(mine)) watched[code] = entry;
     });
 
+    // Per show the latest choice, hidden or put back.
+    final hidden = HiddenSeries.merge(
+      a.hidden.map(HiddenSeries.fromMap).nonNulls,
+      b.hidden.map(HiddenSeries.fromMap).nonNulls,
+    ).map((entry) => entry.toMap()).toList();
+
     final latest = [a.updatedAt, b.updatedAt].nonNulls.maxOrNull;
-    return SyncMemories(remembered: remembered, queues: keptQueues, watched: watched, updatedAt: latest);
+    return SyncMemories(
+      remembered: remembered,
+      queues: keptQueues,
+      watched: watched,
+      hidden: hidden,
+      updatedAt: latest,
+    );
   }
+
+  /// The same memories, changed at [at].
+  SyncMemories stampedAt(DateTime at) =>
+      SyncMemories(remembered: remembered, queues: queues, watched: watched, hidden: hidden, updatedAt: at);
 
   /// The same memories, whatever order they were put together in.
   bool sameAs(SyncMemories other) => _canonical(toJson()) == _canonical(other.toJson());
@@ -258,6 +291,8 @@ class SyncMemories {
     final copy = Map.of(json)..remove('updatedAt');
     final queues = (copy['queues'] as List).cast<Map<String, Object?>>().map(canonicalJson).toList()..sort();
     copy['queues'] = queues;
+    final hidden = (copy['hidden'] as List).cast<Map<String, Object?>>().map(canonicalJson).toList()..sort();
+    copy['hidden'] = hidden;
     return canonicalJson(copy);
   }
 }

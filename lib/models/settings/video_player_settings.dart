@@ -128,6 +128,11 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// Offer a similar unwatched film or show at the end when nothing is
     /// queued behind the item - a film, or a show's last episode.
     @Default(true) bool recommendNextItem,
+    /// Ask "Are you still watching?" before the next episode once
+    /// [stillWatchingEpisodes] played in a row with nothing pressed, or after
+    /// two and a half hours of nothing pressed; no answer stops playback.
+    @Default(false) bool stillWatchingPrompt,
+    @Default(3) int stillWatchingEpisodes,
     @Default(Bitrate.original) Bitrate maxHomeBitrate,
     @Default(Bitrate.original) Bitrate maxInternetBitrate,
     /// Steps a stream that keeps stalling down a quality, and back up once

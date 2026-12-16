@@ -19,9 +19,11 @@ import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
+import 'package:chudder/util/hidden_series.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/recent_cache.dart';
 import 'package:chudder/util/row_limits.dart';
@@ -383,10 +385,14 @@ class LibraryScreen extends _$LibraryScreen {
       includeItemTypes: viewModel.collectionType.itemKinds.expand((e) => e.dtoKind).toList(),
     );
 
+    // The shows hidden from Next up are left out here as on the home page,
+    // through the same filter.
+    final hidden = ref.read(hiddenSeriesIdsProvider);
     final resume = await resumeRequest;
+    final resumed = resume.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [];
     continueRecommendations = RecommendedModel(
       name: const Continue(),
-      posters: resume.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [],
+      posters: withoutHiddenSeries(resumed, hidden),
       type: null,
     );
 
@@ -407,9 +413,13 @@ class LibraryScreen extends _$LibraryScreen {
       type: null,
     );
 
+    final next = nextUp.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [];
+    if (hidden.isNotEmpty) {
+      ref.read(hiddenSeriesProvider.notifier).bringBackNewEpisodes([...resumed, ...next]).ignore();
+    }
     nextUpRecommendations = RecommendedModel(
       name: const NextUp(),
-      posters: nextUp.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [],
+      posters: withoutHiddenSeries(next, hidden),
       type: null,
     );
 

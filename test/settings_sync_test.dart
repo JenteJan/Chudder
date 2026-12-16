@@ -263,6 +263,28 @@ void main() {
       expect(again.memoriesChanged, isFalse);
     });
 
+    test('a show hidden from Next up on one device is hidden on the other, and put back on both', () async {
+      List<Map> hiddenOn(_Device device) =>
+          (jsonDecode(device.values[SettingsSection.hiddenSeries.key] ?? '[]') as List).cast<Map>();
+      tv.values[SettingsSection.hiddenSeries.key] = jsonEncode([
+        {'userId': 'u', 'id': 'show-x', 'name': 'X', 'savedAt': '2026-10-10T00:00:00.000Z', 'hidden': true},
+      ]);
+      await syncTv();
+      await syncPhone();
+      expect(hiddenOn(phone).single['id'], 'show-x');
+      expect(hiddenOn(phone).single['hidden'], isTrue);
+
+      // Put back on the phone later: the choice, not the absence, travels.
+      phone.values[SettingsSection.hiddenSeries.key] = jsonEncode([
+        {'userId': 'u', 'id': 'show-x', 'name': 'X', 'savedAt': '2026-10-12T00:00:00.000Z', 'hidden': false},
+      ]);
+      await syncPhone();
+      await syncTv();
+      expect(hiddenOn(tv).single['hidden'], isFalse);
+      final again = await syncTv();
+      expect(again.memoriesChanged, isFalse);
+    });
+
     test('a device on no profile still shares memories, and its settings stay its own', () async {
       phoneSetup = phoneSetup.copyWith(enabled: false, profileId: () => null, sections: const {});
       phone.set(SettingsSection.subtitles, {'outlineSize': 20});

@@ -283,6 +283,22 @@ class User extends _$User {
     );
   }
 
+  /// Takes [itemId] out of Continue watching: its resume point cleared on the
+  /// server, played or not as it was. Needs the server - a download keeps its
+  /// own point until it is played again.
+  Future<Response<UserData>?> clearResumePoint(String itemId) async {
+    if (ref.read(offlineStateProvider)) {
+      _notice(ref.read(localizationContextProvider)?.localized.needsConnection);
+      return null;
+    }
+    final response = await api.api.userItemsItemIdUserDataPost(
+      userId: state?.id,
+      itemId: itemId,
+      body: UpdateUserItemDataDto(playbackPositionTicks: 0, itemId: itemId),
+    );
+    return Response(response.base, UserData.fromDto(response.body));
+  }
+
   String? _lastNotice;
   DateTime _lastNoticeAt = DateTime.fromMillisecondsSinceEpoch(0);
 

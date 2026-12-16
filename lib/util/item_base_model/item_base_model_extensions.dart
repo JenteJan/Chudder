@@ -24,6 +24,7 @@ import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/item_membership_provider.dart';
 import 'package:chudder/screens/collections/add_to_collection.dart';
 import 'package:chudder/screens/collections/open_containing_collection.dart';
@@ -44,15 +45,18 @@ import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/src/wallpaper_api.g.dart';
 import 'package:chudder/util/clipboard_helper.dart';
 import 'package:chudder/screens/shared/media/external_urls.dart';
+import 'package:chudder/util/continue_actions.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/favourite_prompt.dart';
+import 'package:chudder/util/hidden_series.dart';
 import 'package:chudder/util/browser/browser.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/item_base_model/video_queue_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/util/trailers.dart';
 import 'package:chudder/widgets/pop_up/delete_file.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -132,6 +136,9 @@ enum ItemActions {
   share,
   downloadSubtitles,
   openExternal,
+  trailer,
+  removeFromContinue,
+  hideFromNextUp,
 }
 
 extension ItemBaseModelExtensions on ItemBaseModel {
@@ -312,6 +319,29 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             label: Text((this is BookModel)
                 ? context.localized.readFromStart(name)
                 : context.localized.playFromStart(subTextShort(context.localized) ?? name)),
+          ),
+      if (!exclude.contains(ItemActions.trailer) && offersTrailer(this)) _trailerAction(context, ref),
+      if (!exclude.contains(ItemActions.removeFromContinue) &&
+          (this is MovieModel || this is EpisodeModel) &&
+          userData.progress > 0 &&
+          !userData.played)
+        ItemActionButton(
+          kind: ItemActions.removeFromContinue,
+          icon: const Icon(IconsaxPlusLinear.forward_item),
+          label: Text(context.localized.removeFromContinueWatching),
+          action: () => removeFromContinueWatching(context, ref, this, onUserDataChanged: onUserDataChanged),
+        ),
+      if (!exclude.contains(ItemActions.hideFromNextUp))
+        if (seriesIdOf(this) case final seriesId?)
+          ItemActionButton(
+            kind: ItemActions.hideFromNextUp,
+            icon: Icon(ref.read(hiddenSeriesIdsProvider).contains(seriesId)
+                ? IconsaxPlusLinear.eye
+                : IconsaxPlusLinear.eye_slash),
+            label: Text(ref.read(hiddenSeriesIdsProvider).contains(seriesId)
+                ? context.localized.showSeriesInNextUp
+                : context.localized.hideSeriesFromNextUp),
+            action: () => toggleSeriesInNextUp(context, ref, this),
           ),
       ItemActionDivider(),
       if (!exclude.contains(ItemActions.addCollection) && isAdmin)
@@ -547,6 +577,26 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             ),
       ],
     ];
+  }
+
+  /// "Watch trailer", once it is known there is one this device can show:
+  /// at once when the item's page already fetched it whole, else when the
+  /// server has answered (see [TrailerLookup]).
+  ItemAction _trailerAction(BuildContext context, WidgetRef ref) {
+    ItemActionButton button(VoidCallback open) => ItemActionButton(
+          kind: ItemActions.trailer,
+          icon: const Icon(IconsaxPlusLinear.video_play),
+          label: Text(context.localized.viewTrailer),
+          action: open,
+        );
+    final now = trailerOpenerNow(context, ref, this);
+    return ItemActionLater(
+      kind: ItemActions.trailer,
+      later: now.known
+          ? Future.value(now.open == null ? null : button(now.open!))
+          : trailerOpener(context, ref, this).then((open) => open == null ? null : button(open)),
+      known: now.open == null ? null : button(now.open!),
+    );
   }
 
   Future<void> setAsWallpaper(PhotoModel photo, WidgetRef ref) async {

@@ -29,6 +29,7 @@ import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/jellyfin_extension.dart';
+import 'package:chudder/util/trailers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -138,6 +139,9 @@ class JellyService {
         userId: account?.id,
         itemId: itemId,
       );
+      // The whole item carries its trailers: kept for the item's menu, which
+      // then needs no request of its own.
+      ref.read(trailerLookupProvider).remember(response.bodyOrThrow);
       return response.copyWith(body: ItemBaseModel.fromBaseDto(response.bodyOrThrow, ref));
     } catch (e) {
       return _syncedItemResponse(itemId);

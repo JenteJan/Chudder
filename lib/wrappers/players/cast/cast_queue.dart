@@ -52,5 +52,8 @@ List<Map<String, dynamic>> castUpcomingFor(Ref ref, PlaybackModel? model) {
   if (model == null) return const [];
   if (ref.read(videoPlayerSettingsProvider).nextVideoType == AutoNextType.off) return const [];
   if (ref.read(isSyncPlayActiveProvider)) return const [];
+  // Asking "Are you still watching?" first: the app goes on at the end of
+  // each item (see _onCastVideoCompleted), not the receiver by itself.
+  if (ref.read(videoPlayerSettingsProvider).stillWatchingPrompt) return const [];
   return upcomingItemStubs(model, serverId: ref.read(userProvider)?.credentials.serverId);
 }

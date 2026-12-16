@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -221,7 +222,18 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
     if (sections.contains(SettingsSection.languages) || memories) {
       ref.read(languagePreferencesProvider.notifier).reload();
     }
-    if (memories) ref.read(watchedLanguagesProvider).reload();
+    if (memories) {
+      ref.read(watchedLanguagesProvider).reload();
+      ref.read(hiddenSeriesProvider.notifier).reload();
+    }
+  }
+
+  /// A memory changed here that the account's other devices should have
+  /// soon - a show hidden from Next up, which they show until they hear.
+  void memoriesChangedHere() {
+    if (!state.setup.shareMemories || userId == null) return;
+    _pushTimer?.cancel();
+    _pushTimer = Timer(pushDelay, syncNow);
   }
 
   /// Looks for changes made here since the last look; sends them shortly

@@ -21,7 +21,6 @@ import 'package:chudder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_requests_sheet.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/media/expanding_text.dart';
-import 'package:chudder/screens/shared/media/external_urls.dart';
 import 'package:chudder/screens/shared/media/people_row.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme.dart';
@@ -32,6 +31,7 @@ import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/util/trailers.dart';
 import 'package:chudder/util/widget_extensions.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -76,6 +76,7 @@ class SeerrDetailsScreen extends ConsumerWidget {
         ratingsRequest == null ? null : ref.watch(externalRatingsProvider(ratingsRequest)).value;
     final externalLinks = state.externalLinks(ratings: externalRatings);
     final officialTrailerUrl = state.officialTrailerUrl;
+    final showTrailer = state.hasTrailerAction && trailerUrlOpensHere(ref, officialTrailerUrl);
 
     final hasKnownStatus = currentPoster?.hasDisplayStatus ?? false;
     final requests = state.poster?.mediaInfo?.requests ?? [];
@@ -186,7 +187,7 @@ class SeerrDetailsScreen extends ConsumerWidget {
                         );
                       },
                     ),
-                    centerButtons: (hasKnownStatus || hasVisibleRequests || state.hasTrailerAction)
+                    centerButtons: (hasKnownStatus || hasVisibleRequests || showTrailer)
                         ? Builder(
                             builder: (context) {
                               return Wrap(
@@ -225,12 +226,12 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                         child: Text(context.localized.pendingRequests(pendingRequests.length)),
                                       ),
                                     ),
-                                  if (state.hasTrailerAction)
+                                  if (showTrailer)
                                     LookButton(
                                       role: LookRole.secondary,
                                       onTap: () async {
                                         if (officialTrailerUrl == null) return;
-                                        await launchUrl(context, officialTrailerUrl);
+                                        await openTrailerUrl(context, officialTrailerUrl);
                                       },
                                       height: null,
                                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

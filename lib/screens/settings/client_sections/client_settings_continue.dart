@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/settings/home_settings_model.dart';
+import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 /// How Continue watching and Next up are shown, wherever they are: the home
 /// page, its banner and every library - and whether wide cards play.
@@ -19,6 +25,7 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
   final wide = ref.watch(homeSettingsProvider.select((value) => value.continueArt == HomeContinueArt.screenshots));
   final previews = ref.watch(homeSettingsProvider.select((value) => value.cardPreviews));
   final episodes = ref.watch(homeSettingsProvider.select((value) => value.continueEpisodes));
+  final hiddenCount = ref.watch(hiddenSeriesListProvider.select((list) => list.length));
   final notifier = ref.read(homeSettingsProvider.notifier);
 
   void setCombined(bool value) =>
@@ -65,6 +72,71 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
           onTap: () => notifier.update((current) => current.copyWith(cardPreviews: !previews)),
           trailing: LookStateMark(kind: LookMarkKind.toggle, value: previews),
         ),
+      // The shows taken out of Next up from an item's menu, to put back.
+      SettingsListTile(
+        label: Text(context.localized.hiddenFromNextUpTitle),
+        subLabel: Text(hiddenCount == 0
+            ? context.localized.hiddenFromNextUpNone
+            : context.localized.hiddenFromNextUpCount(hiddenCount)),
+        onTap: hiddenCount == 0 ? null : () => showHiddenSeriesDialog(context),
+      ),
     ],
   );
+}
+
+/// The shows hidden from Next up and Continue watching, each put back with a
+/// press. They come back by themselves with a new episode too.
+Future<void> showHiddenSeriesDialog(BuildContext context) => showTvDialog<void>(
+      context: context,
+      builder: (context) => const HiddenSeriesDialog(),
+    );
+
+class HiddenSeriesDialog extends ConsumerWidget {
+  const HiddenSeriesDialog({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(hiddenSeriesListProvider);
+    final theme = Theme.of(context);
+    return LookAlertDialog(
+      icon: const Icon(IconsaxPlusLinear.eye_slash),
+      title: Text(context.localized.hiddenFromNextUpTitle),
+      content: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 440, maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                context.localized.hiddenFromNextUpDesc,
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 8),
+              if (hidden.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(context.localized.hiddenFromNextUpNone),
+                ),
+              for (final (index, series) in hidden.indexed)
+                LookActionRow(
+                  key: ValueKey(series.id),
+                  autofocus: index == 0,
+                  leading: const Icon(IconsaxPlusLinear.eye_slash, size: 20),
+                  title: series.name.isEmpty ? series.id : series.name,
+                  value: context.localized.showAgain,
+                  onTap: () => ref.read(hiddenSeriesProvider.notifier).unhide(series.id),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        LookDialogAction.cancel(
+          label: context.localized.close,
+          onTap: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
 }

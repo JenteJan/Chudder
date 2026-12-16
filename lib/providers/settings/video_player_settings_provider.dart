@@ -371,4 +371,6 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   }
 
   void setRecommendNextItem(bool value) => state = state.copyWith(recommendNextItem: value);
+  void setStillWatchingPrompt(bool value) => state = state.copyWith(stillWatchingPrompt: value);
+  void setStillWatchingEpisodes(int value) => state = state.copyWith(stillWatchingEpisodes: value);
 }

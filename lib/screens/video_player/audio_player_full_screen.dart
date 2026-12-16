@@ -26,7 +26,9 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/video_player/components/audio_player_lyrics_panel.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
+import 'package:chudder/screens/video_player/components/player_option_glyphs.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/sleep_timer_ui.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/theme.dart';
@@ -224,6 +226,11 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
             onUserDataChanged: updateUserData,
           ),
           ItemActionDivider(),
+          ItemActionButton(
+            label: Text(context.localized.sleepTimer),
+            icon: const PlayerOptionGlyph(PlayerOptionIcon.sleep),
+            action: () => showSleepTimerPicker(context),
+          ),
           ItemActionButton(
             label: Text(context.localized.playerPlaybackInformation),
             icon: const Icon(IconsaxPlusLinear.info_circle),

@@ -196,6 +196,19 @@ void main() {
       final walk = await walkDpad(tester);
       walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
     }, variant: windows);
+
+    testWidgets('"Ask if I\'m still watching" is off by default, and its count of episodes shows under it', (tester) async {
+      final container = await _playerSettings(tester);
+      expect(container.read(videoPlayerSettingsProvider).stillWatchingPrompt, isFalse);
+      expect(find.text('Episodes in a row before asking'), findsNothing);
+      await _press(tester, "Ask if I'm still watching");
+      expect(container.read(videoPlayerSettingsProvider).stillWatchingPrompt, isTrue);
+      await _downTo(tester, 'Episodes in a row before asking');
+      expect(
+        _left(tester, 'Episodes in a row before asking'),
+        greaterThan(_left(tester, "Ask if I'm still watching")),
+      );
+    }, variant: windows);
   });
 
   testWidgets('the shortcuts open by remote, the sharper scaling one on Windows only', (tester) async {

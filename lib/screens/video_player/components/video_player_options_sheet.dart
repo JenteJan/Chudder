@@ -55,6 +55,7 @@ import 'package:chudder/screens/playlists/add_to_playlists.dart';
 import 'package:chudder/screens/video_player/components/player_option_glyphs.dart';
 import 'package:chudder/screens/video_player/components/player_option_labels.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/sleep_timer_ui.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/screens/video_player/components/video_playback_information.dart';
 import 'package:chudder/screens/video_player/components/video_player_chapters.dart';
@@ -486,6 +487,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
             title: localized.chapter(2),
             onTap: () => _then((host) => showChapterPicker(host)),
           ),
+        SleepTimerRow(onTap: () => _then((host) => showSleepTimerPicker(host, anchorKey: anchorKey))),
         // On a computer that can show HDR at all, always: greyed out, with
         // the reason under them, while they can do nothing - an SDR video, a
         // display not in HDR, HDR switched off. Hidden, they read as gone.
