@@ -56,6 +56,9 @@ class FolderDetailScreen extends ConsumerWidget {
       onRefresh: () async {
         await ref.read(providerInstance.notifier).fetchDetails(item.id);
       },
+      liveUpdates: LiveLibraryUpdates(
+        affects: (change) => change.concerns([item.id]),
+      ),
     );
   }
 }

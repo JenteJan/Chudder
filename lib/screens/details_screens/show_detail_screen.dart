@@ -516,6 +516,9 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
         },
       ),
       onRefresh: _refresh,
+      // A new episode goes into its season, a new season into the show.
+      liveIds: () => [seriesId, ...?details?.editTargets.map((item) => item.id)],
+      liveRefresh: _fetch,
       backDrops: details?.images,
       content: (detailsContext, padding) => details == null
           // Nothing to go on and nothing on the device: offline that is the
