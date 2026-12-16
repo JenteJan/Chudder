@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -14,6 +15,7 @@ import 'package:chudder/widgets/shared/selectable_icon_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 Future<void> showTracksDetailsScreen({
   required BuildContext context,
   required ItemBaseModel item,
@@ -105,7 +107,7 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
             if (isLoading)
               const Center(child: LookSpinner())
             else if (tracks.isEmpty)
-              Center(child: Text(context.localized.queueIsEmpty))
+              EmptyState(dense: true, icon: IconsaxPlusLinear.music_playlist, title: context.localized.queueIsEmpty)
             else
               Flexible(
                 child: SingleChildScrollView(

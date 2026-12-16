@@ -21,8 +21,8 @@ import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/theme_extensions.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 /// The search field at the top of the Settings list.
 ///
@@ -107,28 +107,7 @@ List<Widget> buildSettingsSearchResults(
     nextUpDaysEditor: nextUpDaysEditor,
   );
 
-  if (hits.isEmpty) {
-    return [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
-        child: Column(
-          children: [
-            Icon(
-              IconsaxPlusLinear.search_normal_1,
-              size: 42,
-              color: context.colors.onSurfaceVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              context.localized.noResults,
-              style: Theme.of(context).textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    ];
-  }
+  if (hits.isEmpty) return [noResultsState(context, query: query)];
 
   // Group in score order so the strongest match decides where its group lands.
   final groups = <String, List<SettingsSearchHit>>{};

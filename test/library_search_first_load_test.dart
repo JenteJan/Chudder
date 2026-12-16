@@ -210,18 +210,18 @@ void main() {
   test('the page is loading, not empty, until its first page is in', () async {
     final t = setUp(known: [movies, shows]);
     final key = librarySearchProvider(const Key('movies'));
-    LoadState now() {
+    ContentState now() {
       final state = t.container.read(key);
-      return loadStateOf(isEmpty: state.posters.isEmpty, loading: state.loading || !state.initialized);
+      return contentStateOf(isEmpty: state.posters.isEmpty, loading: state.loading || !state.initialized);
     }
 
-    expect(now(), LoadState.loading, reason: 'before the first refresh has even started');
+    expect(now(), ContentState.loading, reason: 'before the first refresh has even started');
     final run = t.notifier.initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);
-    expect(now(), LoadState.loading, reason: 'the first page asked for');
+    expect(now(), ContentState.loading, reason: 'the first page asked for');
     t.api.filterLists.complete();
     if (!t.api.libraries.isCompleted) t.api.libraries.complete();
     await run;
-    expect(now(), LoadState.empty, reason: 'an empty library, once it has said so');
+    expect(now(), ContentState.empty, reason: 'an empty library, once it has said so');
   });
 
   test('a filter changed once the page is up still refreshes it', () async {

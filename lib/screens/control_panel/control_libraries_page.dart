@@ -28,6 +28,7 @@ import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 @RoutePage()
 class ControlLibrariesPage extends ConsumerWidget {
@@ -151,12 +152,7 @@ class ControlLibrariesPage extends ConsumerWidget {
               ],
             ),
             if (selectedFolder == null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: Center(
-                  child: Text(context.localized.noLibrarySelected),
-                ),
-              )
+              EmptyState(icon: IconsaxPlusLinear.folder_2, title: context.localized.noLibrarySelected)
             else
               ...[
                 if (isNewFolder)

@@ -34,6 +34,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/scroll_position.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 @RoutePage()
 class SeerrSearchScreen extends ConsumerStatefulWidget {
@@ -250,11 +251,19 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
                     ),
                   ),
                 ),
-                if (searchResults.isEmpty && !searchState.isLoading)
+                if (contentStateOf(isEmpty: searchResults.isEmpty, loading: searchState.isLoading) ==
+                    ContentState.empty)
                   SliverFillRemaining(
                     hasScrollBody: false,
-                    child: Center(
-                      child: Text(context.localized.noResults),
+                    child: noResultsState(
+                      context,
+                      query: searchState.searchMode == SeerrSearchMode.search ? searchState.query : '',
+                      onClearFilters: searchState.hasFilters
+                          ? () async {
+                              ref.read(seerrSearchProvider.notifier).clearFilters();
+                              await context.refreshData();
+                            }
+                          : null,
                     ),
                   )
                 else ...[

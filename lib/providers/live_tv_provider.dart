@@ -27,7 +27,11 @@ class LiveTv extends _$LiveTv {
   }
 
   Future<LiveTvModel> fetchDashboard() async {
-    final channelsResponse = await api.liveTvChannelsGet();
+    final channelsResponse = await api.liveTvChannelsGet().catchError((Object error) {
+      // Said, rather than a spinner turning for good.
+      state = state.copyWith(channelsLoaded: true, channelsFailed: true);
+      throw error;
+    });
     final channels = channelsResponse.body?.items?.map((e) => ChannelModel.fromBaseDto(e, ref)).toList() ?? [];
 
     final now = DateTime.now();
@@ -37,6 +41,8 @@ class LiveTv extends _$LiveTv {
     final endDate = startDate.add(const Duration(hours: 16));
     return state = state.copyWith(
       channels: channels,
+      channelsLoaded: true,
+      channelsFailed: false,
       loadedChannelIds: {},
       loadingChannelIds: {},
       startDate: startDate,

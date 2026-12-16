@@ -274,7 +274,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   Widget build(BuildContext context) {
     final librarySearchResults = ref.watch(providerKey);
     final postersList = librarySearchResults.posters.hideEmptyChildren(librarySearchResults.filters.hideEmptyShows);
-    final resultsState = loadStateOf(
+    final resultsState = contentStateOf(
       isEmpty: postersList.isEmpty,
       loading: librarySearchResults.loading || !librarySearchResults.initialized,
     );
@@ -424,6 +424,11 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       ...?itemActions,
     ];
 
+    void disableFilters(LibrarySearchNotifier libraryProvider) {
+      libraryProvider.clearAllFilters();
+      refreshKey.currentState?.show();
+    }
+
     Future<void> playLibrary(bool shuffle) async {
       if (librarySearchResults.showGalleryButtons &&
           !librarySearchResults.showPlayButtons &&
@@ -457,15 +462,15 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       );
     }
 
+    // Play and shuffle only with something to play: on an empty list they
+    // offered to play nothing.
+    final canPlay = postersList.isNotEmpty;
+
     List<ItemAction> generateQuickActions(
       bool inlinedPlayButtons,
     ) {
       final isSelectMode = librarySearchResults.selecteMode;
       final selectedCount = librarySearchResults.selectedPosters.length;
-      void disableFilters(LibrarySearchModel librarySearchResults, LibrarySearchNotifier libraryProvider) {
-        libraryProvider.clearAllFilters();
-        refreshKey.currentState?.show();
-      }
 
       final playButton = ItemActionButton(
         action: () => playLibrary(false),
@@ -484,8 +489,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
       if (isSelectMode) {
         return [
-          if (inlinedPlayButtons) playButton,
-          shuffleButton,
+          if (inlinedPlayButtons && canPlay) playButton,
+          if (canPlay) shuffleButton,
           if (librarySearchResults.showOpenMultiple)
             ItemActionButton(
               action: () {
@@ -623,9 +628,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
         ];
       } else {
         return [
-          if (inlinedPlayButtons) playButton,
-          shuffleButton,
-          ItemActionDivider(),
+          if (inlinedPlayButtons && canPlay) playButton,
+          if (canPlay) ...[shuffleButton, ItemActionDivider()],
           ItemActionButton(
             action: () {
               libraryProvider.toggleSelectMode();
@@ -658,7 +662,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
           if (librarySearchResults.hasActiveFilters) ...{
             ItemActionButton(
               action: () {
-                disableFilters(librarySearchResults, libraryProvider);
+                disableFilters(libraryProvider);
               },
               label: Text(context.localized.disableFilters),
               icon: const Icon(IconsaxPlusLinear.filter_remove),
@@ -759,14 +763,16 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                           combined: true,
                           extended: visible,
                           sticky: librarySearchResults.selecteMode,
-                          fabAction: FloatingActionButton(
-                            onPressed: () => playLibrary(false),
-                            tooltip: context.localized.libraryPlayItems,
-                            // Round in the bar's 48px square, with the look's
-                            // ring when focused: it had no mark at all.
-                            shape: lookFabShape(context, radius: 24),
-                            child: const ChudderPlayIcon(),
-                          ),
+                          fabAction: !canPlay
+                              ? null
+                              : FloatingActionButton(
+                                  onPressed: () => playLibrary(false),
+                                  tooltip: context.localized.libraryPlayItems,
+                                  // Round in the bar's 48px square, with the look's
+                                  // ring when focused: it had no mark at all.
+                                  shape: lookFabShape(context, radius: 24),
+                                  child: const ChudderPlayIcon(),
+                                ),
                         ),
                       ),
                     )
@@ -904,7 +910,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                               // Not before the first page is in: "no items"
                               // flashed up for the moment before the page
                               // had even asked for any.
-                              if (resultsState == LoadState.empty)
+                              if (resultsState == ContentState.empty)
                                 SliverToBoxAdapter(
                                   // Offline only the downloads can be searched,
                                   // and "no items" alone read as the library
@@ -914,11 +920,24 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                           title: context.localized.offlineSearchTitle,
                                           body: context.localized.offlineSearchBody,
                                         )
+                                      // What was searched for, and the way
+                                      // out of the filters when they are on.
                                       : Padding(
-                                          padding: const EdgeInsets.symmetric(vertical: 48),
-                                          child: Center(
-                                            child: Text(context.localized.noItemsToShow),
-                                          ),
+                                          padding: const EdgeInsets.only(top: 24)
+                                              .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth)),
+                                          child: librarySearchResults.filters.searchQuery.trim().isEmpty &&
+                                                  !librarySearchResults.hasActiveFilters
+                                              ? EmptyState(
+                                                  icon: IconsaxPlusLinear.folder_2,
+                                                  title: context.localized.noItemsToShow,
+                                                )
+                                              : noResultsState(
+                                                  context,
+                                                  query: librarySearchResults.filters.searchQuery,
+                                                  onClearFilters: librarySearchResults.hasActiveFilters
+                                                      ? () => disableFilters(libraryProvider)
+                                                      : null,
+                                                ),
                                         ),
                                 ),
                               // The window's height read down here, not in this

@@ -31,6 +31,7 @@ import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 /// "5 min ago" and the like.
 String syncWhen(BuildContext context, DateTime? time) {
@@ -443,7 +444,7 @@ class SyncChangesDialog extends ConsumerWidget {
       content: SizedBox(
         width: 500,
         child: changes.isEmpty
-            ? Padding(padding: const EdgeInsets.all(16), child: Text(context.localized.syncRecentChangesNone))
+            ? EmptyState(dense: true, icon: IconsaxPlusLinear.clock, title: context.localized.syncRecentChangesNone)
             : SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

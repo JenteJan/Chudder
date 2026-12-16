@@ -3127,5 +3127,9 @@
     "upscalingContentFilm": "Film",
     "upscalingContentAnimation": "Animatie",
     "cycleUpscaling": "Volgende stand van scherper schalen",
-    "pressBackAgainToClose": "Druk nogmaals op Terug om Chudder te sluiten"
+    "pressBackAgainToClose": "Druk nogmaals op Terug om Chudder te sluiten",
+    "searchNothingFor": "Niets gevonden voor “{query}”",
+    "searchNothingHint": "Controleer de spelling, of zoek met minder filters.",
+    "searchNothingSpellingHint": "Controleer de spelling, of probeer een ander woord.",
+    "filtersNothingTitle": "Niets past bij deze filters"
 }

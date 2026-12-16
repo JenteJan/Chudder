@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/widgets/library_filter_chips.dart';
+import 'package:chudder/screens/shared/media/components/poster_image.dart';
 
 import 'harness/screen_app.dart';
 
@@ -34,9 +35,12 @@ void main() {
     expect(find.descendant(of: find.byType(LibraryFilterChips), matching: find.text('Genres')), findsOneWidget);
     final watched = chip('Watched');
 
-    await r.tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 3)));
-    await r.settle();
+    // The answers are timers on the test's clock: four seconds of it.
+    await r.settle(rounds: 40);
+    expect(find.descendant(of: find.byType(LibraryFilterChips), matching: find.text('Genres')), findsOneWidget);
     expect(find.text('No items to show'), findsNothing, reason: 'the library has films');
+    expect(find.byType(PosterImage), findsWidgets, reason: 'the films are in');
+    expect(find.byTooltip('Play items'), findsOneWidget, reason: 'with films, there is something to play');
     expect(chip('Watched').left, closeTo(watched.left, 1), reason: 'the lists arriving moved the row');
   });
 }

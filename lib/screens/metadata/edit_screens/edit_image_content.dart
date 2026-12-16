@@ -21,6 +21,7 @@ import 'package:chudder/widgets/shared/look_tile.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 class EditImageContent extends ConsumerStatefulWidget {
   final ImageType type;
   const EditImageContent({required this.type, super.key});
@@ -317,7 +318,8 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
                   children: allImageCards,
                 ),
                 if (loading) const Center(child: LookSpinner()),
-                if (!loading && allImageCards.isEmpty) Center(child: Text(context.localized.noImagesFound))
+                if (contentStateOf(isEmpty: allImageCards.isEmpty, loading: loading) == ContentState.empty)
+                  EmptyState(icon: IconsaxPlusLinear.gallery, title: context.localized.noImagesFound)
               ],
             ),
           ),

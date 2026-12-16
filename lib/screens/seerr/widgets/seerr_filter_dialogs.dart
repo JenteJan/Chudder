@@ -23,6 +23,7 @@ import 'package:chudder/widgets/shared/look_tile.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 String yearLabel(BuildContext context, (int? minYear, int? maxYear) yearRange) {
   final minYear = yearRange.$1;
   final maxYear = yearRange.$2;
@@ -503,9 +504,7 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
                 child: Center(child: LookSpinner()),
               )
             else if (_searchResults.isEmpty)
-              Center(
-                child: Text(context.localized.noResults),
-              )
+              noResultsState(context, query: _searchController.text, dense: true)
             else
               Flexible(
                 child: ListView(

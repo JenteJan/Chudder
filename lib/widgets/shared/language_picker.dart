@@ -19,6 +19,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 /// A language's everyday name: "Dutch" for "Dutch; Flemish", "Spanish"
 /// for "Spanish; Castilian".
@@ -285,7 +286,7 @@ class _LanguagePickerState extends ConsumerState<LanguagePicker> {
             const SizedBox(height: 8),
             Expanded(
               child: first < 0
-                  ? Center(child: Text(context.localized.noResults))
+                  ? noResultsState(context, query: _query, dense: true)
                   : ListView.builder(
                       itemCount: entries.length,
                       itemBuilder: (context, index) => switch (entries[index]) {
