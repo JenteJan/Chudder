@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import 'package:chudder/models/funding_model.dart' as funding;
 import 'package:chudder/screens/crash_screen/crash_screen.dart';
@@ -17,6 +16,7 @@ import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_link_button.dart';
+import 'package:chudder/widgets/shared/svg_icon.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
 class _Socials {
@@ -31,7 +31,7 @@ const socials = [
   _Socials(
     'Github',
     'https://github.com/JenteJan/Chudder',
-    FaIcon(FontAwesomeIcons.githubAlt),
+    SvgIcon('icons/github_alt.svg'),
   ),
 ];
 

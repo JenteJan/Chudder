@@ -92,7 +92,6 @@ dependencies:
   flutter_blurhash: ^0.9.1
   extended_image: ^10.0.1
   flutter_widget_from_html_core: ^0.17.4
-  font_awesome_flutter: ^11.0.0
   reorderable_grid: ^1.0.12
   overflow_view: ^0.7.0
   flutter_sticky_header: ^0.11.0
@@ -253,8 +252,11 @@ flutter:
     - icons/
     - assets/fonts/
     - config/
-    - assets/mp-font.ttf
-    - assets/
+    # libass's fallback font (6 MB): only mpv on Android is handed it, the
+    # other platforms' libass finds the system fonts. Not under a plain
+    # `- assets/` entry, which would ship it everywhere.
+    - path: assets/mp-font.ttf
+      platforms: [android]
     - assets/thumbbar/
     - assets/mpv_shaders/
 

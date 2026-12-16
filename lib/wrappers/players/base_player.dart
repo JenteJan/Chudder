@@ -9,6 +9,8 @@ import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 
+/// Bundled for Android only (pubspec `platforms: [android]`): only media_kit's
+/// Android player reads it.
 const libassFallbackFont = "assets/mp-font.ttf";
 
 /// The family name inside [libassFallbackFont]. On Android libass finds no

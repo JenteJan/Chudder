@@ -54,11 +54,13 @@ abstract final class MpvContexts {
     }
   }
 
-  /// A player whose context is listed until [dispose] lets go of it.
+  /// A player whose context is listed until [dispose] lets go of it, and that
+  /// is given [earlyMpvOptions] before anything else can reach it.
   static mpv.Player create(mpv.PlayerConfiguration configuration) {
     final player = mpv.Player(configuration: configuration);
     final list = _list;
     final platform = player.platform;
+    if (platform is mpv.NativePlayer) _setEarlyOptions(platform);
     if (list != null && platform is mpv.NativePlayer) {
       _added[player] = platform.handle.then<int?>((address) {
         list.add(address);
@@ -67,6 +69,32 @@ abstract final class MpvContexts {
     }
     return player;
   }
+
+  /// Sets [earlyMpvOptions] the moment the context is initialized. Registered
+  /// before anyone else can wait for the player, so the requests go out first:
+  /// mpv takes a client's requests in order, and a VideoController made right
+  /// after [create] only asks for its render context after requests of its
+  /// own. Nothing is awaited between the options, so none waits behind
+  /// another's reply.
+  static void _setEarlyOptions(mpv.NativePlayer platform) {
+    final options = earlyMpvOptions(
+      windows: !kIsWeb && Platform.isWindows,
+      logFile: kIsWeb ? null : mpvLogFile(Platform.environment['CHUDDER_MPV_LOG'], ++_logContexts),
+    );
+    if (options.isEmpty) return;
+    unawaited(platform.waitForPlayerInitialization
+        .then((_) => Future.wait([
+              for (final MapEntry(:key, :value) in options.entries)
+                platform.setProperty(key, value, waitForInitialization: false),
+            ]))
+        .catchError((Object error) {
+      log('MpvContexts: early options not set: $error');
+      return const <void>[];
+    }));
+  }
+
+  /// The mpv contexts made in this run, for [mpvLogFile].
+  static int _logContexts = 0;
 
   /// Disposes [player] and takes its context off the list, once media_kit has
   /// cleared the context's wakeup callback (it destroys the context later).
@@ -93,6 +121,34 @@ abstract final class MpvContexts {
     if (fields.length < 20) return null;
     return '$pid-${fields[19]}';
   }
+}
+
+/// What every mpv context is given before anything else reaches it - before
+/// a VideoController makes its render context, which reads both of these once.
+///
+/// - `gpu-hwdec-interop=d3d11va` on Windows: the render context otherwise
+///   loads every hardware-decoding interop this libmpv has. Only d3d11va's is
+///   used (the decoder hands over D3D11 frames); dxva2-dxgi's makes a D3D9Ex
+///   device per context, which took 124-169 ms of the render context's
+///   creation on the shared render thread and 5 MB of GPU memory (2026-12-16,
+///   chudder-lab notes). A decoder that cannot do d3d11va still has mpv's
+///   copy-back modes. The build has no CUDA interop to leave out.
+/// - mpv's verbose log, for a QA run (see [mpvLogFile]), so that it holds the
+///   render context's creation too.
+@visibleForTesting
+Map<String, String> earlyMpvOptions({required bool windows, String? logFile}) => {
+      'log-file': ?logFile,
+      if (windows) 'gpu-hwdec-interop': 'd3d11va',
+    };
+
+/// mpv's own log, verbose, for a QA run: the app started with
+/// `CHUDDER_MPV_LOG=folder` in its environment writes each mpv context's
+/// log there, as `mpv-PID-N.log` ([context] counts the contexts made).
+/// Nothing is written without it, and never on the web.
+@visibleForTesting
+String? mpvLogFile(String? folder, int context) {
+  if (kIsWeb || folder == null || folder.isEmpty) return null;
+  return '$folder${Platform.pathSeparator}mpv-$pid-$context.log';
 }
 
 /// The contexts of one process, in a file of their own in [directory].

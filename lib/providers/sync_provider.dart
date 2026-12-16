@@ -8,7 +8,6 @@ import 'package:flutter/material.dart' hide ConnectionState;
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:collection/collection.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:path/path.dart' as path;
@@ -54,6 +53,7 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/services/notification_service.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/pick_folder.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/util/synced_artwork.dart';
 
@@ -517,7 +517,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
       if (saveDirectory == null) {
         final selectedDirectory =
-            await FilePicker.getDirectoryPath(dialogTitle: context.localized.syncSelectDownloadsFolder);
+            await pickFolderPath(dialogTitle: context.localized.syncSelectDownloadsFolder);
         // Cancelling the picker returns null, and `null?.isEmpty == true` is
         // false, so a cancelled pick fell straight through into the download
         // with no folder set. Every path then came out relative to whatever

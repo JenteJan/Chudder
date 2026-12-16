@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:developer';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -282,19 +281,6 @@ Future<void> setOptionalMpvOptions(
     } catch (_) {}
   }
 }
-
-/// mpv's own log, verbose, for a QA run: the app started with
-/// `CHUDDER_MPV_LOG=folder` in its environment writes each mpv context's
-/// log there, as `mpv-PID-N.log` ([context] counts the contexts made).
-/// Nothing is written without it, and never on the web.
-@visibleForTesting
-String? mpvLogFile(String? folder, int context) {
-  if (kIsWeb || folder == null || folder.isEmpty) return null;
-  return '$folder${Platform.pathSeparator}mpv-$pid-$context.log';
-}
-
-/// The mpv contexts configured in this run, for [mpvLogFile].
-int _mpvLogContexts = 0;
 
 /// Whether mpv's `demuxer-cache-state` ([state], as mpv writes it out) says
 /// the read-ahead has reached the end of the file.
@@ -588,8 +574,6 @@ class LibMPV extends BasePlayer {
     await nativePlayer.setProperty('prefetch-playlist', 'yes');
     // Audio track switches from the cache where the libmpv can (see [mpvOptionalOptions]).
     await setOptionalMpvOptions(mpvOptionalOptions, (name, value) async => await nativePlayer.setProperty(name, value));
-    final logFile = mpvLogFile(Platform.environment['CHUDDER_MPV_LOG'], ++_mpvLogContexts);
-    if (logFile != null) await nativePlayer.setProperty('log-file', logFile);
 
     // The frames' timing steadied against a jumpy audio clock where they go
     // straight to the screen (see VideoOutputPlan.audioClockSmoothing).

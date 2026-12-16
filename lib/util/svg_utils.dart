@@ -5,7 +5,8 @@ class SvgUtils {
     'icons/chudder_icon.svg',
     'icons/chudder_play.svg',
     'icons/tomato.svg',
-    'icons/popcorn_bucket.svg'
+    'icons/popcorn_bucket.svg',
+    'icons/github_alt.svg',
   ];
 
   static Future<void> preCacheSVGs() async {
