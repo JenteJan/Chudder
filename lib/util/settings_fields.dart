@@ -323,6 +323,11 @@ abstract final class SettingFields {
   );
   static const systemKeyboard = SettingField(SettingsSection.app, 'useSystemIME', scope: SettingScope.device);
 
+  /// Whether other apps may play on and control this device: a choice about
+  /// this screen (the living-room TV yes, a phone in a pocket maybe not),
+  /// which a profile carried to another device would get wrong.
+  static const remoteControl = SettingField(SettingsSection.player, 'allowRemoteControl', scope: SettingScope.device);
+
   // ---- Shared, but meaningless on a television. ----
 
   /// Held down on a touch screen or a key; a remote has neither.
@@ -432,6 +437,7 @@ abstract final class SettingFields {
     screensaver,
     castServerUrl,
     systemKeyboard,
+    remoteControl,
     speedBoost,
     speedBoostRate,
     fillScreen,

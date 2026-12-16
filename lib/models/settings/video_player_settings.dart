@@ -184,6 +184,10 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// On a television, the screen switches to the film's own refresh rate
     /// while it plays (see DisplayModeMatch on the Android side).
     @Default(true) bool matchRefreshRate,
+    /// Other Jellyfin apps of the account may play on this one and control
+    /// it (see remoteControllableProvider). Off, it tells the server it takes
+    /// nothing, as incognito does.
+    @Default(true) bool allowRemoteControl,
     /// Surround formats sent to the receiver as they are (mpv's audio-spdif),
     /// for the receiver to decode: Atmos and DTS:X only survive that way.
     @Default(false) bool audioPassthrough,

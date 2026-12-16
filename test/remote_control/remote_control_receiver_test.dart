@@ -1,6 +1,7 @@
 // This app tells the server it can be played on and controlled - on every
-// socket connect, and again (as not controllable) when incognito goes on -
-// and a command the server passes on reaches the dispatcher.
+// socket connect, and again (as not controllable) when incognito goes on or
+// "Let other apps control this device" goes off - and a command the server
+// passes on reaches the dispatcher, unless the device is not controllable.
 
 import 'dart:async';
 import 'dart:convert';
@@ -10,6 +11,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -17,6 +19,8 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/remote_control/remote_control_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
@@ -73,10 +77,13 @@ void main() {
   late ProviderContainer container;
   late _Socket socket;
 
-  setUp(() {
+  setUp(() async {
     _requests.clear();
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
     container = ProviderContainer(
       overrides: [
+        sharedPreferencesProvider.overrideWithValue(preferences),
         jellyApiProvider.overrideWith(_Api.new),
         jellyfinWebSocketControllerProvider.overrideWith(() => socket = _Socket()),
         incognitoProvider.overrideWith((ref) => ref.watch(_incognito)),
@@ -126,5 +133,35 @@ void main() {
     container.read(lockScreenActiveProvider.notifier).state = false;
     await _settle();
     expect(runs, ['play film']);
+  });
+
+  test('"Let other apps control this device" off: nothing offered at once, and no command taken', () async {
+    final runs = <String>[];
+    container.read(remoteControlProvider).attachRunner((play, {required queue}) async => runs.add('play'));
+    socket.connect();
+    await _settle();
+    expect(_capabilityPosts.last['SupportsMediaControl'], isTrue, reason: 'on by default');
+
+    container.read(videoPlayerSettingsProvider.notifier).setAllowRemoteControl(false);
+    await _settle();
+    expect(_capabilityPosts, hasLength(2), reason: 're-posted the moment it is switched');
+    expect(_capabilityPosts.last['SupportsMediaControl'], isFalse);
+    expect(_capabilityPosts.last['PlayableMediaTypes'], isEmpty);
+    expect(_capabilityPosts.last['SupportedCommands'], isEmpty);
+
+    socket.deliver({
+      'MessageType': 'Play',
+      'Data': {
+        'ItemIds': ['film'],
+        'PlayCommand': 'PlayNow',
+      },
+    });
+    await _settle();
+    expect(runs, isEmpty, reason: 'a play sent before the server caught up is still refused');
+
+    container.read(videoPlayerSettingsProvider.notifier).setAllowRemoteControl(true);
+    await _settle();
+    expect(_capabilityPosts, hasLength(3));
+    expect(_capabilityPosts.last['SupportsMediaControl'], isTrue);
   });
 }

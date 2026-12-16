@@ -354,6 +354,8 @@ void main() {
         seen,
         containsAll([
           'Casting',
+          _english.allowRemoteControlTitle,
+          _english.castReceiverTitle,
           'Minimize video to a floating window',
           _english.playerSettingsDebandingTitle,
           _english.settingsPlayerNativeLibassAccelTitle,
@@ -364,12 +366,31 @@ void main() {
       );
     }, variant: _windows);
 
-    testWidgets('player settings on a television: no casting, no floating window', (tester) async {
+    testWidgets('player settings on a television: no casting from it, no floating window', (tester) async {
       leanBackMode = true;
       await _playerSettings(tester, mpv: false);
       final seen = await _everything(tester);
-      expect(seen, isNot(contains('Casting')));
+      expect(seen, isNot(contains(_english.castReceiverTitle)));
       expect(seen, isNot(contains('Minimize video to a floating window')));
+      // Played on from another app: the one casting row a television has.
+      expect(seen, containsAll(['Casting', _english.allowRemoteControlTitle]));
+    });
+
+    testWidgets('"Let other apps control this device" is reached and switched by remote', (tester) async {
+      leanBackMode = true;
+      final container = await _playerSettings(tester, mpv: false);
+      expect(container.read(videoPlayerSettingsProvider).allowRemoteControl, isTrue, reason: 'on by default');
+      await _open(tester, _english.allowRemoteControlTitle);
+      expect(container.read(videoPlayerSettingsProvider).allowRemoteControl, isFalse);
+      final row = find.widgetWithText(SettingsListTile, _english.allowRemoteControlTitle);
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(within: row);
+      // The walk went on to the bottom; back up and press it again.
+      tester.state<ScrollableState>(find.byType(Scrollable).first).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await _open(tester, _english.allowRemoteControlTitle);
+      expect(container.read(videoPlayerSettingsProvider).allowRemoteControl, isTrue);
+      await _saved(tester);
     });
 
     test('mpv\'s debanding and libass, only where mpv draws the picture', () {

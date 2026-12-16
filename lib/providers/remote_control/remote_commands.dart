@@ -90,7 +90,8 @@ const supportedRemoteCommands = <GeneralCommandType>[
 /// What this app tells the server it is, as a client: with [controllable],
 /// one that plays video and audio and takes [supportedRemoteCommands], so
 /// other apps of the account list it to play on and send it commands; without
-/// (incognito), one that takes none, so it is not offered to them.
+/// (incognito, or the setting off), one that takes none, so it is not
+/// offered to them.
 ClientCapabilitiesDto chudderCapabilities({required bool controllable}) => ClientCapabilitiesDto(
   playableMediaTypes: controllable ? const [MediaType.video, MediaType.audio] : const [],
   supportedCommands: controllable ? supportedRemoteCommands : const [],
