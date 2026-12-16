@@ -48,7 +48,7 @@ mixin FullScreenPlayerLauncher<T extends ConsumerStatefulWidget> on ConsumerStat
     // State's own `mounted` flag — touching `context` once unmounted throws.
     if (!mounted) return;
     if (AdaptiveLayout.of(context).isDesktop || kIsWeb) {
-      await fullScreenHelper.closeFullScreen(ref);
+      await fullScreenHelper.closeFullScreen(ref.read);
     }
     if (mounted) {
       await context.refreshData();

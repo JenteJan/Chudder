@@ -261,6 +261,7 @@ class _AuthLinkDialogState extends State<AuthLinkDialog> {
   }
 
   Future<void> _shareQr() async {
+    final title = context.localized.generateLoginLink(widget.user.name);
     final qrCode = QrCode.fromData(
       data: linkUrl,
       errorCorrectLevel: QrErrorCorrectLevel.H,
@@ -284,9 +285,9 @@ class _AuthLinkDialogState extends State<AuthLinkDialog> {
     await file.writeAsBytes(qrImageBytes.buffer.asUint8List());
     await SharePlus.instance.share(
       ShareParams(
-        title: context.localized.generateLoginLink(widget.user.name),
+        title: title,
         uri: Uri.parse(linkUrl),
-        fileNameOverrides: [context.localized.generateLoginLink(widget.user.name)],
+        fileNameOverrides: [title],
         files: [XFile(file.path, bytes: qrImageBytes.buffer.asUint8List())],
         previewThumbnail: XFile(file.path, bytes: qrImageBytes.buffer.asUint8List()),
       ),

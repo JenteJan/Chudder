@@ -3,10 +3,10 @@ import 'dart:js_interop';
 
 import 'package:flutter/foundation.dart';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
 
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
+import 'package:chudder/util/provider_reader.dart';
 
 /// Full screen in the browser. The browser owns it - Esc, F11 and its own
 /// controls leave it without asking - so [mode] follows the document's
@@ -39,14 +39,14 @@ class FullScreenHelper implements FullScreenWrapper {
   }
 
   @override
-  Future<bool> closeFullScreen(WidgetRef ref) async {
+  Future<bool> closeFullScreen(ProviderReader read) async {
     if (!_isFullScreen) return false;
     await _exit();
     return true;
   }
 
   @override
-  Future<void> toggleFullScreen(WidgetRef ref) async {
+  Future<void> toggleFullScreen(ProviderReader read) async {
     if (_isFullScreen) {
       await _exit();
     } else {

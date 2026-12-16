@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,9 +10,8 @@ import 'package:chudder/models/playback/local_playback_model.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
+import 'package:chudder/util/action_site.dart';
 
 /// Plays a local file the way a library item plays: the full player, from
 /// where it was left unless [fromStart].
@@ -33,20 +31,19 @@ Future<void> playLocalMedia(BuildContext context, WidgetRef ref, LocalMediaEntry
     return;
   }
 
-  final helper = ref.read(localPlaybackHelper);
+  final site = ActionSite.of(context);
+  final helper = site.read(localPlaybackHelper);
   final model = await helper.build(entry);
-  if (!context.mounted) return;
   final start = fromStart ? Duration.zero : await model.startDuration() ?? Duration.zero;
 
-  final loaded = await ref.read(videoPlayerProvider.notifier).loadPlaybackItem(model, start, openFullScreen: true);
-  if (!context.mounted) return;
+  // On whether or not the list it was started from is still there: what
+  // follows goes through the app's container and the root navigator.
+  final loaded = await site.read(videoPlayerProvider.notifier).loadPlaybackItem(model, start, openFullScreen: true);
   if (!loaded) {
-    FladderSnack.show(context.localized.errorOpeningMedia, context: context);
+    site.snack(site.l10n.errorOpeningMedia);
     return;
   }
   unawaited(helper.fillTracks(model));
-  await ref.read(videoPlayerProvider).openPlayer(context);
-  if (context.mounted && AdaptiveLayout.of(context).isDesktop && defaultTargetPlatform != TargetPlatform.macOS) {
-    fullScreenHelper.closeFullScreen(ref);
-  }
+  await site.read(videoPlayerProvider).openPlayer(site.navigator.context);
+  await site.playerLeft();
 }

@@ -97,7 +97,7 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
   void dispose() {
     timerController.dispose();
     if (context.mounted) {
-      fullScreenHelper.closeFullScreen(ref);
+      fullScreenHelper.closeFullScreen(ref.read);
     }
     windowManager.removeListener(this);
     super.dispose();
@@ -288,13 +288,13 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
         widget.toggleOverlay?.call(null);
         return true;
       case VideoHotKeys.fullScreen:
-        fullScreenHelper.toggleFullScreen(ref);
+        fullScreenHelper.toggleFullScreen(ref.read);
         return true;
       case VideoHotKeys.skipMediaSegment:
         timerController.playPause();
         return true;
       case VideoHotKeys.exit:
-        fullScreenHelper.closeFullScreen(ref);
+        fullScreenHelper.closeFullScreen(ref.read);
         return true;
       case VideoHotKeys.mute:
         ref.read(photoViewSettingsProvider.notifier).update((state) => state.copyWith(mute: !state.mute));

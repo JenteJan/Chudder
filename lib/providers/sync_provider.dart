@@ -605,7 +605,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       AudioModel _ || AlbumModel _ || ArtistModel _ || PlaylistModel _ => true,
       _ => false,
     };
-    return _askQuality(context, isMusic: isMusic, scope: isMusic ? null : await _downloadScope(item));
+    final scope = isMusic ? null : await _downloadScope(item);
+    if (!context.mounted) return null;
+    return _askQuality(context, isMusic: isMusic, scope: scope);
   }
 
   /// The quality for downloads started from the Downloads tab, where the

@@ -428,7 +428,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                         onTap: initInputDevice == InputDevice.pointer ? null : () => toggleOverlay(),
                         onDoubleTapDown: initInputDevice == InputDevice.touch ? _handleDoubleTapDown : null,
                         onDoubleTap: initInputDevice == InputDevice.pointer
-                            ? () => fullScreenHelper.toggleFullScreen(ref)
+                            ? () => fullScreenHelper.toggleFullScreen(ref.read)
                             : _handleDoubleTapSeek,
                         onLongPressStart: initInputDevice == InputDevice.touch ? _handleLongPressStart : null,
                         onLongPressEnd: initInputDevice == InputDevice.touch ? _handleLongPressEnd : null,
@@ -1510,7 +1510,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                   (
                     icon: const Icon(IconsaxPlusLinear.maximize_4, size: 20),
                     label: VideoHotKeys.fullScreen.label(context),
-                    onTap: () => fullScreenHelper.toggleFullScreen(ref),
+                    onTap: () => fullScreenHelper.toggleFullScreen(ref.read),
                   ),
               ],
             ),
@@ -2457,7 +2457,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   Future<void> disableFullScreen() async {
     resetTimer();
     if (AdaptiveLayout.of(context).isDesktop && defaultTargetPlatform != TargetPlatform.macOS) {
-      fullScreenHelper.closeFullScreen(ref);
+      fullScreenHelper.closeFullScreen(ref.read);
     }
   }
 
@@ -2704,7 +2704,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         ref.read(videoPlayerSettingsProvider.notifier).steppedSpeed(-0.1);
         return true;
       case VideoHotKeys.fullScreen:
-        fullScreenHelper.toggleFullScreen(ref);
+        fullScreenHelper.toggleFullScreen(ref.read);
         return true;
       case VideoHotKeys.skipMediaSegment:
         if (segment != null) {

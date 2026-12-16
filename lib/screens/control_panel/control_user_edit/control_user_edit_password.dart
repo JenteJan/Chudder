@@ -9,8 +9,8 @@ import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
+import 'package:chudder/util/action_site.dart';
 
 class ControlUserEditPassword extends ConsumerStatefulWidget {
   const ControlUserEditPassword({super.key});
@@ -70,19 +70,10 @@ class _ControlUserEditPasswordState extends ConsumerState<ControlUserEditPasswor
               children: [
                 FilledButtonAwait.tonal(
                   onPressed: () async {
+                    final site = ActionSite.of(context);
                     final success = await ref.read(controlUsersProvider.notifier).resetUserPassword();
-                    if (success) {
-                      FladderSnack.show(
-                        context.localized.passwordResetSuccess,
-                        context: context,
-                      );
-                    } else {
-                      FladderSnack.show(
-                        context.localized.passwordResetFailed,
-                        context: context,
-                      );
-                    }
-                    await context.refreshData();
+                    site.snack(success ? site.l10n.passwordResetSuccess : site.l10n.passwordResetFailed);
+                    await site.refreshOrigin();
                   },
                   child: Text(context.localized.resetPassword),
                 ),
@@ -95,6 +86,7 @@ class _ControlUserEditPasswordState extends ConsumerState<ControlUserEditPasswor
                       );
                       return;
                     }
+                    final site = ActionSite.of(context);
                     final responseMessage = await ref.read(controlUsersProvider.notifier).setUserPassword(
                           currentUser?.id,
                           current: currentPasswordController.text,
@@ -102,20 +94,14 @@ class _ControlUserEditPasswordState extends ConsumerState<ControlUserEditPasswor
                           confirmPassword: confirmPasswordController.text,
                         );
                     if (responseMessage == null) {
-                      FladderSnack.show(
-                        context.localized.passwordChangeSuccess,
-                        context: context,
-                      );
+                      site.snack(site.l10n.passwordChangeSuccess);
                       currentPasswordController.clear();
                       newPasswordController.clear();
                       confirmPasswordController.clear();
                     } else {
-                      FladderSnack.show(
-                        responseMessage,
-                        context: context,
-                      );
+                      site.snack(responseMessage);
                     }
-                    await context.refreshData();
+                    await site.refreshOrigin();
                   },
                   child: Text(context.localized.savePassword),
                 ),

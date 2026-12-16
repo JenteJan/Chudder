@@ -72,6 +72,7 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
   void checkForNullIndex(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await Future.delayed(const Duration(milliseconds: 125));
+      if (!context.mounted) return;
       if (AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual && context.tabsRouter.activeIndex == 0) {
         const ControlDashboardRoute().navigate(context);
       }

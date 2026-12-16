@@ -11,6 +11,7 @@ import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/util/action_site.dart';
 
 /// Toggles an item's favorite state, with episode smarts: favoriting an
 /// episode asks — once per show — whether the user means the episode or the
@@ -31,6 +32,8 @@ Future<UserData?> setAsFavoriteWithPrompt(
   if (!favorite || item is! EpisodeModel || seriesId == null || seriesId.isEmpty) {
     return (await ref.read(userProvider.notifier).setAsFavorite(favorite, item.id))?.body;
   }
+  // The menu that asked may be gone once the question is answered.
+  final site = ActionSite.of(context);
 
   final remembered = ref.read(clientSettingsProvider).episodeFavoritePrefersShow[seriesId];
   bool? prefersShow = remembered;
@@ -53,7 +56,7 @@ Future<UserData?> setAsFavoriteWithPrompt(
     );
     if (prefersShow == null) return null; // dismissed — do nothing
     final choice = prefersShow;
-    ref.read(clientSettingsProvider.notifier).update(
+    site.read(clientSettingsProvider.notifier).update(
           (state) => state.copyWith(
             episodeFavoritePrefersShow: {...state.episodeFavoritePrefersShow, seriesId: choice},
           ),
@@ -61,16 +64,14 @@ Future<UserData?> setAsFavoriteWithPrompt(
   }
 
   if (prefersShow) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final seriesName = item.seriesName;
-    final notice = seriesName == null
-        ? context.localized.favoritePromptShowAddedUnnamed
-        : context.localized.favoritePromptShowAdded(seriesName);
-    final response = await ref.read(userProvider.notifier).setAsFavorite(true, seriesId);
+    final response = await site.read(userProvider.notifier).setAsFavorite(true, seriesId);
     if (response?.isSuccessful == true) {
-      messenger?.showSnackBar(SnackBar(content: Text(notice)));
+      site.snack(seriesName == null
+          ? site.l10n.favoritePromptShowAddedUnnamed
+          : site.l10n.favoritePromptShowAdded(seriesName));
     }
     return null;
   }
-  return (await ref.read(userProvider.notifier).setAsFavorite(true, item.id))?.body;
+  return (await site.read(userProvider.notifier).setAsFavorite(true, item.id))?.body;
 }

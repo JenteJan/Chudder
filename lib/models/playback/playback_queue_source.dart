@@ -1,5 +1,4 @@
 import 'package:chopper/chopper.dart';
-import 'package:flutter_riverpod/misc.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -8,8 +7,9 @@ import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/util/map_bool_helper.dart';
+import 'package:chudder/util/provider_reader.dart';
 
-typedef ProviderReader = T Function<T>(ProviderListenable<T> provider);
+export 'package:chudder/util/provider_reader.dart';
 
 abstract class PlaybackQueueSource {
   final int limit;

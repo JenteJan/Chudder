@@ -445,6 +445,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             ),
             action: () async {
               final syncedItem = await syncedItemFuture;
+              if (!context.mounted) return;
               if (syncedItem != null) {
                 await showSyncItemDetails(context, syncedItem, ref);
               } else {

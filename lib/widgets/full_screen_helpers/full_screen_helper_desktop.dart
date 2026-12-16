@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
+import 'package:chudder/util/provider_reader.dart';
 
 /// Full screen, maximise and minimise for the desktop window, and the one
 /// owner of what the app believes the window is doing.
@@ -314,11 +315,11 @@ class FullScreenHelper implements FullScreenWrapper {
     }
   }
 
-  static bool _htpc(WidgetRef ref) => ref.read(argumentsStateProvider.select((value) => value.htpcMode));
+  static bool _htpc(ProviderReader read) => read(argumentsStateProvider.select((value) => value.htpcMode));
 
   @override
-  Future<bool> closeFullScreen(WidgetRef ref) {
-    if (_htpc(ref)) return Future.value(false);
+  Future<bool> closeFullScreen(ProviderReader read) {
+    if (_htpc(read)) return Future.value(false);
     return _inTurn(() async {
       if (!await isFullScreen()) return false;
       await _setFullScreen(false);
@@ -327,8 +328,8 @@ class FullScreenHelper implements FullScreenWrapper {
   }
 
   @override
-  Future<void> toggleFullScreen(WidgetRef ref) {
-    if (_htpc(ref)) return Future.value();
+  Future<void> toggleFullScreen(ProviderReader read) {
+    if (_htpc(read)) return Future.value();
     return _inTurn(() async => _setFullScreen(!await isFullScreen()));
   }
 

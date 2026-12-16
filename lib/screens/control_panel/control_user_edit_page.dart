@@ -11,13 +11,13 @@ import 'package:chudder/screens/control_panel/control_user_edit/control_user_edi
 import 'package:chudder/screens/control_panel/control_user_edit/control_user_edit_parental_control.dart';
 import 'package:chudder/screens/control_panel/control_user_edit/control_user_edit_password.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
-import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/user_icon.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/util/action_site.dart';
 
 enum EditOptions {
   general,
@@ -65,12 +65,9 @@ class _ControlUserEditPageState extends ConsumerState<ControlUserEditPage> {
                 ),
                 FilledButtonAwait(
                   onPressed: () async {
+                    final site = ActionSite.of(context);
                     final response = await provider.saveUserPolicy();
-                    if (response == null) {
-                      FladderSnack.show(context.localized.saved, context: context);
-                    } else {
-                      FladderSnack.show(response, context: context);
-                    }
+                    site.snack(response ?? site.l10n.saved);
                   },
                   child: Text(context.localized.save),
                 )

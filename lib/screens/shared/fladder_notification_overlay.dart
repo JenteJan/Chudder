@@ -30,6 +30,12 @@ class FladderSnack {
     _storedContext = context;
   }
 
+  /// The overlay to show over from [context]: its own, or - for the root
+  /// navigator's context, which an action falls back to once the page it
+  /// started on has gone (see ActionSite) - the navigator's.
+  static OverlayState _overlayOf(BuildContext context) =>
+      Overlay.maybeOf(context) ?? Navigator.maybeOf(context, rootNavigator: true)?.overlay ?? Overlay.of(context);
+
   final Queue<_NotificationEntry> _notifications = Queue();
   int _nextId = 0;
 
@@ -144,7 +150,7 @@ class FladderSnack {
     overlayEntry = OverlayEntry(
       builder: (context) => _CountdownNotice(key: widgetKey, icon: icon, message: text, duration: duration),
     );
-    Overlay.of(effectiveContext).insert(overlayEntry);
+    _overlayOf(effectiveContext).insert(overlayEntry);
     handle = FladderSnackHandle._(text, remove);
     timer = Timer(duration, remove);
     if (tag != null) _countdowns[tag] = handle;
@@ -177,7 +183,7 @@ class FladderSnack {
       return FladderSnackHandle._(message, () {}).._open = false;
     }
 
-    final overlay = Overlay.of(effectiveContext);
+    final overlay = _overlayOf(effectiveContext);
     final instance = FladderSnack();
     if (tag != null) {
       for (final open in instance._notifications.where((entry) => entry.tag == tag).toList()) {

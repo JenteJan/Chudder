@@ -9,6 +9,7 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/util/action_site.dart';
 
 Future<void> openPasswordResetDialog(BuildContext context) {
   return showAdaptiveDialog(
@@ -109,6 +110,7 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
                         );
                         return;
                       }
+                      final site = ActionSite.of(context);
                       final responseMessage = await controlUserProvider.setUserPassword(
                         ref.read(userProvider)?.id,
                         current: currentPasswordController.text,
@@ -116,16 +118,10 @@ class _PasswordResetDialogState extends ConsumerState<PasswordResetDialog> {
                         confirmPassword: confirmPasswordController.text,
                       );
                       if (responseMessage == null) {
-                        FladderSnack.show(
-                          context.localized.passwordChangeSuccess,
-                          context: context,
-                        );
-                        Navigator.of(context).pop();
+                        site.snack(site.l10n.passwordChangeSuccess);
+                        if (context.mounted) Navigator.of(context).pop();
                       } else {
-                        FladderSnack.show(
-                          responseMessage,
-                          context: context,
-                        );
+                        site.snack(responseMessage);
                       }
                     },
                   ),

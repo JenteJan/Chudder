@@ -237,6 +237,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                                             onTap: tracks.isNotEmpty
                                                 ? () async {
                                                     await ref.read(videoPlayerProvider).setShuffleEnabled(false);
+                                                    if (!detailsContext.mounted) return;
                                                     await album.play(detailsContext, ref);
                                                   }
                                                 : null,
@@ -245,6 +246,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                                             onPressed: tracks.isNotEmpty
                                                 ? () async {
                                                     await ref.read(videoPlayerProvider).setShuffleEnabled(true);
+                                                    if (!detailsContext.mounted) return;
                                                     await album.play(detailsContext, ref);
                                                   }
                                                 : null,

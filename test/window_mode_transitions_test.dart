@@ -221,13 +221,13 @@ void main() {
     expect(mode(), WindowMode.normal);
     final before = window.bounds;
 
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(mode(), WindowMode.fullScreen);
     expect(window.bounds, _FakeWindow.display);
     expect(window.frameless, isTrue);
 
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(mode(), WindowMode.normal);
     expect(window.bounds, before);
@@ -237,7 +237,7 @@ void main() {
   testWidgets('full screen -> the title bar maximise button only leaves full screen', (tester) async {
     await mount(tester);
     final before = window.bounds;
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
 
     await tester.runAsync(() => fullScreenHelper.toggleMaximized());
@@ -253,11 +253,11 @@ void main() {
     await settle(tester);
     expect(mode(), WindowMode.maximized);
 
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(mode(), WindowMode.fullScreen);
 
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(mode(), WindowMode.maximized);
     expect(window.pluginFullScreen, isFalse);
@@ -272,7 +272,7 @@ void main() {
   testWidgets('full screen -> minimise leaves full screen first', (tester) async {
     await mount(tester);
     final before = window.bounds;
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
 
     await tester.runAsync(() => fullScreenHelper.minimize());
@@ -285,7 +285,7 @@ void main() {
   testWidgets('presses that overlap run one after the other', (tester) async {
     await mount(tester);
     final before = window.bounds;
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     window.log.clear();
     window.maxInFlight = 0;
@@ -293,9 +293,9 @@ void main() {
     // The player button and the title bar button at once, the double click
     // on the picture landing on top: nothing waits for anything.
     await tester.runAsync(() => Future.wait([
-          fullScreenHelper.toggleFullScreen(ref),
+          fullScreenHelper.toggleFullScreen(ref.read),
           fullScreenHelper.toggleMaximized(),
-          fullScreenHelper.closeFullScreen(ref),
+          fullScreenHelper.closeFullScreen(ref.read),
         ]));
     await settle(tester);
 
@@ -330,11 +330,11 @@ void main() {
   testWidgets('maximised behind our back while full screen still comes out at its old size', (tester) async {
     await mount(tester);
     final before = window.bounds;
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
 
     window.maximized = true; // Win+Up on the borderless window.
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(window.maximized, isFalse);
     expect(window.bounds, before);
@@ -345,7 +345,7 @@ void main() {
       (tester) async {
     await mountCaption(tester);
     final before = window.bounds;
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(mode(), WindowMode.fullScreen);
     window.log.clear();
@@ -372,7 +372,7 @@ void main() {
 
   testWidgets('the caption does not drag a full-screen window, and drags it again afterwards', (tester) async {
     await mountCaption(tester);
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     window.log.clear();
 
@@ -381,7 +381,7 @@ void main() {
     expect(window.log, isNot(contains('startDragging')));
     expect(mode(), WindowMode.fullScreen);
 
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     window.log.clear();
     await press(tester, by: const Offset(200, 0));
@@ -392,7 +392,7 @@ void main() {
   testWidgets('maximised behind our back while full screen is noticed, and the frame comes back', (tester) async {
     await mount(tester);
     final before = window.bounds;
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(window.frameless, isTrue);
 
@@ -404,7 +404,7 @@ void main() {
     expect(window.bounds, before);
 
     // And the app agrees: the full-screen button enters full screen again.
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(mode(), WindowMode.fullScreen);
     expect(window.bounds, _FakeWindow.display);
@@ -412,7 +412,7 @@ void main() {
 
   testWidgets('moved off the display behind our back keeps where it was put, with its frame', (tester) async {
     await mount(tester);
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
 
     const moved = Rect.fromLTWH(300, 200, 1920, 1080);
@@ -425,7 +425,7 @@ void main() {
 
   testWidgets('minimised and restored while full screen stays full screen', (tester) async {
     await mount(tester);
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
 
     window.minimized = true; // The taskbar, Win+Down.
@@ -436,7 +436,7 @@ void main() {
     expect(window.frameless, isTrue);
     expect(window.bounds, _FakeWindow.display);
 
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
   });
 
@@ -472,7 +472,7 @@ void main() {
     ));
     await settle(tester);
     final before = window.bounds;
-    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref));
+    await tester.runAsync(() => fullScreenHelper.toggleFullScreen(ref.read));
     await settle(tester);
     expect(mode(), WindowMode.fullScreen);
     window.log.clear();

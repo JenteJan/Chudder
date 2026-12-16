@@ -922,13 +922,9 @@ Future<void> _scheduleSubtitleRemoval(
   await _awaitSubtitleGone(read, playbackModel.item.id, subModel, relisted: relisted);
 }
 
-/// Reads a provider - from a widget's ref, or from the app's container once
-/// the widget may be gone.
-typedef _Read = T Function<T>(ProviderListenable<T> provider);
-
 /// Takes the row away at once and switches the track off if it was the one
 /// playing. Resolves with whether it was.
-Future<bool> _hideSubtitle(_Read read, SubStreamModel subModel) async {
+Future<bool> _hideSubtitle(ProviderReader read, SubStreamModel subModel) async {
   final playing = read(playBackModel);
   if (playing == null) return false;
   _markChanged(read, playing);
@@ -944,7 +940,7 @@ Future<bool> _hideSubtitle(_Read read, SubStreamModel subModel) async {
 
 /// Puts an undone row back where it was - nothing was deleted, so its
 /// number still holds - and the track on again if it was playing.
-Future<void> _restoreSubtitle(_Read read, String itemId, SubStreamModel subModel, {required bool turnOn}) async {
+Future<void> _restoreSubtitle(ProviderReader read, String itemId, SubStreamModel subModel, {required bool turnOn}) async {
   final latest = read(playBackModel);
   final listed = latest?.mediaStreams?.subStreams;
   if (latest == null || listed == null || latest.item.id != itemId) return;
@@ -959,7 +955,7 @@ Future<void> _restoreSubtitle(_Read read, String itemId, SubStreamModel subModel
 /// renumbers the external subtitles that are left, so until then the other
 /// rows carry old numbers - removal finds its file by path, so that cannot
 /// take the wrong one.
-Future<void> _awaitSubtitleGone(_Read read, String itemId, SubStreamModel subModel, {required bool relisted}) async {
+Future<void> _awaitSubtitleGone(ProviderReader read, String itemId, SubStreamModel subModel, {required bool relisted}) async {
   final current = read(playBackModel);
   // Playback may have moved on to another item inside the undo window.
   if (current == null || current.item.id != itemId) return;
@@ -1255,7 +1251,7 @@ Future<void> selectSubtitleIn(ProviderContainer container, SubStreamModel subMod
 
 /// Switches the live playback to [subModel], local-only under SyncPlay so the
 /// group is not paused for a caption change.
-Future<void> _selectSubtitle(_Read read, SubStreamModel subModel) async {
+Future<void> _selectSubtitle(ProviderReader read, SubStreamModel subModel) async {
   final playbackModel = read(playBackModel);
   if (playbackModel == null) return;
   final player = read(videoPlayerProvider);
@@ -1365,7 +1361,7 @@ Future<void> _findSubtitles(
   }
 }
 
-void _markChanged(_Read read, PlaybackModel playback) =>
+void _markChanged(ProviderReader read, PlaybackModel playback) =>
     markSubtitlesChanged(read(subtitleChangeProvider.notifier), playback.item.id, playback.item.parentId);
 
 /// Closes the subtitle picker [route] if it is still open - and nothing

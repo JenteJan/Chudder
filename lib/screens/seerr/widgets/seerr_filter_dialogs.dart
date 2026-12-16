@@ -278,7 +278,7 @@ Future<void> openWatchRegionDialog(
                     },
                     onTap: () async {
                       await notifier.setWatchRegionWithoutSubmit(code);
-                      Navigator.pop(dialogContext);
+                      if (dialogContext.mounted) Navigator.pop(dialogContext);
                       await rootContext.refreshData();
                     },
                   );

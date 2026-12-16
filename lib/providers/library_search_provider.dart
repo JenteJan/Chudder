@@ -53,6 +53,7 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
+import 'package:chudder/util/action_site.dart';
 final librarySearchProvider =
     StateNotifierProvider.family.autoDispose<LibrarySearchNotifier, LibrarySearchModel, Key>((ref, id) {
   return LibrarySearchNotifier(ref);
@@ -1165,6 +1166,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   }
 
   Future<void> playLibraryItems(BuildContext context, WidgetRef ref, {bool shuffle = false}) async {
+    final site = ActionSite.of(context);
     List<ItemBaseModel> itemsToPlay = [];
 
     if (state.selectedPosters.isNotEmpty) {
@@ -1187,21 +1189,22 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         PlaylistModel() => LanguageScope(id: parent.id, name: parent.name, kind: LanguageScopeKind.playlist),
         _ => null,
       };
-      await itemsToPlay.playLibraryItems(context, ref, shuffle: shuffle, origin: origin);
+      await itemsToPlay.playLibraryItems(site.context, ref, shuffle: shuffle, origin: origin);
     } else {
-      FladderSnack.show(context.localized.libraryFetchNoItemsFound, context: context);
+      site.snack(site.l10n.libraryFetchNoItemsFound);
     }
   }
 
   Future<void> playMusicItems(BuildContext context, WidgetRef ref, {bool shuffle = false}) async {
+    final site = ActionSite.of(context);
     if (state.selectedPosters.isEmpty) {
       final queueSource = _createMusicQueueSource(shuffle: shuffle);
       if (queueSource != null) {
-        final started = await _playMusicFromQueueSource(context, ref, queueSource);
+        final started = await _playMusicFromQueueSource(site, queueSource);
         if (started) {
           return;
         } else {
-          FladderSnack.show(context.localized.libraryFetchNoItemsFound, context: context);
+          site.snack(site.l10n.libraryFetchNoItemsFound);
         }
       }
     } else {
@@ -1218,9 +1221,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       itemsToPlay = itemsToPlay.where((element) => FladderItemType.musicPlayable.contains(element.type)).toList();
 
       if (itemsToPlay.isNotEmpty) {
-        await itemsToPlay.playMusicItems(context, ref, shuffle: shuffle);
+        await itemsToPlay.playMusicItems(site.context, ref, shuffle: shuffle);
       } else {
-        FladderSnack.show(context.localized.libraryFetchNoItemsFound, context: context);
+        site.snack(site.l10n.libraryFetchNoItemsFound);
       }
     }
   }
@@ -1316,28 +1319,24 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     );
   }
 
-  Future<bool> _playMusicFromQueueSource(
-    BuildContext context,
-    WidgetRef ref,
-    PlaybackQueueSource queueSource,
-  ) async {
-    await ref.read(videoPlayerProvider.notifier).init();
+  Future<bool> _playMusicFromQueueSource(ActionSite site, PlaybackQueueSource queueSource) async {
+    await site.read(videoPlayerProvider.notifier).init();
 
     var cancelled = false;
     final result = await showLoadingOverlay(
-      context,
+      site.context,
       onCancel: () => cancelled = true,
       callBack: Future(() async {
         final initialQueue = await queueSource.fetchQueue(
-          ref.read,
+          site.read,
           limit: _libraryMusicInitialQueueLimit,
           startIndex: 0,
         );
 
         if (initialQueue.isEmpty) return null;
 
-        final model = await ref.read(playbackModelHelper).createPlaybackModel(
-              context,
+        final model = await site.read(playbackModelHelper).createPlaybackModel(
+              site.context,
               initialQueue.firstOrNull,
               libraryQueue: initialQueue,
               queueSource: queueSource,
@@ -1358,7 +1357,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     final currentIndex = queue.indexWhere((element) => element.id == model.item.id).clamp(0, queue.length - 1);
     final actualStartPosition = await model.startDuration() ?? Duration.zero;
 
-    await ref.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
+    await site.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
           model,
           queue,
           currentIndex,
@@ -1429,10 +1428,11 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   Future<void> viewGallery(BuildContext context, WidgetRef ref, {PhotoModel? selected, bool shuffle = false}) async {
     List<PhotoModel> allItems = state.activePosters.whereType<PhotoModel>().toList();
     if (allItems.isNotEmpty) {
+      final router = context.router;
       final newItemList = shuffle ? allItems.shuffled() : allItems;
       final photoSource = state.selectedPosters.isEmpty ? createPhotoQueueSource(shuffle: shuffle) : null;
       final loadPhotos = shuffle ? (await photoSource?.fetchPhotos(ref.read))?.items : newItemList;
-      await context.pushRoute(
+      await router.push(
         PhotoViewerRoute(
           items: loadPhotos,
           selected: selected?.id,
@@ -1518,9 +1518,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   Future<void> openRandom(BuildContext context) async {
     final items = await _loadAllItems(shuffle: true, limit: 1);
-    if (items.isNotEmpty) {
-      items.firstOrNull?.navigateTo(context);
-    }
+    // Opened from a page that has gone: there is nowhere to open it from.
+    if (!context.mounted) return;
+    items.firstOrNull?.navigateTo(context);
   }
 
   void updateEverything() {

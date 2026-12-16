@@ -369,7 +369,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
 
   Future<void> clearOverlaySettings() async {
     if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer) {
-      fullScreenHelper.closeFullScreen(ref);
+      fullScreenHelper.closeFullScreen(ref.read);
     }
 
     SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(

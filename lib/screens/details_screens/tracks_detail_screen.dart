@@ -97,7 +97,7 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
                       ? null
                       : () async {
                           await widget.queueSource.play(context, ref);
-                          Navigator.of(context).pop();
+                          if (context.mounted) Navigator.of(context).pop();
                         },
                   selected: false,
                   iconWidget: const ChudderPlayIcon(),
@@ -116,7 +116,7 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
                     showHeader: false,
                     onTrackPlayTap: (track) async {
                       await widget.queueSource.play(context, ref);
-                      Navigator.of(context).pop();
+                      if (context.mounted) Navigator.of(context).pop();
                     },
                   ),
                 ),

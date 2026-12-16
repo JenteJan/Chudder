@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/provider_reader.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_helper_desktop.dart'
     if (dart.library.html) 'package:chudder/widgets/full_screen_helpers/full_screen_helper_web.dart';
@@ -57,8 +58,10 @@ abstract class FullScreenWrapper {
   ValueListenable<WindowMode> get mode;
 
   /// Leaves full screen if the window is in it, and says whether it was.
-  Future<bool> closeFullScreen(WidgetRef ref);
-  Future<void> toggleFullScreen(WidgetRef ref);
+  /// [read] is any [ProviderReader]: a widget's, or the app's container's for
+  /// work that outlives the widget that started it.
+  Future<bool> closeFullScreen(ProviderReader read);
+  Future<void> toggleFullScreen(ProviderReader read);
 
   /// The title bar's maximise button and a double click on the caption. In
   /// full screen it only leaves full screen.
@@ -80,13 +83,13 @@ class FullScreenButton extends ConsumerWidget {
     if (PlayerControlPlace.maybeOf(context) != null) {
       return PlayerIconButton(
         tooltip: context.localized.fullScreen,
-        onPressed: () => fullScreenHelper.toggleFullScreen(ref),
+        onPressed: () => fullScreenHelper.toggleFullScreen(ref.read),
         icon: icon,
       );
     }
     return LookIconButton(
       tooltip: context.localized.fullScreen,
-      onTap: () => fullScreenHelper.toggleFullScreen(ref),
+      onTap: () => fullScreenHelper.toggleFullScreen(ref.read),
       icon: icon,
     );
   }

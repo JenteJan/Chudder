@@ -368,6 +368,7 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
   /// "swap it" already. Blocked when Bazarr downloaded it, so it does not
   /// come back.
   Future<void> _removeQuietly(dto.MediaStream stream) async {
+    final localized = context.localized;
     final actions = ref.read(subtitleFileActionsProvider);
     try {
       // Numbers moved when the new file arrived: find the old one by path.
@@ -384,7 +385,7 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
       await actions.remove(plan, block: plan.canBlock);
       if (stream.path != null) _gone.add(stream.path!);
     } catch (error) {
-      FladderSnack.show(context.localized.subtitleRemoveFailed('$error'));
+      FladderSnack.show(localized.subtitleRemoveFailed('$error'));
     }
   }
 
