@@ -167,7 +167,7 @@ Future<SubtitleFixOutcome> runSubtitleFix(
         .timeout(SubtitleFixLimits.whole(fix), onTimeout: () => throw SubtitleFixException(localized.subtitleFixTimedOut));
 
     if (result.unchanged) {
-      notice.done(localized.subtitleFixNothingChanged);
+      notice.done(result.inSync ? localized.subtitleFixAlreadyInSync : localized.subtitleFixNothingChanged);
       return SubtitleFixOutcome.unchanged;
     }
     // The player keeps the files it has read by name and number; the fixed

@@ -2991,6 +2991,7 @@
     "subtitleFixDoneCopy": "Verbeterde kopie toegevoegd. Alleen een beheerder kan de oude verwijderen.",
     "subtitleFixFailed": "Kon de ondertitel niet verbeteren: {error}",
     "subtitleFixTimedOut": "het duurde te lang, dus de app wacht niet langer",
+    "subtitleFixAlreadyInSync": "Al gelijk: Bazarr vond de ondertitel in de pas met het geluid en liet hem zoals hij was",
     "subtitleFixNothingChanged": "Niets te verbeteren: Bazarr vond niets om aan te passen in deze ondertitel",
     "subtitleFixDonePending": "Verbeterd als {name}. De server toont hem na de volgende bibliotheekscan; tot die tijd blijft de oude aan.",
     "subtitleFixAlreadyRunning": "Deze ondertitel wordt al verbeterd",

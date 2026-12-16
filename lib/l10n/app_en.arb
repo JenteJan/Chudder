@@ -3532,6 +3532,8 @@
   "@subtitleFixFailed": {"placeholders": {"error": {"type": "String"}}},
   "subtitleFixTimedOut": "it took too long, so the app stopped waiting",
   "@subtitleFixTimedOut": {"description": "Follows 'Couldn't fix the subtitle:' when a fix ran past its time limit"},
+  "subtitleFixAlreadyInSync": "Already in sync: Bazarr found the subtitle matching the audio and left it as it was",
+  "@subtitleFixAlreadyInSync": {"description": "Notice when Bazarr's sync to the audio finished and found nothing to move"},
   "subtitleFixNothingChanged": "Nothing to fix: Bazarr found nothing to change in this subtitle",
   "@subtitleFixNothingChanged": {"description": "Notice when a Bazarr clean-up (common errors, ALL CAPS, hearing-impaired lines) finished and the file came out unchanged"},
   "subtitleFixDonePending": "Fixed as {name}. The server lists it after its next library scan; until then the old one stays on.",

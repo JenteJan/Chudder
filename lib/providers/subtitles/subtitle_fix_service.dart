@@ -222,7 +222,12 @@ class SubtitleFixResult {
     this.oldKept = false,
     this.local = false,
     this.unchanged = false,
+    this.inSync = false,
   });
+
+  /// A sync to the audio found the lines where they belong already: the
+  /// file is [unchanged] because there was nothing to move.
+  final bool inSync;
 
   /// Bazarr was done and the file came out as it went in: there was nothing
   /// to tidy. Not "fixed", and nothing new to read.
@@ -413,34 +418,20 @@ class SubtitleFixService {
     var text = before;
     var confirmed = true;
     _JobWatch? translation;
+    String? wroteElsewhere;
+    var inSync = false;
 
     if (fix is SyncToAudioFix) {
-      // A sync is a queued job that reports "completed" even when it gave
-      // up; the only sure sign it worked is the history entry it writes.
-      // Its job still says how far it is, and why when it failed.
       onPhase?.call(SubtitleFixPhase.syncing);
-      final seen = (await _bazarr(() => bazarr.history(target, timeout: SubtitleFixLimits.poll)))
-          .map((e) => e.identity)
-          .toSet();
-      final jobs = await _JobWatch.start(bazarr, plan.file, ref, relevant: (j) => _named(j, 'sync'));
-      await _bazarr(() => bazarr.subtitleTool(target, file, actions.single));
-      final done = await _pollBazarr(
-        every: const Duration(seconds: 3),
-        patience: SubtitleFixLimits.sync,
-        check: () async {
-          await jobs.read(failure: "Bazarr couldn't sync this subtitle");
-          return (await bazarr.history(target, timeout: SubtitleFixLimits.poll))
-              .firstWhereOrNull((e) => !seen.contains(e.identity) && e.action == 5);
-        },
-      );
-      if (done == null) {
-        throw const SubtitleFixException(
-            "Bazarr didn't finish syncing this subtitle in time. If it still does, the synced file shows up "
-            'after a refresh; otherwise its log says why.');
+      final synced = await _awaitSync(bazarr, target, plan.file, file, format, before);
+      if (synced.path != null && !_sameFile(synced.path, original)) {
+        // Written beside the old file rather than over it.
+        wroteElsewhere = synced.path;
+        text = null;
+      } else {
+        text = synced.text ?? text;
       }
-      if (before != null) {
-        text = await _settledText(plan.file, format!, before, patience: SubtitleFixLimits.unconfirmed);
-      }
+      inSync = synced.inSync;
     } else if (fix is TranslateFix) {
       onPhase?.call(SubtitleFixPhase.translating);
       translation = await _JobWatch.start(bazarr, plan.file, ref, relevant: (j) => _named(j, 'translat'));
@@ -472,14 +463,19 @@ class SubtitleFixService {
       }
     }
 
-    if (before != null && text == before) {
+    if (wroteElsewhere == null && before != null && text == before) {
       _log.warning('The subtitle came out of Bazarr as it went in');
+      // A sync that found the lines where they belong moves nothing.
+      if (inSync) return SubtitleFixResult(path: original, inPlace: true, unchanged: true, inSync: true);
       if (mustChange) throw const SubtitleFixException("Bazarr didn't change the subtitle file.");
       return SubtitleFixResult(path: original, inPlace: true, unchanged: true);
     }
 
     String? path = original;
-    if (translation != null) {
+    if (wroteElsewhere != null) {
+      onPhase?.call(SubtitleFixPhase.adding);
+      path = wroteElsewhere;
+    } else if (translation != null) {
       path = await _awaitTranslation(bazarr, target, translation);
       onPhase?.call(SubtitleFixPhase.adding);
     } else if (newFile) {
@@ -511,7 +507,110 @@ class SubtitleFixService {
     }
     await _refreshServer(plan.file.itemId);
     final stream = await _awaitStream(plan.file, (s) => _sameFile(s.path, path), attempts: 8);
-    return SubtitleFixResult(path: stream?.path ?? path, stream: stream, inPlace: !newFile);
+    return SubtitleFixResult(path: stream?.path ?? path, stream: stream, inPlace: !newFile && wroteElsewhere == null);
+  }
+
+  /// Follows Bazarr's sync of [file] to its end, and says how it ended.
+  ///
+  /// A sync is a queued job, and its "completed" says only that the job
+  /// stopped: Bazarr 1.5 marks a sync it rejected - ffsubsync's answer not
+  /// trusted, the file left as it was - completed too, renamed "Sync failed
+  /// ..." with the reason as its message, and writes no history entry. The
+  /// app waited for that entry for the whole six minutes after a sync that
+  /// had ended in under one. So the job's end is the end: a history entry,
+  /// a changed file or a new one is a sync made; Bazarr's reason for
+  /// refusing is the error; a job done with none of those found the lines
+  /// where they were. Without a queue to ask (before 1.5), only the history
+  /// entry tells, as before.
+  Future<_SyncEnd> _awaitSync(
+    BazarrClient bazarr,
+    BazarrTarget target,
+    SubtitleFileRef sub,
+    BazarrSubtitleFile file,
+    SubtitleTextFormat? format,
+    String? before,
+  ) async {
+    final seen = (await _bazarr(() => bazarr.history(target, timeout: SubtitleFixLimits.poll)))
+        .map((e) => e.identity)
+        .toSet();
+    final known = target.subtitles.map((s) => s.path).nonNulls.toSet();
+    final jobs = await _JobWatch.start(bazarr, sub, ref, relevant: (j) => _named(j, 'sync'));
+    await _bazarr(() => bazarr.subtitleTool(target, file, 'sync'));
+    DateTime? endedAt;
+    final end = await _pollBazarr<_SyncEnd>(
+      every: const Duration(seconds: 3),
+      patience: SubtitleFixLimits.sync,
+      check: () async {
+        await jobs.read(failure: _syncFailed);
+        final entry = (await bazarr.history(target, timeout: SubtitleFixLimits.poll))
+            .firstWhereOrNull((e) => !seen.contains(e.identity) && e.action == 5);
+        if (entry != null) {
+          // Written, but perhaps not yet to be read: the file is looked at
+          // below, as before.
+          String? text;
+          if (before != null && format != null && _sameFile(entry.path ?? file.path, file.path)) {
+            // The job is done when its entry is written; without a queue
+            // the file may still be on its way.
+            final patience = jobs.available ? SubtitleFixLimits.settle : SubtitleFixLimits.unconfirmed;
+            text = await _settledText(sub, format, before, patience: patience);
+          }
+          return _SyncEnd(path: entry.path, text: text, inSync: before != null && text == before);
+        }
+        if (!(jobs.available && jobs.seen && jobs.finished)) return null;
+        final job = jobs.current!;
+        final refused = _syncRefusal(job);
+        if (refused != null) throw SubtitleFixException('$_syncFailed: $refused');
+        endedAt ??= clock.now();
+        // The file may be written a moment after the job says it is done.
+        if (before != null && format != null) {
+          final now = await _download(sub, format, timeout: const Duration(seconds: 8));
+          if (now != before) return _SyncEnd(text: now);
+        }
+        final listed = (await bazarr.reload(target, timeout: SubtitleFixLimits.poll))?.subtitles.map((s) => s.path);
+        final created = listed?.nonNulls.firstWhereOrNull((p) => !known.contains(p) && _sameVideo(p, file.path));
+        if (created != null) return _SyncEnd(path: created);
+        if (clock.now().difference(endedAt!) < SubtitleFixLimits.settle) return null;
+        _log.info('Bazarr finished the sync and changed nothing: ${_bazarrWords(job.message)}');
+        return _SyncEnd(text: before, inSync: true);
+      },
+    );
+    if (end != null) return end;
+    final job = jobs.current;
+    if (job != null && !job.finished) {
+      final done = job.fraction == null ? '' : ' (${(job.fraction! * 100).round()}%)';
+      throw SubtitleFixException('Bazarr is still syncing this subtitle$done. The synced file is there the next time '
+          'it is switched on, once Bazarr is done.');
+    }
+    throw const SubtitleFixException(
+        "Bazarr didn't finish syncing this subtitle in time. If it still does, the synced file shows up "
+        'after a refresh; otherwise its log says why.');
+  }
+
+  static const _syncFailed = "Bazarr couldn't sync this subtitle";
+
+  /// Bazarr's reason for refusing a sync it marked completed (see
+  /// [_awaitSync]), or null when it did not refuse: "English subtitles
+  /// synchronization was rejected, original subtitles left untouched."
+  static String? _syncRefusal(BazarrJob job) {
+    final name = job.name?.toLowerCase() ?? '';
+    final message = _bazarrWords(job.message);
+    final said = message.toLowerCase();
+    final refused = name.contains('fail') ||
+        said.contains('reject') ||
+        said.contains('fail') ||
+        said.contains('unable') ||
+        said.contains('error');
+    if (!refused) return null;
+    return message.isEmpty ? 'it gave no reason; its log (System > Logs) says why.' : message;
+  }
+
+  /// Whether [path] is a subtitle for the same video as [original]: a sync
+  /// written under another name keeps the video's part of it.
+  static bool _sameVideo(String path, String? original) {
+    final name = subtitleFileName(original);
+    final dot = name.indexOf('.');
+    final stem = dot > 0 ? name.substring(0, dot) : name;
+    return stem.isNotEmpty && subtitleFileName(path).startsWith(stem);
   }
 
   static const _stillWorking = SubtitleFixException(
@@ -1011,6 +1110,20 @@ String decodeSubtitleBytes(List<int> bytes) {
   } on FormatException {
     return latin1.decode(body);
   }
+}
+
+/// How Bazarr's sync of a file ended (see [SubtitleFixService._awaitSync]).
+class _SyncEnd {
+  const _SyncEnd({this.path, this.text, this.inSync = false});
+
+  /// The file Bazarr wrote, when it says or lists one.
+  final String? path;
+
+  /// The file's text after the sync, when it was read.
+  final String? text;
+
+  /// Done, and nothing moved.
+  final bool inSync;
 }
 
 /// What Bazarr said of the work a request started.
