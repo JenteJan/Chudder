@@ -393,6 +393,8 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
         final tvModel = ref.watch(playBackModel.select((value) => value is TvPlaybackModel ? value : null));
         final tvChannel = tvModel;
         final currentProgram = tvChannel?.playingProgram;
+        // Once a second while live TV plays: the programme's clock moves on.
+        final liveProgress = ref.watch(liveProgrammeProgressProvider);
         final playbackModel = ref.watch(playBackModel);
         final item = playbackModel?.item;
         final subLabel = currentProgram?.subLabel(context.localized);
@@ -408,8 +410,8 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
           displayDuration = end.difference(start);
           displayPosition = now.isBefore(start) ? Duration.zero : now.difference(start);
         } else {
-          displayDuration = tvModel?.duration ?? mediaPlayback.duration;
-          displayPosition = tvModel?.position ?? mediaPlayback.position;
+          displayDuration = (tvModel != null ? liveProgress?.duration : null) ?? tvModel?.duration ?? mediaPlayback.duration;
+          displayPosition = (tvModel != null ? liveProgress?.position : null) ?? tvModel?.position ?? mediaPlayback.position;
         }
 
         final List<String?> details = currentProgram != null

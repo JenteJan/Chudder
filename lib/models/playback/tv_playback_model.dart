@@ -3,6 +3,7 @@ import 'dart:developer';
 
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -21,6 +22,14 @@ import 'package:chudder/src/video_player_helper.g.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+
+/// Where in the programme on air live TV is, and how long the programme is,
+/// once a second while it plays.
+///
+/// Its own provider: the tick used to replace the whole playback model, and
+/// every one of the ninety-odd places that watch it - the player page, its
+/// controls, the panels - heard of a new model every second.
+final liveProgrammeProgressProvider = StateProvider<({Duration position, Duration duration})?>((ref) => null);
 
 class TvPlaybackModel extends PlaybackModel {
   static Timer? _refreshTimer;
@@ -107,10 +116,7 @@ class TvPlaybackModel extends PlaybackModel {
     final newPosition = now.isBefore(start) ? Duration.zero : now.difference(start);
     final newDuration = end.difference(start);
 
-    ref.read(playBackModel.notifier).update((state) => model.copyWith(
-          position: newPosition,
-          duration: newDuration,
-        ));
+    ref.read(liveProgrammeProgressProvider.notifier).state = (position: newPosition, duration: newDuration);
   }
 
   bool _isProgramValid(ChannelProgram program, DateTime now) {
@@ -155,6 +161,7 @@ class TvPlaybackModel extends PlaybackModel {
       );
 
       ref.read(playBackModel.notifier).update((state) => newModel);
+      ref.read(liveProgrammeProgressProvider.notifier).state = (position: newPosition, duration: newDuration);
 
       if (prog != null && prog.endDate.isAfter(now)) {
         _scheduleRefreshAt(prog.endDate, ref);
