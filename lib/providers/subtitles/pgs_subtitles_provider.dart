@@ -43,13 +43,18 @@ class PgsSubtitles {
 
   final String? itemId;
 
-  /// The track being drawn; null while the player draws whatever is on.
+  /// The track picked, drawn by the app once it is read; null while the
+  /// player draws whatever is on.
   final String? key;
 
   /// The track's pictures; null while they are read.
   final PgsTimeline? timeline;
 
-  bool get active => key != null;
+  /// The app draws the track: it is read. Until then the player draws it.
+  bool get active => key != null && timeline != null;
+
+  /// The track is picked and being read; the player draws it meanwhile.
+  bool get loading => key != null && timeline == null;
 }
 
 final pgsSubtitlesProvider = StateNotifierProvider<PgsSubtitlesNotifier, PgsSubtitles>(
@@ -66,13 +71,19 @@ final pgsSubtitlesProvider = StateNotifierProvider<PgsSubtitlesNotifier, PgsSubt
 /// subtitle" for a PGS track and the app reads the track itself and draws it
 /// over the picture (see SubtitleLayer), the same way everywhere.
 ///
+/// Reading the track can take a while: the first time a track of a video is
+/// asked for, the server extracts every subtitle track from the whole video
+/// (half a minute for a Blu-ray remux). The player draws the track
+/// meanwhile, from the video it is playing, and the app takes over once the
+/// track is read; before, the first pick showed nothing for all that time.
+///
 /// Should the track not be readable - no server to ask, a download error -
-/// the player is given it back and draws it as before.
+/// the player keeps drawing it.
 class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   PgsSubtitlesNotifier(this.ref) : super(const PgsSubtitles()) {
     // Another video: its tracks are picked again as it loads.
     ref.listen(playBackModel.select((playback) => playback?.item.id), (previous, next) {
-      if (state.active && next != state.itemId) _clear();
+      if (state.key != null && next != state.itemId) _clear();
     });
   }
 
@@ -87,21 +98,35 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
 
   int _load = 0;
 
-  /// Whether the app draws [sub] of [playback] - and so the player should
-  /// not - reading it if it is not read yet. False for anything that is not
-  /// a PGS track the app can get at.
+  /// Reads under way, by track: a track picked again while it is read, or
+  /// picked away from and back, waits for the same read.
+  final Map<String, Future<PgsTimeline>> _reading = {};
+
+  /// Whether the app draws [sub] of [playback] now - and so the player
+  /// should not. A PGS track the app can get at and has not read yet is read
+  /// in the background, and false is the answer until it is: the player
+  /// draws it meanwhile, and the track is picked again once it is in
+  /// ([PlaybackModel]'s current subtitle through the player), which hands it
+  /// to the app. False for anything that is not a PGS track the app can
+  /// read.
   bool take(PlaybackModel playback, SubStreamModel? sub) {
     final source = sub == null ? null : sourceFor(playback, sub);
     if (source == null || _failed.contains(source.key)) {
       _clear();
       return false;
     }
-    if (state.key == source.key) return true;
+    if (state.key == source.key) return state.active;
     final load = ++_load;
     final cached = _cache.get(source.key);
     state = PgsSubtitles(itemId: playback.item.id, key: source.key, timeline: cached);
     if (cached == null) unawaited(_read(source, load, sub!));
-    return true;
+    return cached != null;
+  }
+
+  /// Whether the app draws [sub] of [playback] at this moment.
+  bool drawing(PlaybackModel playback, SubStreamModel sub) {
+    if (!state.active) return false;
+    return sourceFor(playback, sub)?.key == state.key;
   }
 
   /// Leaves the subtitles to the player again: a cast device, or a player
@@ -114,34 +139,51 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
 
   void _clear() {
     _load++;
-    if (state.active) state = const PgsSubtitles();
+    if (state.key != null) state = const PgsSubtitles();
   }
 
   Future<void> _read(PgsSource source, int load, SubStreamModel sub) async {
     final watch = Stopwatch()..start();
+    _log.info('PGS #${sub.index} picked: the player draws it while the app reads it');
     try {
-      final bytes = await source.read();
-      final timeline = await parsePgsInBackground(bytes);
-      // Something that is not a PGS stream reads as nothing at all.
-      if (timeline.isEmpty) throw const FormatException('no subtitles in the stream');
-      _log.info(
-        'PGS #${sub.index} read: ${bytes.length} bytes, ${timeline.sets.length} lines, '
-        'canvas ${timeline.canvasSize}, ${watch.elapsedMilliseconds} ms',
-      );
+      final timeline = await (_reading[source.key] ??= _parse(source, sub).whenComplete(() {
+        _reading.remove(source.key);
+      }));
       _cache[source.key] = timeline;
       if (load != _load || !mounted) return;
+      _log.info('PGS #${sub.index} drawn by the app ${watch.elapsedMilliseconds} ms after the pick');
       state = PgsSubtitles(itemId: state.itemId, key: state.key, timeline: timeline);
+      // The player still draws it: the pick again, which now finds it read
+      // and tells the player to stop.
+      await _handOver(sub);
     } catch (error) {
       _log.warning('PGS #${sub.index} could not be read, the player draws it: $error');
       _failed.add(source.key);
       if (load != _load || !mounted) return;
       _clear();
-      final playback = ref.read(playBackModel);
-      final current = playback?.mediaStreams?.currentSubStream ?? sub;
-      if (playback != null && current.index == sub.index) {
-        await ref.read(videoPlayerProvider).setSubtitleTrack(current, playback);
-      }
     }
+  }
+
+  static Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
+    final watch = Stopwatch()..start();
+    final bytes = await source.read();
+    final timeline = await parsePgsInBackground(bytes);
+    // Something that is not a PGS stream reads as nothing at all.
+    if (timeline.isEmpty) throw const FormatException('no subtitles in the stream');
+    _log.info(
+      'PGS #${sub.index} read: ${bytes.length} bytes, ${timeline.sets.length} lines, '
+      'canvas ${timeline.canvasSize}, ${watch.elapsedMilliseconds} ms',
+    );
+    return timeline;
+  }
+
+  /// Gives the drawing of [sub] to the app. It is still the pick: any other
+  /// goes through [take] or [release], and the read's result would not have
+  /// been kept.
+  Future<void> _handOver(SubStreamModel sub) async {
+    final playback = ref.read(playBackModel);
+    if (playback == null) return;
+    await ref.read(videoPlayerProvider).setSubtitleTrack(sub, playback);
   }
 
   /// Where [sub] of [playback] can be read from, if it is a PGS track the

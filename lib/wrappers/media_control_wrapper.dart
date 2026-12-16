@@ -122,6 +122,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   bool get hasPlayer => _player != null;
 
+  /// Puts [player] behind this wrapper as it is, without [setup]'s start:
+  /// for tests that follow what the wrapper asks of a player.
+  @visibleForTesting
+  set debugPlayer(BasePlayer player) => _player = player;
+
   PlayerOptions? get backend => switch (_player) {
         LibMPV _ => PlayerOptions.libMPV,
         _ => null,
@@ -1976,7 +1981,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   /// A Blu-ray PGS track is drawn by the app for every player (see
   /// [PgsSubtitlesNotifier]): the player itself is given no subtitle then,
-  /// while the choice made stays the track.
+  /// while the choice made stays the track. Until the app has read the
+  /// track the player draws it, and the notifier picks it again once it is
+  /// read.
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
     final player = _player;
     if (player == null) return -1;
@@ -1987,7 +1994,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       await player.setSubtitleTrack(SubStreamModel.no(), playbackModel);
       return wanted!.index;
     }
-    return await player.setSubtitleTrack(model, playbackModel);
+    final index = await player.setSubtitleTrack(model, playbackModel);
+    // Read while the player was switching to it: the hand-over may have
+    // come in before this pick, which would leave both drawing it.
+    if (wanted != null && pgs.drawing(playbackModel, wanted)) {
+      await player.setSubtitleTrack(SubStreamModel.no(), playbackModel);
+    }
+    return index;
   }
 
   /// Whether the subtitles' timing can be moved while playing (not while
