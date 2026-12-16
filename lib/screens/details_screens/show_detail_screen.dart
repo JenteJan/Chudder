@@ -796,7 +796,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                   ),
                 )
               else if (allEpisodes.isNotEmpty)
-                _EpisodeSection(
+                ShowEpisodeSection(
                   padding: padding,
                   label: detailsContext.localized.episode(allEpisodes.length),
                   allEpisodes: allEpisodes,
@@ -993,7 +993,7 @@ class _ShowSkeleton extends ConsumerWidget {
 /// The episode picker, as a sliver, in whichever shape is selected: the row
 /// the series page has always had, or the list the season page used to own.
 /// Both select in place rather than opening anything.
-class _EpisodeSection extends StatelessWidget {
+class ShowEpisodeSection extends StatelessWidget {
   final EdgeInsets padding;
   final String label;
   final List<EpisodeModel> allEpisodes;
@@ -1007,7 +1007,7 @@ class _EpisodeSection extends StatelessWidget {
   final ValueChanged<EpisodeModel> onEpisodeSelected;
   final ValueChanged<EpisodeModel> onPlayEpisode;
 
-  const _EpisodeSection({
+  const ShowEpisodeSection({
     required this.padding,
     required this.label,
     required this.allEpisodes,
@@ -1020,6 +1020,7 @@ class _EpisodeSection extends StatelessWidget {
     required this.onSeasonChanged,
     required this.onEpisodeSelected,
     required this.onPlayEpisode,
+    super.key,
   });
 
   /// The first press on an episode picks it - the page above shows it, its
@@ -1056,9 +1057,9 @@ class _EpisodeSection extends StatelessWidget {
           seasons: seasons,
           selectedSeason: selectedSeason,
           onSeasonChanged: onSeasonChanged,
-          // Above the row, like every other row on the page. A d-pad still gets
-          // neither, because there the focus says where you are and the header
-          // only competes.
+          // Above the row, like every other row on the page. A d-pad gets no
+          // bar, because there the focus says where you are and the header
+          // only competes: the seasons and the switch line up under the row.
           titleActionsPosition: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? null : VerticalDirection.up,
           label: label,
           trailingTitleActions: [viewSwitch],

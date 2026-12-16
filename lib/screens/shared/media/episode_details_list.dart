@@ -36,10 +36,63 @@ enum EpisodeDetailsViewType {
 
 /// Picks which shape the episodes are in. Icon-only: it lives in a row's title,
 /// next to a season picker that already carries the words.
-class EpisodeViewTypeButton extends StatelessWidget {
+class EpisodeViewTypeButton extends StatefulWidget {
   final EpisodeDetailsViewType current;
   final ValueChanged<EpisodeDetailsViewType> onChanged;
   const EpisodeViewTypeButton({required this.current, required this.onChanged, super.key});
+
+  @override
+  State<EpisodeViewTypeButton> createState() => _EpisodeViewTypeButtonState();
+}
+
+class _EpisodeViewTypeButtonState extends State<EpisodeViewTypeButton> {
+  /// Set by a press made with the focus on the switch: the switch built for
+  /// the new shape - on the show page a new one, in a new place - takes the
+  /// focus on its choice. Without it a remote's focus went down with the
+  /// shape it left, and the page dropped it at the top.
+  static bool _carryFocus = false;
+
+  late final List<FocusNode> _nodes = [
+    for (final type in EpisodeDetailsViewType.values) FocusNode(debugLabel: 'episode view ${type.name}'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _takeCarriedFocus();
+  }
+
+  @override
+  void didUpdateWidget(EpisodeViewTypeButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.current != widget.current) _takeCarriedFocus();
+  }
+
+  void _takeCarriedFocus() {
+    if (!_carryFocus) return;
+    _carryFocus = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _nodes[widget.current.index].requestFocus();
+    });
+  }
+
+  void _pick(EpisodeDetailsViewType type) {
+    if (type == widget.current) return;
+    if (_nodes.any((node) => node.hasPrimaryFocus)) {
+      _carryFocus = true;
+      // Let go again if nothing took it this frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _carryFocus = false);
+    }
+    widget.onChanged(type);
+  }
+
+  @override
+  void dispose() {
+    for (final node in _nodes) {
+      node.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,17 +105,18 @@ class EpisodeViewTypeButton extends StatelessWidget {
       children: values.indexed.map((entry) {
         final (index, e) = entry;
         return LookButton(
+          focusNode: _nodes[index],
           role: LookRole.segment,
           position: index == 0
               ? SegmentPosition.first
               : index == values.length - 1
                   ? SegmentPosition.last
                   : SegmentPosition.middle,
-          selected: e == current,
+          selected: e == widget.current,
           tooltip: e.label(context),
           height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          onTap: () => onChanged(e),
+          onTap: () => _pick(e),
           child: Icon(e.icon, size: 18),
         );
       }).toList(),

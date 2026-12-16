@@ -221,6 +221,11 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
         seasonNamesFor(context.localized, widget.episodes, widget.seasons, bySeason: episodesBySeason);
 
     final hasSeasons = episodesBySeason.isNotEmpty && episodesBySeason.length > 1;
+    // With no bar above the row (a d-pad's), the bar's far end - the show
+    // page's row/list switch - comes along to the end of the row under it:
+    // left out, a remote had no way to switch.
+    final trailingBelow =
+        isDPad && widget.titleActionsPosition == null ? widget.trailingTitleActions : const <Widget>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -283,7 +288,7 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
             );
           },
         ),
-        if (isDPad && hasSeasons)
+        if (isDPad && (hasSeasons || trailingBelow.isNotEmpty))
           FocusRow(
             focusNode: seasonFocusNode,
             child: Container(
@@ -292,37 +297,44 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
               child: Row(
                 spacing: 8,
                 children: [
-                  Flexible(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Builder(builder: (context) {
-                        return Row(
-                          children: [
-                            ItemActionButton(
-                              selected: selectedSeason == null,
-                              label: Text(context.localized.all),
-                              action: () => _setSeason(null),
-                            ),
-                            ...episodesBySeason.entries.map(
-                              (e) => ItemActionButton(
-                                selected: selectedSeason == e.key,
-                                label: Text(constructSeasonNames[e.key] ?? seasonLabel(context.localized, e.key)),
-                                action: () => _setSeason(e.key),
-                              ),
-                            ),
-                          ]
-                              .groupButtons(
-                                context,
-                                useIcons: true,
-                                shouldPop: false,
-                              )
-                              .addInBetween(
-                                const SizedBox(width: 12),
-                              ),
-                        );
-                      }),
-                    ),
-                  ),
+                  if (hasSeasons)
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Builder(builder: (context) {
+                            return Row(
+                              children: [
+                                ItemActionButton(
+                                  selected: selectedSeason == null,
+                                  label: Text(context.localized.all),
+                                  action: () => _setSeason(null),
+                                ),
+                                ...episodesBySeason.entries.map(
+                                  (e) => ItemActionButton(
+                                    selected: selectedSeason == e.key,
+                                    label: Text(constructSeasonNames[e.key] ?? seasonLabel(context.localized, e.key)),
+                                    action: () => _setSeason(e.key),
+                                  ),
+                                ),
+                              ]
+                                  .groupButtons(
+                                    context,
+                                    useIcons: true,
+                                    shouldPop: false,
+                                  )
+                                  .addInBetween(
+                                    const SizedBox(width: 12),
+                                  ),
+                            );
+                          }),
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  ...trailingBelow,
                 ],
               ),
             ),
