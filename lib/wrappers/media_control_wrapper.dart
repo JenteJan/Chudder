@@ -57,6 +57,7 @@ import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/native_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
+import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:flutter/foundation.dart';
@@ -2109,30 +2110,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   @override
   void swapAudioTrack(int value) async {
-    final playbackModel = ref.read(playBackModel);
-    final newModel = await playbackModel?.setAudio(
-        playbackModel.audioStreams?.firstWhere((element) => element.index == value), this);
-    ref.read(playBackModel.notifier).update((state) => newModel);
-    if (newModel != null) {
-      await ref.read(playbackModelHelper).shouldReload(
-            newModel,
-            isLocalTrackSwitch: true,
-          );
-    }
+    final audio = audioTrackWithIndex(ref.read, value);
+    if (audio != null) await selectAudioTrack(ref.read, audio);
   }
 
   @override
   void swapSubtitleTrack(int value) async {
-    final playbackModel = ref.read(playBackModel);
-    final newModel = await playbackModel?.setSubtitle(
-        playbackModel.subStreams?.firstWhere((element) => element.index == value), this);
-    ref.read(playBackModel.notifier).update((state) => newModel);
-    if (newModel != null) {
-      await ref.read(playbackModelHelper).shouldReload(
-            newModel,
-            isLocalTrackSwitch: true,
-          );
-    }
+    final subtitle = subtitleTrackWithIndex(ref.read, value);
+    if (subtitle != null) await selectSubtitleTrack(ref.read, subtitle);
   }
 
   @override

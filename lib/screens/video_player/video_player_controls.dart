@@ -11,6 +11,7 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -2625,7 +2626,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
 
   void _toggleSubtitles() {
     final playbackModel = ref.read(playBackModel);
-    final player = ref.read(videoPlayerProvider);
     final subStreams = playbackModel?.subStreams;
 
     if (subStreams == null || subStreams.isEmpty) return;
@@ -2638,7 +2638,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     if (currentIndex != -1) {
       // Subtitles are ON -> Turn OFF and remember this index
       _lastSelectedSubtitleIndex = currentIndex;
-      _setSubtitleTrack(SubStreamModel.no(), playbackModel, player);
+      selectSubtitleTrack(ref.read, SubStreamModel.no());
     } else {
       // Subtitles are OFF -> Turn ON
       if (_lastSelectedSubtitleIndex != null) {
@@ -2647,10 +2647,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           (s) => s.index == _lastSelectedSubtitleIndex,
           orElse: () => availableSubtitles.first,
         );
-        _setSubtitleTrack(lastSub, playbackModel, player);
+        selectSubtitleTrack(ref.read, lastSub);
       } else if (availableSubtitles.length == 1) {
         // If only one subtitle is available, just use it
-        _setSubtitleTrack(availableSubtitles.first, playbackModel, player);
+        selectSubtitleTrack(ref.read, availableSubtitles.first);
       } else {
         // Multiple subtitles and no last selection -> Show selection dialog
         showSubSelection(context).then((_) {
@@ -2664,14 +2664,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     }
   }
 
-  void _setSubtitleTrack(SubStreamModel subModel, PlaybackModel? playbackModel, dynamic player) async {
-    if (playbackModel == null) return;
-    final newModel = await playbackModel.setSubtitle(subModel, player);
-    ref.read(playBackModel.notifier).update((state) => newModel);
-    if (newModel != null) {
-      await ref.read(playbackModelHelper).shouldReload(newModel);
-    }
-  }
 
   bool _onKey(VideoHotKeys value) {
     final mediaSegments = ref.read(playBackModel.select((value) => value?.mediaSegments));

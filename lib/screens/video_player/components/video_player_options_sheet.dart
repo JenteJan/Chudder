@@ -41,8 +41,8 @@ import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
-import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/seek_undo_provider.dart';
@@ -1254,28 +1254,8 @@ Future<void> selectSubtitleIn(ProviderContainer container, SubStreamModel subMod
     _selectSubtitle(container.read, subModel);
 
 /// Switches the live playback to [subModel], local-only under SyncPlay so the
-/// group is not paused for a caption change.
-Future<void> _selectSubtitle(_Read read, SubStreamModel subModel) async {
-  final playbackModel = read(playBackModel);
-  if (playbackModel == null) return;
-  final player = read(videoPlayerProvider);
-
-  Future<void> doSwitch() async {
-    final newModel = await playbackModel.setSubtitle(subModel, player);
-    read(playBackModel.notifier).update((state) => newModel);
-    // A file on this device is the player's alone: nothing for the server
-    // to set up, and asking it could start a transcode.
-    if (newModel != null && !subModel.isLocalFile) {
-      await read(playbackModelHelper).shouldReload(newModel, isLocalTrackSwitch: true);
-    }
-  }
-
-  if (read(isSyncPlayActiveProvider)) {
-    await read(syncPlayProvider.notifier).runLocalOnly(doSwitch);
-  } else {
-    await doSwitch();
-  }
-}
+/// group is not paused for a caption change (see [selectSubtitleTrack]).
+Future<void> _selectSubtitle(_Read read, SubStreamModel subModel) => selectSubtitleTrack(read, subModel);
 
 /// Finds subtitles mid-watch. The finder waits for the server to list its
 /// pick; once it does, the new track is switched on - you searched for it,
@@ -1469,19 +1449,7 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
                 tags: [if (audioStream.isDefault) context.localized.defaultLabel.toUpperCase()],
                 selected: selected,
                 onTap: () async {
-                  Future<void> doSwitch() async {
-                    final newModel = await playbackModel.setAudio(audioStream, player);
-                    ref.read(playBackModel.notifier).update((state) => newModel);
-                    if (newModel != null) {
-                      await ref.read(playbackModelHelper).shouldReload(newModel, isLocalTrackSwitch: true);
-                    }
-                  }
-
-                  if (ref.read(isSyncPlayActiveProvider)) {
-                    await ref.read(syncPlayProvider.notifier).runLocalOnly(doSwitch);
-                  } else {
-                    await doSwitch();
-                  }
+                  await selectAudioTrack(ref.read, audioStream);
                   if (context.mounted) _closeChoice(context, picker);
                 },
               );
