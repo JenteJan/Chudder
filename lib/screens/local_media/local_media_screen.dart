@@ -29,6 +29,7 @@ import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/local_media_play.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/pick_folder.dart';
 import 'package:chudder/util/size_formatting.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -79,7 +80,7 @@ class SystemLocalMediaPicker implements LocalMediaPicker {
       }
     }
     if (!context.mounted) return null;
-    return FilePicker.getDirectoryPath(dialogTitle: context.localized.localFilesAddFolder);
+    return pickFolderPath(dialogTitle: context.localized.localFilesAddFolder);
   }
 }
 

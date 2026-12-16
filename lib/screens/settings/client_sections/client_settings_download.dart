@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -20,6 +19,7 @@ import 'package:chudder/screens/shared/input_fields.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/pick_folder.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/size_formatting.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -59,7 +59,7 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
                             LookDialogAction(
                               label: context.localized.change,
                               onTap: () async {
-                                String? selectedDirectory = await FilePicker.getDirectoryPath(
+                                String? selectedDirectory = await pickFolderPath(
                                     dialogTitle: context.localized.pathEditSelect, initialDirectory: currentFolder);
                                 if (selectedDirectory != null) {
                                   await ref.read(clientSettingsProvider.notifier).setSyncPath(selectedDirectory);
@@ -71,7 +71,7 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
                         ),
                       )
                   : () async {
-                      String? selectedDirectory = await FilePicker.getDirectoryPath(
+                      String? selectedDirectory = await pickFolderPath(
                           dialogTitle: context.localized.pathEditSelect, initialDirectory: currentFolder);
                       if (selectedDirectory != null) {
                         ref.read(clientSettingsProvider.notifier).setSyncPath(selectedDirectory);

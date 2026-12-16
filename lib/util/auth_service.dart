@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 
 import 'package:local_auth/local_auth.dart';
 import 'package:local_auth_android/local_auth_android.dart';
-import 'package:local_auth_darwin/local_auth_darwin.dart';
 
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -33,9 +32,6 @@ class AuthService {
               signInTitle: 'Chudder',
               signInHint: context.localized.scanBiometricHint,
             ),
-            IOSAuthMessages(
-              cancelButton: context.localized.cancel,
-            )
           ],
           persistAcrossBackgrounding: stickyAuth,
           sensitiveTransaction: sensitiveTransaction,
