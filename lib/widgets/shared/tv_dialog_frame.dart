@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -245,13 +246,10 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
   }
 }
 
-/// The barrier of a dialog opened over another dialog.
-const Color nestedDialogBarrier = Color(0xB3000000);
-
 /// [showDialog] with the pad kept inside the dialog and back closing it.
 ///
-/// [barrierColor] darker than the usual for a dialog opened over another,
-/// so the one underneath steps back instead of reading round its edges.
+/// [barrierColor] left out, the theme's [ModalScrim.base]; a dialog opened
+/// over another passes [ModalScrim.nested].
 Future<T?> showTvDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,

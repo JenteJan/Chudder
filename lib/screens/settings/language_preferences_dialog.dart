@@ -16,6 +16,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
 import 'package:chudder/widgets/shared/alert_content.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/widgets/shared/language_picker.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -78,7 +79,7 @@ class _LanguagePreferencesView extends ConsumerWidget {
 
   Future<void> _editRule(BuildContext context, WidgetRef ref, LanguageRule rule) async {
     final edited = await showTvDialog<LanguageRule>(
-      barrierColor: nestedDialogBarrier,
+      barrierColor: ModalScrim.nested(context),
       context: context,
       builder: (context) => _RuleEditor(rule: rule),
     );

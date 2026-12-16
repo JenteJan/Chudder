@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -39,7 +40,7 @@ Future<void> showSubtitleControls({
   }
   await showDialog(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.1),
+    barrierColor: ModalScrim.seeThrough(context),
     // No dialog surface of Material's: the controls draw their own panel,
     // which clears while a slider is dragged so the subtitle shows over the
     // picture.

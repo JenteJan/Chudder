@@ -20,6 +20,7 @@ import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -364,9 +365,9 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
             );
             // Glass frosts what is behind its panel; the opaque panels of the
             // other looks dim the page below the field instead, so the list
-            // reads as the one thing in front.
+            // reads as the one thing in front, as far as a dialog dims it.
             if (ButtonLookData.of(context).look == ButtonLook.glass) return panel;
-            return _DimBelow(color: Colors.black.withValues(alpha: 0.4), child: panel);
+            return _DimBelow(color: ModalScrim.base(context), child: panel);
           },
         ),
         // The type-ahead binds Enter to "pick the highlighted suggestion" while

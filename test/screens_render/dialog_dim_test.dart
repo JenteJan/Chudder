@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/screens/shared/default_title_bar.dart';
+import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/widgets/shared/modal_dim.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
@@ -42,7 +43,7 @@ void _expectWholeWindowDim(ScreenRender r) {
   final barrier = find.byWidget(barriers.last);
   expect(r.tester.getRect(barrier), window, reason: 'the dim covers the whole window');
   // The chrome above the pages is dimmed as far as the barrier is.
-  expect(r.container.read(modalDimProvider).value, closeTo(Colors.black54.a, 0.01));
+  expect(r.container.read(modalDimProvider).value, closeTo(ModalScrim.baseAlpha, 0.01));
   final rail = find.byKey(const Key('navigation_rail'));
   if (rail.evaluate().isNotEmpty) {
     expect(

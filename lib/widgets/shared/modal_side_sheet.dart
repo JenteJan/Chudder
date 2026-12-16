@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -20,7 +21,7 @@ Future<void> showModalSideSheet(
     context: context,
     transitionDuration: transitionDuration ?? const Duration(milliseconds: 200),
     barrierDismissible: barrierDismissible,
-    barrierColor: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.3),
+    barrierColor: ModalScrim.base(context),
     barrierLabel: 'Material 3 side sheet',
     useRootNavigator: false,
     transitionBuilder: (context, animation, secondaryAnimation, child) {
