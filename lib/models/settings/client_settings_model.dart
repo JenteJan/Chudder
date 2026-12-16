@@ -125,7 +125,7 @@ enum BackgroundType {
 abstract class ClientSettingsModel with _$ClientSettingsModel {
   const ClientSettingsModel._();
 
-  factory ClientSettingsModel.internal({
+  factory ClientSettingsModel({
     String? syncPath,
     required TranscodeDownloadModel transcodeDownloadModel,
     @Default(TranscodeMusicDownloadModel()) TranscodeMusicDownloadModel transcodeMusicDownloadModel,
@@ -217,7 +217,7 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
   }) = _ClientSettingsModel;
 
   static ClientSettingsModel defaultModel() {
-    return ClientSettingsModel.internal(
+    return ClientSettingsModel(
       transcodeDownloadModel: TranscodeDownloadModel.fromDefaults(),
       blurPlaceHolders: leanBackMode ? false : true,
       backgroundImage: leanBackMode ? BackgroundType.disabled : BackgroundType.blurred,

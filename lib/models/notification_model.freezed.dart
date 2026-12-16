@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'notification_model.dart';
@@ -9,6 +9,7 @@ part of 'notification_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -25,7 +26,8 @@ mixin _$NotificationModel {
 
 @override
 String toString() {
-  return 'NotificationModel(key: $key, id: $id, childCount: $childCount, image: $image, title: $title, subtitle: $subtitle, payLoad: $payLoad)';
+  final _this = this as NotificationModel;
+  return 'NotificationModel(key: ${_this.key}, id: ${_this.id}, childCount: ${_this.childCount}, image: ${_this.image}, title: ${_this.title}, subtitle: ${_this.subtitle}, payLoad: ${_this.payLoad})';
 }
 
 
@@ -189,7 +191,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'NotificationModel(key: $key, id: $id, childCount: $childCount, image: $image, title: $title, subtitle: $subtitle, payLoad: $payLoad)';
+    return 'NotificationModel(key: $key, id: $id, childCount: $childCount, image: $image, title: $title, subtitle: $subtitle, payLoad: $payLoad)';
 }
 
 

@@ -792,7 +792,7 @@ class FakeSignedIn extends User {
     id: 'user',
     avatar: '',
     lastUsed: DateTime(2026),
-    credentials: CredentialsModel.internal(url: fakeJellyfinUrl, token: 'token'),
+    credentials: CredentialsModel(url: fakeJellyfinUrl, token: 'token'),
     bazarrCredentials: const BazarrCredentialsModel(serverUrl: fakeBazarrUrl, apiKey: 'key'),
     policy: UserPolicy(
       isAdministrator: admin,

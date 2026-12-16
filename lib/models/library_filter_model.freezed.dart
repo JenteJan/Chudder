@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'library_filter_model.dart';
@@ -9,6 +9,7 @@ part of 'library_filter_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -32,16 +33,18 @@ $LibraryFilterModelCopyWith<LibraryFilterModel> get copyWith => _$LibraryFilterM
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as LibraryFilterModel;
   properties
     ..add(DiagnosticsProperty('type', 'LibraryFilterModel'))
-    ..add(DiagnosticsProperty('searchQuery', searchQuery))..add(DiagnosticsProperty('genres', genres))..add(DiagnosticsProperty('itemFilters', itemFilters))..add(DiagnosticsProperty('studios', studios))..add(DiagnosticsProperty('tags', tags))..add(DiagnosticsProperty('years', years))..add(DiagnosticsProperty('officialRatings', officialRatings))..add(DiagnosticsProperty('originalLanguages', originalLanguages))..add(DiagnosticsProperty('audioLanguages', audioLanguages))..add(DiagnosticsProperty('subtitleLanguages', subtitleLanguages))..add(DiagnosticsProperty('types', types))..add(DiagnosticsProperty('sortingOption', sortingOption))..add(DiagnosticsProperty('sortOrder', sortOrder))..add(DiagnosticsProperty('favourites', favourites))..add(DiagnosticsProperty('hideEmptyShows', hideEmptyShows))..add(DiagnosticsProperty('recursive', recursive))..add(DiagnosticsProperty('groupBy', groupBy))..add(DiagnosticsProperty('isDefault', isDefault))..add(DiagnosticsProperty('nameStartsWith', nameStartsWith));
+    ..add(DiagnosticsProperty('searchQuery', _this.searchQuery))..add(DiagnosticsProperty('genres', _this.genres))..add(DiagnosticsProperty('itemFilters', _this.itemFilters))..add(DiagnosticsProperty('studios', _this.studios))..add(DiagnosticsProperty('tags', _this.tags))..add(DiagnosticsProperty('years', _this.years))..add(DiagnosticsProperty('officialRatings', _this.officialRatings))..add(DiagnosticsProperty('originalLanguages', _this.originalLanguages))..add(DiagnosticsProperty('audioLanguages', _this.audioLanguages))..add(DiagnosticsProperty('subtitleLanguages', _this.subtitleLanguages))..add(DiagnosticsProperty('types', _this.types))..add(DiagnosticsProperty('sortingOption', _this.sortingOption))..add(DiagnosticsProperty('sortOrder', _this.sortOrder))..add(DiagnosticsProperty('favourites', _this.favourites))..add(DiagnosticsProperty('hideEmptyShows', _this.hideEmptyShows))..add(DiagnosticsProperty('recursive', _this.recursive))..add(DiagnosticsProperty('groupBy', _this.groupBy))..add(DiagnosticsProperty('isDefault', _this.isDefault))..add(DiagnosticsProperty('nameStartsWith', _this.nameStartsWith));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'LibraryFilterModel(searchQuery: $searchQuery, genres: $genres, itemFilters: $itemFilters, studios: $studios, tags: $tags, years: $years, officialRatings: $officialRatings, originalLanguages: $originalLanguages, audioLanguages: $audioLanguages, subtitleLanguages: $subtitleLanguages, types: $types, sortingOption: $sortingOption, sortOrder: $sortOrder, favourites: $favourites, hideEmptyShows: $hideEmptyShows, recursive: $recursive, groupBy: $groupBy, isDefault: $isDefault, nameStartsWith: $nameStartsWith)';
+  final _this = this as LibraryFilterModel;
+  return 'LibraryFilterModel(searchQuery: ${_this.searchQuery}, genres: ${_this.genres}, itemFilters: ${_this.itemFilters}, studios: ${_this.studios}, tags: ${_this.tags}, years: ${_this.years}, officialRatings: ${_this.officialRatings}, originalLanguages: ${_this.originalLanguages}, audioLanguages: ${_this.audioLanguages}, subtitleLanguages: ${_this.subtitleLanguages}, types: ${_this.types}, sortingOption: ${_this.sortingOption}, sortOrder: ${_this.sortOrder}, favourites: ${_this.favourites}, hideEmptyShows: ${_this.hideEmptyShows}, recursive: ${_this.recursive}, groupBy: ${_this.groupBy}, isDefault: ${_this.isDefault}, nameStartsWith: ${_this.nameStartsWith})';
 }
 
 
@@ -70,7 +73,7 @@ class _$LibraryFilterModelCopyWithImpl<$Res>
 /// Create a copy of LibraryFilterModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? searchQuery = null,Object? genres = null,Object? itemFilters = null,Object? studios = null,Object? tags = null,Object? years = null,Object? officialRatings = null,Object? originalLanguages = null,Object? audioLanguages = null,Object? subtitleLanguages = null,Object? types = null,Object? sortingOption = null,Object? sortOrder = null,Object? favourites = freezed,Object? hideEmptyShows = null,Object? recursive = freezed,Object? groupBy = null,Object? isDefault = null,Object? nameStartsWith = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(LibraryFilterModel(
 searchQuery: null == searchQuery ? _self.searchQuery : searchQuery // ignore: cast_nullable_to_non_nullable
 as String,genres: null == genres ? _self.genres : genres // ignore: cast_nullable_to_non_nullable
 as Map<String, bool>,itemFilters: null == itemFilters ? _self.itemFilters : itemFilters // ignore: cast_nullable_to_non_nullable
@@ -231,7 +234,7 @@ return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_
 @JsonSerializable()
 
 class _LibraryFilterModel extends LibraryFilterModel with DiagnosticableTreeMixin {
-  const _LibraryFilterModel({this.searchQuery = "", final  Map<String, bool> genres = const {}, final  Map<ItemFilter, bool> itemFilters = const {ItemFilter.isplayed : false, ItemFilter.isunplayed : false, ItemFilter.isresumable : false}, @StudioEncoder() final  Map<Studio, bool> studios = const {}, final  Map<String, bool> tags = const {}, final  Map<int, bool> years = const {}, final  Map<String, bool> officialRatings = const {}, final  Map<String, bool> originalLanguages = const {}, final  Map<String, bool> audioLanguages = const {}, final  Map<String, bool> subtitleLanguages = const {}, final  Map<FladderItemType, bool> types = const {FladderItemType.audio : false, FladderItemType.boxset : false, FladderItemType.book : false, FladderItemType.collectionFolder : false, FladderItemType.episode : false, FladderItemType.folder : false, FladderItemType.movie : false, FladderItemType.musicAlbum : false, FladderItemType.musicVideo : false, FladderItemType.photo : false, FladderItemType.person : false, FladderItemType.photoAlbum : false, FladderItemType.series : false, FladderItemType.video : false}, this.sortingOption = SortingOptions.sortName, this.sortOrder = SortingOrder.ascending, this.favourites, this.hideEmptyShows = true, this.recursive = false, this.groupBy = GroupBy.none, this.isDefault = false, this.nameStartsWith}): _genres = genres,_itemFilters = itemFilters,_studios = studios,_tags = tags,_years = years,_officialRatings = officialRatings,_originalLanguages = originalLanguages,_audioLanguages = audioLanguages,_subtitleLanguages = subtitleLanguages,_types = types,super._();
+  const _LibraryFilterModel({this.searchQuery = "",  Map<String, bool> genres = const {},  Map<ItemFilter, bool> itemFilters = const {ItemFilter.isplayed : false, ItemFilter.isunplayed : false, ItemFilter.isresumable : false}, @StudioEncoder()  Map<Studio, bool> studios = const {},  Map<String, bool> tags = const {},  Map<int, bool> years = const {},  Map<String, bool> officialRatings = const {},  Map<String, bool> originalLanguages = const {},  Map<String, bool> audioLanguages = const {},  Map<String, bool> subtitleLanguages = const {},  Map<FladderItemType, bool> types = const {FladderItemType.audio : false, FladderItemType.boxset : false, FladderItemType.book : false, FladderItemType.collectionFolder : false, FladderItemType.episode : false, FladderItemType.folder : false, FladderItemType.movie : false, FladderItemType.musicAlbum : false, FladderItemType.musicVideo : false, FladderItemType.photo : false, FladderItemType.person : false, FladderItemType.photoAlbum : false, FladderItemType.series : false, FladderItemType.video : false}, this.sortingOption = SortingOptions.sortName, this.sortOrder = SortingOrder.ascending, this.favourites, this.hideEmptyShows = true, this.recursive = false, this.groupBy = GroupBy.none, this.isDefault = false, this.nameStartsWith}): _genres = genres,_itemFilters = itemFilters,_studios = studios,_tags = tags,_years = years,_officialRatings = officialRatings,_originalLanguages = originalLanguages,_audioLanguages = audioLanguages,_subtitleLanguages = subtitleLanguages,_types = types,super._();
   factory _LibraryFilterModel.fromJson(Map<String, dynamic> json) => _$LibraryFilterModelFromJson(json);
 
 @override@JsonKey() final  String searchQuery;
@@ -334,7 +337,7 @@ Map<String, dynamic> toJson() {
 }
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-  properties
+    properties
     ..add(DiagnosticsProperty('type', 'LibraryFilterModel'))
     ..add(DiagnosticsProperty('searchQuery', searchQuery))..add(DiagnosticsProperty('genres', genres))..add(DiagnosticsProperty('itemFilters', itemFilters))..add(DiagnosticsProperty('studios', studios))..add(DiagnosticsProperty('tags', tags))..add(DiagnosticsProperty('years', years))..add(DiagnosticsProperty('officialRatings', officialRatings))..add(DiagnosticsProperty('originalLanguages', originalLanguages))..add(DiagnosticsProperty('audioLanguages', audioLanguages))..add(DiagnosticsProperty('subtitleLanguages', subtitleLanguages))..add(DiagnosticsProperty('types', types))..add(DiagnosticsProperty('sortingOption', sortingOption))..add(DiagnosticsProperty('sortOrder', sortOrder))..add(DiagnosticsProperty('favourites', favourites))..add(DiagnosticsProperty('hideEmptyShows', hideEmptyShows))..add(DiagnosticsProperty('recursive', recursive))..add(DiagnosticsProperty('groupBy', groupBy))..add(DiagnosticsProperty('isDefault', isDefault))..add(DiagnosticsProperty('nameStartsWith', nameStartsWith));
 }
@@ -343,7 +346,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'LibraryFilterModel(searchQuery: $searchQuery, genres: $genres, itemFilters: $itemFilters, studios: $studios, tags: $tags, years: $years, officialRatings: $officialRatings, originalLanguages: $originalLanguages, audioLanguages: $audioLanguages, subtitleLanguages: $subtitleLanguages, types: $types, sortingOption: $sortingOption, sortOrder: $sortOrder, favourites: $favourites, hideEmptyShows: $hideEmptyShows, recursive: $recursive, groupBy: $groupBy, isDefault: $isDefault, nameStartsWith: $nameStartsWith)';
+    return 'LibraryFilterModel(searchQuery: $searchQuery, genres: $genres, itemFilters: $itemFilters, studios: $studios, tags: $tags, years: $years, officialRatings: $officialRatings, originalLanguages: $originalLanguages, audioLanguages: $audioLanguages, subtitleLanguages: $subtitleLanguages, types: $types, sortingOption: $sortingOption, sortOrder: $sortOrder, favourites: $favourites, hideEmptyShows: $hideEmptyShows, recursive: $recursive, groupBy: $groupBy, isDefault: $isDefault, nameStartsWith: $nameStartsWith)';
 }
 
 

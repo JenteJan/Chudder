@@ -42,7 +42,7 @@ class _Downloader extends User {
     id: 'user',
     avatar: '',
     lastUsed: DateTime(2026),
-    credentials: CredentialsModel.internal(),
+    credentials: CredentialsModel(),
     policy: const UserPolicy(enableContentDownloading: true, authenticationProviderId: '', passwordResetProviderId: ''),
   );
 }

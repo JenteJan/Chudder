@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'home_settings_model.dart';
@@ -9,6 +9,7 @@ part of 'home_settings_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -30,7 +31,8 @@ $HomeSettingsModelCopyWith<HomeSettingsModel> get copyWith => _$HomeSettingsMode
 
 @override
 String toString() {
-  return 'HomeSettingsModel(homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueEpisodes: $continueEpisodes, continueArt: $continueArt, cardPreviews: $cardPreviews)';
+  final _this = this as HomeSettingsModel;
+  return 'HomeSettingsModel(homeBanner: ${_this.homeBanner}, carouselSettings: ${_this.carouselSettings}, nextUp: ${_this.nextUp}, continueEpisodes: ${_this.continueEpisodes}, continueArt: ${_this.continueArt}, cardPreviews: ${_this.cardPreviews})';
 }
 
 
@@ -59,7 +61,7 @@ class _$HomeSettingsModelCopyWithImpl<$Res>
 /// Create a copy of HomeSettingsModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueEpisodes = null,Object? continueArt = null,Object? cardPreviews = null,}) {
-  return _then(_self.copyWith(
+  return _then(HomeSettingsModel(
 homeBanner: null == homeBanner ? _self.homeBanner : homeBanner // ignore: cast_nullable_to_non_nullable
 as HomeBanner,carouselSettings: null == carouselSettings ? _self.carouselSettings : carouselSettings // ignore: cast_nullable_to_non_nullable
 as HomeCarouselSettings,nextUp: null == nextUp ? _self.nextUp : nextUp // ignore: cast_nullable_to_non_nullable
@@ -232,7 +234,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'HomeSettingsModel(homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueEpisodes: $continueEpisodes, continueArt: $continueArt, cardPreviews: $cardPreviews)';
+    return 'HomeSettingsModel(homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueEpisodes: $continueEpisodes, continueArt: $continueArt, cardPreviews: $cardPreviews)';
 }
 
 

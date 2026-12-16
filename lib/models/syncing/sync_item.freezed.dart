@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'sync_item.dart';
@@ -9,6 +9,7 @@ part of 'sync_item.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $SyncedItemCopyWith<SyncedItem> get copyWith => _$SyncedItemCopyWithImpl<SyncedI
 
 @override
 String toString() {
-  return 'SyncedItem(id: $id, syncing: $syncing, parentId: $parentId, userId: $userId, path: $path, markedForDelete: $markedForDelete, sortName: $sortName, fileSize: $fileSize, videoFileName: $videoFileName, mediaSegments: $mediaSegments, fTrickPlayModel: $fTrickPlayModel, fImages: $fImages, fChapters: $fChapters, subtitles: $subtitles, unSyncedData: $unSyncedData, userData: $userData, transcodeDownloadModel: $transcodeDownloadModel, itemModel: $itemModel)';
+  final _this = this as SyncedItem;
+  return 'SyncedItem(id: ${_this.id}, syncing: ${_this.syncing}, parentId: ${_this.parentId}, userId: ${_this.userId}, path: ${_this.path}, markedForDelete: ${_this.markedForDelete}, sortName: ${_this.sortName}, fileSize: ${_this.fileSize}, videoFileName: ${_this.videoFileName}, mediaSegments: ${_this.mediaSegments}, fTrickPlayModel: ${_this.fTrickPlayModel}, fImages: ${_this.fImages}, fChapters: ${_this.fChapters}, subtitles: ${_this.subtitles}, unSyncedData: ${_this.unSyncedData}, userData: ${_this.userData}, transcodeDownloadModel: ${_this.transcodeDownloadModel}, itemModel: ${_this.itemModel})';
 }
 
 
@@ -56,7 +58,7 @@ class _$SyncedItemCopyWithImpl<$Res>
 /// Create a copy of SyncedItem
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? syncing = null,Object? parentId = freezed,Object? userId = null,Object? path = freezed,Object? markedForDelete = null,Object? sortName = freezed,Object? fileSize = freezed,Object? videoFileName = freezed,Object? mediaSegments = freezed,Object? fTrickPlayModel = freezed,Object? fImages = freezed,Object? fChapters = null,Object? subtitles = null,Object? unSyncedData = null,Object? userData = freezed,Object? transcodeDownloadModel = freezed,Object? itemModel = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SyncedItem(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,syncing: null == syncing ? _self.syncing : syncing // ignore: cast_nullable_to_non_nullable
 as bool,parentId: freezed == parentId ? _self.parentId : parentId // ignore: cast_nullable_to_non_nullable
@@ -240,7 +242,7 @@ return $default(_that.id,_that.syncing,_that.parentId,_that.userId,_that.path,_t
 
 
 class _SyncItem extends SyncedItem {
-   _SyncItem({required this.id, this.syncing = false, this.parentId, required this.userId, this.path, this.markedForDelete = false, this.sortName, this.fileSize, this.videoFileName, this.mediaSegments, this.fTrickPlayModel, this.fImages, final  List<Chapter> fChapters = const [], final  List<SubStreamModel> subtitles = const [], this.unSyncedData = false, @UserDataJsonSerializer() this.userData, this.transcodeDownloadModel, @JsonKey(includeFromJson: false, includeToJson: false) this.itemModel}): _fChapters = fChapters,_subtitles = subtitles,super._();
+   _SyncItem({required this.id, this.syncing = false, this.parentId, required this.userId, this.path, this.markedForDelete = false, this.sortName, this.fileSize, this.videoFileName, this.mediaSegments, this.fTrickPlayModel, this.fImages,  List<Chapter> fChapters = const [],  List<SubStreamModel> subtitles = const [], this.unSyncedData = false, @UserDataJsonSerializer() this.userData, this.transcodeDownloadModel, @JsonKey(includeFromJson: false, includeToJson: false) this.itemModel}): _fChapters = fChapters,_subtitles = subtitles,super._();
   
 
 @override final  String id;
@@ -286,7 +288,7 @@ _$SyncItemCopyWith<_SyncItem> get copyWith => __$SyncItemCopyWithImpl<_SyncItem>
 
 @override
 String toString() {
-  return 'SyncedItem(id: $id, syncing: $syncing, parentId: $parentId, userId: $userId, path: $path, markedForDelete: $markedForDelete, sortName: $sortName, fileSize: $fileSize, videoFileName: $videoFileName, mediaSegments: $mediaSegments, fTrickPlayModel: $fTrickPlayModel, fImages: $fImages, fChapters: $fChapters, subtitles: $subtitles, unSyncedData: $unSyncedData, userData: $userData, transcodeDownloadModel: $transcodeDownloadModel, itemModel: $itemModel)';
+    return 'SyncedItem(id: $id, syncing: $syncing, parentId: $parentId, userId: $userId, path: $path, markedForDelete: $markedForDelete, sortName: $sortName, fileSize: $fileSize, videoFileName: $videoFileName, mediaSegments: $mediaSegments, fTrickPlayModel: $fTrickPlayModel, fImages: $fImages, fChapters: $fChapters, subtitles: $subtitles, unSyncedData: $unSyncedData, userData: $userData, transcodeDownloadModel: $transcodeDownloadModel, itemModel: $itemModel)';
 }
 
 

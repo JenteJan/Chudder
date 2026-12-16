@@ -94,7 +94,7 @@ void main() {
       id: 'user-me',
       avatar: '',
       lastUsed: DateTime(2026),
-      credentials: CredentialsModel.internal(token: _token, url: url, deviceId: _loginDeviceId),
+      credentials: CredentialsModel(token: _token, url: url, deviceId: _loginDeviceId),
       policy: const UserPolicy(authenticationProviderId: '', passwordResetProviderId: ''),
     );
     final container = ProviderContainer(

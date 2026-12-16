@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'control_activity_provider.dart';
@@ -9,6 +9,7 @@ part of 'control_activity_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $ControlActivityModelCopyWith<ControlActivityModel> get copyWith => _$ControlAct
 
 @override
 String toString() {
-  return 'ControlActivityModel(user: $user, deviceName: $deviceName, client: $client, applicationVersion: $applicationVersion, activityType: $activityType, nowPlayingItem: $nowPlayingItem, trickPlay: $trickPlay, playState: $playState, lastActivityDate: $lastActivityDate)';
+  final _this = this as ControlActivityModel;
+  return 'ControlActivityModel(user: ${_this.user}, deviceName: ${_this.deviceName}, client: ${_this.client}, applicationVersion: ${_this.applicationVersion}, activityType: ${_this.activityType}, nowPlayingItem: ${_this.nowPlayingItem}, trickPlay: ${_this.trickPlay}, playState: ${_this.playState}, lastActivityDate: ${_this.lastActivityDate})';
 }
 
 
@@ -56,7 +58,7 @@ class _$ControlActivityModelCopyWithImpl<$Res>
 /// Create a copy of ControlActivityModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? user = freezed,Object? deviceName = freezed,Object? client = freezed,Object? applicationVersion = freezed,Object? activityType = freezed,Object? nowPlayingItem = freezed,Object? trickPlay = freezed,Object? playState = freezed,Object? lastActivityDate = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(ControlActivityModel(
 user: freezed == user ? _self.user : user // ignore: cast_nullable_to_non_nullable
 as AccountModel?,deviceName: freezed == deviceName ? _self.deviceName : deviceName // ignore: cast_nullable_to_non_nullable
 as String?,client: freezed == client ? _self.client : client // ignore: cast_nullable_to_non_nullable
@@ -268,7 +270,7 @@ _$ControlActivityModelCopyWith<_ControlActivityModel> get copyWith => __$Control
 
 @override
 String toString() {
-  return 'ControlActivityModel(user: $user, deviceName: $deviceName, client: $client, applicationVersion: $applicationVersion, activityType: $activityType, nowPlayingItem: $nowPlayingItem, trickPlay: $trickPlay, playState: $playState, lastActivityDate: $lastActivityDate)';
+    return 'ControlActivityModel(user: $user, deviceName: $deviceName, client: $client, applicationVersion: $applicationVersion, activityType: $activityType, nowPlayingItem: $nowPlayingItem, trickPlay: $trickPlay, playState: $playState, lastActivityDate: $lastActivityDate)';
 }
 
 
@@ -366,7 +368,8 @@ $ActivityPlayStateCopyWith<ActivityPlayState> get copyWith => _$ActivityPlayStat
 
 @override
 String toString() {
-  return 'ActivityPlayState(currentPosition: $currentPosition, playMethod: $playMethod, isPaused: $isPaused)';
+  final _this = this as ActivityPlayState;
+  return 'ActivityPlayState(currentPosition: ${_this.currentPosition}, playMethod: ${_this.playMethod}, isPaused: ${_this.isPaused})';
 }
 
 
@@ -395,7 +398,7 @@ class _$ActivityPlayStateCopyWithImpl<$Res>
 /// Create a copy of ActivityPlayState
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? currentPosition = null,Object? playMethod = freezed,Object? isPaused = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(ActivityPlayState(
 currentPosition: null == currentPosition ? _self.currentPosition : currentPosition // ignore: cast_nullable_to_non_nullable
 as Duration,playMethod: freezed == playMethod ? _self.playMethod : playMethod // ignore: cast_nullable_to_non_nullable
 as String?,isPaused: freezed == isPaused ? _self.isPaused : isPaused // ignore: cast_nullable_to_non_nullable
@@ -559,7 +562,7 @@ _$ActivityPlayStateCopyWith<_ActivityPlayState> get copyWith => __$ActivityPlayS
 
 @override
 String toString() {
-  return 'ActivityPlayState(currentPosition: $currentPosition, playMethod: $playMethod, isPaused: $isPaused)';
+    return 'ActivityPlayState(currentPosition: $currentPosition, playMethod: $playMethod, isPaused: $isPaused)';
 }
 
 

@@ -60,7 +60,7 @@ import 'package:chudder/screens/syncing/synced_screen.dart' as _i31;
 import 'package:chudder/seerr/seerr_models.dart' as _i43;
 import 'package:collection/collection.dart' as _i39;
 import 'package:flutter/foundation.dart' as _i35;
-import 'package:flutter/material.dart' as _i33;
+import 'package:flutter/widgets.dart' as _i33;
 
 /// generated route for
 /// [_i1.AboutSettingsPage]

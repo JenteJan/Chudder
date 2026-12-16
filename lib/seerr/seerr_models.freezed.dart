@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'seerr_models.dart';
@@ -9,6 +9,7 @@ part of 'seerr_models.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -30,7 +31,8 @@ $SeerrUserModelCopyWith<SeerrUserModel> get copyWith => _$SeerrUserModelCopyWith
 
 @override
 String toString() {
-  return 'SeerrUserModel(id: $id, email: $email, username: $username, displayName: $displayName, plexToken: $plexToken, plexUsername: $plexUsername, permissions: $permissions, avatar: $avatar, settings: $settings, movieQuotaLimit: $movieQuotaLimit, movieQuotaDays: $movieQuotaDays, tvQuotaLimit: $tvQuotaLimit, tvQuotaDays: $tvQuotaDays)';
+  final _this = this as SeerrUserModel;
+  return 'SeerrUserModel(id: ${_this.id}, email: ${_this.email}, username: ${_this.username}, displayName: ${_this.displayName}, plexToken: ${_this.plexToken}, plexUsername: ${_this.plexUsername}, permissions: ${_this.permissions}, avatar: ${_this.avatar}, settings: ${_this.settings}, movieQuotaLimit: ${_this.movieQuotaLimit}, movieQuotaDays: ${_this.movieQuotaDays}, tvQuotaLimit: ${_this.tvQuotaLimit}, tvQuotaDays: ${_this.tvQuotaDays})';
 }
 
 
@@ -59,7 +61,7 @@ class _$SeerrUserModelCopyWithImpl<$Res>
 /// Create a copy of SeerrUserModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = freezed,Object? email = freezed,Object? username = freezed,Object? displayName = freezed,Object? plexToken = freezed,Object? plexUsername = freezed,Object? permissions = freezed,Object? avatar = freezed,Object? settings = freezed,Object? movieQuotaLimit = freezed,Object? movieQuotaDays = freezed,Object? tvQuotaLimit = freezed,Object? tvQuotaDays = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrUserModel(
 id: freezed == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int?,email: freezed == email ? _self.email : email // ignore: cast_nullable_to_non_nullable
 as String?,username: freezed == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
@@ -246,7 +248,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrUserModel(id: $id, email: $email, username: $username, displayName: $displayName, plexToken: $plexToken, plexUsername: $plexUsername, permissions: $permissions, avatar: $avatar, settings: $settings, movieQuotaLimit: $movieQuotaLimit, movieQuotaDays: $movieQuotaDays, tvQuotaLimit: $tvQuotaLimit, tvQuotaDays: $tvQuotaDays)';
+    return 'SeerrUserModel(id: $id, email: $email, username: $username, displayName: $displayName, plexToken: $plexToken, plexUsername: $plexUsername, permissions: $permissions, avatar: $avatar, settings: $settings, movieQuotaLimit: $movieQuotaLimit, movieQuotaDays: $movieQuotaDays, tvQuotaLimit: $tvQuotaLimit, tvQuotaDays: $tvQuotaDays)';
 }
 
 
@@ -315,7 +317,8 @@ $SeerrSonarrServerCopyWith<SeerrSonarrServer> get copyWith => _$SeerrSonarrServe
 
 @override
 String toString() {
-  return 'SeerrSonarrServer(id: $id, name: $name, hostname: $hostname, port: $port, apiKey: $apiKey, useSsl: $useSsl, baseUrl: $baseUrl, activeProfileId: $activeProfileId, activeProfileName: $activeProfileName, activeLanguageProfileId: $activeLanguageProfileId, activeDirectory: $activeDirectory, activeAnimeProfileId: $activeAnimeProfileId, activeAnimeLanguageProfileId: $activeAnimeLanguageProfileId, activeAnimeProfileName: $activeAnimeProfileName, activeAnimeDirectory: $activeAnimeDirectory, is4k: $is4k, isDefault: $isDefault, externalUrl: $externalUrl, syncEnabled: $syncEnabled, preventSearch: $preventSearch, profiles: $profiles, tags: $tags, rootFolders: $rootFolders, activeTags: $activeTags)';
+  final _this = this as SeerrSonarrServer;
+  return 'SeerrSonarrServer(id: ${_this.id}, name: ${_this.name}, hostname: ${_this.hostname}, port: ${_this.port}, apiKey: ${_this.apiKey}, useSsl: ${_this.useSsl}, baseUrl: ${_this.baseUrl}, activeProfileId: ${_this.activeProfileId}, activeProfileName: ${_this.activeProfileName}, activeLanguageProfileId: ${_this.activeLanguageProfileId}, activeDirectory: ${_this.activeDirectory}, activeAnimeProfileId: ${_this.activeAnimeProfileId}, activeAnimeLanguageProfileId: ${_this.activeAnimeLanguageProfileId}, activeAnimeProfileName: ${_this.activeAnimeProfileName}, activeAnimeDirectory: ${_this.activeAnimeDirectory}, is4k: ${_this.is4k}, isDefault: ${_this.isDefault}, externalUrl: ${_this.externalUrl}, syncEnabled: ${_this.syncEnabled}, preventSearch: ${_this.preventSearch}, profiles: ${_this.profiles}, tags: ${_this.tags}, rootFolders: ${_this.rootFolders}, activeTags: ${_this.activeTags})';
 }
 
 
@@ -344,7 +347,7 @@ class _$SeerrSonarrServerCopyWithImpl<$Res>
 /// Create a copy of SeerrSonarrServer
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = freezed,Object? name = freezed,Object? hostname = freezed,Object? port = freezed,Object? apiKey = freezed,Object? useSsl = freezed,Object? baseUrl = freezed,Object? activeProfileId = freezed,Object? activeProfileName = freezed,Object? activeLanguageProfileId = freezed,Object? activeDirectory = freezed,Object? activeAnimeProfileId = freezed,Object? activeAnimeLanguageProfileId = freezed,Object? activeAnimeProfileName = freezed,Object? activeAnimeDirectory = freezed,Object? is4k = freezed,Object? isDefault = freezed,Object? externalUrl = freezed,Object? syncEnabled = freezed,Object? preventSearch = freezed,Object? profiles = freezed,Object? tags = freezed,Object? rootFolders = freezed,Object? activeTags = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrSonarrServer(
 id: freezed == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int?,name: freezed == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String?,hostname: freezed == hostname ? _self.hostname : hostname // ignore: cast_nullable_to_non_nullable
@@ -553,7 +556,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrSonarrServer(id: $id, name: $name, hostname: $hostname, port: $port, apiKey: $apiKey, useSsl: $useSsl, baseUrl: $baseUrl, activeProfileId: $activeProfileId, activeProfileName: $activeProfileName, activeLanguageProfileId: $activeLanguageProfileId, activeDirectory: $activeDirectory, activeAnimeProfileId: $activeAnimeProfileId, activeAnimeLanguageProfileId: $activeAnimeLanguageProfileId, activeAnimeProfileName: $activeAnimeProfileName, activeAnimeDirectory: $activeAnimeDirectory, is4k: $is4k, isDefault: $isDefault, externalUrl: $externalUrl, syncEnabled: $syncEnabled, preventSearch: $preventSearch, profiles: $profiles, tags: $tags, rootFolders: $rootFolders, activeTags: $activeTags)';
+    return 'SeerrSonarrServer(id: $id, name: $name, hostname: $hostname, port: $port, apiKey: $apiKey, useSsl: $useSsl, baseUrl: $baseUrl, activeProfileId: $activeProfileId, activeProfileName: $activeProfileName, activeLanguageProfileId: $activeLanguageProfileId, activeDirectory: $activeDirectory, activeAnimeProfileId: $activeAnimeProfileId, activeAnimeLanguageProfileId: $activeAnimeLanguageProfileId, activeAnimeProfileName: $activeAnimeProfileName, activeAnimeDirectory: $activeAnimeDirectory, is4k: $is4k, isDefault: $isDefault, externalUrl: $externalUrl, syncEnabled: $syncEnabled, preventSearch: $preventSearch, profiles: $profiles, tags: $tags, rootFolders: $rootFolders, activeTags: $activeTags)';
 }
 
 
@@ -633,7 +636,8 @@ $SeerrSonarrServerResponseCopyWith<SeerrSonarrServerResponse> get copyWith => _$
 
 @override
 String toString() {
-  return 'SeerrSonarrServerResponse(server: $server, profiles: $profiles, rootFolders: $rootFolders, tags: $tags)';
+  final _this = this as SeerrSonarrServerResponse;
+  return 'SeerrSonarrServerResponse(server: ${_this.server}, profiles: ${_this.profiles}, rootFolders: ${_this.rootFolders}, tags: ${_this.tags})';
 }
 
 
@@ -662,7 +666,7 @@ class _$SeerrSonarrServerResponseCopyWithImpl<$Res>
 /// Create a copy of SeerrSonarrServerResponse
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? server = freezed,Object? profiles = freezed,Object? rootFolders = freezed,Object? tags = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrSonarrServerResponse(
 server: freezed == server ? _self.server : server // ignore: cast_nullable_to_non_nullable
 as SeerrSonarrServer?,profiles: freezed == profiles ? _self.profiles : profiles // ignore: cast_nullable_to_non_nullable
 as List<SeerrServiceProfile>?,rootFolders: freezed == rootFolders ? _self.rootFolders : rootFolders // ignore: cast_nullable_to_non_nullable
@@ -843,7 +847,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrSonarrServerResponse(server: $server, profiles: $profiles, rootFolders: $rootFolders, tags: $tags)';
+    return 'SeerrSonarrServerResponse(server: $server, profiles: $profiles, rootFolders: $rootFolders, tags: $tags)';
 }
 
 
@@ -915,7 +919,8 @@ $SeerrRadarrServerCopyWith<SeerrRadarrServer> get copyWith => _$SeerrRadarrServe
 
 @override
 String toString() {
-  return 'SeerrRadarrServer(id: $id, name: $name, hostname: $hostname, port: $port, apiKey: $apiKey, useSsl: $useSsl, baseUrl: $baseUrl, activeProfileId: $activeProfileId, activeProfileName: $activeProfileName, activeLanguageProfileId: $activeLanguageProfileId, activeDirectory: $activeDirectory, activeAnimeProfileId: $activeAnimeProfileId, activeAnimeLanguageProfileId: $activeAnimeLanguageProfileId, activeAnimeProfileName: $activeAnimeProfileName, activeAnimeDirectory: $activeAnimeDirectory, is4k: $is4k, isDefault: $isDefault, externalUrl: $externalUrl, syncEnabled: $syncEnabled, preventSearch: $preventSearch, profiles: $profiles, tags: $tags, rootFolders: $rootFolders, activeTags: $activeTags)';
+  final _this = this as SeerrRadarrServer;
+  return 'SeerrRadarrServer(id: ${_this.id}, name: ${_this.name}, hostname: ${_this.hostname}, port: ${_this.port}, apiKey: ${_this.apiKey}, useSsl: ${_this.useSsl}, baseUrl: ${_this.baseUrl}, activeProfileId: ${_this.activeProfileId}, activeProfileName: ${_this.activeProfileName}, activeLanguageProfileId: ${_this.activeLanguageProfileId}, activeDirectory: ${_this.activeDirectory}, activeAnimeProfileId: ${_this.activeAnimeProfileId}, activeAnimeLanguageProfileId: ${_this.activeAnimeLanguageProfileId}, activeAnimeProfileName: ${_this.activeAnimeProfileName}, activeAnimeDirectory: ${_this.activeAnimeDirectory}, is4k: ${_this.is4k}, isDefault: ${_this.isDefault}, externalUrl: ${_this.externalUrl}, syncEnabled: ${_this.syncEnabled}, preventSearch: ${_this.preventSearch}, profiles: ${_this.profiles}, tags: ${_this.tags}, rootFolders: ${_this.rootFolders}, activeTags: ${_this.activeTags})';
 }
 
 
@@ -944,7 +949,7 @@ class _$SeerrRadarrServerCopyWithImpl<$Res>
 /// Create a copy of SeerrRadarrServer
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = freezed,Object? name = freezed,Object? hostname = freezed,Object? port = freezed,Object? apiKey = freezed,Object? useSsl = freezed,Object? baseUrl = freezed,Object? activeProfileId = freezed,Object? activeProfileName = freezed,Object? activeLanguageProfileId = freezed,Object? activeDirectory = freezed,Object? activeAnimeProfileId = freezed,Object? activeAnimeLanguageProfileId = freezed,Object? activeAnimeProfileName = freezed,Object? activeAnimeDirectory = freezed,Object? is4k = freezed,Object? isDefault = freezed,Object? externalUrl = freezed,Object? syncEnabled = freezed,Object? preventSearch = freezed,Object? profiles = freezed,Object? tags = freezed,Object? rootFolders = freezed,Object? activeTags = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrRadarrServer(
 id: freezed == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int?,name: freezed == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String?,hostname: freezed == hostname ? _self.hostname : hostname // ignore: cast_nullable_to_non_nullable
@@ -1153,7 +1158,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrRadarrServer(id: $id, name: $name, hostname: $hostname, port: $port, apiKey: $apiKey, useSsl: $useSsl, baseUrl: $baseUrl, activeProfileId: $activeProfileId, activeProfileName: $activeProfileName, activeLanguageProfileId: $activeLanguageProfileId, activeDirectory: $activeDirectory, activeAnimeProfileId: $activeAnimeProfileId, activeAnimeLanguageProfileId: $activeAnimeLanguageProfileId, activeAnimeProfileName: $activeAnimeProfileName, activeAnimeDirectory: $activeAnimeDirectory, is4k: $is4k, isDefault: $isDefault, externalUrl: $externalUrl, syncEnabled: $syncEnabled, preventSearch: $preventSearch, profiles: $profiles, tags: $tags, rootFolders: $rootFolders, activeTags: $activeTags)';
+    return 'SeerrRadarrServer(id: $id, name: $name, hostname: $hostname, port: $port, apiKey: $apiKey, useSsl: $useSsl, baseUrl: $baseUrl, activeProfileId: $activeProfileId, activeProfileName: $activeProfileName, activeLanguageProfileId: $activeLanguageProfileId, activeDirectory: $activeDirectory, activeAnimeProfileId: $activeAnimeProfileId, activeAnimeLanguageProfileId: $activeAnimeLanguageProfileId, activeAnimeProfileName: $activeAnimeProfileName, activeAnimeDirectory: $activeAnimeDirectory, is4k: $is4k, isDefault: $isDefault, externalUrl: $externalUrl, syncEnabled: $syncEnabled, preventSearch: $preventSearch, profiles: $profiles, tags: $tags, rootFolders: $rootFolders, activeTags: $activeTags)';
 }
 
 
@@ -1233,7 +1238,8 @@ $SeerrRadarrServerResponseCopyWith<SeerrRadarrServerResponse> get copyWith => _$
 
 @override
 String toString() {
-  return 'SeerrRadarrServerResponse(server: $server, profiles: $profiles, rootFolders: $rootFolders, tags: $tags)';
+  final _this = this as SeerrRadarrServerResponse;
+  return 'SeerrRadarrServerResponse(server: ${_this.server}, profiles: ${_this.profiles}, rootFolders: ${_this.rootFolders}, tags: ${_this.tags})';
 }
 
 
@@ -1262,7 +1268,7 @@ class _$SeerrRadarrServerResponseCopyWithImpl<$Res>
 /// Create a copy of SeerrRadarrServerResponse
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? server = freezed,Object? profiles = freezed,Object? rootFolders = freezed,Object? tags = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrRadarrServerResponse(
 server: freezed == server ? _self.server : server // ignore: cast_nullable_to_non_nullable
 as SeerrRadarrServer?,profiles: freezed == profiles ? _self.profiles : profiles // ignore: cast_nullable_to_non_nullable
 as List<SeerrServiceProfile>?,rootFolders: freezed == rootFolders ? _self.rootFolders : rootFolders // ignore: cast_nullable_to_non_nullable
@@ -1443,7 +1449,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrRadarrServerResponse(server: $server, profiles: $profiles, rootFolders: $rootFolders, tags: $tags)';
+    return 'SeerrRadarrServerResponse(server: $server, profiles: $profiles, rootFolders: $rootFolders, tags: $tags)';
 }
 
 
@@ -1515,7 +1521,8 @@ $SeerrServiceProfileCopyWith<SeerrServiceProfile> get copyWith => _$SeerrService
 
 @override
 String toString() {
-  return 'SeerrServiceProfile(id: $id, name: $name)';
+  final _this = this as SeerrServiceProfile;
+  return 'SeerrServiceProfile(id: ${_this.id}, name: ${_this.name})';
 }
 
 
@@ -1544,7 +1551,7 @@ class _$SeerrServiceProfileCopyWithImpl<$Res>
 /// Create a copy of SeerrServiceProfile
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = freezed,Object? name = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrServiceProfile(
 id: freezed == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int?,name: freezed == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String?,
@@ -1709,7 +1716,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrServiceProfile(id: $id, name: $name)';
+    return 'SeerrServiceProfile(id: $id, name: $name)';
 }
 
 
@@ -1767,7 +1774,8 @@ $SeerrServiceTagCopyWith<SeerrServiceTag> get copyWith => _$SeerrServiceTagCopyW
 
 @override
 String toString() {
-  return 'SeerrServiceTag(id: $id, label: $label)';
+  final _this = this as SeerrServiceTag;
+  return 'SeerrServiceTag(id: ${_this.id}, label: ${_this.label})';
 }
 
 
@@ -1796,7 +1804,7 @@ class _$SeerrServiceTagCopyWithImpl<$Res>
 /// Create a copy of SeerrServiceTag
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = freezed,Object? label = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrServiceTag(
 id: freezed == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int?,label: freezed == label ? _self.label : label // ignore: cast_nullable_to_non_nullable
 as String?,
@@ -1961,7 +1969,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrServiceTag(id: $id, label: $label)';
+    return 'SeerrServiceTag(id: $id, label: $label)';
 }
 
 
@@ -2019,7 +2027,8 @@ $SeerrRootFolderCopyWith<SeerrRootFolder> get copyWith => _$SeerrRootFolderCopyW
 
 @override
 String toString() {
-  return 'SeerrRootFolder(id: $id, freeSpace: $freeSpace, path: $path)';
+  final _this = this as SeerrRootFolder;
+  return 'SeerrRootFolder(id: ${_this.id}, freeSpace: ${_this.freeSpace}, path: ${_this.path})';
 }
 
 
@@ -2048,7 +2057,7 @@ class _$SeerrRootFolderCopyWithImpl<$Res>
 /// Create a copy of SeerrRootFolder
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = freezed,Object? freeSpace = freezed,Object? path = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrRootFolder(
 id: freezed == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int?,freeSpace: freezed == freeSpace ? _self.freeSpace : freeSpace // ignore: cast_nullable_to_non_nullable
 as int?,path: freezed == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
@@ -2215,7 +2224,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrRootFolder(id: $id, freeSpace: $freeSpace, path: $path)';
+    return 'SeerrRootFolder(id: $id, freeSpace: $freeSpace, path: $path)';
 }
 
 
@@ -2274,7 +2283,8 @@ $SeerrMediaInfoCopyWith<SeerrMediaInfo> get copyWith => _$SeerrMediaInfoCopyWith
 
 @override
 String toString() {
-  return 'SeerrMediaInfo(id: $id, tmdbId: $tmdbId, tvdbId: $tvdbId, status: $status, jellyfinMediaId: $jellyfinMediaId, jellyfinMediaId4k: $jellyfinMediaId4k, serviceUrl: $serviceUrl, requests: $requests, seasons: $seasons, downloadStatus: $downloadStatus, downloadStatus4k: $downloadStatus4k)';
+  final _this = this as SeerrMediaInfo;
+  return 'SeerrMediaInfo(id: ${_this.id}, tmdbId: ${_this.tmdbId}, tvdbId: ${_this.tvdbId}, status: ${_this.status}, jellyfinMediaId: ${_this.jellyfinMediaId}, jellyfinMediaId4k: ${_this.jellyfinMediaId4k}, serviceUrl: ${_this.serviceUrl}, requests: ${_this.requests}, seasons: ${_this.seasons}, downloadStatus: ${_this.downloadStatus}, downloadStatus4k: ${_this.downloadStatus4k})';
 }
 
 
@@ -2303,7 +2313,7 @@ class _$SeerrMediaInfoCopyWithImpl<$Res>
 /// Create a copy of SeerrMediaInfo
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = freezed,Object? tmdbId = freezed,Object? tvdbId = freezed,Object? status = freezed,Object? jellyfinMediaId = freezed,Object? jellyfinMediaId4k = freezed,Object? serviceUrl = freezed,Object? requests = freezed,Object? seasons = freezed,Object? downloadStatus = freezed,Object? downloadStatus4k = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrMediaInfo(
 id: freezed == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int?,tmdbId: freezed == tmdbId ? _self.tmdbId : tmdbId // ignore: cast_nullable_to_non_nullable
 as int?,tvdbId: freezed == tvdbId ? _self.tvdbId : tvdbId // ignore: cast_nullable_to_non_nullable
@@ -2456,7 +2466,7 @@ return $default(_that.id,_that.tmdbId,_that.tvdbId,_that.status,_that.jellyfinMe
 @JsonSerializable()
 
 class _SeerrMediaInfo extends SeerrMediaInfo {
-   _SeerrMediaInfo({this.id, this.tmdbId, this.tvdbId, this.status, this.jellyfinMediaId, this.jellyfinMediaId4k, this.serviceUrl, final  List<SeerrMediaRequest>? requests, final  List<SeerrMediaInfoSeason>? seasons, final  List<SeerrDownloadStatus>? downloadStatus, final  List<SeerrDownloadStatus>? downloadStatus4k}): _requests = requests,_seasons = seasons,_downloadStatus = downloadStatus,_downloadStatus4k = downloadStatus4k,super._();
+   _SeerrMediaInfo({this.id, this.tmdbId, this.tvdbId, this.status, this.jellyfinMediaId, this.jellyfinMediaId4k, this.serviceUrl,  List<SeerrMediaRequest>? requests,  List<SeerrMediaInfoSeason>? seasons,  List<SeerrDownloadStatus>? downloadStatus,  List<SeerrDownloadStatus>? downloadStatus4k}): _requests = requests,_seasons = seasons,_downloadStatus = downloadStatus,_downloadStatus4k = downloadStatus4k,super._();
   factory _SeerrMediaInfo.fromJson(Map<String, dynamic> json) => _$SeerrMediaInfoFromJson(json);
 
 @override final  int? id;
@@ -2518,7 +2528,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrMediaInfo(id: $id, tmdbId: $tmdbId, tvdbId: $tvdbId, status: $status, jellyfinMediaId: $jellyfinMediaId, jellyfinMediaId4k: $jellyfinMediaId4k, serviceUrl: $serviceUrl, requests: $requests, seasons: $seasons, downloadStatus: $downloadStatus, downloadStatus4k: $downloadStatus4k)';
+    return 'SeerrMediaInfo(id: $id, tmdbId: $tmdbId, tvdbId: $tvdbId, status: $status, jellyfinMediaId: $jellyfinMediaId, jellyfinMediaId4k: $jellyfinMediaId4k, serviceUrl: $serviceUrl, requests: $requests, seasons: $seasons, downloadStatus: $downloadStatus, downloadStatus4k: $downloadStatus4k)';
 }
 
 
@@ -2582,7 +2592,8 @@ $SeerrFilterModelCopyWith<SeerrFilterModel> get copyWith => _$SeerrFilterModelCo
 
 @override
 String toString() {
-  return 'SeerrFilterModel(genres: $genres, yearGte: $yearGte, yearLte: $yearLte, watchProviders: $watchProviders, certifications: $certifications, voteAverageGte: $voteAverageGte, voteAverageLte: $voteAverageLte, runtimeGte: $runtimeGte, runtimeLte: $runtimeLte, certificationGte: $certificationGte, certificationLte: $certificationLte, sortBy: $sortBy, watchRegion: $watchRegion, studio: $studio)';
+  final _this = this as SeerrFilterModel;
+  return 'SeerrFilterModel(genres: ${_this.genres}, yearGte: ${_this.yearGte}, yearLte: ${_this.yearLte}, watchProviders: ${_this.watchProviders}, certifications: ${_this.certifications}, voteAverageGte: ${_this.voteAverageGte}, voteAverageLte: ${_this.voteAverageLte}, runtimeGte: ${_this.runtimeGte}, runtimeLte: ${_this.runtimeLte}, certificationGte: ${_this.certificationGte}, certificationLte: ${_this.certificationLte}, sortBy: ${_this.sortBy}, watchRegion: ${_this.watchRegion}, studio: ${_this.studio})';
 }
 
 
@@ -2611,7 +2622,7 @@ class _$SeerrFilterModelCopyWithImpl<$Res>
 /// Create a copy of SeerrFilterModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? genres = null,Object? yearGte = freezed,Object? yearLte = freezed,Object? watchProviders = null,Object? certifications = null,Object? voteAverageGte = freezed,Object? voteAverageLte = freezed,Object? runtimeGte = freezed,Object? runtimeLte = freezed,Object? certificationGte = freezed,Object? certificationLte = freezed,Object? sortBy = null,Object? watchRegion = freezed,Object? studio = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrFilterModel(
 genres: null == genres ? _self.genres : genres // ignore: cast_nullable_to_non_nullable
 as Map<SeerrGenre, bool>,yearGte: freezed == yearGte ? _self.yearGte : yearGte // ignore: cast_nullable_to_non_nullable
 as int?,yearLte: freezed == yearLte ? _self.yearLte : yearLte // ignore: cast_nullable_to_non_nullable
@@ -2767,7 +2778,7 @@ return $default(_that.genres,_that.yearGte,_that.yearLte,_that.watchProviders,_t
 
 
 class _SeerrFilterModel implements SeerrFilterModel {
-  const _SeerrFilterModel({final  Map<SeerrGenre, bool> genres = const {}, this.yearGte, this.yearLte, final  Map<SeerrWatchProvider, bool> watchProviders = const {}, final  Map<SeerrCertification, bool> certifications = const {}, this.voteAverageGte, this.voteAverageLte, this.runtimeGte, this.runtimeLte, this.certificationGte, this.certificationLte, this.sortBy = SeerrSortBy.popularityDesc, this.watchRegion = 'US', this.studio}): _genres = genres,_watchProviders = watchProviders,_certifications = certifications;
+  const _SeerrFilterModel({ Map<SeerrGenre, bool> genres = const {}, this.yearGte, this.yearLte,  Map<SeerrWatchProvider, bool> watchProviders = const {},  Map<SeerrCertification, bool> certifications = const {}, this.voteAverageGte, this.voteAverageLte, this.runtimeGte, this.runtimeLte, this.certificationGte, this.certificationLte, this.sortBy = SeerrSortBy.popularityDesc, this.watchRegion = 'US', this.studio}): _genres = genres,_watchProviders = watchProviders,_certifications = certifications;
   
 
  final  Map<SeerrGenre, bool> _genres;
@@ -2815,7 +2826,7 @@ _$SeerrFilterModelCopyWith<_SeerrFilterModel> get copyWith => __$SeerrFilterMode
 
 @override
 String toString() {
-  return 'SeerrFilterModel(genres: $genres, yearGte: $yearGte, yearLte: $yearLte, watchProviders: $watchProviders, certifications: $certifications, voteAverageGte: $voteAverageGte, voteAverageLte: $voteAverageLte, runtimeGte: $runtimeGte, runtimeLte: $runtimeLte, certificationGte: $certificationGte, certificationLte: $certificationLte, sortBy: $sortBy, watchRegion: $watchRegion, studio: $studio)';
+    return 'SeerrFilterModel(genres: $genres, yearGte: $yearGte, yearLte: $yearLte, watchProviders: $watchProviders, certifications: $certifications, voteAverageGte: $voteAverageGte, voteAverageLte: $voteAverageLte, runtimeGte: $runtimeGte, runtimeLte: $runtimeLte, certificationGte: $certificationGte, certificationLte: $certificationLte, sortBy: $sortBy, watchRegion: $watchRegion, studio: $studio)';
 }
 
 

@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'media_segments_model.dart';
@@ -9,6 +9,7 @@ part of 'media_segments_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -25,7 +26,8 @@ mixin _$MediaSegmentsModel {
 
 @override
 String toString() {
-  return 'MediaSegmentsModel(segments: $segments)';
+  final _this = this as MediaSegmentsModel;
+  return 'MediaSegmentsModel(segments: ${_this.segments})';
 }
 
 
@@ -168,7 +170,7 @@ return $default(_that.segments);case _:
 @JsonSerializable()
 
 class _MediaSegmentsModel extends MediaSegmentsModel {
-   _MediaSegmentsModel({final  List<MediaSegment> segments = const []}): _segments = segments,super._();
+   _MediaSegmentsModel({ List<MediaSegment> segments = const []}): _segments = segments,super._();
   factory _MediaSegmentsModel.fromJson(Map<String, dynamic> json) => _$MediaSegmentsModelFromJson(json);
 
  final  List<MediaSegment> _segments;
@@ -189,7 +191,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'MediaSegmentsModel(segments: $segments)';
+    return 'MediaSegmentsModel(segments: $segments)';
 }
 
 
@@ -212,7 +214,8 @@ mixin _$MediaSegment {
 
 @override
 String toString() {
-  return 'MediaSegment(type: $type, start: $start, end: $end)';
+  final _this = this as MediaSegment;
+  return 'MediaSegment(type: ${_this.type}, start: ${_this.start}, end: ${_this.end})';
 }
 
 
@@ -372,7 +375,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'MediaSegment(type: $type, start: $start, end: $end)';
+    return 'MediaSegment(type: $type, start: $start, end: $end)';
 }
 
 

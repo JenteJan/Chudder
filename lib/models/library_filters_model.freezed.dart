@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'library_filters_model.dart';
@@ -9,6 +9,7 @@ part of 'library_filters_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -30,7 +31,8 @@ $LibraryFiltersModelCopyWith<LibraryFiltersModel> get copyWith => _$LibraryFilte
 
 @override
 String toString() {
-  return 'LibraryFiltersModel(id: $id, name: $name, isFavourite: $isFavourite, showInSideBar: $showInSideBar, ids: $ids, viewNames: $viewNames, filter: $filter)';
+  final _this = this as LibraryFiltersModel;
+  return 'LibraryFiltersModel(id: ${_this.id}, name: ${_this.name}, isFavourite: ${_this.isFavourite}, showInSideBar: ${_this.showInSideBar}, ids: ${_this.ids}, viewNames: ${_this.viewNames}, filter: ${_this.filter})';
 }
 
 
@@ -59,7 +61,7 @@ class _$LibraryFiltersModelCopyWithImpl<$Res>
 /// Create a copy of LibraryFiltersModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? isFavourite = null,Object? showInSideBar = null,Object? ids = null,Object? viewNames = null,Object? filter = null,}) {
-  return _then(_self.copyWith(
+  return _then(LibraryFiltersModel(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,isFavourite: null == isFavourite ? _self.isFavourite : isFavourite // ignore: cast_nullable_to_non_nullable
@@ -217,7 +219,7 @@ return $default(_that.id,_that.name,_that.isFavourite,_that.showInSideBar,_that.
 @JsonSerializable()
 
 class _LibraryFiltersModel extends LibraryFiltersModel {
-   _LibraryFiltersModel({required this.id, required this.name, required this.isFavourite, this.showInSideBar = false, final  List<String> ids = const [], final  List<String> viewNames = const [], this.filter = const LibraryFilterModel()}): _ids = ids,_viewNames = viewNames,super._();
+   _LibraryFiltersModel({required this.id, required this.name, required this.isFavourite, this.showInSideBar = false,  List<String> ids = const [],  List<String> viewNames = const [], this.filter = const LibraryFilterModel()}): _ids = ids,_viewNames = viewNames,super._();
   factory _LibraryFiltersModel.fromJson(Map<String, dynamic> json) => _$LibraryFiltersModelFromJson(json);
 
 @override final  String id;
@@ -255,7 +257,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'LibraryFiltersModel(id: $id, name: $name, isFavourite: $isFavourite, showInSideBar: $showInSideBar, ids: $ids, viewNames: $viewNames, filter: $filter)';
+    return 'LibraryFiltersModel(id: $id, name: $name, isFavourite: $isFavourite, showInSideBar: $showInSideBar, ids: $ids, viewNames: $viewNames, filter: $filter)';
 }
 
 

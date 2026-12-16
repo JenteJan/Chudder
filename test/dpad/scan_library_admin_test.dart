@@ -24,7 +24,7 @@ class _Viewer extends User {
     id: 'user',
     avatar: '',
     lastUsed: DateTime(2026),
-    credentials: CredentialsModel.internal(),
+    credentials: CredentialsModel(),
     policy: const UserPolicy(authenticationProviderId: '', passwordResetProviderId: ''),
   );
 }

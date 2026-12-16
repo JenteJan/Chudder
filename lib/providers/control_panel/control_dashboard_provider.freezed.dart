@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'control_dashboard_provider.dart';
@@ -9,6 +9,7 @@ part of 'control_dashboard_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $ControlDashboardModelCopyWith<ControlDashboardModel> get copyWith => _$ControlD
 
 @override
 String toString() {
-  return 'ControlDashboardModel(serverName: $serverName, serverVersion: $serverVersion, webVersion: $webVersion, isShuttingDown: $isShuttingDown, itemCounts: $itemCounts, storagePaths: $storagePaths)';
+  final _this = this as ControlDashboardModel;
+  return 'ControlDashboardModel(serverName: ${_this.serverName}, serverVersion: ${_this.serverVersion}, webVersion: ${_this.webVersion}, isShuttingDown: ${_this.isShuttingDown}, itemCounts: ${_this.itemCounts}, storagePaths: ${_this.storagePaths})';
 }
 
 
@@ -56,7 +58,7 @@ class _$ControlDashboardModelCopyWithImpl<$Res>
 /// Create a copy of ControlDashboardModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? serverName = freezed,Object? serverVersion = freezed,Object? webVersion = freezed,Object? isShuttingDown = null,Object? itemCounts = freezed,Object? storagePaths = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(ControlDashboardModel(
 serverName: freezed == serverName ? _self.serverName : serverName // ignore: cast_nullable_to_non_nullable
 as String?,serverVersion: freezed == serverVersion ? _self.serverVersion : serverVersion // ignore: cast_nullable_to_non_nullable
 as String?,webVersion: freezed == webVersion ? _self.webVersion : webVersion // ignore: cast_nullable_to_non_nullable
@@ -226,7 +228,7 @@ _$ControlDashboardModelCopyWith<_ControlDashboardModel> get copyWith => __$Contr
 
 @override
 String toString() {
-  return 'ControlDashboardModel(serverName: $serverName, serverVersion: $serverVersion, webVersion: $webVersion, isShuttingDown: $isShuttingDown, itemCounts: $itemCounts, storagePaths: $storagePaths)';
+    return 'ControlDashboardModel(serverName: $serverName, serverVersion: $serverVersion, webVersion: $webVersion, isShuttingDown: $isShuttingDown, itemCounts: $itemCounts, storagePaths: $storagePaths)';
 }
 
 

@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'seerr_request_provider.dart';
@@ -9,6 +9,7 @@ part of 'seerr_request_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $SeerrRequestModelCopyWith<SeerrRequestModel> get copyWith => _$SeerrRequestMode
 
 @override
 String toString() {
-  return 'SeerrRequestModel(poster: $poster, sonarrServers: $sonarrServers, radarrServers: $radarrServers, selectedSonarrServer: $selectedSonarrServer, selectedRadarrServer: $selectedRadarrServer, selectedProfile: $selectedProfile, selectedRootFolder: $selectedRootFolder, selectedTags: $selectedTags, selectedSeasons: $selectedSeasons, seasonStatuses: $seasonStatuses, userQuotas: $userQuotas, currentUser: $currentUser, selectedUser: $selectedUser, availableUsers: $availableUsers, use4k: $use4k, isAnime: $isAnime, genres: $genres, voteAverage: $voteAverage, contentRating: $contentRating, releaseDate: $releaseDate)';
+  final _this = this as SeerrRequestModel;
+  return 'SeerrRequestModel(poster: ${_this.poster}, sonarrServers: ${_this.sonarrServers}, radarrServers: ${_this.radarrServers}, selectedSonarrServer: ${_this.selectedSonarrServer}, selectedRadarrServer: ${_this.selectedRadarrServer}, selectedProfile: ${_this.selectedProfile}, selectedRootFolder: ${_this.selectedRootFolder}, selectedTags: ${_this.selectedTags}, selectedSeasons: ${_this.selectedSeasons}, seasonStatuses: ${_this.seasonStatuses}, userQuotas: ${_this.userQuotas}, currentUser: ${_this.currentUser}, selectedUser: ${_this.selectedUser}, availableUsers: ${_this.availableUsers}, use4k: ${_this.use4k}, isAnime: ${_this.isAnime}, genres: ${_this.genres}, voteAverage: ${_this.voteAverage}, contentRating: ${_this.contentRating}, releaseDate: ${_this.releaseDate})';
 }
 
 
@@ -56,7 +58,7 @@ class _$SeerrRequestModelCopyWithImpl<$Res>
 /// Create a copy of SeerrRequestModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? poster = freezed,Object? sonarrServers = null,Object? radarrServers = null,Object? selectedSonarrServer = freezed,Object? selectedRadarrServer = freezed,Object? selectedProfile = freezed,Object? selectedRootFolder = freezed,Object? selectedTags = null,Object? selectedSeasons = null,Object? seasonStatuses = null,Object? userQuotas = null,Object? currentUser = freezed,Object? selectedUser = freezed,Object? availableUsers = null,Object? use4k = null,Object? isAnime = null,Object? genres = null,Object? voteAverage = freezed,Object? contentRating = freezed,Object? releaseDate = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrRequestModel(
 poster: freezed == poster ? _self.poster : poster // ignore: cast_nullable_to_non_nullable
 as SeerrDashboardPosterModel?,sonarrServers: null == sonarrServers ? _self.sonarrServers : sonarrServers // ignore: cast_nullable_to_non_nullable
 as List<SeerrSonarrServer>,radarrServers: null == radarrServers ? _self.radarrServers : radarrServers // ignore: cast_nullable_to_non_nullable
@@ -278,7 +280,7 @@ return $default(_that.poster,_that.sonarrServers,_that.radarrServers,_that.selec
 
 
 class _SeerrRequestModel extends SeerrRequestModel {
-   _SeerrRequestModel({this.poster, final  List<SeerrSonarrServer> sonarrServers = const [], final  List<SeerrRadarrServer> radarrServers = const [], this.selectedSonarrServer, this.selectedRadarrServer, this.selectedProfile, this.selectedRootFolder, final  List<SeerrServiceTag> selectedTags = const [], final  Map<int, bool> selectedSeasons = const {}, final  Map<int, SeerrMediaStatus> seasonStatuses = const {}, final  Map<int, SeerrUserQuota> userQuotas = const {}, this.currentUser, this.selectedUser, final  List<SeerrUserModel> availableUsers = const [], this.use4k = false, this.isAnime = false, final  List<SeerrGenre> genres = const [], this.voteAverage, this.contentRating, this.releaseDate}): _sonarrServers = sonarrServers,_radarrServers = radarrServers,_selectedTags = selectedTags,_selectedSeasons = selectedSeasons,_seasonStatuses = seasonStatuses,_userQuotas = userQuotas,_availableUsers = availableUsers,_genres = genres,super._();
+   _SeerrRequestModel({this.poster,  List<SeerrSonarrServer> sonarrServers = const [],  List<SeerrRadarrServer> radarrServers = const [], this.selectedSonarrServer, this.selectedRadarrServer, this.selectedProfile, this.selectedRootFolder,  List<SeerrServiceTag> selectedTags = const [],  Map<int, bool> selectedSeasons = const {},  Map<int, SeerrMediaStatus> seasonStatuses = const {},  Map<int, SeerrUserQuota> userQuotas = const {}, this.currentUser, this.selectedUser,  List<SeerrUserModel> availableUsers = const [], this.use4k = false, this.isAnime = false,  List<SeerrGenre> genres = const [], this.voteAverage, this.contentRating, this.releaseDate}): _sonarrServers = sonarrServers,_radarrServers = radarrServers,_selectedTags = selectedTags,_selectedSeasons = selectedSeasons,_seasonStatuses = seasonStatuses,_userQuotas = userQuotas,_availableUsers = availableUsers,_genres = genres,super._();
   
 
 @override final  SeerrDashboardPosterModel? poster;
@@ -362,7 +364,7 @@ _$SeerrRequestModelCopyWith<_SeerrRequestModel> get copyWith => __$SeerrRequestM
 
 @override
 String toString() {
-  return 'SeerrRequestModel(poster: $poster, sonarrServers: $sonarrServers, radarrServers: $radarrServers, selectedSonarrServer: $selectedSonarrServer, selectedRadarrServer: $selectedRadarrServer, selectedProfile: $selectedProfile, selectedRootFolder: $selectedRootFolder, selectedTags: $selectedTags, selectedSeasons: $selectedSeasons, seasonStatuses: $seasonStatuses, userQuotas: $userQuotas, currentUser: $currentUser, selectedUser: $selectedUser, availableUsers: $availableUsers, use4k: $use4k, isAnime: $isAnime, genres: $genres, voteAverage: $voteAverage, contentRating: $contentRating, releaseDate: $releaseDate)';
+    return 'SeerrRequestModel(poster: $poster, sonarrServers: $sonarrServers, radarrServers: $radarrServers, selectedSonarrServer: $selectedSonarrServer, selectedRadarrServer: $selectedRadarrServer, selectedProfile: $selectedProfile, selectedRootFolder: $selectedRootFolder, selectedTags: $selectedTags, selectedSeasons: $selectedSeasons, seasonStatuses: $seasonStatuses, userQuotas: $userQuotas, currentUser: $currentUser, selectedUser: $selectedUser, availableUsers: $availableUsers, use4k: $use4k, isAnime: $isAnime, genres: $genres, voteAverage: $voteAverage, contentRating: $contentRating, releaseDate: $releaseDate)';
 }
 
 

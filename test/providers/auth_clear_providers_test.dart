@@ -24,7 +24,7 @@ void main() {
 
     // The dashboard follows the server address, which follows the sign-in provider.
     container.read(dashboardProvider);
-    expect(container.exists(dashboardProvider), isTrue);
+    expect(container.read(dashboardProvider.exists), isTrue);
 
     expect(() => container.read(authProvider.notifier).clearAllProviders(), returnsNormally);
   });
@@ -37,6 +37,6 @@ void main() {
     addTearDown(container.dispose);
 
     expect(() => container.read(authProvider.notifier).clearAllProviders(), returnsNormally);
-    expect(container.exists(dashboardProvider), isFalse);
+    expect(container.read(dashboardProvider.exists), isFalse);
   });
 }

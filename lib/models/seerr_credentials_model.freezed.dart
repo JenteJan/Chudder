@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'seerr_credentials_model.dart';
@@ -9,6 +9,7 @@ part of 'seerr_credentials_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -30,7 +31,8 @@ $SeerrCredentialsModelCopyWith<SeerrCredentialsModel> get copyWith => _$SeerrCre
 
 @override
 String toString() {
-  return 'SeerrCredentialsModel(serverUrl: $serverUrl, apiKey: $apiKey, sessionCookie: $sessionCookie, customHeaders: $customHeaders)';
+  final _this = this as SeerrCredentialsModel;
+  return 'SeerrCredentialsModel(serverUrl: ${_this.serverUrl}, apiKey: ${_this.apiKey}, sessionCookie: ${_this.sessionCookie}, customHeaders: ${_this.customHeaders})';
 }
 
 
@@ -59,7 +61,7 @@ class _$SeerrCredentialsModelCopyWithImpl<$Res>
 /// Create a copy of SeerrCredentialsModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? serverUrl = null,Object? apiKey = null,Object? sessionCookie = null,Object? customHeaders = null,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrCredentialsModel(
 serverUrl: null == serverUrl ? _self.serverUrl : serverUrl // ignore: cast_nullable_to_non_nullable
 as String,apiKey: null == apiKey ? _self.apiKey : apiKey // ignore: cast_nullable_to_non_nullable
 as String,sessionCookie: null == sessionCookie ? _self.sessionCookie : sessionCookie // ignore: cast_nullable_to_non_nullable
@@ -205,7 +207,7 @@ return $default(_that.serverUrl,_that.apiKey,_that.sessionCookie,_that.customHea
 @JsonSerializable()
 
 class _SeerrCredentialsModel extends SeerrCredentialsModel {
-  const _SeerrCredentialsModel({this.serverUrl = "", this.apiKey = "", this.sessionCookie = "", final  Map<String, String> customHeaders = const {}}): _customHeaders = customHeaders,super._();
+  const _SeerrCredentialsModel({this.serverUrl = "", this.apiKey = "", this.sessionCookie = "",  Map<String, String> customHeaders = const {}}): _customHeaders = customHeaders,super._();
   factory _SeerrCredentialsModel.fromJson(Map<String, dynamic> json) => _$SeerrCredentialsModelFromJson(json);
 
 @override@JsonKey() final  String serverUrl;
@@ -234,7 +236,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'SeerrCredentialsModel(serverUrl: $serverUrl, apiKey: $apiKey, sessionCookie: $sessionCookie, customHeaders: $customHeaders)';
+    return 'SeerrCredentialsModel(serverUrl: $serverUrl, apiKey: $apiKey, sessionCookie: $sessionCookie, customHeaders: $customHeaders)';
 }
 
 

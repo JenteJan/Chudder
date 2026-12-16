@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'update_provider.dart';
@@ -9,6 +9,7 @@ part of 'update_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -19,16 +20,18 @@ mixin _$UpdatesModel implements DiagnosticableTreeMixin {
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as UpdatesModel;
   properties
     ..add(DiagnosticsProperty('type', 'UpdatesModel'))
-    ..add(DiagnosticsProperty('lastRelease', lastRelease));
+    ..add(DiagnosticsProperty('lastRelease', _this.lastRelease));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'UpdatesModel(lastRelease: $lastRelease)';
+  final _this = this as UpdatesModel;
+  return 'UpdatesModel(lastRelease: ${_this.lastRelease})';
 }
 
 
@@ -171,7 +174,7 @@ return $default(_that.lastRelease);case _:
 
 
 class _UpdatesModel extends UpdatesModel with DiagnosticableTreeMixin {
-   _UpdatesModel({final  List<ReleaseInfo> lastRelease = const []}): _lastRelease = lastRelease,super._();
+   _UpdatesModel({ List<ReleaseInfo> lastRelease = const []}): _lastRelease = lastRelease,super._();
   
 
  final  List<ReleaseInfo> _lastRelease;
@@ -186,7 +189,7 @@ class _UpdatesModel extends UpdatesModel with DiagnosticableTreeMixin {
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-  properties
+    properties
     ..add(DiagnosticsProperty('type', 'UpdatesModel'))
     ..add(DiagnosticsProperty('lastRelease', lastRelease));
 }
@@ -195,7 +198,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'UpdatesModel(lastRelease: $lastRelease)';
+    return 'UpdatesModel(lastRelease: $lastRelease)';
 }
 
 

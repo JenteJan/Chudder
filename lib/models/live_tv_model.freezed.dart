@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'live_tv_model.dart';
@@ -9,6 +9,7 @@ part of 'live_tv_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -30,7 +31,8 @@ $LiveTvModelCopyWith<LiveTvModel> get copyWith => _$LiveTvModelCopyWithImpl<Live
 
 @override
 String toString() {
-  return 'LiveTvModel(startDate: $startDate, endDate: $endDate, channels: $channels, loadedChannelIds: $loadedChannelIds, loadingChannelIds: $loadingChannelIds, channelsLoaded: $channelsLoaded, channelsFailed: $channelsFailed)';
+  final _this = this as LiveTvModel;
+  return 'LiveTvModel(startDate: ${_this.startDate}, endDate: ${_this.endDate}, channels: ${_this.channels}, loadedChannelIds: ${_this.loadedChannelIds}, loadingChannelIds: ${_this.loadingChannelIds}, channelsLoaded: ${_this.channelsLoaded}, channelsFailed: ${_this.channelsFailed})';
 }
 
 
@@ -59,7 +61,7 @@ class _$LiveTvModelCopyWithImpl<$Res>
 /// Create a copy of LiveTvModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? startDate = null,Object? endDate = null,Object? channels = null,Object? loadedChannelIds = null,Object? loadingChannelIds = null,Object? channelsLoaded = null,Object? channelsFailed = null,}) {
-  return _then(_self.copyWith(
+  return _then(LiveTvModel(
 startDate: null == startDate ? _self.startDate : startDate // ignore: cast_nullable_to_non_nullable
 as DateTime,endDate: null == endDate ? _self.endDate : endDate // ignore: cast_nullable_to_non_nullable
 as DateTime,channels: null == channels ? _self.channels : channels // ignore: cast_nullable_to_non_nullable
@@ -208,7 +210,7 @@ return $default(_that.startDate,_that.endDate,_that.channels,_that.loadedChannel
 
 
 class _LiveTvModel implements LiveTvModel {
-   _LiveTvModel({required this.startDate, required this.endDate, final  List<ChannelModel> channels = const [], final  Set<String> loadedChannelIds = const {}, final  Set<String> loadingChannelIds = const {}, this.channelsLoaded = false, this.channelsFailed = false}): _channels = channels,_loadedChannelIds = loadedChannelIds,_loadingChannelIds = loadingChannelIds;
+   _LiveTvModel({required this.startDate, required this.endDate,  List<ChannelModel> channels = const [],  Set<String> loadedChannelIds = const {},  Set<String> loadingChannelIds = const {}, this.channelsLoaded = false, this.channelsFailed = false}): _channels = channels,_loadedChannelIds = loadedChannelIds,_loadingChannelIds = loadingChannelIds;
   
 
 @override final  DateTime startDate;
@@ -252,7 +254,7 @@ _$LiveTvModelCopyWith<_LiveTvModel> get copyWith => __$LiveTvModelCopyWithImpl<_
 
 @override
 String toString() {
-  return 'LiveTvModel(startDate: $startDate, endDate: $endDate, channels: $channels, loadedChannelIds: $loadedChannelIds, loadingChannelIds: $loadingChannelIds, channelsLoaded: $channelsLoaded, channelsFailed: $channelsFailed)';
+    return 'LiveTvModel(startDate: $startDate, endDate: $endDate, channels: $channels, loadedChannelIds: $loadedChannelIds, loadingChannelIds: $loadingChannelIds, channelsLoaded: $channelsLoaded, channelsFailed: $channelsFailed)';
 }
 
 

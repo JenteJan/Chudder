@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'control_server_provider.dart';
@@ -9,6 +9,7 @@ part of 'control_server_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $ControlServerModelCopyWith<ControlServerModel> get copyWith => _$ControlServerM
 
 @override
 String toString() {
-  return 'ControlServerModel(name: $name, language: $language, availableLanguages: $availableLanguages, cachePath: $cachePath, metaDataPath: $metaDataPath, quickConnectEnabled: $quickConnectEnabled, maxConcurrentLibraryScan: $maxConcurrentLibraryScan, maxImageDecodingThreads: $maxImageDecodingThreads)';
+  final _this = this as ControlServerModel;
+  return 'ControlServerModel(name: ${_this.name}, language: ${_this.language}, availableLanguages: ${_this.availableLanguages}, cachePath: ${_this.cachePath}, metaDataPath: ${_this.metaDataPath}, quickConnectEnabled: ${_this.quickConnectEnabled}, maxConcurrentLibraryScan: ${_this.maxConcurrentLibraryScan}, maxImageDecodingThreads: ${_this.maxImageDecodingThreads})';
 }
 
 
@@ -56,7 +58,7 @@ class _$ControlServerModelCopyWithImpl<$Res>
 /// Create a copy of ControlServerModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? language = freezed,Object? availableLanguages = freezed,Object? cachePath = null,Object? metaDataPath = null,Object? quickConnectEnabled = null,Object? maxConcurrentLibraryScan = freezed,Object? maxImageDecodingThreads = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(ControlServerModel(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,language: freezed == language ? _self.language : language // ignore: cast_nullable_to_non_nullable
 as jelly.LocalizationOption?,availableLanguages: freezed == availableLanguages ? _self.availableLanguages : availableLanguages // ignore: cast_nullable_to_non_nullable
@@ -206,7 +208,7 @@ return $default(_that.name,_that.language,_that.availableLanguages,_that.cachePa
 
 
 class _ControlServerModel implements ControlServerModel {
-   _ControlServerModel({this.name = "", this.language, final  List<jelly.LocalizationOption>? availableLanguages, this.cachePath = "", this.metaDataPath = "", this.quickConnectEnabled = false, this.maxConcurrentLibraryScan, this.maxImageDecodingThreads}): _availableLanguages = availableLanguages;
+   _ControlServerModel({this.name = "", this.language,  List<jelly.LocalizationOption>? availableLanguages, this.cachePath = "", this.metaDataPath = "", this.quickConnectEnabled = false, this.maxConcurrentLibraryScan, this.maxImageDecodingThreads}): _availableLanguages = availableLanguages;
   
 
 @override@JsonKey() final  String name;
@@ -238,7 +240,7 @@ _$ControlServerModelCopyWith<_ControlServerModel> get copyWith => __$ControlServ
 
 @override
 String toString() {
-  return 'ControlServerModel(name: $name, language: $language, availableLanguages: $availableLanguages, cachePath: $cachePath, metaDataPath: $metaDataPath, quickConnectEnabled: $quickConnectEnabled, maxConcurrentLibraryScan: $maxConcurrentLibraryScan, maxImageDecodingThreads: $maxImageDecodingThreads)';
+    return 'ControlServerModel(name: $name, language: $language, availableLanguages: $availableLanguages, cachePath: $cachePath, metaDataPath: $metaDataPath, quickConnectEnabled: $quickConnectEnabled, maxConcurrentLibraryScan: $maxConcurrentLibraryScan, maxImageDecodingThreads: $maxImageDecodingThreads)';
 }
 
 

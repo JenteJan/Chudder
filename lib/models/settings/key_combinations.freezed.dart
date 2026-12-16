@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'key_combinations.dart';
@@ -9,6 +9,7 @@ part of 'key_combinations.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -27,16 +28,18 @@ $KeyCombinationCopyWith<KeyCombination> get copyWith => _$KeyCombinationCopyWith
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as KeyCombination;
   properties
     ..add(DiagnosticsProperty('type', 'KeyCombination'))
-    ..add(DiagnosticsProperty('key', key))..add(DiagnosticsProperty('modifier', modifier))..add(DiagnosticsProperty('altKey', altKey))..add(DiagnosticsProperty('altModifier', altModifier));
+    ..add(DiagnosticsProperty('key', _this.key))..add(DiagnosticsProperty('modifier', _this.modifier))..add(DiagnosticsProperty('altKey', _this.altKey))..add(DiagnosticsProperty('altModifier', _this.altModifier));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'KeyCombination(key: $key, modifier: $modifier, altKey: $altKey, altModifier: $altModifier)';
+  final _this = this as KeyCombination;
+  return 'KeyCombination(key: ${_this.key}, modifier: ${_this.modifier}, altKey: ${_this.altKey}, altModifier: ${_this.altModifier})';
 }
 
 
@@ -65,7 +68,7 @@ class _$KeyCombinationCopyWithImpl<$Res>
 /// Create a copy of KeyCombination
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? key = freezed,Object? modifier = freezed,Object? altKey = freezed,Object? altModifier = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(KeyCombination(
 key: freezed == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as LogicalKeyboardKey?,modifier: freezed == modifier ? _self.modifier : modifier // ignore: cast_nullable_to_non_nullable
 as LogicalKeyboardKey?,altKey: freezed == altKey ? _self.altKey : altKey // ignore: cast_nullable_to_non_nullable
@@ -231,7 +234,7 @@ Map<String, dynamic> toJson() {
 }
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-  properties
+    properties
     ..add(DiagnosticsProperty('type', 'KeyCombination'))
     ..add(DiagnosticsProperty('key', key))..add(DiagnosticsProperty('modifier', modifier))..add(DiagnosticsProperty('altKey', altKey))..add(DiagnosticsProperty('altModifier', altModifier));
 }
@@ -240,7 +243,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'KeyCombination(key: $key, modifier: $modifier, altKey: $altKey, altModifier: $altModifier)';
+    return 'KeyCombination(key: $key, modifier: $modifier, altKey: $altKey, altModifier: $altModifier)';
 }
 
 

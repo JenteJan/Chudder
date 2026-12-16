@@ -58,7 +58,7 @@ AccountModel _user({Authentication auth = Authentication.autoLogin}) => AccountM
   avatar: '',
   lastUsed: DateTime(2026),
   authMethod: auth,
-  credentials: CredentialsModel.internal(token: 'token'),
+  credentials: CredentialsModel(token: 'token'),
 );
 
 HomeModel _home(List<ItemBaseModel> row, {bool loaded = true, bool snapshot = false}) =>

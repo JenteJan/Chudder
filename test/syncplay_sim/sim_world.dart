@@ -371,7 +371,7 @@ class SimMember {
       id: 'user-$name',
       avatar: '',
       lastUsed: DateTime(2026),
-      credentials: CredentialsModel.internal(token: 't', url: 'http://sim', deviceId: 'device-$name'),
+      credentials: CredentialsModel(token: 't', url: 'http://sim', deviceId: 'device-$name'),
       policy: const UserPolicy(authenticationProviderId: '', passwordResetProviderId: ''),
     );
     container = ProviderContainer(overrides: [

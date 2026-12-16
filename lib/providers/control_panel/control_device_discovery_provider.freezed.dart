@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'control_device_discovery_provider.dart';
@@ -9,6 +9,7 @@ part of 'control_device_discovery_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $ControlDeviceDiscoveryModelCopyWith<ControlDeviceDiscoveryModel> get copyWith =
 
 @override
 String toString() {
-  return 'ControlDeviceDiscoveryModel(isLoading: $isLoading, devices: $devices)';
+  final _this = this as ControlDeviceDiscoveryModel;
+  return 'ControlDeviceDiscoveryModel(isLoading: ${_this.isLoading}, devices: ${_this.devices})';
 }
 
 
@@ -56,7 +58,7 @@ class _$ControlDeviceDiscoveryModelCopyWithImpl<$Res>
 /// Create a copy of ControlDeviceDiscoveryModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? isLoading = null,Object? devices = null,}) {
-  return _then(_self.copyWith(
+  return _then(ControlDeviceDiscoveryModel(
 isLoading: null == isLoading ? _self.isLoading : isLoading // ignore: cast_nullable_to_non_nullable
 as bool,devices: null == devices ? _self.devices : devices // ignore: cast_nullable_to_non_nullable
 as List<TunerHostInfo>,
@@ -200,7 +202,7 @@ return $default(_that.isLoading,_that.devices);case _:
 
 
 class _ControlDeviceDiscoveryModel implements ControlDeviceDiscoveryModel {
-  const _ControlDeviceDiscoveryModel({this.isLoading = true, final  List<TunerHostInfo> devices = const []}): _devices = devices;
+  const _ControlDeviceDiscoveryModel({this.isLoading = true,  List<TunerHostInfo> devices = const []}): _devices = devices;
   
 
 @override@JsonKey() final  bool isLoading;
@@ -224,7 +226,7 @@ _$ControlDeviceDiscoveryModelCopyWith<_ControlDeviceDiscoveryModel> get copyWith
 
 @override
 String toString() {
-  return 'ControlDeviceDiscoveryModel(isLoading: $isLoading, devices: $devices)';
+    return 'ControlDeviceDiscoveryModel(isLoading: $isLoading, devices: $devices)';
 }
 
 

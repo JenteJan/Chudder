@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'control_tuner_edit_provider.dart';
@@ -9,6 +9,7 @@ part of 'control_tuner_edit_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $ControlTunerEditModelCopyWith<ControlTunerEditModel> get copyWith => _$ControlT
 
 @override
 String toString() {
-  return 'ControlTunerEditModel(url: $url, friendlyName: $friendlyName, userAgent: $userAgent, tunerCount: $tunerCount, fallbackBitrateMbps: $fallbackBitrateMbps, selectedType: $selectedType, allowFmp4Container: $allowFmp4Container, allowStreamSharing: $allowStreamSharing, enableStreamLooping: $enableStreamLooping, ignoreDts: $ignoreDts, readAtNativeFramerate: $readAtNativeFramerate, importFavoritesOnly: $importFavoritesOnly, allowHWTranscoding: $allowHWTranscoding, isEditMode: $isEditMode, isDiscovering: $isDiscovering, tunerId: $tunerId, discoveryError: $discoveryError)';
+  final _this = this as ControlTunerEditModel;
+  return 'ControlTunerEditModel(url: ${_this.url}, friendlyName: ${_this.friendlyName}, userAgent: ${_this.userAgent}, tunerCount: ${_this.tunerCount}, fallbackBitrateMbps: ${_this.fallbackBitrateMbps}, selectedType: ${_this.selectedType}, allowFmp4Container: ${_this.allowFmp4Container}, allowStreamSharing: ${_this.allowStreamSharing}, enableStreamLooping: ${_this.enableStreamLooping}, ignoreDts: ${_this.ignoreDts}, readAtNativeFramerate: ${_this.readAtNativeFramerate}, importFavoritesOnly: ${_this.importFavoritesOnly}, allowHWTranscoding: ${_this.allowHWTranscoding}, isEditMode: ${_this.isEditMode}, isDiscovering: ${_this.isDiscovering}, tunerId: ${_this.tunerId}, discoveryError: ${_this.discoveryError})';
 }
 
 
@@ -56,7 +58,7 @@ class _$ControlTunerEditModelCopyWithImpl<$Res>
 /// Create a copy of ControlTunerEditModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? url = null,Object? friendlyName = null,Object? userAgent = null,Object? tunerCount = null,Object? fallbackBitrateMbps = null,Object? selectedType = null,Object? allowFmp4Container = null,Object? allowStreamSharing = null,Object? enableStreamLooping = null,Object? ignoreDts = null,Object? readAtNativeFramerate = null,Object? importFavoritesOnly = null,Object? allowHWTranscoding = null,Object? isEditMode = null,Object? isDiscovering = null,Object? tunerId = freezed,Object? discoveryError = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(ControlTunerEditModel(
 url: null == url ? _self.url : url // ignore: cast_nullable_to_non_nullable
 as String,friendlyName: null == friendlyName ? _self.friendlyName : friendlyName // ignore: cast_nullable_to_non_nullable
 as String,userAgent: null == userAgent ? _self.userAgent : userAgent // ignore: cast_nullable_to_non_nullable
@@ -248,7 +250,7 @@ _$ControlTunerEditModelCopyWith<_ControlTunerEditModel> get copyWith => __$Contr
 
 @override
 String toString() {
-  return 'ControlTunerEditModel(url: $url, friendlyName: $friendlyName, userAgent: $userAgent, tunerCount: $tunerCount, fallbackBitrateMbps: $fallbackBitrateMbps, selectedType: $selectedType, allowFmp4Container: $allowFmp4Container, allowStreamSharing: $allowStreamSharing, enableStreamLooping: $enableStreamLooping, ignoreDts: $ignoreDts, readAtNativeFramerate: $readAtNativeFramerate, importFavoritesOnly: $importFavoritesOnly, allowHWTranscoding: $allowHWTranscoding, isEditMode: $isEditMode, isDiscovering: $isDiscovering, tunerId: $tunerId, discoveryError: $discoveryError)';
+    return 'ControlTunerEditModel(url: $url, friendlyName: $friendlyName, userAgent: $userAgent, tunerCount: $tunerCount, fallbackBitrateMbps: $fallbackBitrateMbps, selectedType: $selectedType, allowFmp4Container: $allowFmp4Container, allowStreamSharing: $allowStreamSharing, enableStreamLooping: $enableStreamLooping, ignoreDts: $ignoreDts, readAtNativeFramerate: $readAtNativeFramerate, importFavoritesOnly: $importFavoritesOnly, allowHWTranscoding: $allowHWTranscoding, isEditMode: $isEditMode, isDiscovering: $isDiscovering, tunerId: $tunerId, discoveryError: $discoveryError)';
 }
 
 

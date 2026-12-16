@@ -25,7 +25,7 @@ AccountModel _account(
   id: id,
   avatar: 'avatar-$name',
   lastUsed: DateTime.utc(2026, 1, 1),
-  credentials: CredentialsModel.internal(
+  credentials: CredentialsModel(
     token: token,
     url: 'https://media.example',
     localUrl: localUrl,
@@ -60,7 +60,7 @@ void main() {
       expect(saved, contains(broken));
       expect(helper.getAccounts().single.name, 'Renamed');
 
-      await helper.removeAccount(_account('a').copyWith(credentials: CredentialsModel.internal(serverId: 'server')));
+      await helper.removeAccount(_account('a').copyWith(credentials: CredentialsModel(serverId: 'server')));
       expect(preferences.getStringList(_key), [broken]);
       expect(helper.getAccounts(), isEmpty);
     });

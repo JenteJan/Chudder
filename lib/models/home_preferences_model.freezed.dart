@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'home_preferences_model.dart';
@@ -9,6 +9,7 @@ part of 'home_preferences_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $HomePreferencesModelCopyWith<HomePreferencesModel> get copyWith => _$HomePrefer
 
 @override
 String toString() {
-  return 'HomePreferencesModel(orderedLibraryIds: $orderedLibraryIds, latestItemsExcludes: $latestItemsExcludes, hidePlayedInLatest: $hidePlayedInLatest, groupedFolders: $groupedFolders, availableFolders: $availableFolders, loading: $loading)';
+  final _this = this as HomePreferencesModel;
+  return 'HomePreferencesModel(orderedLibraryIds: ${_this.orderedLibraryIds}, latestItemsExcludes: ${_this.latestItemsExcludes}, hidePlayedInLatest: ${_this.hidePlayedInLatest}, groupedFolders: ${_this.groupedFolders}, availableFolders: ${_this.availableFolders}, loading: ${_this.loading})';
 }
 
 
@@ -56,7 +58,7 @@ class _$HomePreferencesModelCopyWithImpl<$Res>
 /// Create a copy of HomePreferencesModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? orderedLibraryIds = null,Object? latestItemsExcludes = null,Object? hidePlayedInLatest = null,Object? groupedFolders = null,Object? availableFolders = null,Object? loading = null,}) {
-  return _then(_self.copyWith(
+  return _then(HomePreferencesModel(
 orderedLibraryIds: null == orderedLibraryIds ? _self.orderedLibraryIds : orderedLibraryIds // ignore: cast_nullable_to_non_nullable
 as List<String>,latestItemsExcludes: null == latestItemsExcludes ? _self.latestItemsExcludes : latestItemsExcludes // ignore: cast_nullable_to_non_nullable
 as List<String>,hidePlayedInLatest: null == hidePlayedInLatest ? _self.hidePlayedInLatest : hidePlayedInLatest // ignore: cast_nullable_to_non_nullable
@@ -204,7 +206,7 @@ return $default(_that.orderedLibraryIds,_that.latestItemsExcludes,_that.hidePlay
 
 
 class _HomePreferencesModel extends HomePreferencesModel {
-  const _HomePreferencesModel({final  List<String> orderedLibraryIds = const [], final  List<String> latestItemsExcludes = const [], this.hidePlayedInLatest = false, final  List<String> groupedFolders = const [], final  List<MediaFolder> availableFolders = const [], this.loading = false}): _orderedLibraryIds = orderedLibraryIds,_latestItemsExcludes = latestItemsExcludes,_groupedFolders = groupedFolders,_availableFolders = availableFolders,super._();
+  const _HomePreferencesModel({ List<String> orderedLibraryIds = const [],  List<String> latestItemsExcludes = const [], this.hidePlayedInLatest = false,  List<String> groupedFolders = const [],  List<MediaFolder> availableFolders = const [], this.loading = false}): _orderedLibraryIds = orderedLibraryIds,_latestItemsExcludes = latestItemsExcludes,_groupedFolders = groupedFolders,_availableFolders = availableFolders,super._();
   
 
  final  List<String> _orderedLibraryIds;
@@ -250,7 +252,7 @@ _$HomePreferencesModelCopyWith<_HomePreferencesModel> get copyWith => __$HomePre
 
 @override
 String toString() {
-  return 'HomePreferencesModel(orderedLibraryIds: $orderedLibraryIds, latestItemsExcludes: $latestItemsExcludes, hidePlayedInLatest: $hidePlayedInLatest, groupedFolders: $groupedFolders, availableFolders: $availableFolders, loading: $loading)';
+    return 'HomePreferencesModel(orderedLibraryIds: $orderedLibraryIds, latestItemsExcludes: $latestItemsExcludes, hidePlayedInLatest: $hidePlayedInLatest, groupedFolders: $groupedFolders, availableFolders: $availableFolders, loading: $loading)';
 }
 
 

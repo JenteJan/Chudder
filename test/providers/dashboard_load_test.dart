@@ -169,7 +169,7 @@ class _SignedIn extends User {
         id: 'user',
         avatar: '',
         lastUsed: DateTime(2026),
-        credentials: CredentialsModel.internal(),
+        credentials: CredentialsModel(),
       );
 }
 

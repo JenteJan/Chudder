@@ -209,7 +209,7 @@ void main() {
           id: 'user',
           avatar: '',
           lastUsed: DateTime(2026),
-          credentials: CredentialsModel.internal(),
+          credentials: CredentialsModel(),
         ),
       ),
     );

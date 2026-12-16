@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'credentials_model.dart';
@@ -9,6 +9,7 @@ part of 'credentials_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -27,16 +28,18 @@ $CredentialsModelCopyWith<CredentialsModel> get copyWith => _$CredentialsModelCo
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as CredentialsModel;
   properties
     ..add(DiagnosticsProperty('type', 'CredentialsModel'))
-    ..add(DiagnosticsProperty('token', token))..add(DiagnosticsProperty('url', url))..add(DiagnosticsProperty('localUrl', localUrl))..add(DiagnosticsProperty('serverName', serverName))..add(DiagnosticsProperty('serverId', serverId))..add(DiagnosticsProperty('deviceId', deviceId));
+    ..add(DiagnosticsProperty('token', _this.token))..add(DiagnosticsProperty('url', _this.url))..add(DiagnosticsProperty('localUrl', _this.localUrl))..add(DiagnosticsProperty('serverName', _this.serverName))..add(DiagnosticsProperty('serverId', _this.serverId))..add(DiagnosticsProperty('deviceId', _this.deviceId));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'CredentialsModel(token: $token, url: $url, localUrl: $localUrl, serverName: $serverName, serverId: $serverId, deviceId: $deviceId)';
+  final _this = this as CredentialsModel;
+  return 'CredentialsModel(token: ${_this.token}, url: ${_this.url}, localUrl: ${_this.localUrl}, serverName: ${_this.serverName}, serverId: ${_this.serverId}, deviceId: ${_this.deviceId})';
 }
 
 
@@ -65,7 +68,7 @@ class _$CredentialsModelCopyWithImpl<$Res>
 /// Create a copy of CredentialsModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? token = null,Object? url = null,Object? localUrl = freezed,Object? serverName = null,Object? serverId = null,Object? deviceId = null,}) {
-  return _then(_self.copyWith(
+  return _then(CredentialsModel(
 token: null == token ? _self.token : token // ignore: cast_nullable_to_non_nullable
 as String,url: null == url ? _self.url : url // ignore: cast_nullable_to_non_nullable
 as String,localUrl: freezed == localUrl ? _self.localUrl : localUrl // ignore: cast_nullable_to_non_nullable
@@ -93,11 +96,11 @@ extension CredentialsModelPatterns on CredentialsModel {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _CredentialsModel value)?  internal,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _CredentialsModel value)?  $default,{required TResult orElse(),}){
 final _that = this;
 switch (_that) {
-case _CredentialsModel() when internal != null:
-return internal(_that);case _:
+case _CredentialsModel() when $default != null:
+return $default(_that);case _:
   return orElse();
 
 }
@@ -115,11 +118,11 @@ return internal(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _CredentialsModel value)  internal,}){
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _CredentialsModel value)  $default,){
 final _that = this;
 switch (_that) {
 case _CredentialsModel():
-return internal(_that);case _:
+return $default(_that);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -136,11 +139,11 @@ return internal(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _CredentialsModel value)?  internal,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _CredentialsModel value)?  $default,){
 final _that = this;
 switch (_that) {
-case _CredentialsModel() when internal != null:
-return internal(_that);case _:
+case _CredentialsModel() when $default != null:
+return $default(_that);case _:
   return null;
 
 }
@@ -157,10 +160,10 @@ return internal(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String token,  String url,  String? localUrl,  String serverName,  String serverId,  String deviceId)?  internal,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String token,  String url,  String? localUrl,  String serverName,  String serverId,  String deviceId)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
-case _CredentialsModel() when internal != null:
-return internal(_that.token,_that.url,_that.localUrl,_that.serverName,_that.serverId,_that.deviceId);case _:
+case _CredentialsModel() when $default != null:
+return $default(_that.token,_that.url,_that.localUrl,_that.serverName,_that.serverId,_that.deviceId);case _:
   return orElse();
 
 }
@@ -178,10 +181,10 @@ return internal(_that.token,_that.url,_that.localUrl,_that.serverName,_that.serv
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String token,  String url,  String? localUrl,  String serverName,  String serverId,  String deviceId)  internal,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String token,  String url,  String? localUrl,  String serverName,  String serverId,  String deviceId)  $default,) {final _that = this;
 switch (_that) {
 case _CredentialsModel():
-return internal(_that.token,_that.url,_that.localUrl,_that.serverName,_that.serverId,_that.deviceId);case _:
+return $default(_that.token,_that.url,_that.localUrl,_that.serverName,_that.serverId,_that.deviceId);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -198,10 +201,10 @@ return internal(_that.token,_that.url,_that.localUrl,_that.serverName,_that.serv
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String token,  String url,  String? localUrl,  String serverName,  String serverId,  String deviceId)?  internal,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String token,  String url,  String? localUrl,  String serverName,  String serverId,  String deviceId)?  $default,) {final _that = this;
 switch (_that) {
-case _CredentialsModel() when internal != null:
-return internal(_that.token,_that.url,_that.localUrl,_that.serverName,_that.serverId,_that.deviceId);case _:
+case _CredentialsModel() when $default != null:
+return $default(_that.token,_that.url,_that.localUrl,_that.serverName,_that.serverId,_that.deviceId);case _:
   return null;
 
 }
@@ -235,8 +238,8 @@ Map<String, dynamic> toJson() {
 }
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-  properties
-    ..add(DiagnosticsProperty('type', 'CredentialsModel.internal'))
+    properties
+    ..add(DiagnosticsProperty('type', 'CredentialsModel'))
     ..add(DiagnosticsProperty('token', token))..add(DiagnosticsProperty('url', url))..add(DiagnosticsProperty('localUrl', localUrl))..add(DiagnosticsProperty('serverName', serverName))..add(DiagnosticsProperty('serverId', serverId))..add(DiagnosticsProperty('deviceId', deviceId));
 }
 
@@ -244,7 +247,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'CredentialsModel.internal(token: $token, url: $url, localUrl: $localUrl, serverName: $serverName, serverId: $serverId, deviceId: $deviceId)';
+    return 'CredentialsModel(token: $token, url: $url, localUrl: $localUrl, serverName: $serverName, serverId: $serverId, deviceId: $deviceId)';
 }
 
 

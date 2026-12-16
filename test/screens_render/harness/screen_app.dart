@@ -134,7 +134,7 @@ AccountModel screenAccount({bool seerr = false}) => AccountModel(
   id: 'user',
   avatar: '',
   lastUsed: DateTime(2026, 11, 28),
-  credentials: CredentialsModel.internal(url: 'https://media.example.com', serverName: 'Home Media', token: 't'),
+  credentials: CredentialsModel(url: 'https://media.example.com', serverName: 'Home Media', token: 't'),
   userSettings: UserSettings(),
   seerrCredentials: seerr ? const SeerrCredentialsModel(serverUrl: 'https://seerr.example.com', apiKey: 'k') : null,
   policy: const UserPolicy(

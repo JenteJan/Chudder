@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'trick_play_model.dart';
@@ -9,6 +9,7 @@ part of 'trick_play_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -30,7 +31,8 @@ $TrickPlayModelCopyWith<TrickPlayModel> get copyWith => _$TrickPlayModelCopyWith
 
 @override
 String toString() {
-  return 'TrickPlayModel(width: $width, height: $height, tileWidth: $tileWidth, tileHeight: $tileHeight, thumbnailCount: $thumbnailCount, interval: $interval, images: $images)';
+  final _this = this as TrickPlayModel;
+  return 'TrickPlayModel(width: ${_this.width}, height: ${_this.height}, tileWidth: ${_this.tileWidth}, tileHeight: ${_this.tileHeight}, thumbnailCount: ${_this.thumbnailCount}, interval: ${_this.interval}, images: ${_this.images})';
 }
 
 
@@ -59,7 +61,7 @@ class _$TrickPlayModelCopyWithImpl<$Res>
 /// Create a copy of TrickPlayModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? width = null,Object? height = null,Object? tileWidth = null,Object? tileHeight = null,Object? thumbnailCount = null,Object? interval = null,Object? images = null,}) {
-  return _then(_self.copyWith(
+  return _then(TrickPlayModel(
 width: null == width ? _self.width : width // ignore: cast_nullable_to_non_nullable
 as int,height: null == height ? _self.height : height // ignore: cast_nullable_to_non_nullable
 as int,tileWidth: null == tileWidth ? _self.tileWidth : tileWidth // ignore: cast_nullable_to_non_nullable
@@ -208,7 +210,7 @@ return $default(_that.width,_that.height,_that.tileWidth,_that.tileHeight,_that.
 @JsonSerializable()
 
 class _TrickPlayModel extends TrickPlayModel {
-   _TrickPlayModel({required this.width, required this.height, required this.tileWidth, required this.tileHeight, required this.thumbnailCount, required this.interval, final  List<String> images = const []}): _images = images,super._();
+   _TrickPlayModel({required this.width, required this.height, required this.tileWidth, required this.tileHeight, required this.thumbnailCount, required this.interval,  List<String> images = const []}): _images = images,super._();
   factory _TrickPlayModel.fromJson(Map<String, dynamic> json) => _$TrickPlayModelFromJson(json);
 
 @override final  int width;
@@ -240,7 +242,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'TrickPlayModel(width: $width, height: $height, tileWidth: $tileWidth, tileHeight: $tileHeight, thumbnailCount: $thumbnailCount, interval: $interval, images: $images)';
+    return 'TrickPlayModel(width: $width, height: $height, tileWidth: $tileWidth, tileHeight: $tileHeight, thumbnailCount: $thumbnailCount, interval: $interval, images: $images)';
 }
 
 

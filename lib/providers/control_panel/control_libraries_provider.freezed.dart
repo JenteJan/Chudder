@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'control_libraries_provider.dart';
@@ -9,6 +9,7 @@ part of 'control_libraries_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -24,16 +25,18 @@ $ControlLibrariesModelCopyWith<ControlLibrariesModel> get copyWith => _$ControlL
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as ControlLibrariesModel;
   properties
     ..add(DiagnosticsProperty('type', 'ControlLibrariesModel'))
-    ..add(DiagnosticsProperty('availableLibraries', availableLibraries))..add(DiagnosticsProperty('selectedLibrary', selectedLibrary))..add(DiagnosticsProperty('newVirtualFolder', newVirtualFolder))..add(DiagnosticsProperty('cultures', cultures))..add(DiagnosticsProperty('countries', countries))..add(DiagnosticsProperty('virtualFolders', virtualFolders))..add(DiagnosticsProperty('availableOptions', availableOptions));
+    ..add(DiagnosticsProperty('availableLibraries', _this.availableLibraries))..add(DiagnosticsProperty('selectedLibrary', _this.selectedLibrary))..add(DiagnosticsProperty('newVirtualFolder', _this.newVirtualFolder))..add(DiagnosticsProperty('cultures', _this.cultures))..add(DiagnosticsProperty('countries', _this.countries))..add(DiagnosticsProperty('virtualFolders', _this.virtualFolders))..add(DiagnosticsProperty('availableOptions', _this.availableOptions));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'ControlLibrariesModel(availableLibraries: $availableLibraries, selectedLibrary: $selectedLibrary, newVirtualFolder: $newVirtualFolder, cultures: $cultures, countries: $countries, virtualFolders: $virtualFolders, availableOptions: $availableOptions)';
+  final _this = this as ControlLibrariesModel;
+  return 'ControlLibrariesModel(availableLibraries: ${_this.availableLibraries}, selectedLibrary: ${_this.selectedLibrary}, newVirtualFolder: ${_this.newVirtualFolder}, cultures: ${_this.cultures}, countries: ${_this.countries}, virtualFolders: ${_this.virtualFolders}, availableOptions: ${_this.availableOptions})';
 }
 
 
@@ -62,7 +65,7 @@ class _$ControlLibrariesModelCopyWithImpl<$Res>
 /// Create a copy of ControlLibrariesModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? availableLibraries = null,Object? selectedLibrary = freezed,Object? newVirtualFolder = freezed,Object? cultures = null,Object? countries = null,Object? virtualFolders = null,Object? availableOptions = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(ControlLibrariesModel(
 availableLibraries: null == availableLibraries ? _self.availableLibraries : availableLibraries // ignore: cast_nullable_to_non_nullable
 as List<ViewModel>,selectedLibrary: freezed == selectedLibrary ? _self.selectedLibrary : selectedLibrary // ignore: cast_nullable_to_non_nullable
 as ViewModel?,newVirtualFolder: freezed == newVirtualFolder ? _self.newVirtualFolder : newVirtualFolder // ignore: cast_nullable_to_non_nullable
@@ -211,7 +214,7 @@ return $default(_that.availableLibraries,_that.selectedLibrary,_that.newVirtualF
 
 
 class _ControlLibrariesModel extends ControlLibrariesModel with DiagnosticableTreeMixin {
-   _ControlLibrariesModel({final  List<ViewModel> availableLibraries = const [], this.selectedLibrary, this.newVirtualFolder, final  List<jelly.CultureDto> cultures = const [], final  List<jelly.CountryInfo> countries = const [], final  List<jelly.VirtualFolderInfo> virtualFolders = const [], this.availableOptions}): _availableLibraries = availableLibraries,_cultures = cultures,_countries = countries,_virtualFolders = virtualFolders,super._();
+   _ControlLibrariesModel({ List<ViewModel> availableLibraries = const [], this.selectedLibrary, this.newVirtualFolder,  List<jelly.CultureDto> cultures = const [],  List<jelly.CountryInfo> countries = const [],  List<jelly.VirtualFolderInfo> virtualFolders = const [], this.availableOptions}): _availableLibraries = availableLibraries,_cultures = cultures,_countries = countries,_virtualFolders = virtualFolders,super._();
   
 
  final  List<ViewModel> _availableLibraries;
@@ -255,7 +258,7 @@ _$ControlLibrariesModelCopyWith<_ControlLibrariesModel> get copyWith => __$Contr
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-  properties
+    properties
     ..add(DiagnosticsProperty('type', 'ControlLibrariesModel'))
     ..add(DiagnosticsProperty('availableLibraries', availableLibraries))..add(DiagnosticsProperty('selectedLibrary', selectedLibrary))..add(DiagnosticsProperty('newVirtualFolder', newVirtualFolder))..add(DiagnosticsProperty('cultures', cultures))..add(DiagnosticsProperty('countries', countries))..add(DiagnosticsProperty('virtualFolders', virtualFolders))..add(DiagnosticsProperty('availableOptions', availableOptions));
 }
@@ -264,7 +267,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'ControlLibrariesModel(availableLibraries: $availableLibraries, selectedLibrary: $selectedLibrary, newVirtualFolder: $newVirtualFolder, cultures: $cultures, countries: $countries, virtualFolders: $virtualFolders, availableOptions: $availableOptions)';
+    return 'ControlLibrariesModel(availableLibraries: $availableLibraries, selectedLibrary: $selectedLibrary, newVirtualFolder: $newVirtualFolder, cultures: $cultures, countries: $countries, virtualFolders: $virtualFolders, availableOptions: $availableOptions)';
 }
 
 

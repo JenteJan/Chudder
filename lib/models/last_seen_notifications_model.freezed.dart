@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'last_seen_notifications_model.dart';
@@ -9,6 +9,7 @@ part of 'last_seen_notifications_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -30,7 +31,8 @@ $LastSeenNotificationsModelCopyWith<LastSeenNotificationsModel> get copyWith => 
 
 @override
 String toString() {
-  return 'LastSeenNotificationsModel(lastSeen: $lastSeen, updatedAt: $updatedAt)';
+  final _this = this as LastSeenNotificationsModel;
+  return 'LastSeenNotificationsModel(lastSeen: ${_this.lastSeen}, updatedAt: ${_this.updatedAt})';
 }
 
 
@@ -59,7 +61,7 @@ class _$LastSeenNotificationsModelCopyWithImpl<$Res>
 /// Create a copy of LastSeenNotificationsModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? lastSeen = null,Object? updatedAt = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(LastSeenNotificationsModel(
 lastSeen: null == lastSeen ? _self.lastSeen : lastSeen // ignore: cast_nullable_to_non_nullable
 as List<LastSeenModel>,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,
@@ -203,7 +205,7 @@ return $default(_that.lastSeen,_that.updatedAt);case _:
 @JsonSerializable()
 
 class _LastSeenNotificationsModel extends LastSeenNotificationsModel {
-  const _LastSeenNotificationsModel({final  List<LastSeenModel> lastSeen = const [], this.updatedAt}): _lastSeen = lastSeen,super._();
+  const _LastSeenNotificationsModel({ List<LastSeenModel> lastSeen = const [], this.updatedAt}): _lastSeen = lastSeen,super._();
   factory _LastSeenNotificationsModel.fromJson(Map<String, dynamic> json) => _$LastSeenNotificationsModelFromJson(json);
 
  final  List<LastSeenModel> _lastSeen;
@@ -230,7 +232,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'LastSeenNotificationsModel(lastSeen: $lastSeen, updatedAt: $updatedAt)';
+    return 'LastSeenNotificationsModel(lastSeen: $lastSeen, updatedAt: $updatedAt)';
 }
 
 
@@ -288,7 +290,8 @@ $LastSeenModelCopyWith<LastSeenModel> get copyWith => _$LastSeenModelCopyWithImp
 
 @override
 String toString() {
-  return 'LastSeenModel(userId: $userId, lastNotifications: $lastNotifications)';
+  final _this = this as LastSeenModel;
+  return 'LastSeenModel(userId: ${_this.userId}, lastNotifications: ${_this.lastNotifications})';
 }
 
 
@@ -317,7 +320,7 @@ class _$LastSeenModelCopyWithImpl<$Res>
 /// Create a copy of LastSeenModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? userId = null,Object? lastNotifications = null,}) {
-  return _then(_self.copyWith(
+  return _then(LastSeenModel(
 userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
 as String,lastNotifications: null == lastNotifications ? _self.lastNotifications : lastNotifications // ignore: cast_nullable_to_non_nullable
 as List<NotificationModel>,
@@ -461,7 +464,7 @@ return $default(_that.userId,_that.lastNotifications);case _:
 @JsonSerializable()
 
 class _LastSeenModel extends LastSeenModel {
-  const _LastSeenModel({required this.userId, final  List<NotificationModel> lastNotifications = const <NotificationModel>[]}): _lastNotifications = lastNotifications,super._();
+  const _LastSeenModel({required this.userId,  List<NotificationModel> lastNotifications = const <NotificationModel>[]}): _lastNotifications = lastNotifications,super._();
   factory _LastSeenModel.fromJson(Map<String, dynamic> json) => _$LastSeenModelFromJson(json);
 
 @override final  String userId;
@@ -488,7 +491,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'LastSeenModel(userId: $userId, lastNotifications: $lastNotifications)';
+    return 'LastSeenModel(userId: $userId, lastNotifications: $lastNotifications)';
 }
 
 

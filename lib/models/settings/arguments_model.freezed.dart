@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'arguments_model.dart';
@@ -9,6 +9,7 @@ part of 'arguments_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $ArgumentsModelCopyWith<ArgumentsModel> get copyWith => _$ArgumentsModelCopyWith
 
 @override
 String toString() {
-  return 'ArgumentsModel(htpcMode: $htpcMode, leanBackMode: $leanBackMode, newWindow: $newWindow, skipNotifications: $skipNotifications)';
+  final _this = this as ArgumentsModel;
+  return 'ArgumentsModel(htpcMode: ${_this.htpcMode}, leanBackMode: ${_this.leanBackMode}, newWindow: ${_this.newWindow}, skipNotifications: ${_this.skipNotifications})';
 }
 
 
@@ -56,7 +58,7 @@ class _$ArgumentsModelCopyWithImpl<$Res>
 /// Create a copy of ArgumentsModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? htpcMode = null,Object? leanBackMode = null,Object? newWindow = null,Object? skipNotifications = null,}) {
-  return _then(_self.copyWith(
+  return _then(ArgumentsModel(
 htpcMode: null == htpcMode ? _self.htpcMode : htpcMode // ignore: cast_nullable_to_non_nullable
 as bool,leanBackMode: null == leanBackMode ? _self.leanBackMode : leanBackMode // ignore: cast_nullable_to_non_nullable
 as bool,newWindow: null == newWindow ? _self.newWindow : newWindow // ignore: cast_nullable_to_non_nullable
@@ -222,7 +224,7 @@ _$ArgumentsModelCopyWith<_ArgumentsModel> get copyWith => __$ArgumentsModelCopyW
 
 @override
 String toString() {
-  return 'ArgumentsModel(htpcMode: $htpcMode, leanBackMode: $leanBackMode, newWindow: $newWindow, skipNotifications: $skipNotifications)';
+    return 'ArgumentsModel(htpcMode: $htpcMode, leanBackMode: $leanBackMode, newWindow: $newWindow, skipNotifications: $skipNotifications)';
 }
 
 

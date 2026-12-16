@@ -5,15 +5,19 @@
 import 'package:json_annotation/json_annotation.dart';
 import 'package:json_annotation/json_annotation.dart' as json;
 import 'package:collection/collection.dart';
+
 import 'dart:convert';
 
 import 'package:chopper/chopper.dart';
 
 import 'client_mapping.dart';
+
 import 'dart:async';
+
 import 'package:http/http.dart' as http;
 import 'package:http/http.dart' show MultipartFile;
 import 'package:chopper/chopper.dart' as chopper;
+
 import 'jellyfin_open_api.enums.swagger.dart' as enums;
 import 'jellyfin_open_api.metadata.swagger.dart';
 export 'jellyfin_open_api.enums.swagger.dart';
@@ -578,8 +582,7 @@ abstract class JellyfinOpenApi extends ChopperService {
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
       description: '',
-      summary:
-          'Gets all album artists from a given item, folder, or the entire library.',
+      summary: 'Gets all album artists from a given item, folder, or the entire library.',
       operationId: 'GetAlbumArtists',
       consumes: [],
       produces: [],
@@ -1697,8 +1700,7 @@ abstract class JellyfinOpenApi extends ChopperService {
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
       description: '',
-      summary:
-          'Gets a list of all currently present backups in the backup directory.',
+      summary: 'Gets a list of all currently present backups in the backup directory.',
       operationId: 'ListBackups',
       consumes: [],
       produces: [],
@@ -1782,8 +1784,7 @@ abstract class JellyfinOpenApi extends ChopperService {
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
       description: '',
-      summary:
-          'Restores to a backup by restarting the server and applying the backup.',
+      summary: 'Restores to a backup by restarting the server and applying the backup.',
       operationId: 'StartRestoreBackup',
       consumes: [],
       produces: [],
@@ -7365,8 +7366,7 @@ The body is expected to the image contents base64 encoded.''',
   ///@param foregroundLayer Optional. Apply a foreground layer on top of the image.
   ///@param imageIndex Image index.
   @GET(
-    path:
-        '/Items/{itemId}/Images/{imageType}/{imageIndex}/{tag}/{format}/{maxWidth}/{maxHeight}/{percentPlayed}/{unplayedCount}',
+    path: '/Items/{itemId}/Images/{imageType}/{imageIndex}/{tag}/{format}/{maxWidth}/{maxHeight}/{percentPlayed}/{unplayedCount}',
   )
   Future<chopper.Response<String>>
   _itemsItemIdImagesImageTypeImageIndexTagFormatMaxWidthMaxHeightPercentPlayedUnplayedCountGet({
@@ -7480,8 +7480,7 @@ The body is expected to the image contents base64 encoded.''',
   ///@param foregroundLayer Optional. Apply a foreground layer on top of the image.
   ///@param imageIndex Image index.
   @HEAD(
-    path:
-        '/Items/{itemId}/Images/{imageType}/{imageIndex}/{tag}/{format}/{maxWidth}/{maxHeight}/{percentPlayed}/{unplayedCount}',
+    path: '/Items/{itemId}/Images/{imageType}/{imageIndex}/{tag}/{format}/{maxWidth}/{maxHeight}/{percentPlayed}/{unplayedCount}',
   )
   Future<chopper.Response<String>>
   _itemsItemIdImagesImageTypeImageIndexTagFormatMaxWidthMaxHeightPercentPlayedUnplayedCountHead({
@@ -11424,8 +11423,7 @@ The body is expected to the image contents base64 encoded.''',
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
       description: '',
-      summary:
-          'Reports that new episodes of a series have been added by an external source.',
+      summary: 'Reports that new episodes of a series have been added by an external source.',
       operationId: 'PostAddedSeries',
       consumes: [],
       produces: [],
@@ -11449,8 +11447,7 @@ The body is expected to the image contents base64 encoded.''',
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
       description: '',
-      summary:
-          'Reports that new episodes of a series have been added by an external source.',
+      summary: 'Reports that new episodes of a series have been added by an external source.',
       operationId: 'PostUpdatedSeries',
       consumes: [],
       produces: [],
@@ -14020,8 +14017,7 @@ The body is expected to the image contents base64 encoded.''',
     @Body() required PlaybackInfoDto? body,
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
-      description:
-          '''For backwards compatibility parameters can be sent via Query or Body, with Query having higher precedence.
+      description: '''For backwards compatibility parameters can be sent via Query or Body, with Query having higher precedence.
 Query parameters are obsolete.''',
       summary: 'Gets live playback media info for an item.',
       operationId: 'GetPostedPlaybackInfo',
@@ -14376,8 +14372,7 @@ Query parameters are obsolete.''',
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
       description: '',
-      summary:
-          'Gets all music genres from a given item, folder, or the entire library.',
+      summary: 'Gets all music genres from a given item, folder, or the entire library.',
       operationId: 'GetMusicGenres',
       consumes: [],
       produces: [],
@@ -15310,8 +15305,7 @@ Query parameters are obsolete.''',
     @Body() required CreatePlaylistDto? body,
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
-      description:
-          '''For backwards compatibility parameters can be sent via Query or Body, with Query having higher precedence.
+      description: '''For backwards compatibility parameters can be sent via Query or Body, with Query having higher precedence.
 Query parameters are obsolete.''',
       summary: 'Creates a new playlist.',
       operationId: 'CreatePlaylist',
@@ -18037,8 +18031,7 @@ Query parameters are obsolete.''',
   ///@param copyTimestamps Optional. Whether to copy the timestamps.
   ///@param addVttTimeMap Optional. Whether to add a VTT time map.
   @GET(
-    path:
-        '/Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/{routeStartPositionTicks}/Stream.{routeFormat}',
+    path: '/Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/{routeStartPositionTicks}/Stream.{routeFormat}',
   )
   Future<chopper.Response<String>>
   _videosRouteItemIdRouteMediaSourceIdSubtitlesRouteIndexRouteStartPositionTicksStreamRouteFormatGet({
@@ -18126,8 +18119,7 @@ Query parameters are obsolete.''',
   ///@param addVttTimeMap Optional. Whether to add a VTT time map.
   ///@param startPositionTicks The start position of the subtitle in ticks.
   @GET(
-    path:
-        '/Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/Stream.{routeFormat}',
+    path: '/Videos/{routeItemId}/{routeMediaSourceId}/Subtitles/{routeIndex}/Stream.{routeFormat}',
   )
   Future<chopper.Response<String>>
   _videosRouteItemIdRouteMediaSourceIdSubtitlesRouteIndexStreamRouteFormatGet({
@@ -20509,8 +20501,7 @@ Query parameters are obsolete.''',
     @chopper.Tag()
     SwaggerMetaData swaggerMetaData = const SwaggerMetaData(
       description: '',
-      summary:
-          'Gets a list of publicly visible users for display on a login screen.',
+      summary: 'Gets a list of publicly visible users for display on a login screen.',
       operationId: 'GetPublicUsers',
       consumes: [],
       produces: [],
@@ -77518,9 +77509,9 @@ class $JsonSerializableConverter extends chopper.JsonConverter {
 
     if (ResultType == DateTime) {
       return response.copyWith(
-        body:
-            DateTime.parse((response.body as String).replaceAll('"', ''))
-                as ResultType,
+        body: DateTime.parse(
+          (response.body as String).replaceAll('"', ''),
+        ) as ResultType,
       );
     }
 

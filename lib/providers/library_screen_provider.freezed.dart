@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'library_screen_provider.dart';
@@ -9,6 +9,7 @@ part of 'library_screen_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $LibraryScreenModelCopyWith<LibraryScreenModel> get copyWith => _$LibraryScreenM
 
 @override
 String toString() {
-  return 'LibraryScreenModel(views: $views, selectedViewModel: $selectedViewModel, viewType: $viewType, recommendations: $recommendations, genres: $genres, favourites: $favourites)';
+  final _this = this as LibraryScreenModel;
+  return 'LibraryScreenModel(views: ${_this.views}, selectedViewModel: ${_this.selectedViewModel}, viewType: ${_this.viewType}, recommendations: ${_this.recommendations}, genres: ${_this.genres}, favourites: ${_this.favourites})';
 }
 
 
@@ -56,7 +58,7 @@ class _$LibraryScreenModelCopyWithImpl<$Res>
 /// Create a copy of LibraryScreenModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? views = null,Object? selectedViewModel = freezed,Object? viewType = null,Object? recommendations = null,Object? genres = null,Object? favourites = null,}) {
-  return _then(_self.copyWith(
+  return _then(LibraryScreenModel(
 views: null == views ? _self.views : views // ignore: cast_nullable_to_non_nullable
 as List<ViewModel>,selectedViewModel: freezed == selectedViewModel ? _self.selectedViewModel : selectedViewModel // ignore: cast_nullable_to_non_nullable
 as ViewModel?,viewType: null == viewType ? _self.viewType : viewType // ignore: cast_nullable_to_non_nullable
@@ -204,7 +206,7 @@ return $default(_that.views,_that.selectedViewModel,_that.viewType,_that.recomme
 
 
 class _LibraryScreenModel implements LibraryScreenModel {
-   _LibraryScreenModel({final  List<ViewModel> views = const [], this.selectedViewModel, final  Set<LibraryViewType> viewType = const {LibraryViewType.recommended, LibraryViewType.favourites, LibraryViewType.genres}, final  List<RecommendedModel> recommendations = const [], final  List<RecommendedModel> genres = const [], final  List<ItemBaseModel> favourites = const []}): _views = views,_viewType = viewType,_recommendations = recommendations,_genres = genres,_favourites = favourites;
+   _LibraryScreenModel({ List<ViewModel> views = const [], this.selectedViewModel,  Set<LibraryViewType> viewType = const {LibraryViewType.recommended, LibraryViewType.favourites, LibraryViewType.genres},  List<RecommendedModel> recommendations = const [],  List<RecommendedModel> genres = const [],  List<ItemBaseModel> favourites = const []}): _views = views,_viewType = viewType,_recommendations = recommendations,_genres = genres,_favourites = favourites;
   
 
  final  List<ViewModel> _views;
@@ -256,7 +258,7 @@ _$LibraryScreenModelCopyWith<_LibraryScreenModel> get copyWith => __$LibraryScre
 
 @override
 String toString() {
-  return 'LibraryScreenModel(views: $views, selectedViewModel: $selectedViewModel, viewType: $viewType, recommendations: $recommendations, genres: $genres, favourites: $favourites)';
+    return 'LibraryScreenModel(views: $views, selectedViewModel: $selectedViewModel, viewType: $viewType, recommendations: $recommendations, genres: $genres, favourites: $favourites)';
 }
 
 

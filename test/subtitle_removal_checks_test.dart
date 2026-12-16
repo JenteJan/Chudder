@@ -124,7 +124,7 @@ class _User extends User {
     id: 'me',
     avatar: '',
     lastUsed: DateTime(2026),
-    credentials: CredentialsModel.internal(),
+    credentials: CredentialsModel(),
     policy: UserPolicy(isAdministrator: admin, authenticationProviderId: '', passwordResetProviderId: ''),
   );
 }

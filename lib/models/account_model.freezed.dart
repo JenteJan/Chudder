@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'account_model.dart';
@@ -9,6 +9,7 @@ part of 'account_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -31,16 +32,18 @@ $AccountModelCopyWith<AccountModel> get copyWith => _$AccountModelCopyWithImpl<A
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as AccountModel;
   properties
     ..add(DiagnosticsProperty('type', 'AccountModel'))
-    ..add(DiagnosticsProperty('name', name))..add(DiagnosticsProperty('id', id))..add(DiagnosticsProperty('avatar', avatar))..add(DiagnosticsProperty('lastUsed', lastUsed))..add(DiagnosticsProperty('authMethod', authMethod))..add(DiagnosticsProperty('askForAuthOnLaunch', askForAuthOnLaunch))..add(DiagnosticsProperty('localPin', localPin))..add(DiagnosticsProperty('credentials', credentials))..add(DiagnosticsProperty('seerrCredentials', seerrCredentials))..add(DiagnosticsProperty('bazarrCredentials', bazarrCredentials))..add(DiagnosticsProperty('latestItemsExcludes', latestItemsExcludes))..add(DiagnosticsProperty('searchQueryHistory', searchQueryHistory))..add(DiagnosticsProperty('quickConnectState', quickConnectState))..add(DiagnosticsProperty('libraryFilters', libraryFilters))..add(DiagnosticsProperty('updateNotificationsEnabled', updateNotificationsEnabled))..add(DiagnosticsProperty('seerrRequestsEnabled', seerrRequestsEnabled))..add(DiagnosticsProperty('includeHiddenViews', includeHiddenViews))..add(DiagnosticsProperty('incognitoMode', incognitoMode))..add(DiagnosticsProperty('lastKnownCanDownload', lastKnownCanDownload))..add(DiagnosticsProperty('policy', policy))..add(DiagnosticsProperty('serverConfiguration', serverConfiguration))..add(DiagnosticsProperty('userConfiguration', userConfiguration))..add(DiagnosticsProperty('hasPassword', hasPassword))..add(DiagnosticsProperty('hasConfiguredPassword', hasConfiguredPassword))..add(DiagnosticsProperty('userSettings', userSettings));
+    ..add(DiagnosticsProperty('name', _this.name))..add(DiagnosticsProperty('id', _this.id))..add(DiagnosticsProperty('avatar', _this.avatar))..add(DiagnosticsProperty('lastUsed', _this.lastUsed))..add(DiagnosticsProperty('authMethod', _this.authMethod))..add(DiagnosticsProperty('askForAuthOnLaunch', _this.askForAuthOnLaunch))..add(DiagnosticsProperty('localPin', _this.localPin))..add(DiagnosticsProperty('credentials', _this.credentials))..add(DiagnosticsProperty('seerrCredentials', _this.seerrCredentials))..add(DiagnosticsProperty('bazarrCredentials', _this.bazarrCredentials))..add(DiagnosticsProperty('latestItemsExcludes', _this.latestItemsExcludes))..add(DiagnosticsProperty('searchQueryHistory', _this.searchQueryHistory))..add(DiagnosticsProperty('quickConnectState', _this.quickConnectState))..add(DiagnosticsProperty('libraryFilters', _this.libraryFilters))..add(DiagnosticsProperty('updateNotificationsEnabled', _this.updateNotificationsEnabled))..add(DiagnosticsProperty('seerrRequestsEnabled', _this.seerrRequestsEnabled))..add(DiagnosticsProperty('includeHiddenViews', _this.includeHiddenViews))..add(DiagnosticsProperty('incognitoMode', _this.incognitoMode))..add(DiagnosticsProperty('lastKnownCanDownload', _this.lastKnownCanDownload))..add(DiagnosticsProperty('policy', _this.policy))..add(DiagnosticsProperty('serverConfiguration', _this.serverConfiguration))..add(DiagnosticsProperty('userConfiguration', _this.userConfiguration))..add(DiagnosticsProperty('hasPassword', _this.hasPassword))..add(DiagnosticsProperty('hasConfiguredPassword', _this.hasConfiguredPassword))..add(DiagnosticsProperty('userSettings', _this.userSettings));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'AccountModel(name: $name, id: $id, avatar: $avatar, lastUsed: $lastUsed, authMethod: $authMethod, askForAuthOnLaunch: $askForAuthOnLaunch, localPin: $localPin, credentials: $credentials, seerrCredentials: $seerrCredentials, bazarrCredentials: $bazarrCredentials, latestItemsExcludes: $latestItemsExcludes, searchQueryHistory: $searchQueryHistory, quickConnectState: $quickConnectState, libraryFilters: $libraryFilters, updateNotificationsEnabled: $updateNotificationsEnabled, seerrRequestsEnabled: $seerrRequestsEnabled, includeHiddenViews: $includeHiddenViews, incognitoMode: $incognitoMode, lastKnownCanDownload: $lastKnownCanDownload, policy: $policy, serverConfiguration: $serverConfiguration, userConfiguration: $userConfiguration, hasPassword: $hasPassword, hasConfiguredPassword: $hasConfiguredPassword, userSettings: $userSettings)';
+  final _this = this as AccountModel;
+  return 'AccountModel(name: ${_this.name}, id: ${_this.id}, avatar: ${_this.avatar}, lastUsed: ${_this.lastUsed}, authMethod: ${_this.authMethod}, askForAuthOnLaunch: ${_this.askForAuthOnLaunch}, localPin: ${_this.localPin}, credentials: ${_this.credentials}, seerrCredentials: ${_this.seerrCredentials}, bazarrCredentials: ${_this.bazarrCredentials}, latestItemsExcludes: ${_this.latestItemsExcludes}, searchQueryHistory: ${_this.searchQueryHistory}, quickConnectState: ${_this.quickConnectState}, libraryFilters: ${_this.libraryFilters}, updateNotificationsEnabled: ${_this.updateNotificationsEnabled}, seerrRequestsEnabled: ${_this.seerrRequestsEnabled}, includeHiddenViews: ${_this.includeHiddenViews}, incognitoMode: ${_this.incognitoMode}, lastKnownCanDownload: ${_this.lastKnownCanDownload}, policy: ${_this.policy}, serverConfiguration: ${_this.serverConfiguration}, userConfiguration: ${_this.userConfiguration}, hasPassword: ${_this.hasPassword}, hasConfiguredPassword: ${_this.hasConfiguredPassword}, userSettings: ${_this.userSettings})';
 }
 
 
@@ -69,7 +72,7 @@ class _$AccountModelCopyWithImpl<$Res>
 /// Create a copy of AccountModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? id = null,Object? avatar = null,Object? lastUsed = null,Object? authMethod = null,Object? askForAuthOnLaunch = null,Object? localPin = null,Object? credentials = null,Object? seerrCredentials = freezed,Object? bazarrCredentials = freezed,Object? latestItemsExcludes = null,Object? searchQueryHistory = null,Object? quickConnectState = null,Object? libraryFilters = null,Object? updateNotificationsEnabled = null,Object? seerrRequestsEnabled = null,Object? includeHiddenViews = null,Object? incognitoMode = freezed,Object? lastKnownCanDownload = null,Object? policy = freezed,Object? serverConfiguration = freezed,Object? userConfiguration = freezed,Object? hasPassword = freezed,Object? hasConfiguredPassword = freezed,Object? userSettings = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(AccountModel(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,avatar: null == avatar ? _self.avatar : avatar // ignore: cast_nullable_to_non_nullable
@@ -281,7 +284,7 @@ return $default(_that.name,_that.id,_that.avatar,_that.lastUsed,_that.authMethod
 @JsonSerializable()
 
 class _AccountModel extends AccountModel with DiagnosticableTreeMixin {
-  const _AccountModel({required this.name, required this.id, required this.avatar, required this.lastUsed, this.authMethod = Authentication.autoLogin, this.askForAuthOnLaunch = false, this.localPin = "", @CredentialsConverter() required this.credentials, this.seerrCredentials, this.bazarrCredentials, final  List<String> latestItemsExcludes = const [], final  List<String> searchQueryHistory = const [], this.quickConnectState = false, final  List<LibraryFiltersModel> libraryFilters = const [], this.updateNotificationsEnabled = false, this.seerrRequestsEnabled = false, this.includeHiddenViews = false, this.incognitoMode, this.lastKnownCanDownload = false, @JsonKey(includeFromJson: false, includeToJson: false) this.policy, @JsonKey(includeFromJson: false, includeToJson: false) this.serverConfiguration, @JsonKey(includeFromJson: false, includeToJson: false) this.userConfiguration, @JsonKey(includeFromJson: false, includeToJson: false) this.hasPassword, @JsonKey(includeFromJson: false, includeToJson: false) this.hasConfiguredPassword, this.userSettings}): _latestItemsExcludes = latestItemsExcludes,_searchQueryHistory = searchQueryHistory,_libraryFilters = libraryFilters,super._();
+  const _AccountModel({required this.name, required this.id, required this.avatar, required this.lastUsed, this.authMethod = Authentication.autoLogin, this.askForAuthOnLaunch = false, this.localPin = "", @CredentialsConverter() required this.credentials, this.seerrCredentials, this.bazarrCredentials,  List<String> latestItemsExcludes = const [],  List<String> searchQueryHistory = const [], this.quickConnectState = false,  List<LibraryFiltersModel> libraryFilters = const [], this.updateNotificationsEnabled = false, this.seerrRequestsEnabled = false, this.includeHiddenViews = false, this.incognitoMode, this.lastKnownCanDownload = false, @JsonKey(includeFromJson: false, includeToJson: false) this.policy, @JsonKey(includeFromJson: false, includeToJson: false) this.serverConfiguration, @JsonKey(includeFromJson: false, includeToJson: false) this.userConfiguration, @JsonKey(includeFromJson: false, includeToJson: false) this.hasPassword, @JsonKey(includeFromJson: false, includeToJson: false) this.hasConfiguredPassword, this.userSettings}): _latestItemsExcludes = latestItemsExcludes,_searchQueryHistory = searchQueryHistory,_libraryFilters = libraryFilters,super._();
   factory _AccountModel.fromJson(Map<String, dynamic> json) => _$AccountModelFromJson(json);
 
 @override final  String name;
@@ -344,7 +347,7 @@ Map<String, dynamic> toJson() {
 }
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-  properties
+    properties
     ..add(DiagnosticsProperty('type', 'AccountModel'))
     ..add(DiagnosticsProperty('name', name))..add(DiagnosticsProperty('id', id))..add(DiagnosticsProperty('avatar', avatar))..add(DiagnosticsProperty('lastUsed', lastUsed))..add(DiagnosticsProperty('authMethod', authMethod))..add(DiagnosticsProperty('askForAuthOnLaunch', askForAuthOnLaunch))..add(DiagnosticsProperty('localPin', localPin))..add(DiagnosticsProperty('credentials', credentials))..add(DiagnosticsProperty('seerrCredentials', seerrCredentials))..add(DiagnosticsProperty('bazarrCredentials', bazarrCredentials))..add(DiagnosticsProperty('latestItemsExcludes', latestItemsExcludes))..add(DiagnosticsProperty('searchQueryHistory', searchQueryHistory))..add(DiagnosticsProperty('quickConnectState', quickConnectState))..add(DiagnosticsProperty('libraryFilters', libraryFilters))..add(DiagnosticsProperty('updateNotificationsEnabled', updateNotificationsEnabled))..add(DiagnosticsProperty('seerrRequestsEnabled', seerrRequestsEnabled))..add(DiagnosticsProperty('includeHiddenViews', includeHiddenViews))..add(DiagnosticsProperty('incognitoMode', incognitoMode))..add(DiagnosticsProperty('lastKnownCanDownload', lastKnownCanDownload))..add(DiagnosticsProperty('policy', policy))..add(DiagnosticsProperty('serverConfiguration', serverConfiguration))..add(DiagnosticsProperty('userConfiguration', userConfiguration))..add(DiagnosticsProperty('hasPassword', hasPassword))..add(DiagnosticsProperty('hasConfiguredPassword', hasConfiguredPassword))..add(DiagnosticsProperty('userSettings', userSettings));
 }
@@ -353,7 +356,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'AccountModel(name: $name, id: $id, avatar: $avatar, lastUsed: $lastUsed, authMethod: $authMethod, askForAuthOnLaunch: $askForAuthOnLaunch, localPin: $localPin, credentials: $credentials, seerrCredentials: $seerrCredentials, bazarrCredentials: $bazarrCredentials, latestItemsExcludes: $latestItemsExcludes, searchQueryHistory: $searchQueryHistory, quickConnectState: $quickConnectState, libraryFilters: $libraryFilters, updateNotificationsEnabled: $updateNotificationsEnabled, seerrRequestsEnabled: $seerrRequestsEnabled, includeHiddenViews: $includeHiddenViews, incognitoMode: $incognitoMode, lastKnownCanDownload: $lastKnownCanDownload, policy: $policy, serverConfiguration: $serverConfiguration, userConfiguration: $userConfiguration, hasPassword: $hasPassword, hasConfiguredPassword: $hasConfiguredPassword, userSettings: $userSettings)';
+    return 'AccountModel(name: $name, id: $id, avatar: $avatar, lastUsed: $lastUsed, authMethod: $authMethod, askForAuthOnLaunch: $askForAuthOnLaunch, localPin: $localPin, credentials: $credentials, seerrCredentials: $seerrCredentials, bazarrCredentials: $bazarrCredentials, latestItemsExcludes: $latestItemsExcludes, searchQueryHistory: $searchQueryHistory, quickConnectState: $quickConnectState, libraryFilters: $libraryFilters, updateNotificationsEnabled: $updateNotificationsEnabled, seerrRequestsEnabled: $seerrRequestsEnabled, includeHiddenViews: $includeHiddenViews, incognitoMode: $incognitoMode, lastKnownCanDownload: $lastKnownCanDownload, policy: $policy, serverConfiguration: $serverConfiguration, userConfiguration: $userConfiguration, hasPassword: $hasPassword, hasConfiguredPassword: $hasConfiguredPassword, userSettings: $userSettings)';
 }
 
 
@@ -476,16 +479,18 @@ $UserSettingsCopyWith<UserSettings> get copyWith => _$UserSettingsCopyWithImpl<U
 
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+  final _this = this as UserSettings;
   properties
     ..add(DiagnosticsProperty('type', 'UserSettings'))
-    ..add(DiagnosticsProperty('skipForwardDuration', skipForwardDuration))..add(DiagnosticsProperty('skipBackDuration', skipBackDuration));
+    ..add(DiagnosticsProperty('skipForwardDuration', _this.skipForwardDuration))..add(DiagnosticsProperty('skipBackDuration', _this.skipBackDuration));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'UserSettings(skipForwardDuration: $skipForwardDuration, skipBackDuration: $skipBackDuration)';
+  final _this = this as UserSettings;
+  return 'UserSettings(skipForwardDuration: ${_this.skipForwardDuration}, skipBackDuration: ${_this.skipBackDuration})';
 }
 
 
@@ -514,7 +519,7 @@ class _$UserSettingsCopyWithImpl<$Res>
 /// Create a copy of UserSettings
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? skipForwardDuration = null,Object? skipBackDuration = null,}) {
-  return _then(_self.copyWith(
+  return _then(UserSettings(
 skipForwardDuration: null == skipForwardDuration ? _self.skipForwardDuration : skipForwardDuration // ignore: cast_nullable_to_non_nullable
 as Duration,skipBackDuration: null == skipBackDuration ? _self.skipBackDuration : skipBackDuration // ignore: cast_nullable_to_non_nullable
 as Duration,
@@ -676,7 +681,7 @@ Map<String, dynamic> toJson() {
 }
 @override
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-  properties
+    properties
     ..add(DiagnosticsProperty('type', 'UserSettings'))
     ..add(DiagnosticsProperty('skipForwardDuration', skipForwardDuration))..add(DiagnosticsProperty('skipBackDuration', skipBackDuration));
 }
@@ -685,7 +690,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-  return 'UserSettings(skipForwardDuration: $skipForwardDuration, skipBackDuration: $skipBackDuration)';
+    return 'UserSettings(skipForwardDuration: $skipForwardDuration, skipBackDuration: $skipBackDuration)';
 }
 
 

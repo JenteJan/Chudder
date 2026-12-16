@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'seerr_search_provider.dart';
@@ -9,6 +9,7 @@ part of 'seerr_search_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $SeerrSearchModelCopyWith<SeerrSearchModel> get copyWith => _$SeerrSearchModelCo
 
 @override
 String toString() {
-  return 'SeerrSearchModel(query: $query, results: $results, isLoading: $isLoading, isLoadingMore: $isLoadingMore, initialized: $initialized, searchMode: $searchMode, filters: $filters, currentPage: $currentPage, watchProviderRegions: $watchProviderRegions, genres: $genres, watchProviders: $watchProviders, certifications: $certifications, totalPages: $totalPages)';
+  final _this = this as SeerrSearchModel;
+  return 'SeerrSearchModel(query: ${_this.query}, results: ${_this.results}, isLoading: ${_this.isLoading}, isLoadingMore: ${_this.isLoadingMore}, initialized: ${_this.initialized}, searchMode: ${_this.searchMode}, filters: ${_this.filters}, currentPage: ${_this.currentPage}, watchProviderRegions: ${_this.watchProviderRegions}, genres: ${_this.genres}, watchProviders: ${_this.watchProviders}, certifications: ${_this.certifications}, totalPages: ${_this.totalPages})';
 }
 
 
@@ -56,7 +58,7 @@ class _$SeerrSearchModelCopyWithImpl<$Res>
 /// Create a copy of SeerrSearchModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? query = null,Object? results = null,Object? isLoading = null,Object? isLoadingMore = null,Object? initialized = null,Object? searchMode = null,Object? filters = null,Object? currentPage = null,Object? watchProviderRegions = null,Object? genres = null,Object? watchProviders = null,Object? certifications = null,Object? totalPages = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrSearchModel(
 query: null == query ? _self.query : query // ignore: cast_nullable_to_non_nullable
 as String,results: null == results ? _self.results : results // ignore: cast_nullable_to_non_nullable
 as List<SeerrDashboardPosterModel>,isLoading: null == isLoading ? _self.isLoading : isLoading // ignore: cast_nullable_to_non_nullable
@@ -220,7 +222,7 @@ return $default(_that.query,_that.results,_that.isLoading,_that.isLoadingMore,_t
 
 
 class _SeerrSearchModel extends SeerrSearchModel {
-   _SeerrSearchModel({this.query = "", final  List<SeerrDashboardPosterModel> results = const [], this.isLoading = false, this.isLoadingMore = false, this.initialized = false, this.searchMode = SeerrSearchMode.search, this.filters = const SeerrFilterModel(), this.currentPage = 1, final  List<SeerrWatchProviderRegion> watchProviderRegions = const [], final  Map<SeerrGenre, bool> genres = const {}, final  Map<SeerrWatchProvider, bool> watchProviders = const {}, final  Map<SeerrCertification, bool> certifications = const {}, this.totalPages}): _results = results,_watchProviderRegions = watchProviderRegions,_genres = genres,_watchProviders = watchProviders,_certifications = certifications,super._();
+   _SeerrSearchModel({this.query = "",  List<SeerrDashboardPosterModel> results = const [], this.isLoading = false, this.isLoadingMore = false, this.initialized = false, this.searchMode = SeerrSearchMode.search, this.filters = const SeerrFilterModel(), this.currentPage = 1,  List<SeerrWatchProviderRegion> watchProviderRegions = const [],  Map<SeerrGenre, bool> genres = const {},  Map<SeerrWatchProvider, bool> watchProviders = const {},  Map<SeerrCertification, bool> certifications = const {}, this.totalPages}): _results = results,_watchProviderRegions = watchProviderRegions,_genres = genres,_watchProviders = watchProviders,_certifications = certifications,super._();
   
 
 @override@JsonKey() final  String query;
@@ -279,7 +281,7 @@ _$SeerrSearchModelCopyWith<_SeerrSearchModel> get copyWith => __$SeerrSearchMode
 
 @override
 String toString() {
-  return 'SeerrSearchModel(query: $query, results: $results, isLoading: $isLoading, isLoadingMore: $isLoadingMore, initialized: $initialized, searchMode: $searchMode, filters: $filters, currentPage: $currentPage, watchProviderRegions: $watchProviderRegions, genres: $genres, watchProviders: $watchProviders, certifications: $certifications, totalPages: $totalPages)';
+    return 'SeerrSearchModel(query: $query, results: $results, isLoading: $isLoading, isLoadingMore: $isLoadingMore, initialized: $initialized, searchMode: $searchMode, filters: $filters, currentPage: $currentPage, watchProviderRegions: $watchProviderRegions, genres: $genres, watchProviders: $watchProviders, certifications: $certifications, totalPages: $totalPages)';
 }
 
 

@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'channel_program.dart';
@@ -9,6 +9,7 @@ part of 'channel_program.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -25,7 +26,8 @@ mixin _$ChannelProgram {
 
 @override
 String toString() {
-  return 'ChannelProgram(id: $id, channelId: $channelId, name: $name, officialRating: $officialRating, productionYear: $productionYear, indexNumber: $indexNumber, parentIndexNumber: $parentIndexNumber, episodeTitle: $episodeTitle, startDate: $startDate, endDate: $endDate, images: $images, isSeries: $isSeries, overview: $overview)';
+  final _this = this as ChannelProgram;
+  return 'ChannelProgram(id: ${_this.id}, channelId: ${_this.channelId}, name: ${_this.name}, officialRating: ${_this.officialRating}, productionYear: ${_this.productionYear}, indexNumber: ${_this.indexNumber}, parentIndexNumber: ${_this.parentIndexNumber}, episodeTitle: ${_this.episodeTitle}, startDate: ${_this.startDate}, endDate: ${_this.endDate}, images: ${_this.images}, isSeries: ${_this.isSeries}, overview: ${_this.overview})';
 }
 
 
@@ -195,7 +197,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'ChannelProgram(id: $id, channelId: $channelId, name: $name, officialRating: $officialRating, productionYear: $productionYear, indexNumber: $indexNumber, parentIndexNumber: $parentIndexNumber, episodeTitle: $episodeTitle, startDate: $startDate, endDate: $endDate, images: $images, isSeries: $isSeries, overview: $overview)';
+    return 'ChannelProgram(id: $id, channelId: $channelId, name: $name, officialRating: $officialRating, productionYear: $productionYear, indexNumber: $indexNumber, parentIndexNumber: $parentIndexNumber, episodeTitle: $episodeTitle, startDate: $startDate, endDate: $endDate, images: $images, isSeries: $isSeries, overview: $overview)';
 }
 
 

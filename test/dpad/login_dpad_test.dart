@@ -61,7 +61,7 @@ class _Discovery extends ServerDiscovery {
 }
 
 final _server = ServerLoginModel(
-  tempCredentials: CredentialsModel.internal(url: 'https://media.example.com', serverName: 'Home Media'),
+  tempCredentials: CredentialsModel(url: 'https://media.example.com', serverName: 'Home Media'),
   hasQuickConnect: true,
 );
 
@@ -136,7 +136,7 @@ void main() {
       id: id,
       avatar: '',
       lastUsed: DateTime(2026, 11, day),
-      credentials: CredentialsModel.internal(url: 'https://media.example.com', serverName: 'Home Media', token: 't'),
+      credentials: CredentialsModel(url: 'https://media.example.com', serverName: 'Home Media', token: 't'),
     );
     final opened = <String>[];
     await pumpDpad(

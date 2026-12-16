@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'seerr_details_provider.dart';
@@ -9,6 +9,7 @@ part of 'seerr_details_provider.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -29,7 +30,8 @@ $SeerrDetailsModelCopyWith<SeerrDetailsModel> get copyWith => _$SeerrDetailsMode
 
 @override
 String toString() {
-  return 'SeerrDetailsModel(tmdbId: $tmdbId, mediaType: $mediaType, poster: $poster, genres: $genres, voteAverage: $voteAverage, contentRating: $contentRating, releaseDate: $releaseDate, recommended: $recommended, similar: $similar, people: $people, seasonStatuses: $seasonStatuses, currentUser: $currentUser, expandedSeasons: $expandedSeasons, episodesCache: $episodesCache, relatedVideos: $relatedVideos, externalIds: $externalIds, originalTitle: $originalTitle, runTime: $runTime, studios: $studios, detailsLoaded: $detailsLoaded)';
+  final _this = this as SeerrDetailsModel;
+  return 'SeerrDetailsModel(tmdbId: ${_this.tmdbId}, mediaType: ${_this.mediaType}, poster: ${_this.poster}, genres: ${_this.genres}, voteAverage: ${_this.voteAverage}, contentRating: ${_this.contentRating}, releaseDate: ${_this.releaseDate}, recommended: ${_this.recommended}, similar: ${_this.similar}, people: ${_this.people}, seasonStatuses: ${_this.seasonStatuses}, currentUser: ${_this.currentUser}, expandedSeasons: ${_this.expandedSeasons}, episodesCache: ${_this.episodesCache}, relatedVideos: ${_this.relatedVideos}, externalIds: ${_this.externalIds}, originalTitle: ${_this.originalTitle}, runTime: ${_this.runTime}, studios: ${_this.studios}, detailsLoaded: ${_this.detailsLoaded})';
 }
 
 
@@ -58,7 +60,7 @@ class _$SeerrDetailsModelCopyWithImpl<$Res>
 /// Create a copy of SeerrDetailsModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? tmdbId = freezed,Object? mediaType = freezed,Object? poster = freezed,Object? genres = null,Object? voteAverage = freezed,Object? contentRating = freezed,Object? releaseDate = freezed,Object? recommended = null,Object? similar = null,Object? people = null,Object? seasonStatuses = null,Object? currentUser = freezed,Object? expandedSeasons = null,Object? episodesCache = null,Object? relatedVideos = null,Object? externalIds = freezed,Object? originalTitle = freezed,Object? runTime = freezed,Object? studios = null,Object? detailsLoaded = null,}) {
-  return _then(_self.copyWith(
+  return _then(SeerrDetailsModel(
 tmdbId: freezed == tmdbId ? _self.tmdbId : tmdbId // ignore: cast_nullable_to_non_nullable
 as int?,mediaType: freezed == mediaType ? _self.mediaType : mediaType // ignore: cast_nullable_to_non_nullable
 as SeerrMediaType?,poster: freezed == poster ? _self.poster : poster // ignore: cast_nullable_to_non_nullable
@@ -232,7 +234,7 @@ return $default(_that.tmdbId,_that.mediaType,_that.poster,_that.genres,_that.vot
 
 
 class _SeerrDetailsModel extends SeerrDetailsModel {
-  const _SeerrDetailsModel({this.tmdbId, this.mediaType, this.poster, final  List<SeerrGenre> genres = const [], this.voteAverage, this.contentRating, this.releaseDate, final  List<SeerrDashboardPosterModel> recommended = const [], final  List<SeerrDashboardPosterModel> similar = const [], final  List<Person> people = const [], final  Map<int, SeerrMediaStatus> seasonStatuses = const {}, this.currentUser, final  Map<int, bool> expandedSeasons = const {}, final  Map<int, List<SeerrEpisode>> episodesCache = const {}, final  List<SeerrRelatedVideo> relatedVideos = const [], this.externalIds, this.originalTitle, this.runTime, final  List<SeerrCompany> studios = const [], this.detailsLoaded = false}): _genres = genres,_recommended = recommended,_similar = similar,_people = people,_seasonStatuses = seasonStatuses,_expandedSeasons = expandedSeasons,_episodesCache = episodesCache,_relatedVideos = relatedVideos,_studios = studios,super._();
+  const _SeerrDetailsModel({this.tmdbId, this.mediaType, this.poster,  List<SeerrGenre> genres = const [], this.voteAverage, this.contentRating, this.releaseDate,  List<SeerrDashboardPosterModel> recommended = const [],  List<SeerrDashboardPosterModel> similar = const [],  List<Person> people = const [],  Map<int, SeerrMediaStatus> seasonStatuses = const {}, this.currentUser,  Map<int, bool> expandedSeasons = const {},  Map<int, List<SeerrEpisode>> episodesCache = const {},  List<SeerrRelatedVideo> relatedVideos = const [], this.externalIds, this.originalTitle, this.runTime,  List<SeerrCompany> studios = const [], this.detailsLoaded = false}): _genres = genres,_recommended = recommended,_similar = similar,_people = people,_seasonStatuses = seasonStatuses,_expandedSeasons = expandedSeasons,_episodesCache = episodesCache,_relatedVideos = relatedVideos,_studios = studios,super._();
   
 
 @override final  int? tmdbId;
@@ -324,7 +326,7 @@ _$SeerrDetailsModelCopyWith<_SeerrDetailsModel> get copyWith => __$SeerrDetailsM
 
 @override
 String toString() {
-  return 'SeerrDetailsModel(tmdbId: $tmdbId, mediaType: $mediaType, poster: $poster, genres: $genres, voteAverage: $voteAverage, contentRating: $contentRating, releaseDate: $releaseDate, recommended: $recommended, similar: $similar, people: $people, seasonStatuses: $seasonStatuses, currentUser: $currentUser, expandedSeasons: $expandedSeasons, episodesCache: $episodesCache, relatedVideos: $relatedVideos, externalIds: $externalIds, originalTitle: $originalTitle, runTime: $runTime, studios: $studios, detailsLoaded: $detailsLoaded)';
+    return 'SeerrDetailsModel(tmdbId: $tmdbId, mediaType: $mediaType, poster: $poster, genres: $genres, voteAverage: $voteAverage, contentRating: $contentRating, releaseDate: $releaseDate, recommended: $recommended, similar: $similar, people: $people, seasonStatuses: $seasonStatuses, currentUser: $currentUser, expandedSeasons: $expandedSeasons, episodesCache: $episodesCache, relatedVideos: $relatedVideos, externalIds: $externalIds, originalTitle: $originalTitle, runTime: $runTime, studios: $studios, detailsLoaded: $detailsLoaded)';
 }
 
 

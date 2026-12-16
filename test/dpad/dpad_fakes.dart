@@ -16,7 +16,7 @@ class AdminUser extends User {
         id: 'user',
         avatar: '',
         lastUsed: DateTime(2026),
-        credentials: CredentialsModel.internal(),
+        credentials: CredentialsModel(),
         policy: const UserPolicy(
           isAdministrator: true,
           enableSubtitleManagement: true,

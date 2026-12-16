@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'bazarr_credentials_model.dart';
@@ -9,6 +9,7 @@ part of 'bazarr_credentials_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -30,7 +31,8 @@ $BazarrCredentialsModelCopyWith<BazarrCredentialsModel> get copyWith => _$Bazarr
 
 @override
 String toString() {
-  return 'BazarrCredentialsModel(serverUrl: $serverUrl, apiKey: $apiKey)';
+  final _this = this as BazarrCredentialsModel;
+  return 'BazarrCredentialsModel(serverUrl: ${_this.serverUrl}, apiKey: ${_this.apiKey})';
 }
 
 
@@ -59,7 +61,7 @@ class _$BazarrCredentialsModelCopyWithImpl<$Res>
 /// Create a copy of BazarrCredentialsModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? serverUrl = null,Object? apiKey = null,}) {
-  return _then(_self.copyWith(
+  return _then(BazarrCredentialsModel(
 serverUrl: null == serverUrl ? _self.serverUrl : serverUrl // ignore: cast_nullable_to_non_nullable
 as String,apiKey: null == apiKey ? _self.apiKey : apiKey // ignore: cast_nullable_to_non_nullable
 as String,
@@ -224,7 +226,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-  return 'BazarrCredentialsModel(serverUrl: $serverUrl, apiKey: $apiKey)';
+    return 'BazarrCredentialsModel(serverUrl: $serverUrl, apiKey: $apiKey)';
 }
 
 

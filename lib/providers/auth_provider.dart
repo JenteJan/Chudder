@@ -238,13 +238,13 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
   /// becomes a dependency of this provider either way.
   void clearAllProviders() {
     final container = ref.container;
-    if (container.exists(dashboardProvider)) container.read(dashboardProvider.notifier).clear();
-    if (container.exists(viewsProvider)) container.read(viewsProvider.notifier).clear();
-    if (container.exists(favouritesProvider)) container.read(favouritesProvider.notifier).clear();
-    if (container.exists(userProvider)) container.read(userProvider.notifier).clear();
-    if (container.exists(libraryScreenProvider)) container.read(libraryScreenProvider.notifier).clear();
-    if (container.exists(seerrDashboardProvider)) container.read(seerrDashboardProvider.notifier).clear();
-    if (container.exists(musicDashboardProvider)) container.read(musicDashboardProvider.notifier).clear();
+    if (container.read(dashboardProvider.exists)) container.read(dashboardProvider.notifier).clear();
+    if (container.read(viewsProvider.exists)) container.read(viewsProvider.notifier).clear();
+    if (container.read(favouritesProvider.exists)) container.read(favouritesProvider.notifier).clear();
+    if (container.read(userProvider.exists)) container.read(userProvider.notifier).clear();
+    if (container.read(libraryScreenProvider.exists)) container.read(libraryScreenProvider.notifier).clear();
+    if (container.read(seerrDashboardProvider.exists)) container.read(seerrDashboardProvider.notifier).clear();
+    if (container.read(musicDashboardProvider.exists)) container.read(musicDashboardProvider.notifier).clear();
   }
 
   Future<void> setServer(String server) async {

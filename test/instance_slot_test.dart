@@ -14,7 +14,7 @@ void main() {
   tearDown(() => instanceSlot = 0);
 
   test('the first copy keeps the stored id, the second gets its own', () {
-    final credentials = CredentialsModel.internal(deviceId: 'abc');
+    final credentials = CredentialsModel(deviceId: 'abc');
     expect(credentials.serverDeviceId, 'abc');
     instanceSlot = 1;
     expect(credentials.serverDeviceId, 'abc-2');
@@ -24,7 +24,7 @@ void main() {
 
   test('no stored id stays empty', () {
     instanceSlot = 1;
-    expect(CredentialsModel.internal().serverDeviceId, '');
+    expect(CredentialsModel().serverDeviceId, '');
   });
 
   // Copies share cast_log.txt: every line says which copy wrote it.

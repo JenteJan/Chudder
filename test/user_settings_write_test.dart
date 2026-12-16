@@ -46,7 +46,7 @@ class _Me extends User {
     id: 'me',
     avatar: '',
     lastUsed: DateTime(2026),
-    credentials: CredentialsModel.internal(),
+    credentials: CredentialsModel(),
     userSettings: UserSettings(),
   );
 }

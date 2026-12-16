@@ -174,7 +174,7 @@ Future<SubtitleFixOutcome> runSubtitleFix(
     // one can have both of the old one's (rewritten in place, or given the
     // old number once that was removed), so it has to be read anew - now,
     // or the next time the video plays.
-    if (_playing(container, file) || container.exists(videoPlayerProvider)) {
+    if (_playing(container, file) || container.read(videoPlayerProvider.exists)) {
       container.read(videoPlayerProvider).forgetLoadedSubtitles();
     }
     container.invalidate(subtitleItemProvider((itemId: file.itemId, mediaSourceId: file.mediaSourceId)));

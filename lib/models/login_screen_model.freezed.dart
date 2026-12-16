@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'login_screen_model.dart';
@@ -9,6 +9,7 @@ part of 'login_screen_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $LoginScreenModelCopyWith<LoginScreenModel> get copyWith => _$LoginScreenModelCo
 
 @override
 String toString() {
-  return 'LoginScreenModel(accounts: $accounts, screen: $screen, serverLoginModel: $serverLoginModel, errorMessage: $errorMessage, hasBaseUrl: $hasBaseUrl, loading: $loading, connecting: $connecting, tempSeerrUrl: $tempSeerrUrl, tempSeerrSessionCookie: $tempSeerrSessionCookie)';
+  final _this = this as LoginScreenModel;
+  return 'LoginScreenModel(accounts: ${_this.accounts}, screen: ${_this.screen}, serverLoginModel: ${_this.serverLoginModel}, errorMessage: ${_this.errorMessage}, hasBaseUrl: ${_this.hasBaseUrl}, loading: ${_this.loading}, connecting: ${_this.connecting}, tempSeerrUrl: ${_this.tempSeerrUrl}, tempSeerrSessionCookie: ${_this.tempSeerrSessionCookie})';
 }
 
 
@@ -56,7 +58,7 @@ class _$LoginScreenModelCopyWithImpl<$Res>
 /// Create a copy of LoginScreenModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? accounts = null,Object? screen = null,Object? serverLoginModel = freezed,Object? errorMessage = freezed,Object? hasBaseUrl = null,Object? loading = null,Object? connecting = null,Object? tempSeerrUrl = freezed,Object? tempSeerrSessionCookie = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(LoginScreenModel(
 accounts: null == accounts ? _self.accounts : accounts // ignore: cast_nullable_to_non_nullable
 as List<AccountModel>,screen: null == screen ? _self.screen : screen // ignore: cast_nullable_to_non_nullable
 as LoginScreenType,serverLoginModel: freezed == serverLoginModel ? _self.serverLoginModel : serverLoginModel // ignore: cast_nullable_to_non_nullable
@@ -219,7 +221,7 @@ return $default(_that.accounts,_that.screen,_that.serverLoginModel,_that.errorMe
 
 
 class _LoginScreenModel implements LoginScreenModel {
-   _LoginScreenModel({final  List<AccountModel> accounts = const [], this.screen = LoginScreenType.users, this.serverLoginModel, this.errorMessage, this.hasBaseUrl = false, this.loading = false, this.connecting = false, this.tempSeerrUrl, this.tempSeerrSessionCookie}): _accounts = accounts;
+   _LoginScreenModel({ List<AccountModel> accounts = const [], this.screen = LoginScreenType.users, this.serverLoginModel, this.errorMessage, this.hasBaseUrl = false, this.loading = false, this.connecting = false, this.tempSeerrUrl, this.tempSeerrSessionCookie}): _accounts = accounts;
   
 
  final  List<AccountModel> _accounts;
@@ -250,7 +252,7 @@ _$LoginScreenModelCopyWith<_LoginScreenModel> get copyWith => __$LoginScreenMode
 
 @override
 String toString() {
-  return 'LoginScreenModel(accounts: $accounts, screen: $screen, serverLoginModel: $serverLoginModel, errorMessage: $errorMessage, hasBaseUrl: $hasBaseUrl, loading: $loading, connecting: $connecting, tempSeerrUrl: $tempSeerrUrl, tempSeerrSessionCookie: $tempSeerrSessionCookie)';
+    return 'LoginScreenModel(accounts: $accounts, screen: $screen, serverLoginModel: $serverLoginModel, errorMessage: $errorMessage, hasBaseUrl: $hasBaseUrl, loading: $loading, connecting: $connecting, tempSeerrUrl: $tempSeerrUrl, tempSeerrSessionCookie: $tempSeerrSessionCookie)';
 }
 
 
@@ -324,7 +326,8 @@ $ServerLoginModelCopyWith<ServerLoginModel> get copyWith => _$ServerLoginModelCo
 
 @override
 String toString() {
-  return 'ServerLoginModel(tempCredentials: $tempCredentials, accounts: $accounts, serverMessage: $serverMessage, hasQuickConnect: $hasQuickConnect)';
+  final _this = this as ServerLoginModel;
+  return 'ServerLoginModel(tempCredentials: ${_this.tempCredentials}, accounts: ${_this.accounts}, serverMessage: ${_this.serverMessage}, hasQuickConnect: ${_this.hasQuickConnect})';
 }
 
 
@@ -353,7 +356,7 @@ class _$ServerLoginModelCopyWithImpl<$Res>
 /// Create a copy of ServerLoginModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? tempCredentials = null,Object? accounts = null,Object? serverMessage = freezed,Object? hasQuickConnect = null,}) {
-  return _then(_self.copyWith(
+  return _then(ServerLoginModel(
 tempCredentials: null == tempCredentials ? _self.tempCredentials : tempCredentials // ignore: cast_nullable_to_non_nullable
 as CredentialsModel,accounts: null == accounts ? _self.accounts : accounts // ignore: cast_nullable_to_non_nullable
 as List<AccountModel>,serverMessage: freezed == serverMessage ? _self.serverMessage : serverMessage // ignore: cast_nullable_to_non_nullable
@@ -508,7 +511,7 @@ return $default(_that.tempCredentials,_that.accounts,_that.serverMessage,_that.h
 
 
 class _ServerLoginModel implements ServerLoginModel {
-   _ServerLoginModel({required this.tempCredentials, final  List<AccountModel> accounts = const [], this.serverMessage, this.hasQuickConnect = false}): _accounts = accounts;
+   _ServerLoginModel({required this.tempCredentials,  List<AccountModel> accounts = const [], this.serverMessage, this.hasQuickConnect = false}): _accounts = accounts;
   
 
 @override final  CredentialsModel tempCredentials;
@@ -534,7 +537,7 @@ _$ServerLoginModelCopyWith<_ServerLoginModel> get copyWith => __$ServerLoginMode
 
 @override
 String toString() {
-  return 'ServerLoginModel(tempCredentials: $tempCredentials, accounts: $accounts, serverMessage: $serverMessage, hasQuickConnect: $hasQuickConnect)';
+    return 'ServerLoginModel(tempCredentials: $tempCredentials, accounts: $accounts, serverMessage: $serverMessage, hasQuickConnect: $hasQuickConnect)';
 }
 
 

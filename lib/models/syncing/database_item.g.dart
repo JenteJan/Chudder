@@ -1276,7 +1276,16 @@ class $$DatabaseItemsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$DatabaseItemsTable, DatabaseItem>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DatabaseItemsTable,
+                    DatabaseItem
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

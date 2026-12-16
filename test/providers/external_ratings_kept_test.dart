@@ -27,7 +27,7 @@ void main() {
     // The page closes: the provider is let go rather than kept for the session.
     first.close();
     await container.pump();
-    expect(container.exists(externalRatingsProvider(_request)), isFalse);
+    expect(container.read(externalRatingsProvider(_request).exists), isFalse);
 
     // Opened again, the answer is there in the first build, not a frame later.
     final again = container.listen(externalRatingsProvider(_request), (_, _) {});

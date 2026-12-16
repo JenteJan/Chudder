@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'sync_settings_model.dart';
@@ -9,6 +9,7 @@ part of 'sync_settings_model.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $SyncSettingsModelCopyWith<SyncSettingsModel> get copyWith => _$SyncSettingsMode
 
 @override
 String toString() {
-  return 'SyncSettingsModel(items: $items)';
+  final _this = this as SyncSettingsModel;
+  return 'SyncSettingsModel(items: ${_this.items})';
 }
 
 
@@ -56,7 +58,7 @@ class _$SyncSettingsModelCopyWithImpl<$Res>
 /// Create a copy of SyncSettingsModel
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? items = null,}) {
-  return _then(_self.copyWith(
+  return _then(SyncSettingsModel(
 items: null == items ? _self.items : items // ignore: cast_nullable_to_non_nullable
 as List<SyncedItem>,
   ));
@@ -199,7 +201,7 @@ return $default(_that.items);case _:
 
 
 class _SyncSettignsModel extends SyncSettingsModel {
-   _SyncSettignsModel({final  List<SyncedItem> items = const []}): _items = items,super._();
+   _SyncSettignsModel({ List<SyncedItem> items = const []}): _items = items,super._();
   
 
  final  List<SyncedItem> _items;
@@ -222,7 +224,7 @@ _$SyncSettignsModelCopyWith<_SyncSettignsModel> get copyWith => __$SyncSettignsM
 
 @override
 String toString() {
-  return 'SyncSettingsModel(items: $items)';
+    return 'SyncSettingsModel(items: $items)';
 }
 
 

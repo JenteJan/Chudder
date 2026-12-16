@@ -33,7 +33,7 @@ void main() {
     auth.state = auth.state.copyWith(
       screen: LoginScreenType.login,
       serverLoginModel: ServerLoginModel(
-        tempCredentials: CredentialsModel.internal(url: 'https://media.example.com', serverName: 'Home Media'),
+        tempCredentials: CredentialsModel(url: 'https://media.example.com', serverName: 'Home Media'),
         hasQuickConnect: true,
       ),
     );

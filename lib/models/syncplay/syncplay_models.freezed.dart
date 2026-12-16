@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'syncplay_models.dart';
@@ -9,6 +9,7 @@ part of 'syncplay_models.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -27,7 +28,8 @@ $TimeSyncMeasurementCopyWith<TimeSyncMeasurement> get copyWith => _$TimeSyncMeas
 
 @override
 String toString() {
-  return 'TimeSyncMeasurement(requestSent: $requestSent, requestReceived: $requestReceived, responseSent: $responseSent, responseReceived: $responseReceived)';
+  final _this = this as TimeSyncMeasurement;
+  return 'TimeSyncMeasurement(requestSent: ${_this.requestSent}, requestReceived: ${_this.requestReceived}, responseSent: ${_this.responseSent}, responseReceived: ${_this.responseReceived})';
 }
 
 
@@ -56,7 +58,7 @@ class _$TimeSyncMeasurementCopyWithImpl<$Res>
 /// Create a copy of TimeSyncMeasurement
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? requestSent = null,Object? requestReceived = null,Object? responseSent = null,Object? responseReceived = null,}) {
-  return _then(_self.copyWith(
+  return _then(TimeSyncMeasurement(
 requestSent: null == requestSent ? _self.requestSent : requestSent // ignore: cast_nullable_to_non_nullable
 as DateTime,requestReceived: null == requestReceived ? _self.requestReceived : requestReceived // ignore: cast_nullable_to_non_nullable
 as DateTime,responseSent: null == responseSent ? _self.responseSent : responseSent // ignore: cast_nullable_to_non_nullable
@@ -222,7 +224,7 @@ _$TimeSyncMeasurementCopyWith<_TimeSyncMeasurement> get copyWith => __$TimeSyncM
 
 @override
 String toString() {
-  return 'TimeSyncMeasurement(requestSent: $requestSent, requestReceived: $requestReceived, responseSent: $responseSent, responseReceived: $responseReceived)';
+    return 'TimeSyncMeasurement(requestSent: $requestSent, requestReceived: $requestReceived, responseSent: $responseSent, responseReceived: $responseReceived)';
 }
 
 
@@ -291,7 +293,8 @@ $SyncPlayStateCopyWith<SyncPlayState> get copyWith => _$SyncPlayStateCopyWithImp
 
 @override
 String toString() {
-  return 'SyncPlayState(isConnected: $isConnected, isInGroup: $isInGroup, groupId: $groupId, groupName: $groupName, groupState: $groupState, stateReason: $stateReason, participants: $participants, playingItemId: $playingItemId, playlistItemId: $playlistItemId, positionTicks: $positionTicks, lastCommandTime: $lastCommandTime, isProcessingCommand: $isProcessingCommand, processingCommandType: $processingCommandType, correctionConfig: $correctionConfig, correctionState: $correctionState, startPlaybackInProgress: $startPlaybackInProgress, startingPlaylistItemId: $startingPlaylistItemId, localOnlyOperationCount: $localOnlyOperationCount)';
+  final _this = this as SyncPlayState;
+  return 'SyncPlayState(isConnected: ${_this.isConnected}, isInGroup: ${_this.isInGroup}, groupId: ${_this.groupId}, groupName: ${_this.groupName}, groupState: ${_this.groupState}, stateReason: ${_this.stateReason}, participants: ${_this.participants}, playingItemId: ${_this.playingItemId}, playlistItemId: ${_this.playlistItemId}, positionTicks: ${_this.positionTicks}, lastCommandTime: ${_this.lastCommandTime}, isProcessingCommand: ${_this.isProcessingCommand}, processingCommandType: ${_this.processingCommandType}, correctionConfig: ${_this.correctionConfig}, correctionState: ${_this.correctionState}, startPlaybackInProgress: ${_this.startPlaybackInProgress}, startingPlaylistItemId: ${_this.startingPlaylistItemId}, localOnlyOperationCount: ${_this.localOnlyOperationCount})';
 }
 
 
@@ -320,7 +323,7 @@ class _$SyncPlayStateCopyWithImpl<$Res>
 /// Create a copy of SyncPlayState
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? isConnected = null,Object? isInGroup = null,Object? groupId = freezed,Object? groupName = freezed,Object? groupState = null,Object? stateReason = freezed,Object? participants = null,Object? playingItemId = freezed,Object? playlistItemId = freezed,Object? positionTicks = null,Object? lastCommandTime = freezed,Object? isProcessingCommand = null,Object? processingCommandType = freezed,Object? correctionConfig = null,Object? correctionState = null,Object? startPlaybackInProgress = null,Object? startingPlaylistItemId = freezed,Object? localOnlyOperationCount = null,}) {
-  return _then(_self.copyWith(
+  return _then(SyncPlayState(
 isConnected: null == isConnected ? _self.isConnected : isConnected // ignore: cast_nullable_to_non_nullable
 as bool,isInGroup: null == isInGroup ? _self.isInGroup : isInGroup // ignore: cast_nullable_to_non_nullable
 as bool,groupId: freezed == groupId ? _self.groupId : groupId // ignore: cast_nullable_to_non_nullable
@@ -480,7 +483,7 @@ return $default(_that.isConnected,_that.isInGroup,_that.groupId,_that.groupName,
 
 
 class _SyncPlayState extends SyncPlayState {
-   _SyncPlayState({this.isConnected = false, this.isInGroup = false, this.groupId, this.groupName, this.groupState = SyncPlayGroupState.idle, this.stateReason, final  List<String> participants = const [], this.playingItemId, this.playlistItemId, this.positionTicks = 0, this.lastCommandTime, this.isProcessingCommand = false, this.processingCommandType, this.correctionConfig = const SyncCorrectionConfig(), this.correctionState = const SyncCorrectionState(), this.startPlaybackInProgress = false, this.startingPlaylistItemId, this.localOnlyOperationCount = 0}): _participants = participants,super._();
+   _SyncPlayState({this.isConnected = false, this.isInGroup = false, this.groupId, this.groupName, this.groupState = SyncPlayGroupState.idle, this.stateReason,  List<String> participants = const [], this.playingItemId, this.playlistItemId, this.positionTicks = 0, this.lastCommandTime, this.isProcessingCommand = false, this.processingCommandType, this.correctionConfig = const SyncCorrectionConfig(), this.correctionState = const SyncCorrectionState(), this.startPlaybackInProgress = false, this.startingPlaylistItemId, this.localOnlyOperationCount = 0}): _participants = participants,super._();
   
 
 @override@JsonKey() final  bool isConnected;
@@ -532,7 +535,7 @@ _$SyncPlayStateCopyWith<_SyncPlayState> get copyWith => __$SyncPlayStateCopyWith
 
 @override
 String toString() {
-  return 'SyncPlayState(isConnected: $isConnected, isInGroup: $isInGroup, groupId: $groupId, groupName: $groupName, groupState: $groupState, stateReason: $stateReason, participants: $participants, playingItemId: $playingItemId, playlistItemId: $playlistItemId, positionTicks: $positionTicks, lastCommandTime: $lastCommandTime, isProcessingCommand: $isProcessingCommand, processingCommandType: $processingCommandType, correctionConfig: $correctionConfig, correctionState: $correctionState, startPlaybackInProgress: $startPlaybackInProgress, startingPlaylistItemId: $startingPlaylistItemId, localOnlyOperationCount: $localOnlyOperationCount)';
+    return 'SyncPlayState(isConnected: $isConnected, isInGroup: $isInGroup, groupId: $groupId, groupName: $groupName, groupState: $groupState, stateReason: $stateReason, participants: $participants, playingItemId: $playingItemId, playlistItemId: $playlistItemId, positionTicks: $positionTicks, lastCommandTime: $lastCommandTime, isProcessingCommand: $isProcessingCommand, processingCommandType: $processingCommandType, correctionConfig: $correctionConfig, correctionState: $correctionState, startPlaybackInProgress: $startPlaybackInProgress, startingPlaylistItemId: $startingPlaylistItemId, localOnlyOperationCount: $localOnlyOperationCount)';
 }
 
 
@@ -603,7 +606,8 @@ $LastSyncPlayCommandCopyWith<LastSyncPlayCommand> get copyWith => _$LastSyncPlay
 
 @override
 String toString() {
-  return 'LastSyncPlayCommand(when: $when, positionTicks: $positionTicks, command: $command, playlistItemId: $playlistItemId)';
+  final _this = this as LastSyncPlayCommand;
+  return 'LastSyncPlayCommand(when: ${_this.when}, positionTicks: ${_this.positionTicks}, command: ${_this.command}, playlistItemId: ${_this.playlistItemId})';
 }
 
 
@@ -632,7 +636,7 @@ class _$LastSyncPlayCommandCopyWithImpl<$Res>
 /// Create a copy of LastSyncPlayCommand
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? when = null,Object? positionTicks = null,Object? command = null,Object? playlistItemId = null,}) {
-  return _then(_self.copyWith(
+  return _then(LastSyncPlayCommand(
 when: null == when ? _self.when : when // ignore: cast_nullable_to_non_nullable
 as String,positionTicks: null == positionTicks ? _self.positionTicks : positionTicks // ignore: cast_nullable_to_non_nullable
 as int,command: null == command ? _self.command : command // ignore: cast_nullable_to_non_nullable
@@ -798,7 +802,7 @@ _$LastSyncPlayCommandCopyWith<_LastSyncPlayCommand> get copyWith => __$LastSyncP
 
 @override
 String toString() {
-  return 'LastSyncPlayCommand(when: $when, positionTicks: $positionTicks, command: $command, playlistItemId: $playlistItemId)';
+    return 'LastSyncPlayCommand(when: $when, positionTicks: $positionTicks, command: $command, playlistItemId: $playlistItemId)';
 }
 
 
