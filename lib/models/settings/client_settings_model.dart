@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:developer';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -13,11 +12,10 @@ import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/models/syncing/transcode_download_model.dart';
 import 'package:chudder/models/syncing/transcode_music_download_model.dart';
-import 'package:chudder/providers/sync_provider.dart';
-import 'package:chudder/src/directory_bookmark.g.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/custom_color_themes.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/sync_folder_bookmark.dart';
 
 part 'client_settings_model.freezed.dart';
 part 'client_settings_model.g.dart';
@@ -239,9 +237,7 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
 
   Future<String?> getSavePath() async {
     if (kIsWeb && syncPath == null) return null;
-    if (Platform.isMacOS) {
-      return await DirectoryBookmark().resolveDirectory(syncPathKey);
-    }
+    if (SyncFolderBookmark.supported) return SyncFolderBookmark.resolve();
     return syncPath;
   }
 
