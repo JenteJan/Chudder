@@ -32,6 +32,7 @@ import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/map_bool_helper.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 
 class _Call {
   _Call(this.name, this.args);
@@ -54,6 +55,9 @@ class _FakeJellyService implements JellyService {
 
   /// Pages of items fail, the way a dropped connection does.
   bool failPages = false;
+
+  /// The genres the filter lists hold.
+  List<String> genres = const [];
 
   /// What each library holds, in the server's order; empty pages otherwise.
   final Map<String, List<ItemBaseModel>> contents = {};
@@ -90,8 +94,10 @@ class _FakeJellyService implements JellyService {
         return Future<List<ItemSummary>>.value(all.map(ItemSummary.fromModel).toList());
       case 'itemsFilters2Get':
         return filterLists.future.then((_) => _ok(const QueryFilters()));
-      case 'studiosGet':
       case 'genresGet':
+        return filterLists.future.then(
+            (_) => _ok(BaseItemDtoQueryResult(items: [for (final genre in genres) BaseItemDto(id: genre, name: genre)])));
+      case 'studiosGet':
       case 'yearsGet':
         return filterLists.future.then((_) => _ok(const BaseItemDtoQueryResult(items: [])));
     }
@@ -186,6 +192,36 @@ void main() {
 
     expect(t.api.calls.where((call) => call.name == 'itemsGet' && call.countsTotal), hasLength(1));
     expect(t.refreshes, isEmpty, reason: 'setting up its own libraries and filters is not a change to refresh for');
+  });
+
+  test('the genre, year and studio lists are pending until they are in, and that is no refresh', () async {
+    final t = setUp(known: [movies, shows]);
+    final run = t.notifier.initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);
+    await pumpEventQueue();
+    final key = librarySearchProvider(const Key('movies'));
+    expect(t.container.read(key).pendingFilterLists, {FilterList.genres, FilterList.studios, FilterList.years});
+    t.api.filterLists.complete();
+    if (!t.api.libraries.isCompleted) t.api.libraries.complete();
+    await run;
+    expect(t.container.read(key).pendingFilterLists, isEmpty);
+    expect(t.refreshes, isEmpty);
+  });
+
+  test('the page is loading, not empty, until its first page is in', () async {
+    final t = setUp(known: [movies, shows]);
+    final key = librarySearchProvider(const Key('movies'));
+    LoadState now() {
+      final state = t.container.read(key);
+      return loadStateOf(isEmpty: state.posters.isEmpty, loading: state.loading || !state.initialized);
+    }
+
+    expect(now(), LoadState.loading, reason: 'before the first refresh has even started');
+    final run = t.notifier.initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);
+    expect(now(), LoadState.loading, reason: 'the first page asked for');
+    t.api.filterLists.complete();
+    if (!t.api.libraries.isCompleted) t.api.libraries.complete();
+    await run;
+    expect(now(), LoadState.empty, reason: 'an empty library, once it has said so');
   });
 
   test('a filter changed once the page is up still refreshes it', () async {

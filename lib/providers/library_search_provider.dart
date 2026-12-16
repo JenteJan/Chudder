@@ -223,11 +223,15 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       final known = _knownViews(parentIds);
       if (known != null) viewsCheck = loadViews(parentIds);
       final views = known ?? await loadViews(parentIds);
+      // The page can be closed while its libraries are out; nothing to set
+      // up for then.
+      if (!mounted) return;
 
       final isFolder = views.keys.map((e) => e.id).toList().containsAny(parentIds) == false && parentIds.isNotEmpty;
 
       if (isFolder) {
         await loadFolders(folderId: parentIds);
+        if (!mounted) return;
         defaultFolderOverwrite = state.folderOverwrite;
       } else {
         state = state.copyWith(views: views);
@@ -252,6 +256,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       filtersLoad = loadFilters(activeFilter);
       if (!wasInitialized && activeFilter.types.included.isEmpty && _firstPageNeedsFilterLists(activeFilter)) {
         await filtersLoad;
+        if (!mounted) return;
       }
     }
 
@@ -574,16 +579,34 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     final disableYearFetching =
         state.folderOverwrite.isNotEmpty || enabledCollections.any((e) => disabledYearTypes.contains(e));
 
-    final mappedListFuture = Future.wait(itemIds.map((id) => _loadFilters(id)));
-    final studiosFuture = Future.wait(itemIds.map((id) => _loadStudios(id)));
-    final genresFuture = Future.wait(itemIds.map((id) => _loadGenres(id)));
-    final yearsFuture =
-        disableYearFetching ? Future.value(<List<int>>[]) : Future.wait(itemIds.map((id) => _loadYears(id)));
+    // The chips for these keep their place in the row until they are in.
+    state = state.copyWith(pendingFilterLists: {
+      FilterList.genres,
+      FilterList.studios,
+      if (!disableYearFetching) FilterList.years,
+    });
 
-    final mappedList = await mappedListFuture;
-    final studiosRaw = await studiosFuture;
-    final genresRaw = await genresFuture;
-    final yearsRaw = await yearsFuture;
+    final List<QueryFilters?> mappedList;
+    final List<List<Studio>> studiosRaw;
+    final List<List<GenreItems>> genresRaw;
+    final List<List<int>> yearsRaw;
+    try {
+      final mappedListFuture = Future.wait(itemIds.map((id) => _loadFilters(id)));
+      final studiosFuture = Future.wait(itemIds.map((id) => _loadStudios(id)));
+      final genresFuture = Future.wait(itemIds.map((id) => _loadGenres(id)));
+      final yearsFuture =
+          disableYearFetching ? Future.value(<List<int>>[]) : Future.wait(itemIds.map((id) => _loadYears(id)));
+
+      mappedList = await mappedListFuture;
+      studiosRaw = await studiosFuture;
+      genresRaw = await genresFuture;
+      yearsRaw = await yearsFuture;
+    } catch (_) {
+      // Their places given up: no chips are coming for them.
+      if (mounted) state = state.copyWith(pendingFilterLists: const {});
+      rethrow;
+    }
+    if (!mounted) return;
 
     final studios = studiosRaw.expand((element) => element).toSet().toList();
     final genres = genresRaw.expand((element) => element).toSet().toList();
@@ -596,7 +619,10 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     var tempState = state.copyWith();
     var tempFilters = tempState.filters;
 
+    // The lists and the end of their wait in one change, so a chip goes
+    // straight from holding its place to filled.
     tempState = tempState.copyWith(
+      pendingFilterLists: const {},
       filters: tempFilters.copyWith(
         searchQuery: filters.searchQuery,
         types: filters.types.isEmpty

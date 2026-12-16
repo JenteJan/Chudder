@@ -157,8 +157,11 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
     // keeps beside them. Watching the whole of it rebuilt every chip each
     // time a page of results arrived, which while scrolling is three times a
     // page: the loading flag going on, the items, the flag going off again.
-    ref.watch(librarySearchProvider(uniqueKey).select((v) => (v.filters, v.views, v.folderOverwrite)));
+    ref.watch(
+      librarySearchProvider(uniqueKey).select((v) => (v.filters, v.views, v.folderOverwrite, v.pendingFilterLists)),
+    );
     final librarySearchResults = ref.read(librarySearchProvider(uniqueKey));
+    final pending = librarySearchResults.pendingFilterLists;
 
     final chips = [
       // Sort isn't a filter - it doesn't narrow anything - so it leads the
@@ -196,7 +199,9 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
           labelBuilder: (item) => Text(item),
           onSave: (value) => libraryProvider.setGenres(value),
           onClear: () => libraryProvider.setGenres(librarySearchResults.filters.genres.setAll(false)),
-        ),
+        )
+      else if (pending.contains(FilterList.genres))
+        _HeldChip(label: Text(context.localized.genre(2))),
       // The watched/unwatched/resumable filter is one of the most used and
       // was buried at the end of the row under the puzzling name "Filters".
       CategoryChip<ItemFilter>(
@@ -234,7 +239,9 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
         _YearChip(
           libraryProvider: libraryProvider,
           librarySearchResults: librarySearchResults,
-        ),
+        )
+      else if (pending.contains(FilterList.years))
+        _HeldChip(label: Text(yearLabel(context, (null, null)))),
       if (librarySearchResults.filters.studios.isNotEmpty)
         CategoryChip<Studio>(
           label: Text(context.localized.studio(librarySearchResults.filters.studios.length)),
@@ -245,7 +252,9 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
           searchLabel: (item) => item.name,
           onSave: (value) => libraryProvider.setStudios(value),
           onClear: () => libraryProvider.setStudios(librarySearchResults.filters.studios.setAll(false)),
-        ),
+        )
+      else if (pending.contains(FilterList.studios))
+        _HeldChip(label: Text(context.localized.studio(2))),
       if (librarySearchResults.filters.tags.isNotEmpty)
         CategoryChip<String>(
           label: Text(context.localized.label(librarySearchResults.filters.tags.length)),
@@ -317,6 +326,21 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
       child: Row(spacing: 8, children: chips),
     );
   }
+}
+
+/// The place of a filter chip whose list is still on its way from the
+/// server: the chip it will be, with nothing in it yet, so it cannot be
+/// opened or focused. The genres, years and studios come in after the page
+/// opens, and dropped into the row then they pushed every chip after them
+/// along.
+class _HeldChip extends StatelessWidget {
+  const _HeldChip({required this.label});
+
+  final Widget label;
+
+  @override
+  Widget build(BuildContext context) =>
+      CategoryChip<Object>(label: label, items: const {}, labelBuilder: (_) => const SizedBox.shrink());
 }
 
 /// A chip with a drop-down arrow, the shape every chip that opens something

@@ -81,6 +81,7 @@ import 'package:chudder/widgets/shared/pinch_poster_zoom.dart';
 import 'package:chudder/widgets/shared/poster_size_slider.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/empty_state.dart';
 import 'package:chudder/widgets/shared/scroll_position.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
@@ -273,6 +274,10 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   Widget build(BuildContext context) {
     final librarySearchResults = ref.watch(providerKey);
     final postersList = librarySearchResults.posters.hideEmptyChildren(librarySearchResults.filters.hideEmptyShows);
+    final resultsState = loadStateOf(
+      isEmpty: postersList.isEmpty,
+      loading: librarySearchResults.loading || !librarySearchResults.initialized,
+    );
     final libraryViewType = ref.watch(libraryViewTypeProvider);
 
     final floatingAppBar = AdaptiveLayout.layoutModeOf(context) != LayoutMode.single;
@@ -896,7 +901,10 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                   ],
                                 ),
                               ),
-                              if (postersList.isEmpty)
+                              // Not before the first page is in: "no items"
+                              // flashed up for the moment before the page
+                              // had even asked for any.
+                              if (resultsState == LoadState.empty)
                                 SliverToBoxAdapter(
                                   // Offline only the downloads can be searched,
                                   // and "no items" alone read as the library
