@@ -7,6 +7,7 @@ import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
@@ -42,7 +43,7 @@ Future<void> showPlayerSidePanel(BuildContext context, {required WidgetBuilder b
     useRootNavigator: true,
     barrierDismissible: true,
     barrierLabel: context.localized.close,
-    barrierColor: Colors.black.withValues(alpha: 0.45),
+    barrierColor: ModalScrim.overVideo(context),
     transitionDuration: const Duration(milliseconds: 260),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
       final fromSide = playerPanelFromSide(context);

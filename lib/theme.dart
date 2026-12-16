@@ -5,6 +5,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/theme/fonts.dart';
+import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/util/custom_color_themes.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 
@@ -177,7 +178,8 @@ class FladderTheme {
         overlayColor: focusWash,
       ),
       navigationBarTheme: const NavigationBarThemeData(),
-      dialogTheme: DialogThemeData(shape: defaultShape),
+      // The one dim behind every dialog and sheet; see [ModalScrim].
+      dialogTheme: DialogThemeData(shape: defaultShape, barrierColor: ModalScrim.baseOf(colors)),
       scrollbarTheme: ScrollbarThemeData(
           radius: const Radius.circular(16),
           thumbColor: WidgetStateProperty.resolveWith((states) {
@@ -195,6 +197,7 @@ class FladderTheme {
       radioTheme: RadioThemeData(overlayColor: focusWash),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme?.surface,
+        modalBarrierColor: ModalScrim.baseOf(colors),
       ),
       buttonTheme: ButtonThemeData(shape: defaultShape),
       // A pill, as every chip in the app is.
