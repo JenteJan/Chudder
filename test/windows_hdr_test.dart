@@ -71,4 +71,26 @@ void main() {
     expect(heard, 2);
     WindowsHdr.display.removeListener(listener);
   });
+
+  test('asks for HDR frames while browsing only when the wish changes, and gives up on an old runner', () async {
+    final asked = <Object?>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'supported') return true;
+      if (call.method == 'setHdrBrowse') {
+        asked.add((call.arguments as Map)['enabled']);
+        return true;
+      }
+      return null;
+    });
+    await WindowsHdr.setBrowse(true);
+    await WindowsHdr.setBrowse(true);
+    await WindowsHdr.setBrowse(false);
+    expect(asked, [true, false]);
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'supported') return true;
+      throw MissingPluginException();
+    });
+    await WindowsHdr.setBrowse(true);
+  });
 }

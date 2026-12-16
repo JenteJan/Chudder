@@ -12,6 +12,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/system_memory.dart';
+import 'package:chudder/wrappers/players/windows_hdr.dart';
 
 final _log = Logger('LowMemory');
 
@@ -47,6 +48,12 @@ enum LowMemoryPart {
   /// rather than the largest: a 320 px tile sheet instead of one at the
   /// film's own width, for a preview drawn a few hundred pixels wide.
   smallTrickplay,
+
+  /// On Windows with a display in HDR, the window draws in 8-bit while no
+  /// HDR video shows, and switches to its HDR (half-float) frames only for
+  /// one: 70 to 120 MB less of the graphics card's memory, for gradients a
+  /// little less smooth. See [WindowsHdr.setBrowse].
+  sdrBrowsing,
 }
 
 class LowMemoryState {
@@ -121,11 +128,13 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
     });
     listenSelf((previous, next) {
       _limitArtwork(ref.read(isVideoPlayerRouteOpenProvider), next);
+      unawaited(WindowsHdr.setBrowse(!next.uses(LowMemoryPart.sdrBrowsing)));
       if (previous?.active != next.active) _log.info('Low memory mode ${next.active ? 'on' : 'off'}');
     });
 
     final initial = _decide();
     _limitArtwork(ref.read(isVideoPlayerRouteOpenProvider), initial);
+    unawaited(WindowsHdr.setBrowse(!initial.uses(LowMemoryPart.sdrBrowsing)));
     return initial;
   }
 

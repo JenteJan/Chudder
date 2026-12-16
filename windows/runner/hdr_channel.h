@@ -18,6 +18,11 @@
 //   supported -> bool
 //   displayHdr -> bool (whether the window's display is in HDR right now)
 //   setHdr {enabled: bool} -> bool (whether the engine took the request)
+//   setHdrBrowse {enabled: bool} -> bool (whether the window composites in
+//     half float while no HDR shows: asked for with enabled, it does so on a
+//     display in HDR only, following the window to other displays and the
+//     display's HDR switch; false on an SDR display, an engine without the
+//     switch, or with enabled false)
 //
 // And to Dart:
 //   displayHdrChanged (bool): the window moved to a display in or out of HDR,
@@ -32,12 +37,17 @@ class HdrChannel {
 
  private:
   bool QueryDisplayHdr();
+  // Tells the engine whether to keep float stores while browsing; whether it
+  // does so now.
+  bool ApplyHdrBrowse(bool enabled);
   void CheckDisplay(HWND window, bool monitor_changes_only);
 
   void* view_ = nullptr;  // FlutterDesktopViewRef
   HMONITOR monitor_ = nullptr;
   bool moving_ = false;  // in a drag or resize, settled when it ends
   std::optional<bool> display_hdr_;  // last told to Dart, or asked by it
+  bool browse_wanted_ = false;   // float stores while browsing, as Dart asks
+  std::optional<bool> browse_applied_;  // as last told to the engine
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
 };
 

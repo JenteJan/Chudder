@@ -4299,7 +4299,7 @@
   "@lowMemoryMode": {
     "description": "Setting that makes the app use less memory"
   },
-  "lowMemoryModeDesc": "Lets go of artwork while a video plays or the app is in the background, and leaves out the blur behind the banner's text",
+  "lowMemoryModeDesc": "Lets go of artwork while a video plays or the app is in the background, leaves out the blur behind the banner's text, and on an HDR display draws the app in 8-bit until HDR video plays",
   "@lowMemoryModeDesc": {
     "description": "What low memory mode gives up"
   },

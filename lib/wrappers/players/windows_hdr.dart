@@ -113,6 +113,29 @@ class WindowsHdr {
     return hdr;
   }
 
+  static bool? _browse;
+
+  /// Whether the window composites in HDR (half-float frames) while no HDR
+  /// video shows, too, as it does while one does. It looks a little better -
+  /// gradients are dithered from float - and costs 70 to 120 MB of the
+  /// graphics card's memory, so low memory mode turns it off.
+  ///
+  /// Only ever on a display in HDR: the runner follows the window to other
+  /// displays and Windows' HDR switch, and keeps 8-bit frames everywhere
+  /// else whatever this asks. Nothing on a stock engine.
+  static Future<void> setBrowse(bool enabled) async {
+    if (_browse == enabled) return;
+    _browse = enabled;
+    if (!await supported()) return;
+    try {
+      await _channel.invokeMethod<bool>('setHdrBrowse', {'enabled': enabled});
+    } on MissingPluginException {
+      // A runner without the switch.
+    } on PlatformException catch (error) {
+      log('HDR: browsing frames not set: $error');
+    }
+  }
+
   /// Switches the window's swap chain before the next frame, for [player].
   /// Returns whether the engine took the request; taking the window out of
   /// HDR that another player put in does nothing and counts as done.
