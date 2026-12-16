@@ -26,6 +26,7 @@ import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/screens/subtitles/subtitle_finder.dart';
+import 'package:chudder/screens/subtitles/subtitle_timing_tile.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
@@ -207,6 +208,18 @@ enum SubtitleTrackAction {
 
   /// Move it by an amount (away from the player, which has the bar).
   shift,
+
+  /// The timing check's entry: checks the file against a track inside the
+  /// video while the menu is open, and offers the fix it finds
+  /// ([fixTiming]) or, after Bazarr refused a sync, [syncWide].
+  timingCheck,
+
+  /// The fix the timing check recommends: the speed and the offset it
+  /// measured.
+  fixTiming,
+
+  /// Bazarr's sync again, looking at other frame rates and further off.
+  syncWide,
   sync,
   frameRate,
   removeHearingImpaired,
@@ -233,10 +246,14 @@ Set<SubtitleTrackAction> bazarrTrackActions(BazarrSubtitleFile? file) {
 /// The menu of a subtitle track: of [available], in one order everywhere -
 /// timing, the fixes, then swapping and removing the file - each calling
 /// [onSelected]. Shown with [showItemActions].
+///
+/// [timingFile] is the file [SubtitleTrackAction.timingCheck] checks; the
+/// check's entry heads the fixes, the one it recommends.
 List<ItemAction> subtitleTrackActions(
   BuildContext context, {
   required Set<SubtitleTrackAction> available,
   required void Function(SubtitleTrackAction action) onSelected,
+  SubtitleFileRef? timingFile,
 }) {
   final localized = context.localized;
   final error = Theme.of(context).colorScheme.error;
@@ -257,6 +274,8 @@ List<ItemAction> subtitleTrackActions(
         action: () => onSelected(action),
       );
   final fixes = [
+    if (available.contains(SubtitleTrackAction.timingCheck) && timingFile != null)
+      subtitleTimingCheckAction(timingFile, onSelected: onSelected),
     if (available.contains(SubtitleTrackAction.timing))
       entry(SubtitleTrackAction.timing, IconsaxPlusLinear.timer_1, localized.subtitleTimingAdjust),
     if (available.contains(SubtitleTrackAction.shift))
@@ -447,24 +466,32 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
     };
     if (fix == null || !mounted || stream.index == null) return;
     widget.onChanged();
-    await runSubtitleFix(
-      container,
-      localized,
-      file: SubtitleFileRef(
+    await runSubtitleFix(container, localized, file: _fileRef(stream), fix: fix, parentId: widget.parentId);
+  }
+
+  /// The timing check's fix (see [runSubtitleTimingFix]).
+  Future<void> _fixTiming(dto.MediaStream stream) async {
+    if (stream.index == null) return;
+    widget.onChanged();
+    await runSubtitleTimingFix(
+      ProviderScope.containerOf(context, listen: false),
+      context.localized,
+      file: _fileRef(stream),
+      parentId: widget.parentId,
+    );
+  }
+
+  SubtitleFileRef _fileRef(dto.MediaStream stream) => SubtitleFileRef(
         itemId: widget.itemId,
         mediaSourceId: widget.mediaSourceId,
-        index: stream.index!,
+        index: stream.index ?? -1,
         path: stream.path,
         codec: stream.codec,
         language: stream.language,
         forced: stream.isForced ?? false,
         hearingImpaired: stream.isHearingImpaired ?? false,
         isExternal: stream.isExternal ?? false,
-      ),
-      fix: fix,
-      parentId: widget.parentId,
-    );
-  }
+      );
 
   bool _isFixing(dto.MediaStream stream) => ref
       .watch(subtitleFixesRunningProvider)
@@ -492,7 +519,10 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
     final external = stream.isExternal == true;
     final bazarrFile = external ? ref.read(subtitleItemProvider(_key)).value?.bazarr?.fileNamed(_name(stream)) : null;
     final fixes = !_isFixing(stream) && _canFix(stream);
+    final streams = ref.read(subtitleItemProvider(_key)).value?.item.subtitleStreams ?? const <dto.MediaStream>[];
     return {
+      if (fixes && offersSubtitleTimingCheck(ref, file: _fileRef(stream), streams: streams))
+        SubtitleTrackAction.timingCheck,
       if (fixes) ...bazarrTrackActions(bazarrFile),
       if (fixes) ...{
         SubtitleTrackAction.shift,
@@ -510,6 +540,12 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
         _fix(stream, const ShiftFix(Duration.zero));
       case SubtitleTrackAction.sync:
         _fix(stream, const SyncToAudioFix());
+      case SubtitleTrackAction.syncWide:
+        _fix(stream, const SyncToAudioFix(wide: true));
+      case SubtitleTrackAction.fixTiming:
+        _fixTiming(stream);
+      case SubtitleTrackAction.timingCheck:
+        break;
       case SubtitleTrackAction.frameRate:
         _fix(stream, const FrameRateFix(0, 0));
       case SubtitleTrackAction.removeHearingImpaired:
@@ -546,7 +582,12 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
             ? null
             : () => showItemActions(
                   rowContext,
-                  subtitleTrackActions(rowContext, available: available, onSelected: (action) => _run(stream, action)),
+                  subtitleTrackActions(
+                    rowContext,
+                    available: available,
+                    onSelected: (action) => _run(stream, action),
+                    timingFile: _fileRef(stream),
+                  ),
                   useIcons: true,
                   // The file it acts on heads the sheet: a bare close over
                   // the first entry said nothing of which.

@@ -15,7 +15,6 @@ import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
-import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart' show isBitmapSubtitleCodec;
 
@@ -286,18 +285,12 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
   /// The track as text, which the server makes of any text subtitle - one
   /// inside the video as well as a file next to it.
   Future<SubtitleCueList> _fetchCues(SubtitleStreamRef current) async {
-    final url = buildServerUrl(
+    final url = subtitleStreamUrl(
       ref,
-      pathSegments: [
-        'Videos',
-        current.itemId,
-        current.mediaSourceId ?? current.itemId,
-        'Subtitles',
-        '${current.sub.index}',
-        '0',
-        'Stream.srt',
-      ],
-      queryParameters: authQueryParameters(ref.read(userProvider)?.credentials.token),
+      itemId: current.itemId,
+      mediaSourceId: current.mediaSourceId,
+      index: current.sub.index,
+      extension: 'srt',
     );
     final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
     if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');

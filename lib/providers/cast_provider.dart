@@ -1304,18 +1304,13 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (current == null || !_isTextSubtitle(current, subtitleStreamIndex)) return null;
     final mediaSourceId = current.mediaSourceId;
     final startTicks = startOffset.inMicroseconds * 10;
-    return buildServerUrl(
+    return subtitleStreamUrl(
       ref,
-      pathSegments: [
-        'Videos',
-        current.item.id,
-        mediaSourceId,
-        'Subtitles',
-        '$subtitleStreamIndex',
-        '$startTicks',
-        'Stream.srt',
-      ],
-      queryParameters: authQueryParameters(ref.read(userProvider)?.credentials.token),
+      itemId: current.item.id,
+      mediaSourceId: mediaSourceId,
+      index: subtitleStreamIndex,
+      extension: 'srt',
+      startTicks: startTicks,
     );
   }
 

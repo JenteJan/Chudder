@@ -26,6 +26,7 @@ import 'package:chudder/providers/subtitles/bazarr_client.dart';
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_check.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -196,6 +197,30 @@ Future<SubtitleFixOutcome> runSubtitleFix(
                 ? localized.subtitleFixDoneCopy
                 : localized.subtitleFixDone);
     return SubtitleFixOutcome.fixed;
+  } on SubtitleSyncRefused catch (error) {
+    // Most often a file made for another release: its menu offers the
+    // wide sync from now on, and so does the notice, at once.
+    container.read(subtitleTimingChecksProvider.notifier).syncRefused(key);
+    final message = localized.subtitleFixFailed(subtitleFixErrorText(localized, error));
+    if (error.wide) {
+      notice.done(message, duration: const Duration(seconds: 8));
+    } else {
+      notice.close();
+      FladderSnack.show(
+        message,
+        duration: const Duration(seconds: 12),
+        showCloseButton: true,
+        actionLabel: localized.subtitleTimingSyncWide,
+        onActionPressed: () => runSubtitleFix(
+          container,
+          localized,
+          file: file,
+          fix: const SyncToAudioFix(wide: true),
+          parentId: parentId,
+        ),
+      );
+    }
+    return SubtitleFixOutcome.failed;
   } catch (error) {
     notice.done(localized.subtitleFixFailed(subtitleFixErrorText(localized, error)), duration: const Duration(seconds: 8));
     return SubtitleFixOutcome.failed;

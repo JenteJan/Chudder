@@ -55,12 +55,19 @@ AdaptiveLayoutModel dpadLayout(Size size, {bool television = true}) => AdaptiveL
     );
 
 /// The app's dark theme, its strings and a d-pad as the input, around [child].
-Widget dpadApp({required Widget child, List<Override> overrides = const [], Size size = tvSize}) {
+///
+/// [layout] in place of the d-pad's, for the same screen by mouse.
+Widget dpadApp({
+  required Widget child,
+  List<Override> overrides = const [],
+  Size size = tvSize,
+  AdaptiveLayoutModel? layout,
+}) {
   final theme = FladderTheme.theme(FladderTheme.defaultScheme(Brightness.dark), DynamicSchemeVariant.tonalSpot);
   return ProviderScope(
     overrides: overrides,
     child: AdaptiveLayout(
-      data: dpadLayout(size),
+      data: layout ?? dpadLayout(size),
       child: MaterialApp(
         theme: theme,
         darkTheme: theme,

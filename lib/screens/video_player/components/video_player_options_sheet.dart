@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:chudder/widgets/shared/anchored_surface.dart';
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
@@ -50,6 +51,7 @@ import 'package:chudder/screens/metadata/info_screen.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/subtitles/subtitle_finder.dart';
 import 'package:chudder/screens/syncing/downloaded_item_view.dart';
+import 'package:chudder/screens/subtitles/subtitle_timing_tile.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
 import 'package:chudder/screens/video_player/components/player_option_glyphs.dart';
@@ -1123,6 +1125,20 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
         // read, so read it once and pair rows with suffixes by position.
         final streams = playbackModel?.subStreams ?? const <SubStreamModel>[];
         final suffixes = distinctSubtitleSuffixes(streams.map((s) => s.fileName).toList());
+        // The tracks as the timing check picks among them (see
+        // pickTimingReference): inside the video or not, codec, language.
+        final timingStreams = [
+          for (final s in streams)
+            if (s.index != -1)
+              dto.MediaStream(
+                type: dto.MediaStreamType.subtitle,
+                index: s.index,
+                codec: s.codec,
+                language: s.language,
+                isExternal: s.isExternal,
+                isForced: subtitleIsForced(s),
+              ),
+        ];
         final subOn = (playbackModel?.mediaStreams?.currentSubStream?.index ?? -1) != -1;
         final online = playbackModel != null && playbackModel is! OfflinePlaybackModel;
         // A file from this device: the app's own player loads it, and a
@@ -1185,6 +1201,12 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                 final canTime = !off && player.supportsSubtitleDelay;
                 final available = {
                   if (canTime) SubtitleTrackAction.timing,
+                  if (external && canFix && !fixing && offersSubtitleTimingCheck(
+                    ref,
+                    file: subtitleFileRefOf(playbackModel, subModel),
+                    streams: timingStreams,
+                  ))
+                    SubtitleTrackAction.timingCheck,
                   if (external && !fixing) ...bazarrTrackActions(watchBazarrFile(ref, playbackModel, subModel)),
                   if (canFix && !fixing) ...{SubtitleTrackAction.frameRate, SubtitleTrackAction.removeHearingImpaired},
                   if (canReplace) SubtitleTrackAction.replace,
@@ -1271,6 +1293,7 @@ class _SubtitleMenuButton extends ConsumerWidget {
         context,
         available: available,
         onSelected: (action) => _onSubtitleMenu(context, ref, playbackModel, subModel, action),
+        timingFile: subtitleFileRefOf(playbackModel, subModel),
       ),
     );
   }
@@ -1307,10 +1330,20 @@ Future<void> _onSubtitleMenu(
       }
       ref.read(subtitleTimingProvider.notifier).show();
       _closePicker(picker);
-    case SubtitleTrackAction.sync:
+    case SubtitleTrackAction.sync || SubtitleTrackAction.syncWide:
       _closePicker(picker);
       await applySubtitleFixInPlayer(
-        container, localized, subModel, const SyncToAudioFix());
+        container, localized, subModel, SyncToAudioFix(wide: action == SubtitleTrackAction.syncWide));
+    case SubtitleTrackAction.fixTiming:
+      _closePicker(picker);
+      await runSubtitleTimingFix(
+        container,
+        localized,
+        file: subtitleFileRefOf(playbackModel, subModel),
+        parentId: playbackModel.item.parentId,
+      );
+    case SubtitleTrackAction.timingCheck:
+      break;
     case SubtitleTrackAction.frameRate:
       final fix = await askFrameRate(
         context,

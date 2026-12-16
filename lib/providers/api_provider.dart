@@ -523,6 +523,33 @@ String buildServerUrl(
       '';
 }
 
+/// Where the server hands out subtitle track [index] of [itemId] as
+/// [extension] (`srt`, `vtt`, `ass`, or `pgssub` for a PGS track as the disc
+/// had it), the times counted from [startTicks]. A track inside the video is
+/// extracted from it the first time it is asked for. Carries the token: not
+/// for the log.
+String subtitleStreamUrl(
+  Ref ref, {
+  required String itemId,
+  String? mediaSourceId,
+  required int index,
+  required String extension,
+  int startTicks = 0,
+}) =>
+    buildServerUrl(
+      ref,
+      pathSegments: [
+        'Videos',
+        itemId,
+        mediaSourceId ?? itemId,
+        'Subtitles',
+        '$index',
+        '$startTicks',
+        'Stream.$extension',
+      ],
+      queryParameters: authQueryParameters(ref.read(userProvider)?.credentials.token),
+    );
+
 /// Query parameters that authenticate a media URL against any supported
 /// server version.
 ///

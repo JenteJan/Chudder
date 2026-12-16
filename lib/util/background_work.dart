@@ -21,7 +21,7 @@ abstract class SteppedWork<T> {
 /// [create] runs inside the isolate: it must capture only plain data (lists,
 /// numbers, strings), never a ref or a widget.
 Future<T> runSteppedWork<T>(SteppedWork<T> Function() create, {String debugName = 'stepped work'}) async {
-  if (!kIsWeb) return Isolate.run(() => runSteppedWorkNow(create()), debugName: debugName);
+  if (!kIsWeb && !backgroundWorkInline) return Isolate.run(() => runSteppedWorkNow(create()), debugName: debugName);
   final work = create();
   final watch = Stopwatch()..start();
   for (final _ in work.steps()) {
@@ -33,6 +33,19 @@ Future<T> runSteppedWork<T>(SteppedWork<T> Function() create, {String debugName 
   }
   return work.result;
 }
+
+/// [callback] on [message] off the UI thread: `compute`, which is an
+/// isolate everywhere but the web.
+Future<R> runInBackground<Q, R>(ComputeCallback<Q, R> callback, Q message, {String? debugLabel}) async {
+  if (backgroundWorkInline) return await callback(message);
+  return compute(callback, message, debugLabel: debugLabel);
+}
+
+/// Tests on fake time set this: the work runs on the test's own thread, a
+/// step at a time as on the web, so fake time carries it to its end - an
+/// isolate's answer comes back on real time only.
+@visibleForTesting
+bool backgroundWorkInline = false;
 
 /// Runs [work] to its end right here, all steps at once.
 T runSteppedWorkNow<T>(SteppedWork<T> work) {

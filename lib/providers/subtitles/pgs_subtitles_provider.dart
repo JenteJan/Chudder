@@ -13,7 +13,6 @@ import 'package:chudder/models/playback/offline_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/providers/api_provider.dart';
-import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/recent_cache.dart';
 
@@ -201,16 +200,12 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       return PgsSource('$itemId|file|$url', url, file.readAsBytes);
     }
     if (playback is OfflinePlaybackModel || playback is TvPlaybackModel) return null;
-    final token = ref.read(userProvider)?.credentials.token;
     final mediaSourceId = playback.mediaSourceId;
     // The server hands a track over untouched when it is asked for in its
     // own format: the .sup as the disc had it, extracted from the video (or
     // the file next to it, for one that is not inside).
-    final address = buildServerUrl(
-      ref,
-      pathSegments: ['Videos', itemId, mediaSourceId, 'Subtitles', '${sub.index}', '0', 'Stream.pgssub'],
-      queryParameters: authQueryParameters(token),
-    );
+    final address =
+        subtitleStreamUrl(ref, itemId: itemId, mediaSourceId: mediaSourceId, index: sub.index, extension: 'pgssub');
     if (address.isEmpty) return null;
     return PgsSource('$itemId|$mediaSourceId|${sub.index}|${sub.path}', address, () => _download(address));
   }

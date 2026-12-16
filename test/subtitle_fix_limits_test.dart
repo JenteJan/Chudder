@@ -30,7 +30,9 @@ class _Bazarr implements BazarrClient {
   }
 
   @override
-  Future<void> subtitleTool(BazarrTarget target, BazarrSubtitleFile file, String action) async => asked = true;
+  Future<void> subtitleTool(BazarrTarget target, BazarrSubtitleFile file, String action,
+          {Map<String, String> options = const {}}) async =>
+      asked = true;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
