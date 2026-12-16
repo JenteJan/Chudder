@@ -92,6 +92,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   minimizedVideoAsWindow: json['minimizedVideoAsWindow'] as bool? ?? true,
   subtitleDelayStepMs: (json['subtitleDelayStepMs'] as num?)?.toInt() ?? 50,
   matchRefreshRate: json['matchRefreshRate'] as bool? ?? true,
+  allowRemoteControl: json['allowRemoteControl'] as bool? ?? true,
   audioPassthrough: json['audioPassthrough'] as bool? ?? false,
   passthroughFormats:
       (json['passthroughFormats'] as List<dynamic>?)
@@ -165,6 +166,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'minimizedVideoAsWindow': instance.minimizedVideoAsWindow,
   'subtitleDelayStepMs': instance.subtitleDelayStepMs,
   'matchRefreshRate': instance.matchRefreshRate,
+  'allowRemoteControl': instance.allowRemoteControl,
   'audioPassthrough': instance.audioPassthrough,
   'passthroughFormats': instance.passthroughFormats,
   'nightMode': instance.nightMode,

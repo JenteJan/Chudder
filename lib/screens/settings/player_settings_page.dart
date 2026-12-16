@@ -416,16 +416,24 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
         ),
       ],
     ),
-    // Casting starts from a phone, a tablet or a computer: a television is
-    // the screen things are cast to.
-    if (DeviceCan.cast) ...[
-      const SizedBox(height: 12),
-      ...settingsListGroup(
-        context,
-        SettingsLabelDivider(label: context.localized.settingsCastingSection),
-        const [_CastReceiverSetting()],
-      ),
-    ],
+    const SizedBox(height: 12),
+    ...settingsListGroup(
+      context,
+      SettingsLabelDivider(label: context.localized.settingsCastingSection),
+      [
+        // Every device can be played on from another app; a television most
+        // of all.
+        SettingsListTile(
+          label: Text(context.localized.allowRemoteControlTitle),
+          subLabel: Text(context.localized.allowRemoteControlDesc),
+          onTap: () => provider.setAllowRemoteControl(!videoSettings.allowRemoteControl),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.allowRemoteControl),
+        ),
+        // Casting starts from a phone, a tablet or a computer: a television
+        // is the screen things are cast to.
+        if (DeviceCan.cast) const _CastReceiverSetting(),
+      ],
+    ),
     const SizedBox(height: 12),
     ...settingsListGroup(
       context,

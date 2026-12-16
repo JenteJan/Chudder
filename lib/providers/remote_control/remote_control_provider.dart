@@ -27,10 +27,19 @@ final _log = Logger('RemoteControl');
 /// has the navigator and the widget ref that starting a playback takes.
 typedef RemotePlayRunner = Future<void> Function(RemotePlay play, {required bool queue});
 
+/// Whether other Jellyfin apps of the account may play on and control this
+/// one: not incognito, and "Let other apps control this device" on. The one
+/// answer the capabilities posted and the commands taken both follow.
+final remoteControllableProvider = Provider<bool>(
+  (ref) =>
+      !ref.watch(incognitoProvider) &&
+      ref.watch(videoPlayerSettingsProvider.select((value) => value.allowRemoteControl)),
+);
+
 /// This app as a client other Jellyfin apps of the account can play on and
 /// control: it tells the server so whenever its socket connects (and again
-/// when incognito changes), and carries out the `Play`, `Playstate` and
-/// `GeneralCommand` messages the server passes on.
+/// when [remoteControllableProvider] changes), and carries out the `Play`,
+/// `Playstate` and `GeneralCommand` messages the server passes on.
 final remoteControlProvider = Provider<RemoteControlReceiver>((ref) {
   final receiver = RemoteControlReceiver(ref);
   ref.onDispose(receiver.dispose);
@@ -46,7 +55,7 @@ class RemoteControlReceiver implements RemoteControlActions {
       if (state == WebSocketConnectionState.connected) unawaited(postCapabilities());
     });
     if (socket.currentState == WebSocketConnectionState.connected) unawaited(postCapabilities());
-    ref.listen(incognitoProvider, (previous, next) {
+    ref.listen(remoteControllableProvider, (previous, next) {
       if (previous != next) unawaited(postCapabilities());
     });
     ref.listen(lockScreenActiveProvider, (previous, next) {
@@ -64,17 +73,17 @@ class RemoteControlReceiver implements RemoteControlActions {
   /// Set by the app's root once it is up (see [RemotePlayRunner]).
   void attachRunner(RemotePlayRunner runner) => _runner = runner;
 
-  /// Tells the server what this app takes: controllable, or - incognito -
-  /// nothing, so other apps do not offer it.
+  /// Tells the server what this app takes: controllable, or - incognito, or
+  /// the setting off - nothing, so other apps do not offer it.
   Future<void> postCapabilities() async {
-    final controllable = !ref.read(incognitoProvider);
+    final controllable = ref.read(remoteControllableProvider);
     try {
       final response = await ref
           .read(jellyApiProvider)
           .api
           .sessionsCapabilitiesFullPost(body: chudderCapabilities(controllable: controllable));
       _log.info(
-        'Capabilities posted (${controllable ? 'controllable' : 'incognito, not controllable'}): '
+        'Capabilities posted (${controllable ? 'controllable' : 'not controllable'}): '
         '${response.statusCode}',
       );
     } catch (error) {
@@ -101,7 +110,7 @@ class RemoteControlReceiver implements RemoteControlActions {
   };
 
   @override
-  bool get incognito => ref.read(incognitoProvider);
+  bool get controllable => ref.read(remoteControllableProvider);
 
   @override
   bool get locked => ref.read(lockScreenActiveProvider);

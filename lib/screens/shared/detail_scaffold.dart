@@ -567,8 +567,8 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                                       ),
                                     ),
                                   WindowSized(
-                                    // A screen at least, on its own; the slivers after it
-                                    // make the rest of the page when there are any.
+                                    // A screen at least, on its own; with slivers after it
+                                    // the page floor at the end makes up the rest.
                                     constraints: (context) => BoxConstraints(
                                       minHeight: widget.slivers == null ? MediaQuery.sizeOf(context).height : 0,
                                     ),
@@ -590,6 +590,12 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                             if (widget.slivers case final slivers?) ...[
                               ...slivers(context, contentPadding),
                               SliverToBoxAdapter(child: SizedBox(height: safeArea.bottom)),
+                              // A screen at least, head and slivers together,
+                              // as the head alone is when there are none.
+                              MediaSizeSelect<double>(
+                                select: (size) => size.height,
+                                builder: (context, height) => _SliverPageFloor(minScrollExtent: height),
+                              ),
                             ],
                           ],
                         ),
@@ -1157,5 +1163,44 @@ class _RenderSliverOverhang extends RenderSliverSingleBoxAdapter {
       visible: calculatePaintOffset(constraints, from: 0, to: extent + _overhang) > 0,
     );
     setChildParentData(box, constraints, geometry!);
+  }
+}
+
+/// The room a page lacks to be [minScrollExtent] long, after everything
+/// before it: nothing once the page is that long. Laid out from what the
+/// slivers before it measure, so it needs no rebuild as they grow.
+class _SliverPageFloor extends LeafRenderObjectWidget {
+  const _SliverPageFloor({required this.minScrollExtent});
+
+  final double minScrollExtent;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSliverPageFloor(minScrollExtent);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSliverPageFloor renderObject) {
+    renderObject.minScrollExtent = minScrollExtent;
+  }
+}
+
+class _RenderSliverPageFloor extends RenderSliver {
+  _RenderSliverPageFloor(this._minScrollExtent);
+
+  double _minScrollExtent;
+  set minScrollExtent(double value) {
+    if (value == _minScrollExtent) return;
+    _minScrollExtent = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final extent = math.max(0.0, _minScrollExtent - constraints.precedingScrollExtent);
+    geometry = SliverGeometry(
+      scrollExtent: extent,
+      paintExtent: calculatePaintOffset(constraints, from: 0, to: extent),
+      maxPaintExtent: extent,
+      cacheExtent: calculateCacheOffset(constraints, from: 0, to: extent),
+    );
   }
 }

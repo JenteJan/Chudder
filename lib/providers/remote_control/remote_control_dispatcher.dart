@@ -9,9 +9,9 @@ final _log = Logger('RemoteControl');
 /// What carrying out a remote command takes from the app. The app's own
 /// actions in production; a recording fake in the tests.
 abstract class RemoteControlActions {
-  /// Incognito: nothing this app plays is the server's business, and it takes
-  /// no commands either.
-  bool get incognito;
+  /// Other apps may control this one: not incognito, and the setting that
+  /// lets them on. Otherwise it takes no commands at all.
+  bool get controllable;
 
   /// The app lock is up: nothing new starts until it is unlocked.
   bool get locked;
@@ -40,7 +40,8 @@ abstract class RemoteControlActions {
 }
 
 /// Carries out what other Jellyfin apps ask of this one, minding what the
-/// person here has going on: incognito takes nothing, the app lock holds a
+/// person here has going on: a device not controllable (incognito, or the
+/// setting off) takes nothing, the app lock holds a
 /// new playback until it is unlocked, and a SyncPlay group is not taken over
 /// without asking.
 class RemoteControlDispatcher {
@@ -56,8 +57,8 @@ class RemoteControlDispatcher {
   bool _asking = false;
 
   Future<void> handle(RemoteCommand command) async {
-    if (actions.incognito) {
-      _log.info('Ignored a remote ${command.runtimeType}: incognito');
+    if (!actions.controllable) {
+      _log.info('Ignored a remote ${command.runtimeType}: not controllable');
       return;
     }
     switch (command) {
@@ -82,7 +83,7 @@ class RemoteControlDispatcher {
   Future<void> unlocked() async {
     final held = _held;
     _held = null;
-    if (held == null || actions.incognito) return;
+    if (held == null || !actions.controllable) return;
     await _play(held);
   }
 

@@ -1,4 +1,5 @@
-// Another Jellyfin app asks this one to play or do something: incognito takes
+// Another Jellyfin app asks this one to play or do something: a device not
+// controllable (incognito, or "Let other apps control this device" off) takes
 // nothing, the app lock holds a new playback until it is unlocked, and a
 // SyncPlay group is not taken over without asking.
 
@@ -10,7 +11,7 @@ import 'package:chudder/providers/remote_control/remote_control_dispatcher.dart'
 
 class _Actions implements RemoteControlActions {
   @override
-  bool incognito = false;
+  bool controllable = true;
   @override
   bool locked = false;
   @override
@@ -74,9 +75,9 @@ void main() {
     expect(actions.done, isEmpty);
   });
 
-  test('incognito takes nothing at all', () async {
+  test('not controllable takes nothing at all', () async {
     actions
-      ..incognito = true
+      ..controllable = false
       ..hasPlayback = true;
     await dispatcher.handle(_play('film'));
     await dispatcher.handle(const RemotePlaystateCommand(RemotePlaystate.pause));
@@ -97,6 +98,16 @@ void main() {
 
       await dispatcher.unlocked();
       expect(actions.done, ['play second'], reason: 'held once, played once');
+    });
+
+    test('a held play is dropped when control is switched off before the unlock', () async {
+      actions.locked = true;
+      await dispatcher.handle(_play('film'));
+      actions
+        ..locked = false
+        ..controllable = false;
+      await dispatcher.unlocked();
+      expect(actions.done, isEmpty);
     });
 
     test('what already plays can still be paused', () async {

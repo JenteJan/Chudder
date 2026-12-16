@@ -3092,6 +3092,8 @@
     "castReceiverSaveFailed": "Kon de receiver niet op de server opslaan",
     "castReceiverRestart": "De nieuwe receiver wordt gebruikt nadat Chudder opnieuw is gestart",
     "settingsCastingSection": "Casten",
+    "allowRemoteControlTitle": "Andere apps dit apparaat laten bedienen",
+    "allowRemoteControlDesc": "Andere Jellyfin-apps op je account kunnen op dit apparaat afspelen en het pauzeren, doorspoelen of het volume aanpassen. Uit wordt dit apparaat hun niet aangeboden.",
     "castServerUrlTitle": "Cast-serveradres (geavanceerd)",
     "castServerUrlDesc": "Optioneel. Standaard loopt de stream via dit apparaat, zodat DLNA-apparaten (tv's) hem zonder instellingen op de server kunnen afspelen. Vul hier een gewoon HTTP-adres van Jellyfin in dat op het lokale netwerk bereikbaar is (bijv. http://192.168.0.50:8096) om het apparaat rechtstreeks van de server te laten ophalen.",
     "crashShareCastLog": "Castlog delen",

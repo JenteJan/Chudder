@@ -7,6 +7,7 @@ import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/shared/chudder_icon.dart';
+import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/humanize_duration.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
@@ -14,6 +15,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
@@ -68,9 +70,15 @@ class EpisodeViewTypeButton extends StatelessWidget {
   }
 }
 
+/// A season's episodes as rows, as a sliver: only the rows near the screen
+/// are built, so a long season costs no more to open than a short one. It
+/// was a shrink-wrapped list inside the page's column, which built every row
+/// of a hundred-episode season the moment the list view was picked.
 class EpisodeDetailsList extends ConsumerWidget {
   final List<EpisodeModel> episodes;
-  final EdgeInsets? padding;
+
+  /// Round the rows; the page's margins.
+  final EdgeInsets padding;
 
   /// Marked the way the episode row marks the one you are on.
   final EpisodeModel? selectedEpisode;
@@ -83,7 +91,7 @@ class EpisodeDetailsList extends ConsumerWidget {
 
   const EpisodeDetailsList({
     required this.episodes,
-    this.padding,
+    this.padding = EdgeInsets.zero,
     this.selectedEpisode,
     this.onEpisodeTap,
     this.onPlayEpisode,
@@ -106,29 +114,62 @@ class EpisodeDetailsList extends ConsumerWidget {
     // The player's episode list, as rows: a small still, the number and
     // title, how long, and two lines of what happens. It was a card per
     // episode with a still the width of a phone, three to a screen.
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: padding,
-      itemCount: episodes.length,
-      itemBuilder: (context, index) {
-        final episode = episodes[index];
-        return _EpisodeListRow(
-          episode: episode,
-          isCurrent: episode.id == selectedEpisode?.id,
-          blur: blurUpcoming && current >= 0 && index > current,
-          onTap: _tap(context, episode),
-          onPlay: onPlayEpisode != null
-              ? () => onPlayEpisode!(episode)
-              : () async {
-                  await episode.play(context, ref);
-                  if (context.mounted) context.refreshData();
-                },
-          onMore: () => showItemActionsSheet(context, ref, episode),
-        );
-      },
+    final sides = EdgeInsets.only(left: padding.left, right: padding.right);
+    return SliverPadding(
+      padding: EdgeInsets.only(top: padding.top, bottom: padding.bottom),
+      sliver: SliverList.builder(
+        itemCount: episodes.length,
+        itemBuilder: (context, index) {
+          final episode = episodes[index];
+          // Each row ends at the side bar, as the page's column does: rows
+          // are built here one by one, outside that column's clip, which
+          // measures from the page's edge - so the margins go inside it.
+          return _RevealOnKeyFocus(
+            child: DetailColumnClip(
+              child: Padding(
+                padding: sides,
+                child: _EpisodeListRow(
+                  episode: episode,
+                  isCurrent: episode.id == selectedEpisode?.id,
+                  blur: blurUpcoming && current >= 0 && index > current,
+                  onTap: _tap(context, episode),
+                  onPlay: onPlayEpisode != null
+                      ? () => onPlayEpisode!(episode)
+                      : () async {
+                          await episode.play(context, ref);
+                          if (context.mounted) context.refreshData();
+                        },
+                  onMore: () => showItemActionsSheet(context, ref, episode),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
+}
+
+/// Walked onto with keys - the row or its play button - a row comes into view,
+/// as a poster or a track does: rows further down are only built as they
+/// near the screen, and the selection went on below its edge. A click leaves
+/// the page where it is.
+class _RevealOnKeyFocus extends StatelessWidget {
+  const _RevealOnKeyFocus({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (focused) {
+          if (focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional) {
+            context.ensureVisible();
+          }
+        },
+        child: child,
+      );
 }
 
 class _EpisodeListRow extends StatelessWidget {

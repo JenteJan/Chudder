@@ -120,6 +120,8 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   void setMatchRefreshRate(bool value) => state = state.copyWith(matchRefreshRate: value);
 
+  void setAllowRemoteControl(bool value) => state = state.copyWith(allowRemoteControl: value);
+
   void setAudioPassthrough(bool value) => state = state.copyWith(audioPassthrough: value);
 
   void togglePassthroughFormat(String format) {

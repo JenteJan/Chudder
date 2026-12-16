@@ -14,7 +14,7 @@ import 'harness/screen_app.dart';
 void main() {
   renderScreen('details_series_list', sizes: [ScreenSize.phone, ScreenSize.desktop], (r) async {
     await r.open('/details?id=show-0');
-    final toList = find.byTooltip('List');
+    final toList = find.byTooltip('List', skipOffstage: false);
     await r.tester.ensureVisible(toList.first);
     // The page is a sliver list: a jump lays it out again on the next frame,
     // not at once as a single scrolled box did.
