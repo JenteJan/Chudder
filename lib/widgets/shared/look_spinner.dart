@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:chudder/util/app_in_use.dart';
+
 /// The app's one "something is on its way" spinner: a faint ring with a
 /// quarter arc running round it, in the look's light (the theme's progress
 /// colour: glass's white, spotlight's and classic's accent). The stock
@@ -21,10 +23,19 @@ class LookSpinner extends StatefulWidget {
   State<LookSpinner> createState() => _LookSpinnerState();
 }
 
-class _LookSpinnerState extends State<LookSpinner> with SingleTickerProviderStateMixin {
-  // Stops by itself where tickers are off (an offstage route, a hidden panel).
-  late final AnimationController _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
-    ..repeat();
+class _LookSpinnerState extends State<LookSpinner> with SingleTickerProviderStateMixin, QuietWhenUnused {
+  // Stops by itself where tickers are off (an offstage route, a hidden panel),
+  // and while nobody uses the app and nothing plays.
+  late final AnimationController _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+
+  @override
+  void initState() {
+    super.initState();
+    if (showsAnimations) _turn.repeat();
+  }
+
+  @override
+  void showAnimationsChanged(bool show) => show ? _turn.repeat() : _turn.stop();
 
   @override
   void dispose() {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
@@ -318,6 +320,27 @@ void main() {
       expect(fields, contains(ItemFields.mediasources));
       expect(fields, isNot(contains(ItemFields.mediastreams)));
     }
+  });
+
+  test('every list of items asks for streams once, through the shared row fields', () {
+    expect(rowItemFields(), contains(ItemFields.mediasources));
+    expect(rowItemFields([ItemFields.genres]), isNot(contains(ItemFields.mediastreams)));
+    expect(rowItemFields([ItemFields.overview]).where((f) => f == ItemFields.overview), hasLength(1));
+
+    // No request anywhere asks for MediaStreams beside MediaSources, but for
+    // downloads (kept whole on disk) and the next-up episode a show page
+    // opens on (it reads every field the details page would).
+    const allowed = {'sync_provider.dart', 'series_next_up_provider.dart'};
+    final both = RegExp(r'\[[^\[\]]*ItemFields\.mediastreams[^\[\]]*\]');
+    final offenders = <String>[];
+    for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      final name = file.uri.pathSegments.last;
+      if (!name.endsWith('.dart') || name.contains('swagger') || allowed.contains(name)) continue;
+      for (final match in both.allMatches(file.readAsStringSync())) {
+        if (match.group(0)!.contains('ItemFields.mediasources')) offenders.add(file.path);
+      }
+    }
+    expect(offenders, isEmpty);
   });
 
   test('the first probe moving mobile to ethernet does not start a fetch of its own', () async {

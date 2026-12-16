@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
@@ -59,7 +60,11 @@ AdaptiveLayoutModel _layout(InputDevice input) => AdaptiveLayoutModel(
     );
 
 /// A home page: the banner, two rows under it, and plenty of page below.
-Future<ScrollController> _pumpHome(WidgetTester tester, {InputDevice input = InputDevice.dPad}) async {
+Future<ScrollController> _pumpHome(
+  WidgetTester tester, {
+  InputDevice input = InputDevice.dPad,
+  ValueChanged<ItemBaseModel>? onSelect,
+}) async {
   tester.view.physicalSize = _window;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -92,7 +97,7 @@ Future<ScrollController> _pumpHome(WidgetTester tester, {InputDevice input = Inp
                   SliverToBoxAdapter(
                     child: DetailedBanner(
                       posters: banner,
-                      onSelect: (_) {},
+                      onSelect: onSelect ?? (_) {},
                       label: 'Continue watching',
                     ),
                   ),
@@ -184,5 +189,27 @@ void main() {
     expect(_focusedRow(), 'banner');
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
+  });
+
+  testWidgets('the banner turns after its interval in view, and not while held', (tester) async {
+    final shown = <String>[];
+    await _pumpHome(tester, input: InputDevice.pointer, onSelect: (item) => shown.add(item.id));
+    await tester.pump(kDetailedBannerInterval - const Duration(milliseconds: 500));
+    expect(shown, isEmpty);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(shown, ['banner-1']);
+
+    // Its row selected holds it however long.
+    _firstBannerCard().requestFocus();
+    await tester.pump();
+    final picked = shown.length;
+    await tester.pump(kDetailedBannerInterval * 3);
+    expect(shown, hasLength(picked));
+
+    // Let go, the card shown gets its interval from where it was.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.pump(kDetailedBannerInterval + const Duration(milliseconds: 100));
+    expect(shown, hasLength(picked + 1));
   });
 }

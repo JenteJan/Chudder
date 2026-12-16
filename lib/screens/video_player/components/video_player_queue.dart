@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -420,13 +422,19 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
                 )
               : null,
         ),
-        child: ListView(
-          padding: const EdgeInsets.only(top: 4, bottom: 16),
-                  children: [
-                    // No heading of its own: the row says it is playing, as
-                    // the episodes panel's does.
-                    if (nowPlaying != null) ...[
-                      _QueueTile(
+        // Rows built as they scroll into view: a long music queue built every
+        // row, the whole list, each time the panel opened or changed.
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.only(top: 4, bottom: 16),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  // No heading of its own: the row says it is playing, as
+                  // the episodes panel's does.
+                  if (nowPlaying != null) ...[
+                    SliverToBoxAdapter(
+                      child: _QueueTile(
                         item: nowPlaying,
                         isCurrent: true,
                         autofocus: true,
@@ -439,10 +447,12 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
                           count: 1,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (nextUpItems.isNotEmpty) ...[
-                      _QueueSectionHeader(
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                  ],
+                  if (nextUpItems.isNotEmpty) ...[
+                    SliverToBoxAdapter(
+                      child: _QueueSectionHeader(
                         icon: IconsaxPlusLinear.next,
                         title: context.localized.upNext,
                         trailing: LookButton(
@@ -462,23 +472,26 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
                           ),
                         ),
                       ),
-                      section(AudioQueueSection.nextUp, nextUpItems),
-                      const SizedBox(height: 8),
-                    ],
-                    // A video's queue is one list in the order it plays: no
-                    // "later" under an "up next" (music keeps both).
-                    if (nowPlaying is! AudioModel && nextUpItems.isEmpty)
-                      _QueueSectionHeader(
-                        icon: IconsaxPlusLinear.next,
-                        title: context.localized.upNext,
-                      )
-                    else
-                      _QueueSectionHeader(
-                        icon: IconsaxPlusLinear.task_square,
-                        title: context.localized.queueLater,
-                      ),
-                    if (existingItems.isEmpty)
-                      Opacity(
+                    ),
+                    section(AudioQueueSection.nextUp, nextUpItems),
+                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                  ],
+                  // A video's queue is one list in the order it plays: no
+                  // "later" under an "up next" (music keeps both).
+                  SliverToBoxAdapter(
+                    child: nowPlaying is! AudioModel && nextUpItems.isEmpty
+                        ? _QueueSectionHeader(
+                            icon: IconsaxPlusLinear.next,
+                            title: context.localized.upNext,
+                          )
+                        : _QueueSectionHeader(
+                            icon: IconsaxPlusLinear.task_square,
+                            title: context.localized.queueLater,
+                          ),
+                  ),
+                  if (existingItems.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Opacity(
                         opacity: 0.6,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
@@ -487,10 +500,14 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
                             style: Theme.of(context).textTheme.bodyMedium,
                           ),
                         ),
-                      )
-                    else
-                      section(AudioQueueSection.existing, existingItems),
-                  ],
+                      ),
+                    )
+                  else
+                    section(AudioQueueSection.existing, existingItems),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -542,20 +559,27 @@ class _QueueSortList extends StatelessWidget {
     required this.tileFor,
   });
 
+  /// A sliver of the panel's one scroll view, built as it scrolls into view.
   @override
   Widget build(BuildContext context) {
-    return ReorderableListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      buildDefaultDragHandles: false,
+    return SliverReorderableList(
       itemCount: items.length,
       onReorderItem: onReorder,
+      proxyDecorator: _liftedWhileDragged,
       itemBuilder: (context, index) => KeyedSubtree(
         key: ValueKey('${items[index].id}-$index'),
         child: tileFor(index, items[index]),
       ),
     );
   }
+
+  /// The row being dragged, raised the way [ReorderableListView] raises it.
+  static Widget _liftedWhileDragged(Widget child, int index, Animation<double> animation) => AnimatedBuilder(
+    animation: animation,
+    builder: (context, child) =>
+        Material(elevation: lerpDouble(0, 6, Curves.easeInOut.transform(animation.value))!, child: child),
+    child: child,
+  );
 }
 
 /// One item in the queue, in the shape of a track in the subtitle picker:

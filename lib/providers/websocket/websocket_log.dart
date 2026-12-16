@@ -15,9 +15,11 @@ final _logger = Logger('WebSocket');
 /// `Level.INFO` into `crash_logs.json`, and mirrors this logger's INFO records
 /// into the on-disk diagnostics file alongside the Cast and SyncPlay traces.
 ///
-/// Kept named `log` so existing call sites read unchanged.
-void log(String message) {
-  if (_isFailure(message)) {
+/// Kept named `log` so existing call sites read unchanged. An [expected]
+/// failure - the server said it was restarting - is INFO: the nightly
+/// restart is no fault, and filed as a warning it read like one.
+void log(String message, {bool expected = false}) {
+  if (!expected && _isFailure(message)) {
     _logger.warning(message);
   } else {
     _logger.info(message);

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'package:chudder/util/app_in_use.dart';
+
 /// A single line of text that fades out where it runs out of room, and slides
 /// along to show the rest while [active] is true.
 ///
@@ -47,7 +49,7 @@ class MarqueeText extends StatefulWidget {
   State<MarqueeText> createState() => _MarqueeTextState();
 }
 
-class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStateMixin {
+class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStateMixin, QuietWhenUnused {
   /// Made the first time the text actually has to move. Stopping never makes
   /// one: a card taken out of the tree still hears its notifier, and creating
   /// a ticker there asks a deactivated element for its TickerMode.
@@ -99,9 +101,12 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
     super.dispose();
   }
 
+  @override
+  void showAnimationsChanged(bool show) => _onActiveChanged();
+
   void _onActiveChanged() {
     if (!mounted) return;
-    if (widget.active?.value == true) {
+    if (widget.active?.value == true && showsAnimations) {
       _start();
     } else {
       _stop();
@@ -111,7 +116,7 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
   /// Sit still, slide to the end, sit still, slide back, and again for as long
   /// as the text is being looked at.
   Future<void> _start() async {
-    if (_running || _overflow <= 0 || !mounted) return;
+    if (_running || _overflow <= 0 || !mounted || !showsAnimations) return;
     _running = true;
     // The line below paints from the controller, and has to be handed it the
     // first time there is one.
@@ -120,7 +125,7 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
         _animation = AnimationController(vsync: this);
       });
     }
-    while (mounted && _running && (widget.active?.value ?? false)) {
+    while (mounted && _running && (widget.active?.value ?? false) && showsAnimations) {
       await _wait(widget.pause);
       if (!_running) return;
       await _controller.animateTo(

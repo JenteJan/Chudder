@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/util/app_in_use.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
+import 'package:chudder/widgets/shared/shimmer.dart';
 
 void main() {
   testWidgets('follows the window: in use only while focused and shown', (tester) async {
@@ -42,5 +44,31 @@ void main() {
 
     await mouse.removePointer();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  });
+
+  testWidgets('spinners and shimmer stop behind a game unless something plays', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(children: [LookSpinner(), Shimmer(child: SizedBox(width: 50, height: 10))]),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.binding.hasScheduledFrame, isFalse, reason: 'nobody looks: nothing turns');
+
+    // A film playing on the second screen: what is on screen is watched.
+    mediaPlaying.value = true;
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+
+    mediaPlaying.value = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.binding.hasScheduledFrame, isTrue);
   });
 }

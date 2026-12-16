@@ -9,6 +9,7 @@ import 'package:chudder/jellyfin/item_summary.dart';
 import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as enums;
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -520,6 +521,7 @@ class JellyService {
 
   /// The id, name and kind of every item a query matches, for the loads that
   /// take a whole library at once - no images, no user data, no fields.
+  /// [withFavourites] asks for user data too, for whether each is a favourite.
   ///
   /// The body is decoded on a background isolate and read for those three
   /// fields only: thousands of items through the generated client and into
@@ -544,6 +546,7 @@ class JellyService {
     List<ItemSortBy>? sortBy,
     List<SortOrder>? sortOrder,
     int? limit,
+    bool withFavourites = false,
   }) async {
     if (ref.read(offlineStateProvider)) {
       // What is on the device is a handful of models already in memory.
@@ -586,7 +589,7 @@ class JellyService {
           limit: limit,
           fields: const [],
           enableImages: false,
-          enableUserData: false,
+          enableUserData: withFavourites,
           enableTotalRecordCount: false,
         ));
     if (bytes != null) return compute(parseItemSummaries, bytes);
@@ -1535,7 +1538,7 @@ class JellyService {
       userId: account?.id,
       itemId: itemId,
       limit: limit,
-      fields: [ItemFields.primaryimageaspectratio, ItemFields.mediasources, ItemFields.mediastreams],
+      fields: rowItemFields(),
       enableImages: true,
       enableUserData: true,
       imageTypeLimit: 1,
@@ -1554,7 +1557,7 @@ class JellyService {
       userId: account?.id,
       itemId: itemId,
       limit: limit,
-      fields: [ItemFields.primaryimageaspectratio, ItemFields.mediasources, ItemFields.mediastreams],
+      fields: rowItemFields(),
       enableImages: true,
       enableUserData: true,
       imageTypeLimit: 1,
@@ -1573,7 +1576,7 @@ class JellyService {
       userId: account?.id,
       itemId: itemId,
       limit: limit,
-      fields: [ItemFields.primaryimageaspectratio, ItemFields.mediasources, ItemFields.mediastreams],
+      fields: rowItemFields(),
       enableImages: true,
       enableUserData: true,
       imageTypeLimit: 1,

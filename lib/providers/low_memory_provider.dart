@@ -172,11 +172,12 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
     return free < _enterBytes || memory.availableShare < _enterShare;
   }
 
-  Future<void> _check() async {
+  void _check() {
     _short = _isShort(SystemMemory.read());
     _update();
-    final gpu = await GpuMemory.read();
-    if (!ref.mounted || gpu == null) return;
+    // The shared reading, at most five seconds old: no call of its own.
+    final gpu = GpuMemoryWatch.latest.value;
+    if (gpu == null) return;
     final wasShort = _gpuShort;
     _gpuShort = gpu.nearBudget || GameInFront.value;
     if (!_gpuShort) return;

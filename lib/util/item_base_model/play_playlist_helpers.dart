@@ -271,13 +271,7 @@ Future<List<ItemBaseModel>> _fetchPlaylistItems(String playlistId, WidgetRef ref
       enableUserData: true,
       enableImages: true,
       imageTypeLimit: 1,
-      fields: [
-        ItemFields.primaryimageaspectratio,
-        ItemFields.mediasources,
-        ItemFields.mediastreams,
-        ItemFields.parentid,
-        ItemFields.overview,
-      ],
+      fields: rowItemFields(),
     );
 
     final pageItems = response.body?.items ?? const <ItemBaseModel>[];

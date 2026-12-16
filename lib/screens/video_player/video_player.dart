@@ -15,6 +15,7 @@ import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/screens/video_player/components/flying_video.dart';
 import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
 import 'package:chudder/screens/video_player/components/video_player_guide_wrapper.dart';
@@ -22,6 +23,7 @@ import 'package:chudder/screens/video_player/components/video_player_next_wrappe
 import 'package:chudder/screens/video_player/video_player_controls.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/app_in_use.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/themes_data.dart';
@@ -53,6 +55,65 @@ BoxFit playerFit({
 }) {
   if (portrait) return widerThanBand && fillScreen ? BoxFit.cover : BoxFit.contain;
   return fillScreen ? BoxFit.cover : saved;
+}
+
+/// Whether a picture of [video] laid in [area] by [fit] covers all of it -
+/// no bars at the sides or top and bottom, within a pixel.
+bool pictureFillsArea(BoxFit fit, Size video, Size area) {
+  if (video.isEmpty || area.isEmpty) return false;
+  final shown = applyBoxFit(fit, video, area).destination;
+  return shown.width >= area.width - 1 && shown.height >= area.height - 1;
+}
+
+/// The glow of the picture in the bars around it ([AmbientBlur]).
+///
+/// None at all when the picture fills the area - no bars, nothing of it
+/// would show, but its hidden copy of the video was drawn every frame and
+/// captured every few seconds all film long. While the film is paused or
+/// nobody looks at the app it takes no new captures; a seek while paused
+/// takes one. [fit] null (the upright band) always glows.
+class _PlayerAmbience extends ConsumerWidget {
+  const _PlayerAmbience({
+    required this.controller,
+    required this.fit,
+    required this.serverSize,
+    required this.sidePadding,
+  });
+
+  final MediaControlsWrapper controller;
+  final BoxFit? fit;
+  final Size? serverSize;
+  final double sidePadding;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+    // Only changes while paused, and then only by a seek.
+    final pausedAt = ref.watch(mediaPlaybackProvider.select((value) => value.playing ? null : value.position));
+    Widget glow(Size? videoSize) => LayoutBuilder(builder: (context, constraints) {
+          final fit = this.fit;
+          if (fit != null &&
+              videoSize != null &&
+              sidePadding == 0 &&
+              pictureFillsArea(fit, videoSize, constraints.biggest)) {
+            return const SizedBox.shrink();
+          }
+          return ValueListenableBuilder<bool>(
+            valueListenable: appInUse,
+            builder: (context, inUse, _) => AmbientBlur(
+              live: playing && inUse,
+              frameKey: pausedAt,
+              child: controller.videoWidget(const Key("VideoPlayerBlur"), BoxFit.cover) ?? const SizedBox.shrink(),
+            ),
+          );
+        });
+    final shown = controller.shownVideoSize;
+    if (shown == null) return glow(serverSize);
+    return ValueListenableBuilder<Size?>(
+      valueListenable: shown,
+      builder: (context, size, _) => glow(size ?? serverSize),
+    );
+  }
 }
 
 class VideoPlayer extends ConsumerStatefulWidget {
@@ -414,12 +475,11 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                               _settled &&
                               !playerController.pictureInLayer &&
                               ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
-                            AmbientBlur(
-                              child: playerController.videoWidget(
-                                    const Key("VideoPlayerBlur"),
-                                    BoxFit.cover,
-                                  ) ??
-                                  const SizedBox.shrink(),
+                            _PlayerAmbience(
+                              controller: playerController,
+                              fit: split ? null : playerFit(portrait: portrait, fillScreen: fillScreen, saved: videoFit),
+                              serverSize: serverSize,
+                              sidePadding: fillScreen ? 0 : padding.left + padding.right,
                             ),
                           if (!waiting)
                             switch (currentPlaybackModel) {

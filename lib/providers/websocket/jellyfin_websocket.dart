@@ -79,6 +79,19 @@ Duration reconnectDelay(
 ///
 /// App-level shared connection (formerly `WebSocketManager`, owned by
 /// SyncPlay). Connection / keep-alive / reconnect logic is unchanged.
+/// How long after the server says it is going away (a nightly restart, an
+/// update) a socket that drops or cannot connect is that restart, not a
+/// fault: a restart took about forty seconds before the socket was back.
+const kServerRestartGrace = Duration(minutes: 2);
+
+/// Whether a socket failure at [now] belongs to a restart the server
+/// announced at [announcedAt].
+bool serverRestartExplains(DateTime? announcedAt, DateTime now) =>
+    announcedAt != null && now.difference(announcedAt) < kServerRestartGrace;
+
+/// The messages a server sends as it goes away.
+const _serverLeaving = {'ServerShuttingDown', 'ServerRestarting'};
+
 class JellyfinWebSocket {
   JellyfinWebSocket({
     required this.serverUrl,
@@ -109,6 +122,11 @@ class JellyfinWebSocket {
   /// lot" - and, since the threshold was also reachable by plain bad luck,
   /// made a transient outage indistinguishable from a deliberate close.
   bool _closedByCaller = false;
+
+  /// When the server last said it was going away (see [kServerRestartGrace]).
+  DateTime? _serverLeftAt;
+
+  bool get _restartExplains => serverRestartExplains(_serverLeftAt, DateTime.now());
 
   final _connectionStateController = StreamController<WebSocketConnectionState>.broadcast();
   final _messageController = StreamController<Map<String, dynamic>>.broadcast();
@@ -174,7 +192,7 @@ class JellyfinWebSocket {
         onDone: _handleDone,
       );
     } catch (e) {
-      log('WebSocket connection failed: $e');
+      log('WebSocket connection failed: $e', expected: _restartExplains);
       _updateState(WebSocketConnectionState.disconnected);
       _scheduleReconnect();
     }
@@ -251,6 +269,8 @@ class JellyfinWebSocket {
         log(isSyncPlay || kDebugMode ? 'WebSocket: Received message: $message' : 'WebSocket: Received $messageType');
       }
 
+      if (_serverLeaving.contains(messageType)) _serverLeftAt = DateTime.now();
+
       // Handle ForceKeepAlive to set up keep-alive interval
       if (messageType == 'ForceKeepAlive') {
         final timeoutSeconds = message['Data'] as int? ?? 60;
@@ -265,7 +285,7 @@ class JellyfinWebSocket {
   }
 
   void _handleError(dynamic error) {
-    log('WebSocket error: $error');
+    log('WebSocket error: $error', expected: _restartExplains);
     _updateState(WebSocketConnectionState.disconnected);
     _scheduleReconnect();
   }

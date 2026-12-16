@@ -13,7 +13,7 @@ import 'package:chudder/util/redact_secrets.dart';
 /// [maxBytes] it becomes [previousPath] (the older one goes) and a new [path]
 /// starts.
 class RotatingLogFile {
-  RotatingLogFile(this.path, {this.maxBytes = 512 * 1024});
+  RotatingLogFile(this.path, {this.maxBytes = 1024 * 1024});
 
   final String path;
   final int maxBytes;

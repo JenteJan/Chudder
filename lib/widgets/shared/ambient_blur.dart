@@ -1,13 +1,24 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+/// A blurred glow of [child] behind it, taken again every [duration] and
+/// faded over [fade] from the one before.
+///
+/// Between two fades nothing moves: a timer waits for the next capture. While
+/// not [live] - the film paused, nobody looking - it takes none at all, the
+/// picture under it does not change; a new [frameKey] then takes one, a
+/// little after it changed, so a seek while paused still gets its glow.
 class AmbientBlur extends StatefulWidget {
   final Widget child;
   final double sigmaX;
   final double sigmaY;
   final Duration duration;
+  final Duration fade;
+  final bool live;
+  final Object? frameKey;
   final double downscaleFactor;
   final double opacity;
   final Color vignetteColor;
@@ -22,6 +33,9 @@ class AmbientBlur extends StatefulWidget {
     this.sigmaX = 64.0,
     this.sigmaY = 64.0,
     this.duration = const Duration(seconds: 4),
+    this.fade = const Duration(milliseconds: 400),
+    this.live = true,
+    this.frameKey,
     this.downscaleFactor = 4.0,
     this.opacity = 0.50,
     this.vignetteColor = Colors.black,
@@ -29,6 +43,10 @@ class AmbientBlur extends StatefulWidget {
     this.vignetteFeather = 128,
     this.vignetteMargin = 0,
   });
+
+  /// How long after a new [frameKey] the capture is taken: the new frame has
+  /// to reach the texture first.
+  static const frameSettle = Duration(milliseconds: 300);
 
   @override
   State<AmbientBlur> createState() => _AmbientBlurState();
@@ -42,6 +60,9 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
   ui.Image? _currentImage;
   bool _isCapturing = false;
 
+  /// Due for the next capture.
+  Timer? _next;
+
   static const _hiddenFilter = ColorFilter.matrix([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
 
   @override
@@ -49,13 +70,11 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
     super.initState();
     _blendController = AnimationController(
       vsync: this,
-      duration: widget.duration,
+      duration: widget.fade,
     );
 
     _blendController.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _captureAndBlur(isFirst: false);
-      }
+      if (status == AnimationStatus.completed) _faded();
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _captureAndBlur(isFirst: true));
@@ -64,20 +83,45 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
   @override
   void didUpdateWidget(covariant AmbientBlur oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.duration != widget.duration) {
-      _blendController.duration = widget.duration;
-      if (_blendController.isAnimating) {
-        _blendController.forward(from: _blendController.value);
-      }
+    if (oldWidget.fade != widget.fade) _blendController.duration = widget.fade;
+    if (widget.live && !oldWidget.live) {
+      // Back in play: the glow catches up now, and the cadence restarts.
+      _captureSoon(Duration.zero);
+    } else if (!widget.live && widget.frameKey != oldWidget.frameKey) {
+      _captureSoon(AmbientBlur.frameSettle);
     }
   }
 
   @override
   void dispose() {
+    _next?.cancel();
     _blendController.dispose();
-    _oldImage?.dispose();
+    // Often one picture under both names: disposed twice, it asserted.
+    if (_oldImage != _currentImage) _oldImage?.dispose();
     _currentImage?.dispose();
     super.dispose();
+  }
+
+  void _captureSoon(Duration after) {
+    _next?.cancel();
+    _next = Timer(after, () {
+      _next = null;
+      _captureAndBlur(isFirst: false);
+    });
+  }
+
+  /// The new glow is in: the one under it goes, and the next capture waits
+  /// for its time - or, while not live, for a reason.
+  void _faded() {
+    if (!mounted) return;
+    final old = _oldImage;
+    if (old != null && old != _currentImage) {
+      setState(() => _oldImage = _currentImage);
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+    if (!widget.live) return;
+    final wait = widget.duration - widget.fade;
+    _captureSoon(wait.isNegative ? Duration.zero : wait);
   }
 
   Future<void> _captureAndBlur({required bool isFirst}) async {
@@ -89,7 +133,10 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
 
     try {
       final boundary = _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-      if (boundary == null || !boundary.hasSize) return;
+      if (boundary == null || !boundary.hasSize) {
+        if (widget.live) _captureSoon(widget.duration);
+        return;
+      }
 
       final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       final renderScale = pixelRatio / widget.downscaleFactor;
@@ -115,6 +162,7 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
         unblurredImage.width,
         unblurredImage.height,
       );
+      picture.dispose();
 
       if (!mounted) {
         blurredImage.dispose();
@@ -143,8 +191,8 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
     } catch (e) {
       debugPrint("AmbientBlur capture error: $e");
       blurredImage?.dispose();
-      if (mounted && !_blendController.isAnimating) {
-        _blendController.forward(from: 0.0);
+      if (mounted && widget.live && !_blendController.isAnimating) {
+        _captureSoon(widget.duration);
       }
     } finally {
       unblurredImage?.dispose();

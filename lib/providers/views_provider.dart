@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/season_model.dart';
@@ -334,21 +335,13 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         // one have always asked for it.
         ImageType.logo,
       ],
-      fields: [
-        ItemFields.parentid,
-        // No MediaStreams: the cards build their streams from MediaSources, which
-        // carry them too, and asking for both sent every stream twice - a third
-        // of a Latest row's bytes.
-        ItemFields.mediasources,
+      fields: rowItemFields([
         ItemFields.candelete,
         ItemFields.candownload,
-        ItemFields.primaryimageaspectratio,
-        ItemFields.overview,
-        // Likewise: genres belong to the item, and a page opened from here
-        // otherwise waits on a request for something the card could have
-        // carried.
+        // Genres belong to the item, and a page opened from here otherwise
+        // waits on a request for something the card could have carried.
         ItemFields.genres,
-      ],
+      ]),
     );
     _snapshot.remember(recents.body);
     var recentModels = recents.body?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();

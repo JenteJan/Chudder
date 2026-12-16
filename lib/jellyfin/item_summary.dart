@@ -13,25 +13,54 @@ import 'package:chudder/models/item_base_model.dart';
 /// into full models, with images and user data and all, they kept the UI
 /// thread busy for tens of milliseconds for three fields each.
 class ItemSummary {
-  const ItemSummary({required this.id, required this.name, this.type});
+  const ItemSummary({required this.id, required this.name, this.type, this.favourite = false});
 
-  factory ItemSummary.fromDto(BaseItemDto item) =>
-      ItemSummary(id: item.id ?? '', name: item.name ?? '', type: item.type);
+  factory ItemSummary.fromDto(BaseItemDto item) => ItemSummary(
+    id: item.id ?? '',
+    name: item.name ?? '',
+    type: item.type,
+    favourite: item.userData?.isFavorite ?? false,
+  );
 
-  factory ItemSummary.fromModel(ItemBaseModel item) => ItemSummary(id: item.id, name: item.name, type: item.jellyType);
+  factory ItemSummary.fromModel(ItemBaseModel item) =>
+      ItemSummary(id: item.id, name: item.name, type: item.jellyType, favourite: item.userData.isFavourite);
 
   final String id;
   final String name;
   final BaseItemKind? type;
 
-  @override
-  bool operator ==(Object other) => other is ItemSummary && other.id == id && other.name == name && other.type == type;
+  /// Marked a favourite - known only where the load asked for user data.
+  final bool favourite;
+
+  /// What [ItemBaseModel.type] says of the model the same item becomes.
+  FladderItemType get fladderType => switch (type) {
+    BaseItemKind.photo => FladderItemType.photo,
+    BaseItemKind.video => FladderItemType.video,
+    BaseItemKind.photoalbum => FladderItemType.photoAlbum,
+    BaseItemKind.folder || BaseItemKind.collectionfolder || BaseItemKind.aggregatefolder => FladderItemType.folder,
+    BaseItemKind.episode => FladderItemType.episode,
+    BaseItemKind.movie => FladderItemType.movie,
+    BaseItemKind.series => FladderItemType.series,
+    BaseItemKind.person => FladderItemType.person,
+    BaseItemKind.season => FladderItemType.season,
+    BaseItemKind.boxset => FladderItemType.boxset,
+    BaseItemKind.book => FladderItemType.book,
+    BaseItemKind.playlist => FladderItemType.playlist,
+    BaseItemKind.musicalbum => FladderItemType.musicAlbum,
+    BaseItemKind.musicartist => FladderItemType.musicArtist,
+    BaseItemKind.audio => FladderItemType.audio,
+    _ => FladderItemType.baseType,
+  };
 
   @override
-  int get hashCode => Object.hash(id, name, type);
+  bool operator ==(Object other) =>
+      other is ItemSummary && other.id == id && other.name == name && other.type == type && other.favourite == favourite;
 
   @override
-  String toString() => 'ItemSummary($id, $name, $type)';
+  int get hashCode => Object.hash(id, name, type, favourite);
+
+  @override
+  String toString() => 'ItemSummary($id, $name, $type${favourite ? ', favourite' : ''})';
 }
 
 /// The summaries in an `/Items` response body, read straight from its bytes.
@@ -55,8 +84,14 @@ List<ItemSummary> parseItemSummaries(Uint8List bytes) {
     final id = item['Id'];
     if (id is! String || id.isEmpty) continue;
     final name = item['Name'];
+    final userData = item['UserData'];
     summaries.add(
-      ItemSummary(id: id, name: name is String ? name : '', type: baseItemKindNullableFromJson(item['Type'])),
+      ItemSummary(
+        id: id,
+        name: name is String ? name : '',
+        type: baseItemKindNullableFromJson(item['Type']),
+        favourite: userData is Map && userData['IsFavorite'] == true,
+      ),
     );
   }
   return summaries;

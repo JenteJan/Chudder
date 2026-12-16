@@ -54,6 +54,24 @@ void main() {
       }
     });
 
+    test('a large body is parsed off the UI thread and reads the same', () async {
+      final items = [
+        for (var i = 0; i < 2000; i++) {'Id': 'id$i', 'Name': 'Film $i – 日本', 'Overview': 'x' * 120},
+      ];
+      final body = utf8.encode(_items(items));
+      expect(body.length, greaterThan(kJsonOffThreadBytes));
+      final api = _api((_) async => _bytes(body));
+      final response = await api.usersUserIdItemsGet(userId: 'u');
+      expect(response.body!.items, hasLength(2000));
+      expect(response.body!.items![1999].name, 'Film 1999 – 日本');
+    });
+
+    test('a large body that is not JSON comes back as its text', () async {
+      final text = 'not json ' * 40000;
+      final response = chopper.Response<String>(http.Response(text, 200), text);
+      expect(await decodeJsonBodyOffThread(response), text);
+    });
+
     test('a body that is not UTF-8 is read by the charset it declares', () async {
       final api = _api(
         (_) async => _bytes(
