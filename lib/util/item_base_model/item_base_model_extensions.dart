@@ -53,6 +53,7 @@ import 'package:chudder/util/item_base_model/video_queue_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/util/trailers.dart';
 import 'package:chudder/widgets/pop_up/delete_file.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -132,6 +133,7 @@ enum ItemActions {
   share,
   downloadSubtitles,
   openExternal,
+  trailer,
 }
 
 extension ItemBaseModelExtensions on ItemBaseModel {
@@ -313,6 +315,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
                 ? context.localized.readFromStart(name)
                 : context.localized.playFromStart(subTextShort(context.localized) ?? name)),
           ),
+      if (!exclude.contains(ItemActions.trailer) && offersTrailer(this)) _trailerAction(context, ref),
       ItemActionDivider(),
       if (!exclude.contains(ItemActions.addCollection) && isAdmin)
         if (type != FladderItemType.boxset)
@@ -546,6 +549,26 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             ),
       ],
     ];
+  }
+
+  /// "Watch trailer", once it is known there is one this device can show:
+  /// at once when the item's page already fetched it whole, else when the
+  /// server has answered (see [TrailerLookup]).
+  ItemAction _trailerAction(BuildContext context, WidgetRef ref) {
+    ItemActionButton button(VoidCallback open) => ItemActionButton(
+          kind: ItemActions.trailer,
+          icon: const Icon(IconsaxPlusLinear.video_play),
+          label: Text(context.localized.viewTrailer),
+          action: open,
+        );
+    final now = trailerOpenerNow(context, ref, this);
+    return ItemActionLater(
+      kind: ItemActions.trailer,
+      later: now.known
+          ? Future.value(now.open == null ? null : button(now.open!))
+          : trailerOpener(context, ref, this).then((open) => open == null ? null : button(open)),
+      known: now.open == null ? null : button(now.open!),
+    );
   }
 
   Future<void> setAsWallpaper(PhotoModel photo, WidgetRef ref) async {

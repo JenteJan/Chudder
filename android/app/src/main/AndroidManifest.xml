@@ -39,6 +39,15 @@
         android:name="android.software.leanback"
         android:required="false" />
 
+    <!-- Trailers open in the YouTube app: lets the app see whether one takes its links (a television
+         without it gets no trailer entry). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="vnd.youtube" />
+        </intent>
+    </queries>
+
     <application
         android:label="Chudder"
         android:name="${applicationName}"

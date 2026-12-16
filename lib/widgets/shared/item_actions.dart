@@ -261,6 +261,70 @@ class ItemActionButton extends ItemAction {
   }
 }
 
+/// An entry that is only known to belong in the menu once [later] answers -
+/// a trailer, which has to be asked of the server. Drawn as [later]'s button
+/// once it has one, and as nothing until then or when it answers null; a
+/// remote's selection never lands on an entry that is not there.
+///
+/// [known] is the answer when it is already in hand, for the first frame.
+class ItemActionLater extends ItemAction {
+  ItemActionLater({required this.later, this.known, this.kind});
+
+  final Future<ItemActionButton?> later;
+  final ItemActionButton? known;
+  final Enum? kind;
+
+  Widget _when(Widget Function(ItemActionButton action) build) => FutureBuilder<ItemActionButton?>(
+        future: later,
+        initialData: known,
+        builder: (context, snapshot) {
+          final action = snapshot.data;
+          return action == null ? const SizedBox.shrink() : build(action);
+        },
+      );
+
+  @override
+  Widget toMenuItemButton() => _when((action) => action.toMenuItemButton());
+
+  /// A popup menu is built once, as it opens: only an answer already in hand.
+  @override
+  PopupMenuEntry toPopupMenuItem({bool useIcons = false}) =>
+      known?.toPopupMenuItem(useIcons: useIcons) ?? const _NoPopupEntry();
+
+  @override
+  Widget toLabel() => _when((action) => action.toLabel());
+
+  @override
+  Widget toListItem(BuildContext context, {bool useIcons = false, bool shouldPop = true}) =>
+      _when((action) => action.toListItem(context, useIcons: useIcons, shouldPop: shouldPop));
+
+  @override
+  Widget toButton() => _when((action) => action.toButton());
+
+  @override
+  Widget toGroupButton(BuildContext context, {required bool useIcons, required bool shouldPop}) =>
+      _when((action) => action.toGroupButton(context, useIcons: useIcons, shouldPop: shouldPop));
+}
+
+/// Nothing, in a popup menu: an [ItemActionLater] without its answer yet.
+class _NoPopupEntry extends PopupMenuEntry<Never> {
+  const _NoPopupEntry();
+
+  @override
+  double get height => 0;
+
+  @override
+  bool represents(void value) => false;
+
+  @override
+  State<_NoPopupEntry> createState() => _NoPopupEntryState();
+}
+
+class _NoPopupEntryState extends State<_NoPopupEntry> {
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
 /// What a menu row or a sheet row of actions shows: the icon in the row's
 /// leading slot (the slot a choice keeps for its mark, so words line up), the
 /// label at the start, a tick at the end for the chosen one.

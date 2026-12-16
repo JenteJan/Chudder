@@ -1,0 +1,132 @@
+// The item menu's newer entries, by remote: "Watch trailer" for a film with a
+// trailer - at once when its page knew, after the server's answer when not,
+// never when it has none.
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/items/movie_model.dart';
+import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/syncing/sync_item.dart';
+import 'package:chudder/models/syncing/sync_settings_model.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
+import 'package:chudder/util/trailers.dart';
+
+import 'dpad_fakes.dart';
+import 'dpad_walk.dart';
+
+MovieModel _film(String id, {UserData userData = const UserData()}) => MovieModel(
+  originalTitle: 'Film',
+  premiereDate: DateTime(2020),
+  sortName: 'Film',
+  status: '',
+  name: 'Film $id',
+  id: id,
+  overview: const OverviewModel(),
+  parentId: null,
+  playlistId: null,
+  images: null,
+  childCount: null,
+  primaryRatio: null,
+  userData: userData,
+  parentImages: null,
+  mediaStreams: MediaStreamsModel(versionStreams: const []),
+  canDownload: false,
+  canDelete: false,
+);
+
+/// No downloads: the item menu asks whether the item is on the device.
+class _NoSync extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
+  _NoSync() : super(SyncSettingsModel());
+
+  @override
+  Future<SyncedItem?> getSyncedItem(String? id) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A lookup that answers when the test says so.
+class _SlowLookup extends TrailerLookup {
+  _SlowLookup(super.ref);
+
+  final answer = Completer<ItemTrailers?>();
+
+  @override
+  Future<ItemTrailers?> lookup(String itemId) => answer.future;
+}
+
+Future<List<Override>> _overrides({required Override lookup}) async {
+  SharedPreferences.setMockInitialValues({});
+  return [
+    ...playerFakes,
+    sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+    syncProvider.overrideWith((ref) => _NoSync()),
+    lookup,
+  ];
+}
+
+Future<void> _openSheet(WidgetTester tester, ItemBaseModel item, List<Override> overrides) =>
+    openDpad(tester, (context) => showItemActionsSheet(context, context as WidgetRef, item), overrides: overrides);
+
+void main() {
+  testWidgets('a trailer its page already knew is in the menu at once, and in reach', (tester) async {
+    await _openSheet(
+      tester,
+      _film('known'),
+      await _overrides(
+        lookup: trailerLookupProvider.overrideWith(
+          (ref) =>
+              TrailerLookup(ref)
+                ..remember(const BaseItemDto(id: 'known', type: BaseItemKind.movie, localTrailerCount: 1)),
+        ),
+      ),
+    );
+    expect(find.text('Watch trailer'), findsOneWidget);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(BottomSheet));
+  });
+
+  testWidgets('a trailer still to be asked for joins the menu when the server answers', (tester) async {
+    late _SlowLookup slow;
+    await _openSheet(
+      tester,
+      _film('asked'),
+      await _overrides(lookup: trailerLookupProvider.overrideWith((ref) => slow = _SlowLookup(ref))),
+    );
+    expect(find.text('Watch trailer'), findsNothing);
+    slow.answer.complete(const ItemTrailers(hasLocal: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Watch trailer'), findsOneWidget);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(BottomSheet));
+  });
+
+  testWidgets('a film without a trailer has no entry', (tester) async {
+    await _openSheet(
+      tester,
+      _film('none'),
+      await _overrides(
+        lookup: trailerLookupProvider.overrideWith(
+          (ref) =>
+              TrailerLookup(ref)..remember(const BaseItemDto(id: 'none', type: BaseItemKind.movie, remoteTrailers: [])),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Watch trailer'), findsNothing);
+  });
+}
