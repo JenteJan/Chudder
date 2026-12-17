@@ -282,6 +282,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     });
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A page opened from the player leaves it as Back does.
+    bindPlayerExit(this, context, () => leavePlayer(context));
+  }
+
   /// Held from the start so it can still be cleared once this is going away.
   /// The container itself, held from [initState], for anything that has to
   /// reach a provider from [dispose] or later.
@@ -298,6 +305,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
 
   @override
   void dispose() {
+    unbindPlayerExit(this);
     HardwareKeyboard.instance.removeHandler(_onRawKey);
     _mediaKeys.detach();
     // A way back into a player that is gone is no way back. Deferred like the
@@ -621,7 +629,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           icon: const PlayerGlyph.more(),
           label: context.localized.options,
           value: stacked ? context.localized.playerMore : null,
-          onPressed: () => showVideoPlayerOptions(context, () => leavePlayer(context), anchorKey: _moreKey),
+          onPressed: () => showVideoPlayerOptions(context, anchorKey: _moreKey),
         ),
       ],
     );
@@ -1019,7 +1027,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                     label: context.localized.options,
                                     value: context.localized.playerMore,
                                     onPressed: () =>
-                                        showVideoPlayerOptions(context, () => leavePlayer(context), anchorKey: _moreKey),
+                                        showVideoPlayerOptions(context, anchorKey: _moreKey),
                                   ),
                                 ],
                               ),
@@ -1032,12 +1040,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                 PortraitList.episodes => const PlayerEpisodesInline(),
                                 PortraitList.queue => const PlayerQueueInline(),
                                 PortraitList.related => PlayerRelatedInline(
-                                    onOpen: (item) {
-                                      // As "show details" in more options: the film
-                                      // plays on in the floating window over its page.
-                                      minimizePlayer(context);
-                                      item.openFromPlayer(context);
-                                    },
+                                    // As "show details" in more options: the film
+                                    // plays on in the floating window over its page.
+                                    onOpen: (item) => item.openFromPlayer(context),
                                   ),
                               },
                             ),
@@ -1493,7 +1498,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
             tooltip: context.localized.options,
             onPressed: () => showVideoPlayerOptions(
               context,
-              () => leavePlayer(context),
               anchorKey: _moreKey,
               showVolume: (pointer || television) && !handheld && !volumeOn && !volumeFixed,
               shed: [

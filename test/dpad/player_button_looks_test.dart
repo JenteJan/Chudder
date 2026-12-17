@@ -361,7 +361,7 @@ void main() {
 
       testWidgets('the options menu from the player: no live blur over the picture, every stop by remote', (tester) async {
         final context = await _pump(tester, look, const SizedBox.expand());
-        showVideoPlayerOptions(context, () {});
+        showVideoPlayerOptions(context);
         for (var i = 0; i < 8; i++) {
           await tester.pump(const Duration(milliseconds: 120));
         }

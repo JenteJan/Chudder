@@ -101,7 +101,7 @@ Future<_Sync> _open(WidgetTester tester, {required bool answered}) async {
       builder: (context) => Dialog(
         child: SizedBox(
           width: 452,
-          child: VideoOptions(controller: ScrollController(), minimizePlayer: () {}),
+          child: VideoOptions(controller: ScrollController()),
         ),
       ),
     ),

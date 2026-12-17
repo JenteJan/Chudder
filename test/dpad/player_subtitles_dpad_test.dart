@@ -167,7 +167,7 @@ Future<void> _openOptions(WidgetTester tester, {void Function(WidgetRef ref)? on
           child: Consumer(
             builder: (context, ref, _) {
               onRef?.call(ref);
-              return VideoOptions(controller: ScrollController(), minimizePlayer: () {});
+              return VideoOptions(controller: ScrollController());
             },
           ),
         ),
@@ -285,8 +285,8 @@ void main() {
       tester,
       (context) => showDialog(
         context: context,
-        builder: (context) => Dialog(
-          child: SizedBox(width: 452, child: VideoOptions(minimizePlayer: () {}, showVolume: true)),
+        builder: (context) => const Dialog(
+          child: SizedBox(width: 452, child: VideoOptions(showVolume: true)),
         ),
       ),
       overrides: overrides,
@@ -301,7 +301,7 @@ void main() {
       (context) => showDialog(
         context: context,
         builder: (context) => Dialog(
-          child: VideoOptions(controller: ScrollController(), minimizePlayer: () {}),
+          child: VideoOptions(controller: ScrollController()),
         ),
       ),
       overrides: overrides,
@@ -320,8 +320,8 @@ void main() {
       tester,
       (context) => showDialog(
         context: context,
-        builder: (context) => Dialog(
-          child: SizedBox(width: 452, child: VideoOptions(minimizePlayer: () {}, showVolume: true)),
+        builder: (context) => const Dialog(
+          child: SizedBox(width: 452, child: VideoOptions(showVolume: true)),
         ),
       ),
       overrides: [...overrides, castVolumeFixedProvider.overrideWithValue(true)],
@@ -334,7 +334,7 @@ void main() {
 
   testWidgets('the menu opened from the player: starts on the grid, every stop by remote', (tester) async {
     final overrides = await _withPreferences();
-    await openDpad(tester, (context) => showVideoPlayerOptions(context, () {}), overrides: overrides);
+    await openDpad(tester, (context) => showVideoPlayerOptions(context), overrides: overrides);
     final panel = find.byType(PlayerSidePanel);
     expect(panel, findsOneWidget, reason: 'a television opens it from the side');
     expect(find.text('Film'), findsWidgets, reason: 'the header names what plays');
@@ -345,7 +345,7 @@ void main() {
 
   testWidgets('a tile opens its picker in place of the menu', (tester) async {
     final overrides = await _withPreferences();
-    await openDpad(tester, (context) => showVideoPlayerOptions(context, () {}), overrides: overrides);
+    await openDpad(tester, (context) => showVideoPlayerOptions(context), overrides: overrides);
     await tester.tap(find.text('Contain'));
     await tester.pumpAndSettle();
     expect(find.byType(VideoOptions), findsNothing);
@@ -517,7 +517,7 @@ void main() {
     late BuildContext page;
     await openDpad(tester, (context) {
       page = context;
-      showVideoPlayerOptions(context, () {});
+      showVideoPlayerOptions(context);
     }, overrides: overrides);
     final container = ProviderScope.containerOf(page);
     expect(find.text('Sharper scaling'), findsOneWidget);
@@ -544,7 +544,7 @@ void main() {
 
     // Back in the menu: film or animation, the genres' answer shown.
     container.read(upscalingSubjectProvider.notifier).state = const UpscalingSubject(genresSayAnimation: true);
-    showVideoPlayerOptions(page, () {});
+    showVideoPlayerOptions(page);
     await tester.pumpAndSettle();
     expect(find.text('Upscale for'), findsOneWidget);
     expect(find.text('Automatic (Animation)'), findsOneWidget);
