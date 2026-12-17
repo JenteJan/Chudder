@@ -36,7 +36,7 @@ SubStreamModel _sub(int index, String codec, {String? url}) => SubStreamModel(
   url: url,
 );
 
-PlaybackModel _playing(List<SubStreamModel> subs) {
+PlaybackModel _playing(List<SubStreamModel> subs, {String id = 'film'}) {
   final streams = MediaStreamsModel(
     defaultAudioStreamIndex: -1,
     defaultSubStreamIndex: subs.first.index,
@@ -60,7 +60,7 @@ PlaybackModel _playing(List<SubStreamModel> subs) {
       sortName: 'Film',
       status: '',
       name: 'Film',
-      id: 'film',
+      id: id,
       overview: const OverviewModel(),
       userData: const UserData(),
       parentId: null,
@@ -73,7 +73,7 @@ PlaybackModel _playing(List<SubStreamModel> subs) {
       canDownload: null,
       canDelete: null,
     ),
-    media: const Media(url: 'film'),
+    media: Media(url: id),
     mediaStreams: streams,
   );
 }
@@ -97,14 +97,16 @@ Uint8List _sup() {
   return out.toBytes();
 }
 
-/// A player that only notes which subtitle it was told to show (-1: none).
+/// A player that only notes which subtitle it was told to show (-1: none);
+/// no track named is the model's own, as for a real player.
 class _RecordingPlayer extends BasePlayer {
   final List<int> picks = [];
 
   @override
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
-    picks.add(model?.index ?? -1);
-    return model?.index ?? -1;
+    final shown = (model ?? playbackModel.defaultSubStream)?.index ?? -1;
+    picks.add(shown);
+    return shown;
   }
 
   @override
@@ -302,6 +304,47 @@ void main() {
         expect(pgsState().active, isFalse);
         expect(player.picks, [5, 0]);
       });
+    });
+
+    // Autoplay on a television: the next episode's track was read only at
+    // the switch, and the TV's player cannot draw a picture subtitle, so the
+    // episode played on with the track picked and nothing on screen for as
+    // long as the server took to extract it.
+    test('the next episode\'s track, read ahead as this one ends, is the app\'s from the first pick', () async {
+      await withServer(() async {
+        final next = _playing([pgs.first, srt], id: 'next');
+        wrapper().readSubtitlesAhead(next);
+        serverDone.complete();
+        await settle();
+        expect(pgsState().key, isNull, reason: 'nothing is drawn before it plays');
+
+        playing.read(playBackModel.notifier).state = next;
+        await wrapper().setSubtitleTrack(null, next);
+        expect(pgsState().active, isTrue);
+        expect(player.picks, [-1], reason: 'the app draws it at once, the player never needs to');
+        expect(requests, 1);
+      });
+    });
+
+    test('a track the server could not hand over ahead is asked for again at its pick', () async {
+      var answers = 0;
+      await http.runWithClient(
+        () async {
+          final next = _playing([pgs.first, srt], id: 'next');
+          wrapper().readSubtitlesAhead(next);
+          await settle();
+          playing.read(playBackModel.notifier).state = next;
+          await wrapper().setSubtitleTrack(null, next);
+          await settle();
+          expect(answers, 2);
+          expect(pgsState().active, isTrue);
+          expect(player.picks, [5, -1]);
+        },
+        () => MockClient((request) async {
+          answers++;
+          return answers == 1 ? http.Response('', 500) : http.Response.bytes(_sup(), 200);
+        }),
+      );
     });
 
     test('a track the server cannot hand over stays with the player', () async {
