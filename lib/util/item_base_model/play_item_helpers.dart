@@ -9,7 +9,6 @@ import 'package:collection/collection.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
-import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/book_model.dart';
@@ -50,6 +49,7 @@ import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -164,21 +164,13 @@ extension ChannelModelExtension on ChannelModel? {
           startPosition: Duration.zero,
         ));
 
-    _showLoadingIndicator(context, this!, op);
+    final early = _showVideoLoading(context, ref, op, this);
 
     final model = await op.valueOrCancellation(null);
 
-    if (op.isCanceled || model == null) {
-      if (!op.isCanceled) {
-        log('unableToPlayMedia [ChannelModel.play]: '
-            'createPlaybackModel returned null for channel=${this!.id}');
-        _closeLoadingDialog(context);
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
-      return;
-    }
-
-    if (model is! TvPlaybackModel) {
+    if (op.isCanceled || model is! TvPlaybackModel) {
+      _videoStartFailed(context, ref, op, early,
+          why: '[ChannelModel.play]: createPlaybackModel returned $model for channel=${this!.id}');
       return;
     }
 
@@ -190,6 +182,7 @@ extension ChannelModelExtension on ChannelModel? {
       ),
       ref: ref,
       cancelOperation: op,
+      early: early,
     );
   }
 }
@@ -693,28 +686,18 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
           preferDownloaded: preferDownloaded,
         ));
 
-    // On a television the player page opens at once and is the loader: a
-    // card over the page, then the page, was two things to draw on a slow box
-    // for one wait. Back on it cancels.
-    final openedRoute = !showPlaybackOption ? _openPlayerEarly(context, itemModel, op, ref) : null;
-
-    // Not while the choice of direct or transcode is still being asked: a
-    // loader under that dialog says something is already being launched, and
-    // on a pad it took the focus and could not be sent away.
-    if (!showPlaybackOption && openedRoute == null) _showLoadingIndicator(context, itemModel, op);
+    // Nothing while the choice of direct or transcode is still being asked:
+    // a loader under that dialog says something is already being launched,
+    // and on a pad it took the focus and could not be sent away.
+    final early = !showPlaybackOption ? _showVideoLoading(context, ref, op, itemModel) : null;
 
     final model = await op.valueOrCancellation(null);
     _playbackLog.info('play: playback model ready after ${modelTimer.elapsedMilliseconds}ms');
     if (op.isCanceled || model == null) {
-      _endEarlyOpening(context, ref, openedRoute);
-      if (!op.isCanceled) {
-        _closeLoadingDialog(context);
-        if (!showPlaybackOption) {
-          log('unableToPlayMedia [ItemBaseModel._default]: '
-              'createPlaybackModel returned null for item=${itemModel.id}');
-          FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-        }
-      }
+      // Cancelled from the choice of direct or transcode, nothing to say.
+      _videoStartFailed(context, ref, op, early,
+          why: '[ItemBaseModel._default]: createPlaybackModel returned null for item=${itemModel.id}',
+          quiet: showPlaybackOption);
       return;
     }
 
@@ -733,42 +716,116 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
       current: model,
       ref: ref,
       cancelOperation: op,
-      openedRoute: openedRoute,
+      early: early,
     );
   }
 }
 
-/// The player page pushed before anything is loaded, when that is how this
-/// device starts a film: a television on the app's own player, with nothing
-/// else playing. Null otherwise, and the loading card is shown instead.
-Future<void>? _openPlayerEarly(BuildContext context, ItemBaseModel item, CancelableOperation op, WidgetRef ref) {
-  if (!ref.read(argumentsStateProvider).leanBackMode) return null;
-  if (ref.read(videoPlayerSettingsProvider).wantedPlayer == PlayerOptions.nativePlayer) return null;
-  if (ref.read(playBackModel) != null || ref.read(isVideoPlayerRouteOpenProvider)) return null;
-  ref.read(playerOpeningProvider.notifier).state = item;
-  final route = Navigator.of(context, rootNavigator: true).push(VideoPlayerRoute());
-  // Left before the film got there: what it was waiting for is not wanted.
-  route.whenComplete(() {
-    if (!op.isCompleted && !op.isCanceled) op.cancel();
-    try {
-      if (ref.read(playerOpeningProvider) == item) ref.read(playerOpeningProvider.notifier).state = null;
-    } catch (_) {
-      // The page it was started from is gone, and the providers with it.
+/// The player page, opened at once as the loader of a video about to play,
+/// rather than a loading card over the page it was picked from: a card and
+/// then the page were two things to draw for one wait, and the card's
+/// barrier darkened a film playing on in its floating window as if it had
+/// stopped. Back on the page, or its close, cancels.
+///
+/// Over a film playing minimized, that film is paused, not stopped: only
+/// once what is coming is ready to play does it take the film's place (see
+/// [VideoPlayerNotifier.loadPlaybackItem], which reports the film stopped).
+/// Cancelled or failed before then, the film is minimized again and plays on.
+class _EarlyPlayer {
+  _EarlyPlayer._(this.opening, this.route, {required this.pausedReplaced});
+
+  final PlayerOpening opening;
+
+  /// Completes when the page is left.
+  final Future<void> route;
+
+  /// Whether what played before was playing, and was paused for this.
+  final bool pausedReplaced;
+
+  /// Set once the load has begun: what played before is being stopped, and
+  /// is not to be played on.
+  bool loading = false;
+
+  /// Opens the page for [item], or answers null where a loading card is
+  /// shown instead (see [_showVideoLoading]):
+  /// - the native player, an activity of its own: a page opened ahead of it
+  ///   would only flash up behind it;
+  /// - a SyncPlay group, where the server's answer starts every member and
+  ///   that start opens the page (see `_startPlayback`);
+  /// - casting, where the page is the receiver's remote and is built off its
+  ///   state, and pausing what played before would pause the receiver;
+  /// - the page already open: there is nothing to open.
+  static _EarlyPlayer? open(BuildContext context, WidgetRef ref, CancelableOperation op, {ItemBaseModel? item}) {
+    if (ref.read(videoPlayerSettingsProvider).wantedPlayer == PlayerOptions.nativePlayer) return null;
+    if (ref.read(isSyncPlayActiveProvider)) return null;
+    if (ref.read(isVideoPlayerRouteOpenProvider)) return null;
+    final player = ref.read(videoPlayerProvider);
+    if (player.isCasting) return null;
+
+    final replacing = ref.read(playBackModel);
+    final pause = replacing != null && ref.read(mediaPlaybackProvider).playing;
+    if (pause) unawaited(player.pause());
+    final opening = PlayerOpening(item, replacing: replacing);
+    ref.read(playerOpeningProvider.notifier).state = opening;
+    final route = Navigator.of(context, rootNavigator: true).push(VideoPlayerRoute());
+    // Left before the video got there: what it was waiting for is not wanted.
+    route.whenComplete(() {
+      if (!op.isCompleted && !op.isCanceled) op.cancel();
+      try {
+        if (identical(ref.read(playerOpeningProvider), opening)) ref.read(playerOpeningProvider.notifier).state = null;
+      } catch (_) {
+        // The page it was started from is gone, and the providers with it.
+      }
+    });
+    return _EarlyPlayer._(opening, route, pausedReplaced: pause);
+  }
+
+  /// The video is on the page: the opening is over.
+  void arrived(WidgetRef ref) {
+    if (identical(ref.read(playerOpeningProvider), opening)) ref.read(playerOpeningProvider.notifier).state = null;
+  }
+
+  /// Takes the page down for a video that is not coming, and puts back what
+  /// played before, minimized, as it was.
+  void end(BuildContext context, WidgetRef ref) {
+    arrived(ref);
+    final model = ref.read(playBackModel);
+    if (model == null) {
+      ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.disposed));
+    } else if (identical(model, opening.replacing) && !loading && pausedReplaced) {
+      unawaited(ref.read(videoPlayerProvider).play());
     }
-  });
-  return route;
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).popUntil((route) => route is! VideoPlayerRoute);
+  }
 }
 
-/// Takes down a player page opened early for a film that is not coming, and
-/// the opening with it.
-void _endEarlyOpening(BuildContext context, WidgetRef ref, Future<void>? openedRoute) {
-  if (openedRoute == null) return;
-  ref.read(playerOpeningProvider.notifier).state = null;
-  if (ref.read(playBackModel) == null) {
-    ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.disposed));
-  }
-  if (!context.mounted) return;
-  Navigator.of(context, rootNavigator: true).popUntil((route) => route is! VideoPlayerRoute);
+/// What says a video is on its way: the player page, opened at once (see
+/// [_EarlyPlayer]), or where that cannot be, the loading card. Null for the
+/// card.
+_EarlyPlayer? _showVideoLoading(BuildContext context, WidgetRef ref, CancelableOperation op, ItemBaseModel? item) {
+  final early = _EarlyPlayer.open(context, ref, op, item: item);
+  if (early == null) _showLoadingIndicator(context, item, op);
+  return early;
+}
+
+/// A video start that came to nothing before it got to the player: the page
+/// opened for it goes, or the card, and unless it was cancelled - or [quiet] -
+/// the snack says it could not be played. [why] goes to the log.
+void _videoStartFailed(
+  BuildContext context,
+  WidgetRef ref,
+  CancelableOperation op,
+  _EarlyPlayer? early, {
+  required String why,
+  bool quiet = false,
+}) {
+  early?.end(context, ref);
+  if (op.isCanceled || !context.mounted) return;
+  _closeLoadingDialog(context);
+  if (quiet) return;
+  log('unableToPlayMedia $why');
+  FladderSnack.show(context.localized.unableToPlayMedia, context: context);
 }
 
 /// Whether [itemId] is (or within a while becomes) what plays.
@@ -1059,16 +1116,13 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
       return (model, expandedList);
     }));
 
-    _showLoadingIndicator(context, null, op);
+    // Shuffled, what plays first is not known until the list is in.
+    final early = _showVideoLoading(context, ref, op, shuffle ? null : firstOrNull);
 
     final result = await op.valueOrCancellation(null);
     if (op.isCanceled || result == null) {
-      if (!op.isCanceled) {
-        log('unableToPlayMedia [playLibraryItems]: '
-            'aggregated playback result was null (items=$length)');
-        _closeLoadingDialog(context);
-        FladderSnack.show(context.localized.unableToPlayMedia, context: context);
-      }
+      _videoStartFailed(context, ref, op, early,
+          why: '[playLibraryItems]: aggregated playback result was null (items=$length)');
       return;
     }
 
@@ -1093,6 +1147,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
         current: model,
         startPosition: startPosition,
         cancelOperation: op,
+        early: early,
       );
       if (context.mounted) {
         RefreshState.maybeOf(context)?.refresh();
@@ -1199,6 +1254,9 @@ Future<void> _showLoadingIndicator(
   return showDialog(
     barrierDismissible: false,
     useRootNavigator: true,
+    // A film playing on minimized is not dimmed with the page: the card is
+    // about the page, and the film went dark under it as if it had stopped.
+    routeSettings: ModalDim.sparesPlayer,
     context: context,
     // Framed like every other dialog: on a pad the selection stays inside,
     // and back closes it - which cancels what it was waiting for.
@@ -1388,10 +1446,14 @@ Future<void> _playVideo(
   required WidgetRef ref,
   VoidCallback? onPlayerExit,
   CancelableOperation? cancelOperation,
-  Future<void>? openedRoute,
+
+  /// The player page, when it was opened ahead of [current] (see
+  /// [_EarlyPlayer]).
+  _EarlyPlayer? early,
 }) async {
+  final openedRoute = early?.route;
   if (current == null) {
-    _endEarlyOpening(context, ref, openedRoute);
+    early?.end(context, ref);
     if (context.mounted) {
       _closeLoadingDialog(context);
       log('unableToPlayMedia [_playVideo]: '
@@ -1414,6 +1476,7 @@ Future<void> _playVideo(
   final actualStartPosition = startPosition ?? await current.startDuration() ?? Duration.zero;
 
   final playTimer = Stopwatch()..start();
+  early?.loading = true;
   final loadedCorrectly = await ref.read(videoPlayerProvider.notifier).loadPlaybackItem(
         current,
         actualStartPosition,
@@ -1433,10 +1496,10 @@ Future<void> _playVideo(
     return true;
   }
 
-  if (openedRoute != null) ref.read(playerOpeningProvider.notifier).state = null;
+  early?.arrived(ref);
 
   if (!loadedCorrectly) {
-    _endEarlyOpening(context, ref, openedRoute);
+    early?.end(context, ref);
     if (context.mounted) {
       _closeLoadingDialog(context);
       FladderSnack.show(context.localized.errorOpeningMedia, context: context);

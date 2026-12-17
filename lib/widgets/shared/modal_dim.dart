@@ -14,6 +14,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 class ModalDim extends ValueNotifier<double> {
   ModalDim() : super(0);
 
+  /// For a modal that dims the pages but not a film playing on in its
+  /// minimized window: a loading card is about the page, not the film, and a
+  /// floating player going dark under it read as the film being stopped.
+  static const RouteSettings sparesPlayer = RouteSettings(name: 'modal-dim:spares-player');
+
+  /// How dark the dim stands over the minimized player: [value], less the
+  /// modals that spare it.
+  double get forPlayer => _forPlayer;
+  double _forPlayer = 0;
+
   final Map<ModalRoute<dynamic>, _Tracked> _routes = {};
 
   void _track(Route<dynamic> route) {
@@ -26,7 +36,8 @@ class ModalDim extends ValueNotifier<double> {
       if (status == AnimationStatus.dismissed) _untrack(route);
     }
 
-    tracked = _Tracked(color.a, route.barrierCurve, animation, onStatus);
+    tracked = _Tracked(color.a, route.barrierCurve, animation, onStatus,
+        sparesPlayer: route.settings.name == sparesPlayer.name);
     animation.addListener(_update);
     animation.addStatusListener(onStatus);
     _routes[route] = tracked;
@@ -45,10 +56,20 @@ class ModalDim extends ValueNotifier<double> {
     // Barriers over barriers: each lets through what the one under it did,
     // less its own share.
     var through = 1.0;
+    var throughToPlayer = 1.0;
     for (final tracked in _routes.values) {
-      through *= 1 - tracked.alpha * tracked.curve.transform(tracked.animation.value.clamp(0.0, 1.0));
+      final share = 1 - tracked.alpha * tracked.curve.transform(tracked.animation.value.clamp(0.0, 1.0));
+      through *= share;
+      if (!tracked.sparesPlayer) throughToPlayer *= share;
     }
-    value = 1 - through;
+    final forPlayer = 1 - throughToPlayer;
+    final playerChanged = forPlayer != _forPlayer;
+    _forPlayer = forPlayer;
+    if (value != 1 - through) {
+      value = 1 - through;
+    } else if (playerChanged) {
+      notifyListeners();
+    }
   }
 
   /// One per navigator, all feeding this.
@@ -70,9 +91,10 @@ final modalDimProvider = Provider<ModalDim>((ref) {
 });
 
 class _Tracked {
-  _Tracked(this.alpha, this.curve, this.animation, this.onStatus);
+  _Tracked(this.alpha, this.curve, this.animation, this.onStatus, {required this.sparesPlayer});
 
   final double alpha;
+  final bool sparesPlayer;
   final Curve curve;
   final Animation<double> animation;
   final AnimationStatusListener onStatus;
@@ -103,15 +125,20 @@ class _ModalDimObserver extends NavigatorObserver {
 /// look: it keeps taking presses, so the window's buttons still work over
 /// a dialog. Nothing is drawn while no modal dims.
 class ModalDimmed extends ConsumerWidget {
-  const ModalDimmed({required this.child, super.key});
+  const ModalDimmed({required this.child, this.player = false, super.key});
 
   final Widget child;
 
+  /// The minimized player: left as it is by the modals that spare it (see
+  /// [ModalDim.sparesPlayer]).
+  final bool player;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ValueListenableBuilder<double>(
-      valueListenable: ref.watch(modalDimProvider),
-      builder: (context, amount, child) => _Dim(amount: amount, child: child),
+    final dim = ref.watch(modalDimProvider);
+    return ListenableBuilder(
+      listenable: dim,
+      builder: (context, child) => _Dim(amount: player ? dim.forPlayer : dim.value, child: child),
       child: child,
     );
   }

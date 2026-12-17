@@ -28,7 +28,9 @@ import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/widgets/shared/ambient_blur.dart';
 import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 import 'package:chudder/widgets/shared/fade_and_drop.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/screens/shared/default_title_bar.dart';
 
 
 /// How the picture fits the screen.
@@ -80,6 +82,12 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
   /// and down again as it shrinks - earlier on the way back, so the page is
   /// there to land on.
   Animation<double> _backdrop = kAlwaysCompleteAnimation;
+
+  /// Whether the page shows the opening rather than the player (see
+  /// [playerWaitingProvider]). Held as it was while the page closes: left
+  /// before its video came, the opening ended under the closing page, and the
+  /// film playing on before it came up in it with its controls on the way out.
+  bool _showsOpening = false;
 
   /// Everything at once, for an opening with nothing to grow out of.
   Animation<double> _entrance = kAlwaysCompleteAnimation;
@@ -248,9 +256,11 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     // itself debounces transient empty states during reloads.
     ref.listen(playBackModel, (_, _) => _guardEmptyPlayer());
     ref.listen(playerOpeningProvider, (_, _) => _guardEmptyPlayer());
-    // Opened ahead of its film: nothing on the page knows what to show yet.
-    final waiting = ref.watch(playerOpeningProvider.select((item) => item != null)) &&
-        ref.watch(playBackModel.select((model) => model == null));
+    // Opened ahead of its video: nothing on the page knows what to show yet,
+    // and what played before, still there, is not to be shown.
+    final waitingNow = ref.watch(playerWaitingProvider);
+    if (_route?.animation?.status != AnimationStatus.reverse) _showsOpening = waitingNow;
+    final waiting = _showsOpening;
     ref.listen(mediaPlaybackProvider.select((s) => s.state), (_, _) => _guardEmptyPlayer());
 
     final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillsScreen));
@@ -394,12 +404,13 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                           // to show yet: joining a group that is playing was a black
                           // screen for as long as the file took to open.
                           const Positioned.fill(child: _LoadingBackdrop()),
-                          const Positioned.fill(child: _OpeningSpinner()),
+                          if (waiting) const Positioned.fill(child: _OpeningOverlay()),
                           // Only once the picture has landed: it is a second copy of
                           // the texture with a blur over it, and it would be paid for
                           // under a flight that covers it anyway. Not with a layer:
                           // the picture there is not in the texture to be copied.
                           if (!kIsWeb &&
+                              !waiting &&
                               _settled &&
                               !playerController.pictureInLayer &&
                               ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
@@ -553,12 +564,17 @@ class _LoadingBackdrop extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final opening = ref.watch(playerOpeningProvider);
     final loading = ref.watch(syncPlayStartPlaybackInProgressProvider) || opening != null;
-    final image = ref.watch(playBackModel.select((model) {
-          final images = model?.item.images;
-          return images?.backDrop?.firstOrNull ?? images?.primary;
-        })) ??
-        opening?.images?.backDrop?.firstOrNull ??
-        opening?.images?.primary;
+    final coming = opening?.item?.images;
+    final comingImage = coming?.backDrop?.firstOrNull ?? coming?.primary;
+    // Waiting, what plays is what is being replaced: its artwork is not what
+    // is coming.
+    final image = ref.watch(playerWaitingProvider)
+        ? comingImage
+        : ref.watch(playBackModel.select((model) {
+              final images = model?.item.images;
+              return images?.backDrop?.firstOrNull ?? images?.primary;
+            })) ??
+            comingImage;
     // The artwork only while a load is showing it: at rest it was a whole
     // backdrop decoded under the picture at opacity 0 for the length of the film.
     return IgnorePointer(
@@ -574,16 +590,71 @@ class _LoadingBackdrop extends ConsumerWidget {
   }
 }
 
-/// The spinner over a player page opened ahead of its film, until the film
-/// is there for the controls to show its own.
-class _OpeningSpinner extends ConsumerWidget {
-  const _OpeningSpinner();
+/// Over a player page opened ahead of its video: a spinner, what is coming,
+/// and a close that cancels it - for a mouse or a finger, which have no back
+/// key, and on a remote, where it holds the selection until the controls
+/// come (they take the remote's keys from wherever the selection is). The
+/// window's own title bar too: the player's comes with its controls.
+class _OpeningOverlay extends ConsumerWidget {
+  const _OpeningOverlay();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final waiting = ref.watch(playerOpeningProvider.select((item) => item != null)) &&
-        ref.watch(playBackModel.select((model) => model == null));
-    if (!waiting) return const SizedBox.shrink();
-    return const IgnorePointer(child: Center(child: LookSpinner(size: 48)));
+    final item = ref.watch(playerOpeningProvider.select((opening) => opening?.item));
+    final television = AdaptiveLayout.viewSizeOf(context) == ViewSize.television;
+    final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+    final padding = MediaQuery.paddingOf(context);
+    // Without a remote nothing on the page takes the selection, and a
+    // keyboard's Escape went to the page underneath: this holds it, so back
+    // reaches the page's own.
+    return Focus(
+      autofocus: !remote,
+      child: Stack(
+        children: [
+          IgnorePointer(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 16,
+                children: [
+                  const LookSpinner(size: 48),
+                  if (item != null)
+                    Text(
+                      item.title,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.topCenter,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const DefaultTitleBar(),
+                Padding(
+                  padding: television
+                      ? const EdgeInsets.only(right: 48, top: 27)
+                      : EdgeInsets.only(right: 12 + padding.right, top: 6 + padding.top),
+                  child: PlayerControlsTheme(
+                    child: PlayerIconButton(
+                      key: const Key('PlayerOpeningCancel'),
+                      overMedia: true,
+                      tooltip: context.localized.cancel,
+                      autofocus: remote,
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(LookCloseButton.glyph),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

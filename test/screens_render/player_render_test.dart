@@ -100,7 +100,7 @@ void main() {
   renderScreen('player_opening', sizes: [ScreenSize.tv], (r) async {
     await r.open('/details?id=movie-0');
     final film = ItemBaseModel.fromBaseDto(r.cat.get('movie-0'), r.container.read(_refProvider));
-    r.container.read(playerOpeningProvider.notifier).state = film;
+    r.container.read(playerOpeningProvider.notifier).state = PlayerOpening(film);
     r.router.navigatorKey.currentState!.push(VideoPlayerRoute());
     await r.settle(rounds: 16);
     expect(find.byType(VideoPlayer), findsOneWidget);

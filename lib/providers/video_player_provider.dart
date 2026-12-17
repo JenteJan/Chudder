@@ -32,10 +32,32 @@ final playBackModel = StateProvider<PlaybackModel?>((ref) => null);
 
 final isVideoPlayerRouteOpenProvider = StateProvider<bool>((ref) => false);
 
-/// What the player page was opened for before it could be loaded: on a
-/// television the page comes up at once, its artwork and a spinner standing
-/// in for a loading card over the page the film was picked from.
-final playerOpeningProvider = StateProvider<ItemBaseModel?>((ref) => null);
+/// A player page opened before what it is for could be loaded: the page
+/// comes up at once, its artwork and a spinner standing in for a loading
+/// card over the page it was picked from.
+class PlayerOpening {
+  const PlayerOpening(this.item, {this.replacing});
+
+  /// What is on its way; null when that is not known yet (the first of a
+  /// shuffled library).
+  final ItemBaseModel? item;
+
+  /// What was playing when the page opened, minimized, and plays on (paused)
+  /// until what is coming is ready to take its place.
+  final PlaybackModel? replacing;
+}
+
+/// What the player page was opened for before it could be loaded.
+final playerOpeningProvider = StateProvider<PlayerOpening?>((ref) => null);
+
+/// Whether the player page stands open ahead of what it was opened for: an
+/// opening whose model has not replaced what played before (or nothing).
+final playerWaitingProvider = Provider<bool>((ref) {
+  final opening = ref.watch(playerOpeningProvider);
+  if (opening == null) return false;
+  final model = ref.watch(playBackModel);
+  return model == null || identical(model, opening.replacing);
+});
 
 /// Whether the full-screen player's picture is on its way - growing out of a
 /// minimized surface or shrinking back into one. The surfaces sit above the

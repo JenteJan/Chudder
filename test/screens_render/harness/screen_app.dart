@@ -235,6 +235,9 @@ class ScreenRender {
     bool signedIn = true,
     bool seerr = false,
     List<Override> overrides = const [],
+
+    /// The player, in place of one that plays nothing.
+    VideoPlayerNotifier Function(Ref ref)? player,
     ClientSettingsModel Function(ClientSettingsModel)? settings,
     Map<String, Object> prefs = const {},
     List<SyncedItem> synced = const [],
@@ -327,7 +330,7 @@ class ScreenRender {
         connectivityStatusProvider.overrideWith(_Online.new),
         jellyApiProvider.overrideWith(() => _Api(cat)),
         imageUtilityProvider.overrideWith((ref) => FileArtImages(ref: ref)),
-        videoPlayerProvider.overrideWith(_IdlePlayer.new),
+        videoPlayerProvider.overrideWith(player ?? _IdlePlayer.new),
         incognitoModeProvider.overrideWith((ref) => false),
         syncProvider.overrideWith((ref) => NoSync(SyncSettingsModel(items: synced))),
         clientSettingsProvider.overrideWith((ref) {

@@ -62,8 +62,10 @@ class MinimizedPlayerOverlay extends ConsumerWidget {
         if (_routesWithoutOverlay.contains(routeName)) return const SizedBox.shrink();
         final asWindow = useFloatingVideoWindow(context, ref);
         if (!asWindow && routeName == HomeRoute.name) return const SizedBox.shrink();
-        // Above the pages, so out of a dialog's barrier: dimmed with them.
+        // Above the pages, so out of a dialog's barrier: dimmed with them,
+        // but for a loading card, which is about the page and not the film.
         return ModalDimmed(
+          player: true,
           child: Material(
             type: MaterialType.transparency,
             child: asWindow
