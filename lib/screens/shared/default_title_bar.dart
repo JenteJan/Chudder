@@ -6,6 +6,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/window_drag_strip.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
 import 'package:chudder/widgets/shared/status_banners.dart';
 
@@ -130,7 +131,7 @@ class _DefaultTitleBarState extends ConsumerState<DefaultTitleBar> {
                           Expanded(
                             child: Container(
                               color: Colors.black.withValues(alpha: 0),
-                              child: DragToMoveArea(
+                              child: WindowCaptionArea(
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   mainAxisSize: MainAxisSize.max,

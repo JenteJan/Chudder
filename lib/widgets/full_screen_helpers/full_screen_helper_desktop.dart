@@ -19,7 +19,8 @@ import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
 /// Win+Up, snapping, the taskbar, a double click Windows handles itself - is
 /// picked up the same way: whenever the view changes size or `window_manager`
 /// reports anything at all, the window is read again. Nothing here trusts what
-/// an event says happened, only that something did.
+/// an event says happened, only that something did. A full screen of our own
+/// that something else has ended is ended properly then: see [_readBack].
 ///
 /// On Windows and Linux full screen resizes the window to cover the display in
 /// one move rather than calling `window_manager`'s own full screen, which
@@ -37,6 +38,10 @@ class FullScreenHelper implements FullScreenWrapper {
   static Rect? _restoreBounds;
   static bool _borderless = false;
   static bool _restoreMaximized = false;
+
+  /// The window's bounds once it covered the display, to tell whether it
+  /// still does.
+  static Rect? _coverBounds;
 
   static final ValueNotifier<WindowMode> _mode = ValueNotifier(WindowMode.normal);
 
@@ -95,6 +100,19 @@ class FullScreenHelper implements FullScreenWrapper {
 
   static Future<void> _readBack() async {
     try {
+      // Something other than us took the window out of the full screen we
+      // made - maximised it, moved it, snapped it. Left alone it stays
+      // frameless, with no edge to resize and no title bar to drag it by, and
+      // the app goes on believing it is full screen, so the strip that would
+      // drag it never comes back. Leave full screen for real instead: in turn,
+      // like any other change, and asked again once it is that turn. Its own
+      // read follows it.
+      if (_borderless && await _noLongerCovering()) {
+        unawaited(_inTurn(() async {
+          if (_borderless && await _noLongerCovering()) await _leaveChangedFullScreen();
+        }));
+        return;
+      }
       final WindowMode value;
       if (await isFullScreen()) {
         value = WindowMode.fullScreen;
@@ -113,6 +131,42 @@ class FullScreenHelper implements FullScreenWrapper {
     }
   }
 
+  /// Whether a window we made full screen has stopped covering its display.
+  /// Minimised is not that: it comes back covering it.
+  static Future<bool> _noLongerCovering() async {
+    if (await windowManager.isMinimized()) return false;
+    if (await windowManager.isMaximized()) return true;
+    final cover = _coverBounds;
+    if (cover == null) return false;
+    final bounds = await windowManager.getBounds();
+    if (_sameBounds(bounds, cover)) return false;
+    // Moved onto another display it covers just as well - Win+Shift+arrow.
+    final display = await _displayBounds();
+    if (display != null && _sameBounds(bounds, display)) {
+      _coverBounds = bounds;
+      return false;
+    }
+    return true;
+  }
+
+  /// A pixel either way for the rounding between logical and physical pixels.
+  static bool _sameBounds(Rect a, Rect b) {
+    const tolerance = 1.5;
+    return (a.left - b.left).abs() <= tolerance &&
+        (a.top - b.top).abs() <= tolerance &&
+        (a.right - b.right).abs() <= tolerance &&
+        (a.bottom - b.bottom).abs() <= tolerance;
+  }
+
+  /// Ends a full screen that something else has already ended. Moved or
+  /// resized, the window stays where it was put and only gets its frame back;
+  /// maximised, it goes back to the size it had before full screen, as leaving
+  /// it does any other way (see [_setFullScreen]).
+  static Future<void> _leaveChangedFullScreen() async {
+    debugPrint('The window left full screen without us; putting its frame back');
+    await _setFullScreen(false, keepBounds: true);
+  }
+
   static bool _watching = false;
 
   static void _watch() {
@@ -129,7 +183,9 @@ class FullScreenHelper implements FullScreenWrapper {
   /// startup path for HTPC mode still uses the latter.
   static Future<bool> isFullScreen() async => _borderless || await windowManager.isFullScreen();
 
-  static Future<void> _setFullScreen(bool value) async {
+  /// [keepBounds] leaves the window where it is on the way out, for a window
+  /// something else has already moved - unless that something maximised it.
+  static Future<void> _setFullScreen(bool value, {bool keepBounds = false}) async {
     if (!_useBorderless) {
       await windowManager.setFullScreen(value);
       return;
@@ -170,6 +226,9 @@ class FullScreenHelper implements FullScreenWrapper {
       if (_needsFramelessPass) {
         await windowManager.setAsFrameless();
       }
+      // As the window has them, not as they were asked for: the two can
+      // differ by the rounding between logical and physical pixels.
+      _coverBounds = await windowManager.getBounds();
       return;
     }
 
@@ -190,13 +249,18 @@ class FullScreenHelper implements FullScreenWrapper {
     }
     if (!_borderless) return;
     _borderless = false;
+    _coverBounds = null;
     final bounds = _restoreBounds;
     _restoreBounds = null;
+    var keep = keepBounds;
     // Something maximised the window while it covered the display - Win+Up
     // does not ask us. Windows ignores bounds set on a maximised window, so
     // the window would stay display-sized under a title bar it no longer has.
+    // Where it is then is nowhere anybody put it: it goes back to where it
+    // was before full screen, however it was asked to leave.
     if (await windowManager.isMaximized()) {
-      await windowManager.unmaximize();
+      await _unmaximized();
+      keep = false;
     }
     // Puts the resize border — and with it the edges the window is dragged by
     // — back on the window. Awaited, and before the bounds: the frame change
@@ -206,11 +270,23 @@ class FullScreenHelper implements FullScreenWrapper {
     if (_needsFramelessPass) {
       await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
     }
+    if (keep) return;
     if (bounds != null) {
       await windowManager.setBounds(bounds);
     } else {
       await windowManager.setSize(const Size(1280, 720));
       await windowManager.center();
+    }
+  }
+
+  /// Un-maximises the window and waits until it is. `window_manager` only
+  /// posts the restore to the window and returns, so bounds set straight after
+  /// it reached a window that was still maximised, and the restore that came
+  /// after them put it back at the display's size instead.
+  static Future<void> _unmaximized() async {
+    await windowManager.unmaximize();
+    for (var i = 0; i < 25 && await windowManager.isMaximized(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
     }
   }
 
