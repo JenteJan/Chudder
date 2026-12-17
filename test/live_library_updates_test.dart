@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
+import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 
 class _Online extends ConnectivityStatus {
@@ -201,6 +202,51 @@ void main() {
       expect(notifier.state, isEmpty);
       notifier.dispose();
       await socket.close();
+    });
+
+    test('forgets every scan when the socket connects again', () async {
+      final socket = StreamController<Map<String, dynamic>>.broadcast();
+      final connection = StreamController<WebSocketConnectionState>.broadcast();
+      final notifier = LibraryScanProgressNotifier(socket.stream, connectionStates: connection.stream);
+      socket.add({
+        'MessageType': 'RefreshProgress',
+        'Data': {'ItemId': _movies, 'Progress': '42.5'},
+      });
+      await pumpEventQueue();
+      connection.add(WebSocketConnectionState.reconnecting);
+      await pumpEventQueue();
+      expect(notifier.state, {_movies: 42.5});
+      connection.add(WebSocketConnectionState.connected);
+      await pumpEventQueue();
+      expect(notifier.state, isEmpty, reason: 'the end may have been missed while away');
+      notifier.dispose();
+      await socket.close();
+      await connection.close();
+    });
+
+    test('lets a scan go that has said nothing for two minutes', () {
+      fakeAsync((async) {
+        final socket = StreamController<Map<String, dynamic>>.broadcast();
+        final notifier = LibraryScanProgressNotifier(socket.stream);
+        void progress(String id, String value) => socket.add({
+          'MessageType': 'RefreshProgress',
+          'Data': {'ItemId': id, 'Progress': value},
+        });
+        progress(_movies, '10');
+        progress(_shows, '10');
+        async.flushMicrotasks();
+        for (var i = 0; i < 100; i++) {
+          async.elapse(const Duration(seconds: 1));
+          progress(_shows, '${10 + i * 0.5}');
+        }
+        expect(notifier.state.keys, containsAll([_movies, _shows]));
+        async.elapse(const Duration(seconds: 50));
+        expect(notifier.state.keys, [_shows], reason: 'films went quiet; shows still reported a moment ago');
+        async.elapse(const Duration(minutes: 3));
+        expect(notifier.state, isEmpty);
+        notifier.dispose();
+        socket.close();
+      });
     });
   });
 
