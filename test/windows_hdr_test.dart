@@ -93,4 +93,29 @@ void main() {
     });
     await WindowsHdr.setBrowse(true);
   });
+
+  test('asks for HDR frames while browsing again after the runner failed to take them', () async {
+    final asked = <Object?>[];
+    var fail = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'supported') return true;
+      if (call.method == 'setHdrBrowse') {
+        asked.add((call.arguments as Map)['enabled']);
+        if (fail) throw PlatformException(code: 'busy');
+        return true;
+      }
+      return null;
+    });
+    // Starts from a known wish, whatever an earlier test left.
+    await WindowsHdr.setBrowse(false);
+    await WindowsHdr.setBrowse(true);
+    asked.clear();
+
+    fail = true;
+    await WindowsHdr.setBrowse(false);
+    fail = false;
+    await WindowsHdr.setBrowse(false);
+    await WindowsHdr.setBrowse(false);
+    expect(asked, [false, false]);
+  });
 }

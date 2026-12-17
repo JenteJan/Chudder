@@ -41,9 +41,14 @@ class HdrChannel {
   // does so now.
   bool ApplyHdrBrowse(bool enabled);
   void CheckDisplay(HWND window, bool monitor_changes_only);
+  // Whether the window's display is in HDR, from the last answer for that
+  // display unless |refresh| or the window has moved to another one.
+  bool DisplayHdr(HWND window, bool refresh);
 
   void* view_ = nullptr;  // FlutterDesktopViewRef
   HMONITOR monitor_ = nullptr;
+  HMONITOR hdr_monitor_ = nullptr;   // the display hdr_cached_ is for
+  std::optional<bool> hdr_cached_;  // whether that display was in HDR
   bool moving_ = false;  // in a drag or resize, settled when it ends
   std::optional<bool> display_hdr_;  // last told to Dart, or asked by it
   bool browse_wanted_ = false;   // float stores while browsing, as Dart asks
