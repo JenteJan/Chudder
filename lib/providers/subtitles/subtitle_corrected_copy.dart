@@ -34,8 +34,11 @@ Future<String?> correctedSubtitleText(Ref ref, SubtitleFileRef file, {Duration s
 
 /// Corrected copies of every file of [model] that has a correction, saved
 /// on this device for a player that takes subtitles by address: their
-/// addresses by stream number. Files without one are left out.
+/// addresses by stream number. Files without one are left out. The copies
+/// of whatever played before - or was left by a session that ended without
+/// a stop - go first.
 Future<Map<int, String>> correctedSubtitleFiles(Ref ref, PlaybackModel model) async {
+  await clearCorrectedSubtitleCopies();
   final copies = <int, String>{};
   for (final sub in model.subStreams ?? const []) {
     if (!sub.isExternal || sub.index < 0) continue;
@@ -43,7 +46,7 @@ Future<Map<int, String>> correctedSubtitleFiles(Ref ref, PlaybackModel model) as
     try {
       final text = await correctedSubtitleText(ref, file);
       if (text == null) continue;
-      final folder = Directory(p.join((await getTemporaryDirectory()).path, 'corrected-subtitles'));
+      final folder = await _copiesFolder();
       await folder.create(recursive: true);
       final extension = p.extension(file.fileName).isEmpty ? '.srt' : p.extension(file.fileName);
       final copy = File(p.join(folder.path, '${file.fixKey.hashCode.toUnsigned(32)}$extension'));
@@ -55,4 +58,18 @@ Future<Map<int, String>> correctedSubtitleFiles(Ref ref, PlaybackModel model) as
     }
   }
   return copies;
+}
+
+Future<Directory> _copiesFolder() async =>
+    Directory(p.join((await getTemporaryDirectory()).path, 'corrected-subtitles'));
+
+/// Deletes the corrected copies [correctedSubtitleFiles] saved: playback
+/// ended, or another starts.
+Future<void> clearCorrectedSubtitleCopies() async {
+  try {
+    final folder = await _copiesFolder();
+    if (await folder.exists()) await folder.delete(recursive: true);
+  } catch (error) {
+    _log.fine('The corrected copies could not be deleted: $error');
+  }
 }

@@ -7,8 +7,10 @@
 // track; and the app's own drawing reading the file's time through it.
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -498,6 +500,35 @@ void main() {
       final shifted = SubtitleCueList.parse(later!).cues;
       expect(shifted[400].start, corrected[400].start - const Duration(minutes: 10));
     });
+  });
+
+  test('the copies for a player that cannot retime: last playback\'s go when the next starts, all at its end',
+      () async {
+    final temp = await Directory.systemTemp.createTemp('corrected-copies');
+    addTearDown(() => temp.delete(recursive: true));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => temp.path,
+    );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        null,
+      ),
+    );
+    final folder = Directory('${temp.path}/corrected-subtitles')..createSync();
+    final stale = File('${folder.path}/123.srt')..writeAsStringSync('left from before');
+    final setup = _film();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    // Another playback starts: what the last one left goes first.
+    await correctedSubtitleFiles(container.read(_refProvider), _playing(setup.film, const [], -1));
+    expect(stale.existsSync(), isFalse);
+    File('${folder.path}/456.srt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('this playback');
+    await clearCorrectedSubtitleCopies();
+    expect(folder.existsSync(), isFalse);
   });
 
   testWidgets("the app's own drawing reads the file's time through the map", (tester) async {
