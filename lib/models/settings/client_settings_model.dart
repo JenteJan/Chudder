@@ -173,6 +173,12 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     @Default(ImageCachePolicy.day) ImageCachePolicy photoImageCache,
     @Default(ImageCachePolicy.keep) ImageCachePolicy chapterImageCache,
     @Default(false) bool blurUpcomingEpisodes,
+
+    /// Whether a show's page lists the specials the server knows of but that
+    /// are not in the library. Off by default: a Specials season is often
+    /// nothing but these, and they crowded "All". Missing episodes of the
+    /// show's own seasons always show.
+    @Default(false) bool showMissingSpecials,
     @LocaleConvert() Locale? selectedLocale,
     @Default(true) bool enableMediaKeys,
     @Default(0.7) double posterSize,

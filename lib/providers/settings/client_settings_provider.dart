@@ -122,6 +122,8 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
 
   void setBlurEpisodes(bool value) => state = state.copyWith(blurUpcomingEpisodes: value);
 
+  void setShowMissingSpecials(bool value) => state = state.copyWith(showMissingSpecials: value);
+
   void setMediaKeys(bool value) => state = state.copyWith(enableMediaKeys: value);
 
   void setCastServerUrl(String? value) {

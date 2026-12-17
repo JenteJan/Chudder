@@ -87,6 +87,13 @@ List<Widget> buildClientSettingsVisual(
         trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.blurUpcomingEpisodes),
       ),
       SettingsListTile(
+        label: Text(context.localized.settingsShowMissingSpecialsTitle),
+        subLabel: Text(context.localized.settingsShowMissingSpecialsDesc),
+        onTap: () =>
+            ref.read(clientSettingsProvider.notifier).setShowMissingSpecials(!clientSettings.showMissingSpecials),
+        trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.showMissingSpecials),
+      ),
+      SettingsListTile(
         label: Text(context.localized.settingsEnableOsMediaControls),
         subLabel: Text(context.localized.settingsEnableOsMediaControlsDesc),
         onTap: () => ref.read(clientSettingsProvider.notifier).setMediaKeys(!clientSettings.enableMediaKeys),

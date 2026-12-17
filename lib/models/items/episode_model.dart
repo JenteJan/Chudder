@@ -138,6 +138,11 @@ class EpisodeModel extends ItemStreamModel with EpisodeModelMappable {
   @override
   String? subTextCombined(AppLocalizations l10n) => "${seasonEpisodeLabel(l10n)} · $subText";
 
+  /// A special the server knows of but the library does not have - the kind
+  /// a show's page leaves out unless asked for (see
+  /// [ClientSettingsModel.showMissingSpecials]).
+  bool get isMissingSpecial => season == 0 && status == EpisodeStatus.missing;
+
   @override
   bool get playAble => switch (status) {
         EpisodeStatus.available => true,
