@@ -121,8 +121,9 @@ WatchNextAction watchNextAction({
   if (user == null || incognito || serverUrl == null || serverUrl.isEmpty || authorization == null) {
     return const WatchNextClear();
   }
-  // A locked account shows nothing before it is unlocked; the launcher row
-  // would show what it is watching to anyone with the remote.
+  // An account with a lock (PIN or password) is never on the row, locked
+  // or not: the launcher shows it without the app being unlocked, so it
+  // would show what the account watches to anyone with the remote.
   if (user.authMethod.shouldLock) return const WatchNextClear();
   // Last session's rows, rows still on their way, or rows built from the
   // downloads: the row keeps what it has until the server has answered.
