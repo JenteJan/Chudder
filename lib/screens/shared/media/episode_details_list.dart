@@ -51,15 +51,26 @@ class _EpisodeViewTypeButtonState extends State<EpisodeViewTypeButton> {
   /// the new shape - on the show page a new one, in a new place - takes the
   /// focus on its choice. Without it a remote's focus went down with the
   /// shape it left, and the page dropped it at the top.
-  static bool _carryFocus = false;
+  ///
+  /// Kept per page - by its route - so a page under it that follows the same
+  /// setting, its switch built anew as well, cannot take it away.
+  static final _carryFocus = Expando<bool>('episode view switch carries the focus');
+
+  /// What [_carryFocus] is kept under: the page's route, while there is one.
+  Object _page = _noPage;
+  static final _noPage = Object();
+  bool _dependenciesSeen = false;
 
   late final List<FocusNode> _nodes = [
     for (final type in EpisodeDetailsViewType.values) FocusNode(debugLabel: 'episode view ${type.name}'),
   ];
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _page = ModalRoute.of(context) ?? _noPage;
+    if (_dependenciesSeen) return;
+    _dependenciesSeen = true;
     _takeCarriedFocus();
   }
 
@@ -70,8 +81,8 @@ class _EpisodeViewTypeButtonState extends State<EpisodeViewTypeButton> {
   }
 
   void _takeCarriedFocus() {
-    if (!_carryFocus) return;
-    _carryFocus = false;
+    if (_carryFocus[_page] != true) return;
+    _carryFocus[_page] = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _nodes[widget.current.index].requestFocus();
     });
@@ -80,9 +91,10 @@ class _EpisodeViewTypeButtonState extends State<EpisodeViewTypeButton> {
   void _pick(EpisodeDetailsViewType type) {
     if (type == widget.current) return;
     if (_nodes.any((node) => node.hasPrimaryFocus)) {
-      _carryFocus = true;
+      final page = _page;
+      _carryFocus[page] = true;
       // Let go again if nothing took it this frame.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _carryFocus = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _carryFocus[page] = null);
     }
     widget.onChanged(type);
   }
