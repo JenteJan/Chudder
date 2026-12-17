@@ -42,6 +42,7 @@ import io.flutter.embedding.android.FlutterActivityLaunchConfigs
 import io.flutter.embedding.engine.FlutterEngine
 import uk.jentejan.chudder.player.VideoSurfaceHost
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.util.ViewUtils
 import uk.jentejan.chudder.objects.PlayerSettingsObject
 import uk.jentejan.chudder.objects.TranslationsMessenger
 import uk.jentejan.chudder.objects.VideoPlayerObject
@@ -271,6 +272,12 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // audio_service makes the engine from the application context, and
+        // Flutter reads the display's size only from an activity: the app had
+        // the screen at -1 by -1 until it was first turned, and the video
+        // layer was drawn at 2 by 2 pixels and stretched over the picture.
+        ViewUtils.calculateMaximumDisplayMetrics(this, flutterEngine)
 
         videoSurfaceHost = VideoSurfaceHost(
             this,

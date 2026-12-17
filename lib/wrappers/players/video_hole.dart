@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show FlutterView;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -101,10 +102,22 @@ class _VideoHoleState extends State<VideoHole> {
         turns: _turns,
         flying: flying,
         devicePixelRatio: view.devicePixelRatio,
-        display: view.display.size,
+        display: screenSize(view),
       ),
     );
   }
+}
+
+/// The screen's size in physical pixels, for the size mpv draws at (see
+/// layerBufferSize): the display's, or the window's where the display has
+/// no size. An engine made without an activity - audio_service's - knows
+/// the display only after the first turn of the screen, and until then has
+/// it at -1 by -1: the layer was drawn at 2 by 2 pixels and stretched over
+/// the picture, a few soft blobs of the film's colours.
+@visibleForTesting
+Size screenSize(FlutterView view) {
+  final display = view.display.size;
+  return display.isEmpty ? view.physicalSize : display;
 }
 
 /// How faded the picture under it is, for a [VideoHole]: handed down rather

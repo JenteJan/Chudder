@@ -7,6 +7,9 @@ import 'package:logging/logging.dart';
 
 final _log = Logger('VideoSurface');
 
+/// Kept in cast_log.txt, which the VideoSurface logger is not.
+final _playbackLog = Logger('Playback');
+
 /// The picture in a layer of its own under the app, rather than in a texture
 /// the app draws (VideoSurfaceHost on the Android side).
 ///
@@ -129,6 +132,12 @@ class AndroidVideoSurface {
     if (_owner == null) return;
     final placement = (rect: rect, buffer: buffer);
     if (placement == _placed && !_hidden) return;
+    if (buffer != _placed?.buffer) {
+      // Once per film shape, not per move: the size mpv draws at, for a
+      // picture that looks wrong in a log sent in.
+      _playbackLog.info('Video layer drawn at ${buffer.width.round()}x${buffer.height.round()}, '
+          'placed at $rect');
+    }
     _placed = placement;
     _hidden = false;
     _channel
@@ -180,12 +189,17 @@ class AndroidVideoSurface {
 /// full-screen player shows it at - in even pixels. The layer is scaled from
 /// it to wherever the picture is, so this changes only with the film's shape,
 /// never as the picture moves or shrinks: mpv draws on undisturbed.
+///
+/// Empty while the screen's size is not known: the layer then keeps the one
+/// it has, the screen's own. It was 2 by 2, stretched over the picture.
 Size layerBufferSize(Size? video, Size display) {
+  // -1 by -1 is not empty to longestSide, which takes the sides' lengths.
+  if (display.isEmpty) return Size.zero;
   final landscape = Size(
     display.longestSide.roundToDouble(),
     display.shortestSide.roundToDouble(),
   );
-  if (landscape.isEmpty) return const Size(2, 2);
+  if (landscape.isEmpty) return Size.zero;
   if (video == null || video.isEmpty) return landscape;
   final scale = math.min(landscape.width / video.width, landscape.height / video.height);
   double even(double value) => math.max(2.0, (value / 2).round() * 2.0);

@@ -164,6 +164,11 @@ void main() {
       expect(layerBufferSize(const Size(720, 960), const Size(2400, 1080)), const Size(810, 1080));
       expect(layerBufferSize(null, const Size(1080, 2400)), const Size(2400, 1080));
     });
+
+    test('no screen size known: the layer keeps its own, never 2 by 2 pixels', () {
+      expect(layerBufferSize(const Size(1920, 1038), const Size(-1, -1)), Size.zero);
+      expect(layerBufferSize(const Size(1920, 1038), Size.zero), Size.zero);
+    });
   });
 
   group('mpv in the layer', () {
@@ -226,6 +231,51 @@ void main() {
       expect(hole, paints..rect(rect: const Rect.fromLTWH(0, 37.5, 400, 225)));
       final buffer = layerBufferSize(const Size(1920, 1080), tester.view.display.size);
       expect(_lastLayout(calls), [600, 563, 1200, 675, buffer.width.round(), buffer.height.round()]);
+    });
+
+    testWidgets('a display with no size - an engine made without an activity - draws at the window\'s', (
+      tester,
+    ) async {
+      // A Pixel 8 held upright, as audio_service's engine has it until the
+      // screen first turns: the display at -1 by -1. The layer was drawn at
+      // 2 by 2 and stretched over the band, a few soft blobs of the film.
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      tester.view.display.size = const Size(-1, -1);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.display.reset);
+      final calls = _fakeSurfaceHost(tester);
+      await _mpvInLayer(tester);
+      final film = ValueNotifier<Size?>(const Size(1920, 1038));
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: 1080 / 2.625,
+              height: 1080 / 2.625 * 9 / 16,
+              child: VideoHole(key: const Key('hole'), videoSize: film, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final hole = _hole(tester, const Key('hole'));
+      final placed = _physical(
+        MatrixUtils.transformRect(hole.getTransformTo(null), hole.pictureRect()),
+        2.625,
+      );
+      expect(placed.width, 1080, reason: 'the band\'s width, in physical pixels');
+      expect(_lastLayout(calls), _layoutFor(placed, const Size(1998, 1080)));
+      expect(screenSize(tester.view), const Size(1080, 2400));
+
+      // The display's own size, once known, is the one used.
+      tester.view.display.size = const Size(1080, 2400);
+      await tester.pump();
+      await tester.pump();
+      expect(screenSize(tester.view), const Size(1080, 2400));
+      expect(_lastLayout(calls), _layoutFor(placed, const Size(1998, 1080)));
     });
 
     testWidgets('round corners: the clip cuts the hole, the window around it stays', (tester) async {
