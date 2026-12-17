@@ -16,6 +16,7 @@ import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/film_collection_provider.dart';
 import 'package:chudder/providers/items/movie_details_prefetch_provider.dart';
+import 'package:chudder/providers/items/notifies_every_item.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
@@ -28,7 +29,7 @@ import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 part 'movies_details_provider.g.dart';
 
 @riverpod
-class MovieDetails extends _$MovieDetails {
+class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
   late final JellyService api = ref.read(jellyApiProvider);
 
   @override

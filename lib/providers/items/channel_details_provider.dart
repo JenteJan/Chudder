@@ -7,12 +7,13 @@ import 'package:chudder/models/items/channel_model.dart';
 import 'package:chudder/models/items/channel_program.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/items/notifies_every_item.dart';
 import 'package:chudder/providers/service_provider.dart';
 
 part 'channel_details_provider.g.dart';
 
 @riverpod
-class ChannelDetails extends _$ChannelDetails {
+class ChannelDetails extends _$ChannelDetails with NotifiesEveryItem<ChannelModel?> {
   JellyService get api => ref.read(jellyApiProvider);
 
   @override
