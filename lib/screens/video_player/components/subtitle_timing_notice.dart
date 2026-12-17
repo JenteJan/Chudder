@@ -23,7 +23,7 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 /// [SubtitleTimingWatch.showFor].
 ///
 /// Pointers simply tap it; nothing else is held up. A remote is brought to
-/// its first answer while it is up - the way the skip-intro button holds
+/// its harmless answer while it is up - the way the skip-intro button holds
 /// it - and Back sends it away.
 class SubtitleTimingNoticeLayer extends ConsumerWidget {
   const SubtitleTimingNoticeLayer({super.key});
@@ -77,23 +77,27 @@ class SubtitleTimingNoticeCard extends ConsumerWidget {
       setSubtitleCorrection(container, localized, file: notice.file, corrected: true, verdict: notice.verdict);
     }
 
+    // The answer that does no harm first, and the one a remote lands on:
+    // a stray OK must not rewrite the file on the server. Where fixing is
+    // all there is, the remote lands on the close.
     final (title, answers) = switch (notice.kind) {
       SubtitleTimingNoticeKind.offCanFix => (
         localized.subtitleTimingNoticeTitle,
         [
-          (label: localized.subtitleTimingNoticeFix, onTap: fix),
-          (label: localized.subtitleCorrectWhilePlaying, onTap: correct),
+          (label: localized.subtitleCorrectWhilePlaying, onTap: correct, safe: true),
+          (label: localized.subtitleTimingNoticeFix, onTap: fix, safe: false),
         ],
       ),
       SubtitleTimingNoticeKind.offCannotFix => (
         localized.subtitleTimingNoticeTitle,
-        [(label: localized.subtitleCorrectWhilePlaying, onTap: correct)],
+        [(label: localized.subtitleCorrectWhilePlaying, onTap: correct, safe: true)],
       ),
       SubtitleTimingNoticeKind.correctedCanFix => (
         localized.subtitleTimingNoticeCorrectedTitle,
-        [(label: localized.subtitleTimingNoticeFix, onTap: fix)],
+        [(label: localized.subtitleTimingNoticeFix, onTap: fix, safe: false)],
       ),
     };
+    final held = answers.indexWhere((answer) => answer.safe);
 
     return KeyGuard(
       active: remote,
@@ -143,7 +147,11 @@ class SubtitleTimingNoticeCard extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          LookCloseButton(onTap: watch.dismiss),
+                          LookCloseButton(
+                            key: const ValueKey('subtitle-timing-notice-close'),
+                            autofocus: remote && held < 0,
+                            onTap: watch.dismiss,
+                          ),
                         ],
                       ),
                       Wrap(
@@ -155,7 +163,7 @@ class SubtitleTimingNoticeCard extends ConsumerWidget {
                             LookButton(
                               key: ValueKey('subtitle-timing-notice-$index'),
                               role: index == 0 ? LookRole.primary : LookRole.secondary,
-                              autofocus: remote && index == 0,
+                              autofocus: remote && index == held,
                               onTap: answer.onTap,
                               child: Text(answer.label),
                             ),

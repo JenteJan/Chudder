@@ -492,22 +492,43 @@ void main() {
 
     Finder answer(int index) => find.byKey(ValueKey('subtitle-timing-notice-$index'));
 
-    testWidgets('who can fix it: "Fix the file" holds the remote, "Correct while playing" next to it; Back sends it '
-        'away', (tester) async {
+    testWidgets('who can fix it: "Correct while playing" holds the remote, "Fix the file" next to it - a stray OK '
+        'does not rewrite the file; Back sends it away', (tester) async {
       final setup = _film(rate: const SubtitleRatePair(25, 23.976), offset: -72.04);
       await _withServers(setup, () async {
         await show(tester, setup, notice(setup, SubtitleTimingNoticeKind.offCanFix));
         final card = find.byType(SubtitleTimingNoticeCard);
         expect(find.text('These subtitles are out of sync'), findsOneWidget);
         expect(find.text('Made for a 25 fps version and 72 s off'), findsOneWidget);
-        expect(find.descendant(of: answer(0), matching: find.text('Fix the file')), findsOneWidget);
-        expect(find.descendant(of: answer(1), matching: find.text('Correct while playing')), findsOneWidget);
+        expect(find.descendant(of: answer(0), matching: find.text('Correct while playing')), findsOneWidget);
+        expect(find.descendant(of: answer(1), matching: find.text('Fix the file')), findsOneWidget);
         final walk = await walkDpad(tester);
         walk.expectStartsInside(answer(0));
         walk.expectAllReachable(within: card);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await _pumpFor(tester, const Duration(seconds: 1));
         expect(card, findsNothing);
+      });
+    });
+
+    testWidgets('played corrected, fixing all there is: the remote lands on the close, not on "Fix the file"', (
+      tester,
+    ) async {
+      final setup = _film(rate: const SubtitleRatePair(25, 23.976), offset: -72.04);
+      await _withServers(setup, () async {
+        await show(tester, setup, notice(setup, SubtitleTimingNoticeKind.correctedCanFix));
+        expect(find.descendant(of: answer(0), matching: find.text('Fix the file')), findsOneWidget);
+        expect(tester.widget<LookButton>(answer(0)).autofocus, isFalse);
+        final walk = await walkDpad(tester);
+        final close = find.byKey(const ValueKey('subtitle-timing-notice-close'));
+        walk.expectStartsInside(close);
+        walk.expectAllReachable(within: find.byType(SubtitleTimingNoticeCard));
+        focusNodeIn(close).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await _pumpFor(tester, const Duration(seconds: 1));
+        expect(find.byType(SubtitleTimingNoticeCard), findsNothing);
+        await _pumpFor(tester, const Duration(seconds: 5));
       });
     });
 
