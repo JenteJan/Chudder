@@ -40,6 +40,7 @@ import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/input_handler.dart';
 import 'package:chudder/util/player_shortcuts.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/subtitle_names.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
@@ -85,23 +86,47 @@ BazarrSubtitleFile? watchBazarrFile(WidgetRef ref, PlaybackModel? playback, SubS
   return ref.watch(subtitleItemProvider(key)).value?.bazarr?.fileNamed(sub.fileName);
 }
 
-/// Puts [fix] into the file behind [sub] for everyone, then plays the
-/// fixed subtitle: the new file when the fix made one, the same file read
-/// again when it was rewritten in place. Resolves with whether it worked.
+/// How a fix picked somewhere in the app ended.
+enum SubtitleFixOutcome {
+  /// Made, and the result is listed: selectable, and on where the old one was.
+  fixed,
+
+  /// Bazarr was done and there was nothing to change.
+  unchanged,
+
+  /// Made into a new file the server does not list yet.
+  notListed,
+  failed,
+
+  /// A fix for the same file was still under way; this one was not started.
+  alreadyRunning,
+}
+
+/// Makes [fix] to [file] in the background. The menu it was picked from is
+/// closed already: a small notice at the top says it is under way and how it
+/// ended, and the file's row says "fixing" meanwhile
+/// ([subtitleFixesRunningProvider]), with nothing held - Bazarr listening to
+/// a film's audio takes minutes.
 ///
-/// It runs on the app's [container], not on a widget's ref: the menu it is
-/// picked from closes straight away, and Bazarr listening to a film's audio
-/// takes minutes - the menu's ref, used after, threw. How it goes is shown
-/// in a small notice at the top, the film left in view.
-Future<bool> applySubtitleFixInPlayer(
+/// It runs on the app's [container], not on a widget's ref, so it outlives
+/// the menu, the subtitle manager and the player. When [file]'s video still
+/// plays at the end, the player's list is read again with the result in it,
+/// switched on in place of the old one if that was the track on; otherwise
+/// the next playback reads it from the server. Either way the copies the
+/// player read before are forgotten, and pages showing the item reload.
+Future<SubtitleFixOutcome> runSubtitleFix(
   ProviderContainer container,
-  AppLocalizations localized,
-  SubStreamModel sub,
-  SubtitleFix fix,
-) async {
-  final playback = container.read(playBackModel);
-  if (playback == null) return false;
-  final timing = container.read(subtitleTimingProvider.notifier);
+  AppLocalizations localized, {
+  required SubtitleFileRef file,
+  required SubtitleFix fix,
+  String? parentId,
+}) async {
+  final running = container.read(subtitleFixesRunningProvider.notifier);
+  final key = file.fixKey;
+  if (!running.start(key)) {
+    FladderSnack.show(localized.subtitleFixAlreadyRunning);
+    return SubtitleFixOutcome.alreadyRunning;
+  }
   final service = container.read(subtitleFixServiceProvider);
 
   String label(SubtitleFixPhase phase) => switch (phase) {
@@ -111,51 +136,58 @@ Future<bool> applySubtitleFixInPlayer(
         SubtitleFixPhase.working => localized.subtitleFixWorking,
       };
   final notice = FladderSnack.progress(label(SubtitleFixPhase.working));
+  // The timing bar holds still while the timing it shows goes into the
+  // file; nothing else waits on a fix.
+  final timing = fix is ShiftFix && _playing(container, file) ? container.read(subtitleTimingProvider.notifier) : null;
+  // What is happening, and how far along when Bazarr counts it: a
+  // translation goes line by line.
+  var now = SubtitleFixPhase.working;
+  double? done;
+  String saying() =>
+      done == null ? label(now) : localized.subtitleFixWithProgress(label(now), (done! * 100).floor());
   void phase(SubtitleFixPhase phase) {
-    notice.message = label(phase);
-    timing.setBusy(label(phase));
+    now = phase;
+    notice.message = saying();
+    timing?.setBusy(label(phase));
   }
+
+  final progress = container.listen(subtitleFixProgressProvider.select((all) => all[key]), (_, value) {
+    done = value;
+    notice.message = saying();
+  });
 
   try {
     phase(SubtitleFixPhase.working);
-    final plan = await service.plan(subtitleFileRefOf(playback, sub));
-    if (!plan.supports(fix)) {
-      throw SubtitleFixException(localized.subtitleFixUnavailable);
-    }
+    final plan = await service.plan(file);
+    if (!plan.supports(fix)) throw SubtitleFixException(localized.subtitleFixUnavailable);
     // Every wait inside has its own limit; this one is the last word, so
-    // the notice and the busy panel are never left up.
+    // the notice is never left up.
     final result = await service
         .apply(plan, fix, onPhase: phase)
-        .timeout(subtitleFixDeadline(fix), onTimeout: () => throw SubtitleFixException(localized.subtitleFixTimedOut));
+        .timeout(SubtitleFixLimits.whole(fix), onTimeout: () => throw SubtitleFixException(localized.subtitleFixTimedOut));
 
-    final current = container.read(playBackModel);
-    if (current != null) {
-      await container.read(playbackModelHelper).refreshSubtitleStreams(
-            current,
-            attempts: 3,
-            retryDelay: const Duration(milliseconds: 1200),
-          );
+    if (result.unchanged) {
+      notice.done(localized.subtitleFixNothingChanged);
+      return SubtitleFixOutcome.unchanged;
     }
-    String name(String? path) => path == null ? '' : path.substring(path.lastIndexOf(RegExp(r'[\\/]')) + 1);
-    final listed = container.read(playBackModel)?.subStreams ?? const <SubStreamModel>[];
-    final target = listed.firstWhereOrNull((s) => result.path != null && s.fileName == name(result.path)) ??
-        listed.firstWhereOrNull((s) => s.path == sub.path);
     // The player keeps the files it has read by name and number; the fixed
     // one can have both of the old one's (rewritten in place, or given the
-    // old number once that was removed), so it has to be read anew.
-    container.read(videoPlayerProvider).forgetLoadedSubtitles();
-    timing.fileChanged();
-    if (target != null) {
-      if (container.read(playBackModel)?.mediaStreams?.defaultSubStreamIndex == target.index) {
-        await selectSubtitleIn(container, SubStreamModel.no());
-      }
-      await selectSubtitleIn(container, target);
-      // The timing is in the file now - only once the fixed file is on, or
-      // the old one plays unmoved in between.
-      if (fix is ShiftFix) await timing.baked();
+    // old number once that was removed), so it has to be read anew - now,
+    // or the next time the video plays.
+    if (_playing(container, file) || container.exists(videoPlayerProvider)) {
+      container.read(videoPlayerProvider).forgetLoadedSubtitles();
     }
-    timing.setBusy(null);
-    markSubtitlesChanged(container.read(subtitleChangeProvider.notifier), playback.item.id, playback.item.parentId);
+    container.invalidate(subtitleItemProvider((itemId: file.itemId, mediaSourceId: file.mediaSourceId)));
+    markSubtitlesChanged(container.read(subtitleChangeProvider.notifier), file.itemId, parentId);
+    if (result.notListed) {
+      final name = subtitleFileName(result.path);
+      notice.done(
+        name.isEmpty ? localized.subtitleSavedPending : localized.subtitleFixDonePending(name),
+        duration: const Duration(seconds: 10),
+      );
+      return SubtitleFixOutcome.notListed;
+    }
+    await _pickUpFix(container, file, fix, result);
     notice.done(result.local && !result.inPlace
         ? localized.subtitleFixDoneLocal
         : result.oldKept
@@ -163,20 +195,82 @@ Future<bool> applySubtitleFixInPlayer(
             : plan.leavesCopy(fix)
                 ? localized.subtitleFixDoneCopy
                 : localized.subtitleFixDone);
-    return true;
+    return SubtitleFixOutcome.fixed;
   } catch (error) {
-    timing.setBusy(null);
     notice.done(localized.subtitleFixFailed(subtitleFixErrorText(localized, error)), duration: const Duration(seconds: 8));
-    return false;
+    return SubtitleFixOutcome.failed;
+  } finally {
+    progress.close();
+    timing?.setBusy(null);
+    running.end(key);
   }
 }
 
-/// How long a whole [fix] may take, all its parts together.
-Duration subtitleFixDeadline(SubtitleFix fix) => switch (fix) {
-      SyncToAudioFix() => SubtitleFixLimits.sync + const Duration(minutes: 2),
-      TranslateFix() => SubtitleFixLimits.translate + const Duration(minutes: 2),
-      _ => const Duration(minutes: 3),
-    };
+/// Whether [file]'s video is the one playing.
+bool _playing(ProviderContainer container, SubtitleFileRef file) =>
+    container.read(playBackModel)?.item.id == file.itemId;
+
+/// The fix's [result] into the player, when [file]'s video still plays: its
+/// list read again, and the result switched on if [file] is the track on.
+Future<void> _pickUpFix(
+  ProviderContainer container,
+  SubtitleFileRef file,
+  SubtitleFix fix,
+  SubtitleFixResult result,
+) async {
+  final current = container.read(playBackModel);
+  if (current == null || !_playing(container, file)) return;
+  bool isFile(SubStreamModel? sub) =>
+      sub != null && sub.index != -1 && (file.path != null ? sub.path == file.path : sub.index == file.index);
+  final wasOn = isFile(current.mediaStreams?.currentSubStream);
+  await container.read(playbackModelHelper).refreshSubtitleStreams(
+        current,
+        attempts: 3,
+        retryDelay: const Duration(milliseconds: 1200),
+      );
+  final timing = container.read(subtitleTimingProvider.notifier)..fileChanged();
+  if (!wasOn) return;
+  final name = subtitleFileName(result.path);
+  final listed = container.read(playBackModel)?.subStreams ?? const <SubStreamModel>[];
+  final target = listed.firstWhereOrNull((s) => name.isNotEmpty && s.fileName == name) ?? listed.firstWhereOrNull(isFile);
+  if (target == null) return;
+  // Off and on again: the fixed file can be the very track that is on.
+  if (container.read(playBackModel)?.mediaStreams?.defaultSubStreamIndex == target.index) {
+    await selectSubtitleIn(container, SubStreamModel.no());
+  }
+  await selectSubtitleIn(container, target);
+  // The timing is in the file now - only once the fixed file is on, or the
+  // old one plays unmoved in between.
+  if (fix is ShiftFix) await timing.baked();
+}
+
+/// Puts [fix] into the file behind [sub], the playing video's, in the
+/// background ([runSubtitleFix]). Resolves, when it is over, with whether
+/// the fixed subtitle is in the player's list.
+Future<bool> applySubtitleFixInPlayer(
+  ProviderContainer container,
+  AppLocalizations localized,
+  SubStreamModel sub,
+  SubtitleFix fix,
+) async {
+  final playback = container.read(playBackModel);
+  if (playback == null) return false;
+  final outcome = await runSubtitleFix(
+    container,
+    localized,
+    file: subtitleFileRefOf(playback, sub),
+    fix: fix,
+    parentId: playback.item.parentId,
+  );
+  return outcome == SubtitleFixOutcome.fixed;
+}
+
+/// Whether a fix is under way for [sub] of the playing video, for its row.
+bool watchSubtitleFixRunning(WidgetRef ref, PlaybackModel? playback, SubStreamModel sub) {
+  if (playback == null || sub.index == -1) return false;
+  final key = subtitleFixKey(playback.item.id, path: sub.path, index: sub.index);
+  return ref.watch(subtitleFixesRunningProvider.select((running) => running.contains(key)));
+}
 
 /// [error] from a fix, in words: the fix's own message, never an exception's
 /// dump.
@@ -415,9 +509,12 @@ class _TimingPanel extends ConsumerWidget {
     final canMove = mode == SubtitleTimingMode.player || mode == SubtitleTimingMode.app;
     final busy = timing.busy != null;
     final hasSub = sub != null && sub.index != -1;
-    final canKeep = canMove && hasSub && timing.moved && mightFixSubtitle(ref, sub);
-    final canSync =
-        hasSub && bazarrTrackActions(watchBazarrFile(ref, playback, sub)).contains(SubtitleTrackAction.sync);
+    // A fix already under way for the file: no second one on top of it.
+    final fixing = hasSub && watchSubtitleFixRunning(ref, playback, sub);
+    final canKeep = canMove && hasSub && !fixing && timing.moved && mightFixSubtitle(ref, sub);
+    final canSync = hasSub &&
+        !fixing &&
+        bazarrTrackActions(watchBazarrFile(ref, playback, sub)).contains(SubtitleTrackAction.sync);
     final canMatch = notifier.canMatchLine;
     final match = timing.match;
     final showKeys = input == InputDevice.pointer;

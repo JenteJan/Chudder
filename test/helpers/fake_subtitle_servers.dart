@@ -21,6 +21,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/misc.dart';
 
 import 'package:chopper/chopper.dart' as chopper;
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -175,6 +176,25 @@ class FakeSubtitleServers {
   /// No translator set up in Bazarr: a translation is taken and never made.
   bool translatorSetUp = true;
 
+  /// Bazarr has a job queue to ask (1.5 and later); an older one answers
+  /// `system/jobs` with a 404. A tool that takes [jobTime] is a job in it,
+  /// running until the work is done; one done at once leaves none.
+  bool jobsQueue = true;
+
+  /// Bazarr's queue reports the tool's job failed, with [jobError], and
+  /// nothing is written.
+  bool jobsFail = false;
+  String jobError = 'The tool failed on this file';
+
+  /// A job counts its lines as it goes (a translation does): from 0 to all
+  /// of them over [jobTime]. Off, it stays at 0 until it is done - a
+  /// translator that does not answer - saying [jobRetrying] meanwhile.
+  bool jobsCount = false;
+  String jobRetrying = '';
+
+  /// Jobs in the queue, oldest first.
+  final List<Map<String, dynamic>> jobs = [];
+
   /// By request - 'PATCH subtitles', 'GET movies/history', ... - what goes
   /// wrong; [failFor] limits it to that many requests.
   final Map<String, FakeFailure> failures = {};
@@ -191,9 +211,16 @@ class FakeSubtitleServers {
   /// Jellyfin lists new files without a refresh (its library monitor).
   bool listsWithoutRefresh = false;
 
+  /// The next this many subtitle uploads fail with a 500.
+  int uploadFailures = 0;
+
   // What happened.
 
   final List<BazarrCall> bazarrCalls = [];
+
+  /// What Jellyfin was asked to do with files, in order: `delete <path>`,
+  /// `upload <path>`.
+  final List<String> jellyfinFileCalls = [];
   int refreshes = 0;
   int downloads = 0;
 
@@ -402,6 +429,17 @@ class FakeSubtitleServers {
         body = {'data': _readHistory(_movies.firstWhereOrNull((v) => v.bazarrId == first('radarrid')))};
       case 'GET episodes/history':
         body = {'data': _readHistory(_episodes.firstWhereOrNull((v) => v.bazarrId == first('episodeid')))};
+      case 'GET system/jobs':
+        if (!jobsQueue) return http.Response('', 404);
+        for (final job in jobs.where((j) => j['status'] == 'running' && jobsCount)) {
+          final share = clock.now().difference(job['started'] as DateTime).inMilliseconds / jobTime.inMilliseconds;
+          job['progress_value'] = ((job['progress_max'] as int) * share.clamp(0, 1)).floor();
+        }
+        body = {
+          'data': [
+            for (final job in jobs.reversed) {...job}..remove('started'),
+          ],
+        };
       case 'PATCH subtitles':
         return _tool(call);
       case 'PATCH movies' || 'PATCH series':
@@ -481,14 +519,36 @@ class FakeSubtitleServers {
       return http.Response(jsonEncode({'message': 'Subtitles file not found'}), 404);
     }
     final action = call.action ?? '';
+    Map<String, dynamic>? job;
+    final lines = (disk[path] ?? '').split('\n').where(_isText).length;
     void work() {
-      if (jobsDoNothing) return;
+      final running = job;
+      if (running != null) {
+        running['status'] = jobsFail ? 'failed' : 'completed';
+        running['progress_message'] = jobsFail ? jobError : '';
+        if (!jobsFail) running['progress_value'] = lines;
+      }
+      if (jobsDoNothing || jobsFail) return;
       _apply(video, path, action, language: call.fields['language'] ?? '');
     }
 
-    if (jobTime == Duration.zero) {
+    if (jobTime == Duration.zero && !jobsFail) {
       work();
     } else {
+      job = {
+        'job_id': jobs.length + 1,
+        'job_name': switch (action) {
+          'translate' => 'Translating from EN to ${call.fields['language']?.toUpperCase()} using Google Translate',
+          'sync' => 'Syncing ${path.split('/').last}',
+          _ => '$action ${path.split('/').last}',
+        },
+        'status': 'running',
+        'started': clock.now(),
+        'progress_value': 0,
+        'progress_max': action == 'translate' ? lines : 0,
+        'progress_message': jobRetrying,
+      };
+      jobs.add(job);
       Timer(jobTime, work);
     }
     return http.Response('', 204);
@@ -624,6 +684,45 @@ class FakeJellyfin extends FakeJellyfinOpenApi {
   }) async {
     final video = servers.video(itemId!);
     return chopper.Response(http.Response('', 200), PlaybackInfoResponse(mediaSources: [servers.sourceOf(video)]));
+  }
+
+  /// Jellyfin deletes the file and stops listing it.
+  @override
+  Future<chopper.Response> videosItemIdSubtitlesIndexDelete({required String? itemId, required int? index}) async {
+    final video = servers.video(itemId!);
+    final path = servers.streamsOf(video).firstWhereOrNull((s) => s.index == index && s.isExternal == true)?.path;
+    if (path == null) return chopper.Response(http.Response('', 404), null);
+    servers.jellyfinFileCalls.add('delete $path');
+    servers.disk.remove(path);
+    video.jellyfinLists.remove(path);
+    return chopper.Response(http.Response('', 204), null);
+  }
+
+  /// Jellyfin writes `<video>.<language>[.forced][.sdh].<format>` next to
+  /// the video, the language as sent; it never writes over a file, the
+  /// next free name instead. Listed straight after.
+  @override
+  Future<chopper.Response> videosItemIdSubtitlesPost({
+    required String? itemId,
+    required UploadSubtitleDto? body,
+  }) async {
+    if (servers.uploadFailures > 0) {
+      servers.uploadFailures--;
+      return chopper.Response(http.Response('', 500), null);
+    }
+    final video = servers.video(itemId!);
+    final dto = body!;
+    final base =
+        '${video.folder}/${video.baseName}.${dto.language.toLowerCase()}'
+        '${dto.isForced ? '.forced' : ''}${dto.isHearingImpaired ? '.sdh' : ''}';
+    var path = '$base.${dto.format}';
+    for (var n = 1; servers.disk.containsKey(path); n++) {
+      path = '$base.$n.${dto.format}';
+    }
+    servers.jellyfinFileCalls.add('upload $path');
+    servers.disk[path] = utf8.decode(base64Decode(dto.data));
+    video.jellyfinLists.add(path);
+    return chopper.Response(http.Response('', 204), null);
   }
 
   @override

@@ -2,6 +2,13 @@
 // end - `Malignant (2021) Bluray-1080p Proper [x265].eng.0.srt` - so the
 // part that tells two of them apart is the part a narrow line cuts off.
 
+/// The file name at the end of [path], either kind of slash; empty for no
+/// path.
+String subtitleFileName(String? path) {
+  if (path == null) return '';
+  return path.substring(path.lastIndexOf(RegExp(r'[\\/]')) + 1);
+}
+
 /// [name] shortened in the middle, keeping its ending.
 String shortSubtitleName(String name, {int max = 42}) {
   if (name.length <= max) return name;

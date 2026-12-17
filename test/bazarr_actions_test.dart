@@ -92,7 +92,8 @@ final _actions = [
     fileChanged: (text) => text.contains('[nl] WHO IS THERE?'),
     slow: (s) => s.jobTime = SubtitleFixLimits.translate - const Duration(seconds: 30),
     tooSlow: (s) => s.jobTime = SubtitleFixLimits.translate + const Duration(minutes: 1),
-    tooSlowError: "couldn't translate",
+    // Its job never moves: the translator isn't answering.
+    tooSlowError: "translator isn't answering",
     limit: SubtitleFixLimits.translate,
   ),
   _Action(
@@ -192,12 +193,14 @@ _Outcome _run(
   String path,
   SubtitleFix? fix, {
   bool admin = true,
-  Duration within = const Duration(minutes: 15),
+  Duration within = const Duration(minutes: 30),
+  void Function(ProviderContainer container)? listen,
 }) {
   return fakeAsync((time) {
     final container = ProviderContainer(
       overrides: servers.overrides(admin: admin, manageSubtitles: admin),
     );
+    listen?.call(container);
     final service = container.read(subtitleFixServiceProvider);
     SubtitleFixPlan? plan;
     SubtitleFixResult? result;
@@ -367,6 +370,7 @@ void main() {
     setup.servers.disk[setup.path] = tidy;
     final outcome = _run(setup.servers, setup.film, setup.path, const UppercaseFix());
     expect(outcome.error, isNull);
+    expect(outcome.result!.unchanged, isTrue, reason: 'nothing to fix, not "fixed"');
     expect(setup.servers.disk[setup.path], tidy);
     expect(outcome.took, lessThan(const Duration(seconds: 15)));
   });
@@ -385,6 +389,247 @@ void main() {
     expect(outcome.error, isNull);
     expect(outcome.result!.path, endsWith('.nl.srt'));
     expect(outcome.result!.stream, isNull);
+  });
+
+  // Bazarr writing the file well after it answered: done is said only once
+  // the app has seen the result. With a queue (Bazarr 1.5) its jobs say
+  // when; without one, the file is watched for a bounded time.
+  final tidyUps = [
+    (
+      name: 'fix common errors',
+      fix: const CommonErrorsFix() as SubtitleFix,
+      suffix: 'en.srt',
+      becomes: 'en.srt',
+      changed: (String text) => text.contains('I think so, friend.'),
+    ),
+    (
+      name: 'fix ALL CAPS',
+      fix: const UppercaseFix(),
+      suffix: 'en.srt',
+      becomes: 'en.srt',
+      changed: (String text) => text.contains('\nWho is there?\n'),
+    ),
+    (
+      name: 'remove hearing-impaired text',
+      fix: const RemoveHearingImpairedFix(),
+      suffix: 'en.hi.srt',
+      becomes: 'en.srt',
+      changed: (String text) => !text.contains('[DOOR SLAMS]'),
+    ),
+  ];
+  for (final c in tidyUps) {
+    group('${c.name}, written late', () {
+      String result(_Setup setup) => setup.path.replaceFirst(c.suffix, c.becomes);
+
+      test("Bazarr's queue runs it for a while: the app waits for the job, then sees the fixed file", () {
+        final setup = _film(suffix: c.suffix);
+        setup.servers.jobTime = const Duration(seconds: 50);
+        final outcome = _run(setup.servers, setup.film, setup.path, c.fix);
+        expect(outcome.error, isNull);
+        expect(outcome.result!.unchanged, isFalse);
+        expect(outcome.result!.stream?.path, result(setup));
+        expect(c.changed(setup.servers.disk[result(setup)]!), isTrue);
+        final requests = c.fix is CommonErrorsFix ? 2 : 1;
+        expect(outcome.took, greaterThanOrEqualTo(setup.servers.jobTime * requests), reason: 'every job waited for');
+      });
+
+      test('a Bazarr without a queue, writing within the bounded wait: seen', () {
+        final setup = _film(suffix: c.suffix);
+        setup.servers
+          ..jobsQueue = false
+          ..jobTime = const Duration(seconds: 20);
+        final outcome = _run(setup.servers, setup.film, setup.path, c.fix);
+        expect(outcome.error, isNull);
+        expect(outcome.result!.unchanged, isFalse);
+        expect(outcome.result!.stream?.path, result(setup));
+        expect(c.changed(setup.servers.disk[result(setup)]!), isTrue);
+      });
+
+      test('a Bazarr without a queue that never writes: "nothing changed" after the bounded wait, never "fixed"', () {
+        final setup = _film(suffix: c.suffix);
+        setup.servers
+          ..jobsQueue = false
+          ..jobsDoNothing = true;
+        final outcome = _run(setup.servers, setup.film, setup.path, c.fix);
+        expect(outcome.error, isNull);
+        expect(outcome.result!.unchanged, isTrue);
+        expect(outcome.result!.path, setup.path);
+        expect(outcome.took, greaterThanOrEqualTo(SubtitleFixLimits.unconfirmed));
+        expect(
+          outcome.took,
+          lessThan(SubtitleFixLimits.unconfirmed * (c.fix is CommonErrorsFix ? 2 : 1) + const Duration(seconds: 30)),
+        );
+      });
+
+      test("Bazarr's job still running past the limit: said so, not fixed", () {
+        final setup = _film(suffix: c.suffix);
+        setup.servers.jobTime = SubtitleFixLimits.tidy + const Duration(minutes: 3);
+        final outcome = _run(setup.servers, setup.film, setup.path, c.fix);
+        expect(outcome.message, contains('still working'));
+        expect(outcome.took, lessThan(SubtitleFixLimits.whole(c.fix)));
+      });
+
+      test("Bazarr's job fails: its message, the file untouched", () {
+        final setup = _film(suffix: c.suffix);
+        setup.servers.jobsFail = true;
+        final outcome = _run(setup.servers, setup.film, setup.path, c.fix);
+        expect(outcome.message, contains("couldn't do this: The tool failed on this file"));
+        expect(setup.servers.disk, {setup.path: sampleSrt});
+      });
+    });
+  }
+
+  test('common errors: the second request goes once the first has finished, and both are in the result', () {
+    final setup = _film();
+    setup.servers.jobTime = const Duration(seconds: 30);
+    final outcome = _run(setup.servers, setup.film, setup.path, const CommonErrorsFix());
+    expect(outcome.error, isNull);
+    final calls = setup.servers.bazarrCalls.map((c) => c.action ?? '${c.method} ${c.path}').toList();
+    final first = calls.indexOf('OCR_fixes');
+    final second = calls.indexOf('common');
+    expect(first, lessThan(second));
+    // The first job asked after until it was done, before the second went.
+    final between = setup.servers.bazarrCalls.sublist(first + 1, second);
+    expect(between.where((c) => c.path == 'system/jobs').length, greaterThan(1));
+    expect(setup.servers.jobs.map((j) => j['status']), everyElement('completed'));
+    final text = setup.servers.disk[setup.path]!;
+    expect(text, contains('I think so, friend.'), reason: 'the OCR fix (l to I) and the spacing fix');
+  });
+
+  test('a translation Bazarr makes but the server never lists: reported as not listed, not as switched on', () {
+    final setup = _film();
+    setup.servers.refreshFails = true;
+    final outcome = _run(setup.servers, setup.film, setup.path, const TranslateFix('nl'));
+    expect(outcome.error, isNull);
+    expect(outcome.result!.notListed, isTrue);
+    expect(outcome.result!.unchanged, isFalse);
+  });
+
+  group('translate, following its job', () {
+    const throttled =
+        'Google Translate API error: Server Error: You made too many requests to the server.According to google, you '
+        'are allowed to make 5 requests per second';
+
+    test("Bazarr's job fails: Bazarr's own reason, not the setup hint", () {
+      final setup = _film();
+      setup.servers
+        ..jobsFail = true
+        ..jobTime = const Duration(seconds: 20)
+        ..jobError = 'Google translation failed for 8/8 line(s) (TooManyRequests)';
+      final outcome = _run(setup.servers, setup.film, setup.path, const TranslateFix('nl'));
+      expect(
+        outcome.message,
+        "Bazarr couldn't translate this subtitle: Google translation failed for 8/8 line(s) (TooManyRequests)",
+      );
+      expect(outcome.took, lessThan(const Duration(minutes: 1)), reason: 'said when the job failed');
+    });
+
+    test('its job stuck at 0 lines: the translator is not answering, in its words, after the limit', () {
+      final setup = _film();
+      setup.servers
+        ..jobTime = const Duration(hours: 1)
+        ..jobRetrying = throttled;
+      final outcome = _run(setup.servers, setup.film, setup.path, const TranslateFix('nl'));
+      expect(outcome.message, startsWith("Bazarr's translator isn't answering (Google Translate API error"));
+      expect(outcome.message, isNot(contains('set up')));
+      expect(outcome.took, greaterThanOrEqualTo(SubtitleFixLimits.translate));
+      expect(outcome.took, lessThan(SubtitleFixLimits.translate + const Duration(minutes: 1)));
+    });
+
+    test('a job that keeps counting lines past the limit is waited for, its progress told', () {
+      final setup = _film();
+      setup.servers
+        ..jobsCount = true
+        ..jobTime = SubtitleFixLimits.translate * 2;
+      final seen = <double>{};
+      final outcome = _run(
+        setup.servers,
+        setup.film,
+        setup.path,
+        const TranslateFix('nl'),
+        listen: (container) => container.listen(subtitleFixProgressProvider, (_, all) => seen.addAll(all.values)),
+      );
+      expect(outcome.error, isNull);
+      expect(outcome.result!.path, endsWith('.nl.srt'));
+      expect(outcome.took, greaterThanOrEqualTo(setup.servers.jobTime));
+      expect(seen.where((v) => v > 0 && v < 1), isNotEmpty, reason: 'how far it is, for the notice');
+    });
+
+    test('a translation of this kind already retrying: Bazarr starts no second job, the app follows that one', () {
+      final setup = _film();
+      setup.servers
+        // What Bazarr does with the same translation asked again: no job of
+        // its own, no file.
+        ..translatorSetUp = false
+        ..jobs.add({
+          'job_id': 63,
+          'job_name': 'Translating from EN to NL using Google Translate',
+          'status': 'running',
+          'progress_value': 0,
+          'progress_max': 1529,
+          'progress_message': throttled,
+        });
+      final outcome = _run(setup.servers, setup.film, setup.path, const TranslateFix('nl'));
+      expect(outcome.message, startsWith("Bazarr's translator isn't answering (Google Translate API error"));
+      expect(outcome.message, isNot(contains('set up')));
+    });
+
+    test('its job done without a file: said so at once', () {
+      final setup = _film();
+      setup.servers
+        ..jobsDoNothing = true
+        ..jobTime = const Duration(seconds: 30);
+      final outcome = _run(setup.servers, setup.film, setup.path, const TranslateFix('nl'));
+      expect(outcome.message, contains('finished translating but wrote no file'));
+      expect(outcome.took, lessThan(const Duration(minutes: 1)));
+    });
+  });
+
+  group('a move in time made by the app (an admin): the file keeps its name', () {
+    for (final suffix in ['en.srt', 'en.hi.srt', 'en.sdh.srt', 'en.forced.srt', 'eng.0.srt']) {
+      test('<video>.$suffix stays <video>.$suffix', () {
+        final setup = _film(suffix: suffix);
+        final outcome = _run(setup.servers, setup.film, setup.path, const ShiftFix(Duration(milliseconds: -750)));
+        expect(outcome.error, isNull);
+        expect(outcome.plan!.throughBazarr(const ShiftFix(Duration.zero)), isFalse, reason: 'made by the app');
+        expect(setup.servers.jellyfinFileCalls, [
+          'delete ${setup.path}',
+          'upload ${setup.path}',
+        ], reason: 'the old file first: Jellyfin never writes over one');
+        expect(setup.servers.disk.keys, [setup.path]);
+        expect(firstCueStart(setup.servers.disk[setup.path]!), const Duration(milliseconds: 250));
+        expect(outcome.result!.path, setup.path);
+        expect(outcome.result!.stream?.path, setup.path);
+        expect(outcome.result!.inPlace, isTrue);
+      });
+    }
+
+    test('frame rate too', () {
+      final setup = _film();
+      final outcome = _run(setup.servers, setup.film, setup.path, const FrameRateFix(25, 23.976));
+      expect(outcome.error, isNull);
+      expect(setup.servers.disk.keys, [setup.path]);
+      // 1000 ms x 25 / 23.976, rounded down by the app's own maths.
+      expect(firstCueStart(setup.servers.disk[setup.path]!).inMilliseconds, inInclusiveRange(1042, 1043));
+    });
+
+    test('the upload fails after the old file went: the old text is put back under its name', () {
+      final setup = _film();
+      setup.servers.uploadFailures = 1;
+      final outcome = _run(setup.servers, setup.film, setup.path, const ShiftFix(Duration(seconds: 2)));
+      expect(outcome.message, contains('refused'));
+      expect(setup.servers.disk, {setup.path: sampleSrt});
+    });
+
+    test('hearing-impaired lines removed by the app: the name without the tag', () {
+      final setup = _film(suffix: 'en.hi.srt', bazarrKnows: false);
+      final outcome = _run(setup.servers, setup.film, setup.path, const RemoveHearingImpairedFix());
+      expect(outcome.error, isNull);
+      final plain = setup.path.replaceFirst('.en.hi.srt', '.en.srt');
+      expect(setup.servers.disk.keys, [plain]);
+      expect(setup.servers.disk[plain], isNot(contains('[DOOR SLAMS]')));
+      expect(outcome.result!.stream?.path, plain);
+    });
   });
 
   test('no Bazarr text clean-ups for a file that is not .srt', () {

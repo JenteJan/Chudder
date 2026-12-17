@@ -1066,9 +1066,13 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                         else if (!subModel.isExternal)
                           localized.subtitleManagerEmbedded,
                       ].where((part) => part.isNotEmpty).join(' · ');
+                // A fix under way for the file says so on its row, and
+                // offers no second one until it is done.
+                final fixing = !off && watchSubtitleFixRunning(ref, playbackModel, subModel);
                 final tags = off
                     ? const <String>[]
                     : [
+                        if (fixing) localized.subtitleFixRowBusy,
                         if (subtitleIsSdh(subModel)) localized.subtitleTagSdh,
                         if (subtitleIsForced(subModel)) localized.subtitleTagForced,
                         if (subModel.isLocalFile)
@@ -1086,8 +1090,8 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                 final canTime = !off && player.supportsSubtitleDelay;
                 final available = {
                   if (canTime) SubtitleTrackAction.timing,
-                  if (external) ...bazarrTrackActions(watchBazarrFile(ref, playbackModel, subModel)),
-                  if (canFix) ...{SubtitleTrackAction.frameRate, SubtitleTrackAction.removeHearingImpaired},
+                  if (external && !fixing) ...bazarrTrackActions(watchBazarrFile(ref, playbackModel, subModel)),
+                  if (canFix && !fixing) ...{SubtitleTrackAction.frameRate, SubtitleTrackAction.removeHearingImpaired},
                   if (canReplace) SubtitleTrackAction.replace,
                   if (canRemove) SubtitleTrackAction.remove,
                 };

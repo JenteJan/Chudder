@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_item.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
@@ -73,5 +76,27 @@ void main() {
     final walk = await walkDpad(tester);
     walk.expectStartsInside(actions);
     walk.expectAllReachable(within: actions);
+  });
+  testWidgets('a file being fixed in the background: its row says so, stays a stop, offers no second fix',
+      (tester) async {
+    await open(tester);
+    final dialog = find.byType(Dialog);
+    ProviderScope.containerOf(tester.element(dialog))
+        .read(subtitleFixesRunningProvider.notifier)
+        .start(subtitleFixKey('film', path: '/films/A film.nl.srt', index: 4));
+    await tester.pump();
+    final localized = AppLocalizations.of(tester.element(dialog));
+    final row = find.ancestor(of: find.text('A film.nl.srt'), matching: find.byType(FocusButton)).first;
+    expect(find.descendant(of: row, matching: find.text(localized.subtitleFixRowBusy)), findsOneWidget);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: dialog);
+
+    focusNodeIn(row).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    final actions = find.byType(LookSheet);
+    expect(find.descendant(of: actions, matching: find.text('Shift timing…')), findsNothing);
+    expect(find.descendant(of: actions, matching: find.text('Remove')), findsOneWidget);
   });
 }

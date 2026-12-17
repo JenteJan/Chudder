@@ -77,6 +77,7 @@ const _sameInDutch = {
   'subtitleFinderSdh',
   'subtitleFinderSourceServer',
   'subtitleFinderViaBazarr',
+  'subtitleFixWithProgress',
   'subtitleMatchMinutesLater',
   'subtitleStylePixels',
   'subtitleTagSdh',

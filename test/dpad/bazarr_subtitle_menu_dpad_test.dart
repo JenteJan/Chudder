@@ -6,8 +6,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
@@ -79,6 +83,14 @@ Future<void> _closeSheet(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// [_closeSheet] while a notice's spinner turns, which never settles.
+Future<void> _closeSheetByTime(WidgetTester tester) async {
+  await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 250));
+  }
+}
+
 void main() {
   testWidgets('a file Bazarr lists: its actions in the menu, every one reachable by remote', (tester) async {
     final setup = _film();
@@ -115,5 +127,95 @@ void main() {
     expect(await _menuOf(tester, setup.known), isEmpty);
     expect(find.descendant(of: find.byType(LookSheet), matching: find.byType(FocusButton)), findsWidgets);
     await _closeSheet(tester);
+  });
+  testWidgets('a fix picked by remote runs in the background: the menu closes at once, the notice takes no '
+      'focus, the row says so and every stop is still reached', (tester) async {
+    final setup = _film();
+    // Bazarr's job takes a minute: long enough to look around meanwhile.
+    setup.servers.jobTime = const Duration(minutes: 1);
+    late BuildContext page;
+    await pumpDpad(
+      tester,
+      overrides: await playerOverrides(setup.servers, setup.film, setup.known),
+      child: Builder(
+        builder: (context) {
+          page = context;
+          FladderSnack.setContext(context);
+          return const SizedBox.expand();
+        },
+      ),
+    );
+    final localized = AppLocalizations.of(page);
+    final container = ProviderScope.containerOf(page);
+    Future<void> openPicker() async {
+      showSubSelection(page);
+      // Pumped by time, not settled: the notice's spinner never stops.
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+    }
+
+    await openPicker();
+    expect(await _menuOf(tester, setup.known), _bazarrActions);
+    final entry = find.ancestor(
+      of: find.descendant(of: find.byType(LookSheet), matching: find.text('Fix ALL CAPS')),
+      matching: find.byType(FocusButton),
+    );
+    focusNodeIn(entry.first).requestFocus();
+    await tester.pump();
+    // Select, as the remote does; the fake servers answer the work it starts.
+    await setup.servers.run(() => tester.sendKeyEvent(LogicalKeyboardKey.enter));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    expect(find.byType(LookSheet), findsNothing, reason: 'the menu closed straight away');
+    expect(_row(setup.known), findsNothing, reason: 'and the picker with it, the film in view');
+    final notice = find.text(localized.subtitleFixWorking);
+    expect(notice, findsOneWidget, reason: 'a quiet notice says it is under way');
+    final noticeRoot = find
+        .ancestor(
+          of: notice,
+          matching: find.byWidgetPredicate((w) => '${w.runtimeType}' == '_NotificationOverlayWidget'),
+        )
+        .evaluate()
+        .single;
+    bool inNotice(FocusNode? node) {
+      final context = node?.context;
+      if (context == null) return false;
+      var found = identical(context, noticeRoot);
+      (context as Element).visitAncestorElements((ancestor) {
+        found = found || identical(ancestor, noticeRoot);
+        return !found;
+      });
+      return found;
+    }
+
+    expect(
+      FocusManager.instance.rootScope.descendants.where((n) => n.canRequestFocus && !n.skipTraversal && inNotice(n)),
+      isEmpty,
+      reason: 'nothing in the notice takes the selection',
+    );
+    expect(inNotice(FocusManager.instance.primaryFocus), isFalse);
+    expect(container.read(subtitleFixesRunningProvider), hasLength(1));
+
+    // Back in the picker meanwhile: the row says it is being fixed, offers no
+    // second fix, and the remote still reaches everything.
+    await openPicker();
+    final row = _row(setup.known);
+    expect(find.descendant(of: row, matching: find.text(localized.subtitleFixRowBusy)), findsOneWidget);
+    final list = find.ancestor(of: row, matching: find.byType(ListView)).first;
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: list);
+    expect(await _menuOf(tester, setup.known), isEmpty, reason: 'no second fix while the first runs');
+    await _closeSheetByTime(tester);
+
+    // Bazarr's job done: the notice says so, the row is plain again.
+    for (var i = 0; i < 120 && container.read(subtitleFixesRunningProvider).isNotEmpty; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text(localized.subtitleFixDone), findsOneWidget);
+    expect(setup.servers.disk[setup.known], contains('\nWho is there?\n'));
+    await tester.pump(const Duration(seconds: 6));
   });
 }

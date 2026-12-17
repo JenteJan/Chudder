@@ -291,6 +291,7 @@ Future<bool> showSubtitleManager(
   required String itemId,
   required String itemName,
   String? mediaSourceId,
+  String? parentId,
 }) async {
   var changed = false;
   await showDialogAdaptive(
@@ -301,6 +302,7 @@ Future<bool> showSubtitleManager(
         itemId: itemId,
         itemName: itemName,
         mediaSourceId: mediaSourceId,
+        parentId: parentId,
         onChanged: () => changed = true,
       ),
     ),
@@ -313,12 +315,16 @@ class _SubtitleManager extends ConsumerStatefulWidget {
     required this.itemId,
     required this.itemName,
     required this.mediaSourceId,
+    required this.parentId,
     required this.onChanged,
   });
 
   final String itemId;
   final String itemName;
   final String? mediaSourceId;
+
+  /// The series, for an episode: its page reloads too once a fix lands.
+  final String? parentId;
   final VoidCallback onChanged;
 
   @override
@@ -417,9 +423,6 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
     if (relisted != null && mounted) await _refreshSoon(relisted: relisted);
   }
 
-  /// The file being fixed right now, by path.
-  String? _fixing;
-
   bool _canFix(dto.MediaStream stream) {
     final user = ref.read(userProvider);
     final text = subtitleTextFormatOf(stream.codec) != null;
@@ -428,9 +431,12 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
   }
 
   /// The menu hands over placeholders for the fixes that need an amount;
-  /// those are asked for here.
+  /// those are asked for here. The fix itself runs in the background
+  /// ([runSubtitleFix]): the manager stays usable, and may be closed, while
+  /// it does; the list is read again when it lands.
   Future<void> _fix(dto.MediaStream stream, SubtitleFix? picked) async {
     final localized = context.localized;
+    final container = ProviderScope.containerOf(context, listen: false);
     final lookup = ref.read(subtitleItemProvider(_key)).value;
     final SubtitleFix? fix = switch (picked) {
       ShiftFix() => await askShift(context),
@@ -439,10 +445,11 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
       _ => picked,
     };
     if (fix == null || !mounted || stream.index == null) return;
-    setState(() => _fixing = stream.path ?? '');
-    try {
-      final service = ref.read(subtitleFixServiceProvider);
-      final plan = await service.plan(SubtitleFileRef(
+    widget.onChanged();
+    await runSubtitleFix(
+      container,
+      localized,
+      file: SubtitleFileRef(
         itemId: widget.itemId,
         mediaSourceId: widget.mediaSourceId,
         index: stream.index!,
@@ -452,31 +459,19 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
         forced: stream.isForced ?? false,
         hearingImpaired: stream.isHearingImpaired ?? false,
         isExternal: stream.isExternal ?? false,
-      ));
-      if (!plan.supports(fix)) throw SubtitleFixException(localized.subtitleFixUnavailable);
-      final result = await service
-          .apply(plan, fix)
-          .timeout(subtitleFixDeadline(fix), onTimeout: () => throw SubtitleFixException(localized.subtitleFixTimedOut));
-      FladderSnack.show(result.oldKept
-        ? localized.subtitleFixDoneOldKept
-        : plan.leavesCopy(fix)
-            ? localized.subtitleFixDoneCopy
-            : localized.subtitleFixDone);
-      await _refreshSoon(relisted: true);
-    } catch (error) {
-      FladderSnack.show(localized.subtitleFixFailed(subtitleFixErrorText(localized, error)),
-          duration: const Duration(seconds: 8));
-    } finally {
-      if (mounted) setState(() => _fixing = null);
-    }
+      ),
+      fix: fix,
+      parentId: widget.parentId,
+    );
   }
+
+  bool _isFixing(dto.MediaStream stream) => ref
+      .watch(subtitleFixesRunningProvider)
+      .contains(subtitleFixKey(widget.itemId, path: stream.path, index: stream.index ?? -1));
 
   String _name(dto.MediaStream stream) {
     final path = stream.path;
-    if (path != null && path.isNotEmpty) {
-      final separator = path.lastIndexOf(RegExp(r'[\\/]'));
-      return separator == -1 ? path : path.substring(separator + 1);
-    }
+    if (path != null && path.isNotEmpty) return subtitleFileName(path);
     return stream.displayTitle ?? stream.language ?? '';
   }
 
@@ -495,7 +490,7 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
   Set<SubtitleTrackAction> _available(dto.MediaStream stream, {required bool canFind, required bool canRemove}) {
     final external = stream.isExternal == true;
     final bazarrFile = external ? ref.read(subtitleItemProvider(_key)).value?.bazarr?.fileNamed(_name(stream)) : null;
-    final fixes = _fixing == null && _canFix(stream);
+    final fixes = !_isFixing(stream) && _canFix(stream);
     return {
       if (fixes) ...bazarrTrackActions(bazarrFile),
       if (fixes) ...{
@@ -543,9 +538,8 @@ class _SubtitleManagerState extends ConsumerState<_SubtitleManager> {
         leading: Icon(external ? IconsaxPlusLinear.document_text : IconsaxPlusLinear.video_square),
         title: title,
         subtitle: external ? shortSubtitleName(_name(stream), max: 60) : (stream.codec ?? '').toUpperCase(),
-        trailing: _fixing == stream.path && stream.path != null
-            ? const SizedBox.square(dimension: 18, child: LookSpinner())
-            : null,
+        // A fix under way for it: said, quietly; the row stays a stop.
+        value: _isFixing(stream) ? context.localized.subtitleFixRowBusy : null,
         chevron: available.isNotEmpty,
         onTap: available.isEmpty
             ? null
@@ -678,6 +672,7 @@ Future<void> manageSubtitlesFor(BuildContext context, ItemBaseModel item, {Strin
     itemId: item.id,
     itemName: item.detailedName(context.localized) ?? item.name,
     mediaSourceId: mediaSourceId,
+    parentId: item.parentId,
   );
   if (!changed) return;
   // A removal still inside its undo window has not reached the server yet.

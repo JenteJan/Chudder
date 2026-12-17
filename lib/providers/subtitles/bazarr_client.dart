@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:chudder/models/bazarr_credentials_model.dart';
 import 'package:chudder/models/subtitles/subtitle_match.dart';
+import 'package:chudder/util/subtitle_names.dart';
 
 /// A small client for the parts of Bazarr's API a player needs: find the
 /// film or episode, search its providers, download a pick, and remove a file
@@ -260,6 +261,18 @@ class BazarrClient {
     return [for (final row in _data(body)) BazarrHistoryEntry.fromJson(row)];
   }
 
+  /// Bazarr's job queue (1.5 and later): what it has waiting, running and
+  /// done. Null when this Bazarr has no queue to ask - an older one answers
+  /// the path with a 404.
+  Future<List<BazarrJob>?> jobs({Duration? timeout}) async {
+    try {
+      return [for (final row in _data(await _get('system/jobs', null, timeout))) BazarrJob.fromJson(row)];
+    } on BazarrException catch (error) {
+      if (error.error == BazarrError.notFound) return null;
+      rethrow;
+    }
+  }
+
   /// Deletes one of the item's subtitle files through Bazarr, so its history
   /// and database know.
   Future<void> deleteSubtitle(BazarrTarget target, BazarrSubtitleFile file) async {
@@ -383,11 +396,7 @@ class BazarrClient {
   static String _flag(bool value) => value ? 'True' : 'False';
 }
 
-String? _baseName(String? path) {
-  if (path == null || path.isEmpty) return null;
-  final separator = path.lastIndexOf(RegExp(r'[\\/]'));
-  return separator == -1 ? path : path.substring(separator + 1);
-}
+String? _baseName(String? path) => path == null || path.isEmpty ? null : subtitleFileName(path);
 
 bool _truthy(dynamic value) => value == true || value?.toString().toLowerCase() == 'true';
 
@@ -519,6 +528,51 @@ class BazarrHistoryEntry {
         action: _int(json['action']),
         timestamp: (json['parsed_timestamp'] ?? json['timestamp'])?.toString(),
         blacklisted: _truthy(json['blacklisted']),
+      );
+}
+
+/// One piece of work in Bazarr's queue.
+class BazarrJob {
+  const BazarrJob({
+    required this.id,
+    this.name,
+    required this.status,
+    this.message,
+    this.progress = 0,
+    this.total = 0,
+  });
+
+  final int id;
+
+  /// What it does, in Bazarr's words: "Translating from EN to NL using
+  /// Google Translate".
+  final String? name;
+
+  /// pending, running, completed, failed or canceled.
+  final String status;
+
+  /// What it last said: the error of a failed job, and of a running one
+  /// that keeps retrying ("too many requests").
+  final String? message;
+
+  /// How far it is, out of [total] (lines, for a translation); a total of 0
+  /// is a job that does not count.
+  final int progress;
+  final int total;
+
+  bool get finished => status == 'completed' || status == 'failed' || status == 'canceled';
+  bool get failed => status == 'failed';
+
+  /// Done so far, 0 to 1; null for a job that does not count.
+  double? get fraction => total > 0 ? (progress / total).clamp(0, 1).toDouble() : null;
+
+  factory BazarrJob.fromJson(Map json) => BazarrJob(
+        id: _int(json['job_id']) ?? -1,
+        name: json['job_name']?.toString(),
+        status: json['status']?.toString().toLowerCase() ?? '',
+        message: json['progress_message']?.toString(),
+        progress: _int(json['progress_value']) ?? 0,
+        total: _int(json['progress_max']) ?? 0,
       );
 }
 

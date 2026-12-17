@@ -17,6 +17,7 @@ import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_file_actions.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/util/subtitle_names.dart';
 
 final _log = Logger('SubtitleFix');
 
@@ -106,14 +107,59 @@ class SubtitleFileRef {
   final bool hearingImpaired;
   final bool isExternal;
 
-  String get fileName {
-    final value = path ?? '';
-    final separator = value.lastIndexOf(RegExp(r'[\\/]'));
-    return separator == -1 ? value : value.substring(separator + 1);
-  }
+  String get fileName => subtitleFileName(path);
 
   SubtitleTextFormat? get format =>
       subtitleTextFormatOf(codec) ?? subtitleTextFormatOf(path?.split('.').lastOrNull);
+
+  /// The file in [subtitleFixesRunningProvider].
+  String get fixKey => subtitleFixKey(itemId, path: path, index: index);
+}
+
+/// One subtitle file of an item, wherever it is listed: by its path, by its
+/// number for a track inside the video.
+String subtitleFixKey(String itemId, {String? path, required int index}) =>
+    '$itemId|${path != null && path.isNotEmpty ? path : '#$index'}';
+
+/// The subtitle files a fix is under way for, by [subtitleFixKey]. Fixes
+/// run in the background, minutes for some; meanwhile the file's row says
+/// so and offers no second fix for it.
+final subtitleFixesRunningProvider =
+    NotifierProvider<SubtitleFixesRunning, Set<String>>(SubtitleFixesRunning.new);
+
+/// How far Bazarr's job for a fix is, 0 to 1, by [subtitleFixKey]: for as
+/// long as Bazarr counts it (a translation, line by line).
+final subtitleFixProgressProvider =
+    NotifierProvider<SubtitleFixProgress, Map<String, double>>(SubtitleFixProgress.new);
+
+class SubtitleFixProgress extends Notifier<Map<String, double>> {
+  @override
+  Map<String, double> build() => const {};
+
+  void set(String key, double? value) {
+    if (state[key] == value) return;
+    final next = {...state};
+    if (value == null) {
+      next.remove(key);
+    } else {
+      next[key] = value;
+    }
+    state = next;
+  }
+}
+
+class SubtitleFixesRunning extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  /// Marks [key] as being fixed; false when it already is.
+  bool start(String key) {
+    if (state.contains(key)) return false;
+    state = {...state, key};
+    return true;
+  }
+
+  void end(String key) => state = {...state}..remove(key);
 }
 
 /// Which fixes can be made to a file, and by whom.
@@ -169,7 +215,22 @@ class SubtitleFixPlan {
 }
 
 class SubtitleFixResult {
-  const SubtitleFixResult({this.path, this.stream, this.inPlace = false, this.oldKept = false, this.local = false});
+  const SubtitleFixResult({
+    this.path,
+    this.stream,
+    this.inPlace = false,
+    this.oldKept = false,
+    this.local = false,
+    this.unchanged = false,
+  });
+
+  /// Bazarr was done and the file came out as it went in: there was nothing
+  /// to tidy. Not "fixed", and nothing new to read.
+  final bool unchanged;
+
+  /// A new file was made, but the server does not list it (yet): there is
+  /// nothing to play until it does.
+  bool get notListed => !unchanged && !local && !inPlace && stream == null;
 
   /// The fixed subtitle is a file on this device, not on the server.
   final bool local;
@@ -209,7 +270,34 @@ abstract final class SubtitleFixLimits {
   /// Bazarr listening to a film's audio: it says a minute or two, a slow
   /// box takes longer.
   static const sync = Duration(minutes: 6);
+  /// A translation whose job has not moved on for this long: the
+  /// translator stopped answering (Google's "too many requests").
   static const translate = Duration(minutes: 3);
+
+  /// A translation that keeps moving, at most: a long film is a few
+  /// thousand lines.
+  static const translateMost = Duration(minutes: 20);
+
+  /// Bazarr's other tools - the clean-ups, removing hearing-impaired lines,
+  /// a move in time - all the requests of one fix together. Bazarr runs
+  /// them while it answers, or as jobs in its queue.
+  static const tidy = Duration(minutes: 2);
+
+  /// Bazarr's queue said its work is done: how long the server may take to
+  /// hand out the new text before the file counts as unchanged.
+  static const settle = Duration(seconds: 5);
+
+  /// A Bazarr with no queue to ask (before 1.5): how long the file is
+  /// watched for a change before it counts as unchanged.
+  static const unconfirmed = Duration(seconds: 30);
+
+  /// A whole fix, all its parts together: the last word, so the notice
+  /// saying it is under way is never left up.
+  static Duration whole(SubtitleFix fix) => switch (fix) {
+        SyncToAudioFix() => sync + const Duration(minutes: 2),
+        TranslateFix() => translateMost + const Duration(minutes: 2),
+        _ => tidy + const Duration(minutes: 2),
+      };
 
   /// One question to Bazarr while waiting on a job.
   static const poll = Duration(seconds: 10);
@@ -269,9 +357,13 @@ class SubtitleFixService {
     if (!plan.supports(fix)) throw const SubtitleFixException('This fix is not available for this subtitle.');
     _currentItemId = plan.file.itemId;
     _currentSourceId = plan.file.mediaSourceId;
-    if (plan.throughBazarr(fix)) return _throughBazarr(plan, fix, onPhase);
-    if (plan.keepsLocal) return _keepLocal(plan, fix, onPhase);
-    return _inApp(plan, fix, onPhase);
+    try {
+      if (plan.throughBazarr(fix)) return await _throughBazarr(plan, fix, onPhase);
+      if (plan.keepsLocal) return await _keepLocal(plan, fix, onPhase);
+      return await _inApp(plan, fix, onPhase);
+    } finally {
+      ref.read(subtitleFixProgressProvider.notifier).set(plan.file.fixKey, null);
+    }
   }
 
   Future<SubtitleFixResult> _throughBazarr(
@@ -294,90 +386,226 @@ class SubtitleFixService {
       TranslateFix() => const <String>[],
     };
 
+    // Translating writes a new file; so does removing the hearing-impaired
+    // lines from a file named for them (the new one without the tag). The
+    // rest rewrite the file under its own name.
+    final original = plan.file.path ?? file.path ?? '';
+    final withoutHi = fix is RemoveHearingImpairedFix ? _withoutHearingImpairedTag(original) : null;
+    final newFile = fix is TranslateFix || (withoutHi != null && withoutHi != original);
+
     // What the file says before Bazarr is asked, to know when it says
     // something else. Bazarr answers a tool request before the file has
     // necessarily been written, and nothing below used to check: the file
     // was read again at once, the old lines came back, and the timing the
     // viewer had just set was taken off the player as "in the file now".
-    final rewrites = !(fix is RemoveHearingImpairedFix || fix is TranslateFix);
     String? before;
     final format = plan.file.format;
-    if (rewrites && format != null) {
+    if (!newFile && format != null) {
       try {
         before = await _download(plan.file, format);
       } catch (error) {
         _log.warning('Reading the subtitle before the fix failed: $error');
       }
     }
+    // A move in time always changes the file; the tidying fixes may find
+    // nothing to tidy.
+    final mustChange = fix is ShiftFix || fix is FrameRateFix || fix is SyncToAudioFix;
+    var text = before;
+    var confirmed = true;
+    _JobWatch? translation;
 
     if (fix is SyncToAudioFix) {
       // A sync is a queued job that reports "completed" even when it gave
       // up; the only sure sign it worked is the history entry it writes.
+      // Its job still says how far it is, and why when it failed.
       onPhase?.call(SubtitleFixPhase.syncing);
       final seen = (await _bazarr(() => bazarr.history(target, timeout: SubtitleFixLimits.poll)))
           .map((e) => e.identity)
           .toSet();
+      final jobs = await _JobWatch.start(bazarr, plan.file, ref, relevant: (j) => _named(j, 'sync'));
       await _bazarr(() => bazarr.subtitleTool(target, file, actions.single));
       final done = await _pollBazarr(
         every: const Duration(seconds: 3),
         patience: SubtitleFixLimits.sync,
-        check: () async => (await bazarr.history(target, timeout: SubtitleFixLimits.poll))
-            .firstWhereOrNull((e) => !seen.contains(e.identity) && e.action == 5),
+        check: () async {
+          await jobs.read(failure: "Bazarr couldn't sync this subtitle");
+          return (await bazarr.history(target, timeout: SubtitleFixLimits.poll))
+              .firstWhereOrNull((e) => !seen.contains(e.identity) && e.action == 5);
+        },
       );
       if (done == null) {
         throw const SubtitleFixException(
             "Bazarr didn't finish syncing this subtitle in time. If it still does, the synced file shows up "
             'after a refresh; otherwise its log says why.');
       }
+      if (before != null) {
+        text = await _settledText(plan.file, format!, before, patience: SubtitleFixLimits.unconfirmed);
+      }
     } else if (fix is TranslateFix) {
       onPhase?.call(SubtitleFixPhase.translating);
+      translation = await _JobWatch.start(bazarr, plan.file, ref, relevant: (j) => _named(j, 'translat'));
       await _bazarr(() => bazarr.translate(target, file, fix.toLanguage));
     } else {
       onPhase?.call(SubtitleFixPhase.working);
+      // One request after the other, each waited for: common errors is two
+      // tools on the same file, and the second asked while the first was
+      // still writing read the old lines, or the first one's change was
+      // taken for the whole fix.
+      final until = clock.now().add(SubtitleFixLimits.tidy);
       for (final action in actions) {
+        final jobs = await _JobWatch.start(bazarr, plan.file, ref);
         await _bazarr(() => bazarr.subtitleTool(target, file, action));
+        final work = await _awaitJobs(jobs, until: until);
+        if (work != _BazarrWork.done) confirmed = false;
+        if (text != null) {
+          final after = await _settledText(
+            plan.file,
+            format!,
+            text,
+            patience: work == _BazarrWork.done ? SubtitleFixLimits.settle : SubtitleFixLimits.unconfirmed,
+          );
+          if (after == text && work == _BazarrWork.stillRunning) throw _stillWorking;
+          text = after;
+        } else if (work == _BazarrWork.stillRunning) {
+          throw _stillWorking;
+        }
       }
     }
 
-    if (before != null && format != null) {
-      // A move in time always changes the file; the tidying fixes may find
-      // nothing to tidy.
-      await _awaitRewrite(
-        plan.file,
-        format,
-        before,
-        mustChange: fix is ShiftFix || fix is FrameRateFix || fix is SyncToAudioFix,
-      );
+    if (before != null && text == before) {
+      _log.warning('The subtitle came out of Bazarr as it went in');
+      if (mustChange) throw const SubtitleFixException("Bazarr didn't change the subtitle file.");
+      return SubtitleFixResult(path: original, inPlace: true, unchanged: true);
     }
 
-    onPhase?.call(SubtitleFixPhase.adding);
-    // Removing the hearing-impaired lines and translating write to a new
-    // name; everything else rewrites the file under its own. A translation
-    // can take a while to appear.
-    String? path = plan.file.path;
-    final newFile = fix is RemoveHearingImpairedFix || fix is TranslateFix;
-    if (newFile) {
+    String? path = original;
+    if (translation != null) {
+      path = await _awaitTranslation(bazarr, target, translation);
+      onPhase?.call(SubtitleFixPhase.adding);
+    } else if (newFile) {
+      onPhase?.call(SubtitleFixPhase.adding);
+      // Done once Bazarr lists the new file; the work itself was done when
+      // Bazarr (or its queue) said so.
       final known = target.subtitles.map((s) => s.path).toSet();
       final created = await _pollBazarr(
         every: const Duration(seconds: 2),
-        patience: fix is TranslateFix ? SubtitleFixLimits.translate : const Duration(seconds: 10),
+        patience: confirmed ? SubtitleFixLimits.settle : SubtitleFixLimits.unconfirmed,
         immediately: true,
-        check: () async => (await bazarr.reload(target, timeout: SubtitleFixLimits.poll))
-            ?.subtitles
-            .map((s) => s.path)
-            .nonNulls
-            .firstWhereOrNull((p) => !known.contains(p)),
+        check: () async {
+          final listed =
+              (await bazarr.reload(target, timeout: SubtitleFixLimits.poll))?.subtitles.map((s) => s.path).nonNulls;
+          if (listed == null) return null;
+          // Written over a file of that name already there: not new, but
+          // the old one is gone.
+          if (withoutHi != null && listed.contains(withoutHi) && !listed.contains(original)) return withoutHi;
+          return listed.firstWhereOrNull((p) => !known.contains(p));
+        },
       );
-      if (created != null) {
-        path = created;
-      } else if (fix is TranslateFix) {
-        throw const SubtitleFixException("Bazarr couldn't translate this subtitle. Check that a translator is set up "
-            'in Bazarr (Settings > Subtitles > Translating).');
+      if (created == null) {
+        _log.warning('Bazarr wrote no file without the hearing-impaired lines');
+        return SubtitleFixResult(path: original, inPlace: true, unchanged: true);
       }
+      path = created;
+    } else {
+      onPhase?.call(SubtitleFixPhase.adding);
     }
     await _refreshServer(plan.file.itemId);
     final stream = await _awaitStream(plan.file, (s) => _sameFile(s.path, path), attempts: 8);
     return SubtitleFixResult(path: stream?.path ?? path, stream: stream, inPlace: !newFile);
+  }
+
+  static const _stillWorking = SubtitleFixException(
+      'Bazarr is still working on this subtitle. If it finishes, the fixed file is there the next time it is '
+      'switched on.');
+
+  /// [path] without the tag that marks a file as for the hard of hearing
+  /// (`.en.hi.srt` to `.en.srt`), the name Bazarr writes the lines without
+  /// them to.
+  static String _withoutHearingImpairedTag(String path) =>
+      path.replaceFirst(RegExp(r'\.(hi|sdh|cc)(\.[^.\\/]+)$', caseSensitive: false), r'$2');
+
+  /// Whether Bazarr's [job] is one of the kind [word] names ("Translating
+  /// from EN to NL", "Syncing ..."); one without a name might be.
+  static bool _named(BazarrJob job, String word) => job.name?.toLowerCase().contains(word) ?? true;
+
+  /// Bazarr's own word on the work a request started: the request's answer
+  /// when it ran the tool while answering, every job it queued since
+  /// [jobs] started finished when it queued one. Throws when one of those
+  /// failed.
+  Future<_BazarrWork> _awaitJobs(_JobWatch jobs, {required DateTime until}) async {
+    if (!jobs.available) return _BazarrWork.unconfirmed;
+    final left = until.difference(clock.now());
+    final settled = await _pollBazarr<bool>(
+      every: const Duration(seconds: 2),
+      patience: left.isNegative ? Duration.zero : left,
+      immediately: true,
+      check: () async {
+        await jobs.read(failure: "Bazarr couldn't do this");
+        return !jobs.available || jobs.finished ? true : null;
+      },
+    );
+    if (settled == null) return _BazarrWork.stillRunning;
+    return jobs.available ? _BazarrWork.done : _BazarrWork.unconfirmed;
+  }
+
+  /// Waits for Bazarr's translation to be a file it lists, following its
+  /// job: its progress goes to the notice, its error is the fix's. It is
+  /// given up once the job has not moved for [SubtitleFixLimits.translate]
+  /// - a translator that stopped answering - or after
+  /// [SubtitleFixLimits.translateMost] in all. The new file's path.
+  Future<String> _awaitTranslation(BazarrClient bazarr, BazarrTarget target, _JobWatch jobs) async {
+    final known = target.subtitles.map((s) => s.path).toSet();
+    final started = clock.now();
+    var moved = started;
+    int? lastProgress;
+    DateTime? finishedAt;
+    var failures = 0;
+    while (true) {
+      try {
+        final listed =
+            (await bazarr.reload(target, timeout: SubtitleFixLimits.poll))?.subtitles.map((s) => s.path).nonNulls;
+        final created = listed?.firstWhereOrNull((p) => !known.contains(p));
+        if (created != null) return created;
+        await jobs.read(failure: "Bazarr couldn't translate this subtitle");
+        failures = 0;
+      } on SubtitleFixException {
+        rethrow;
+      } catch (error) {
+        _log.fine('Waiting on the translation failed: $error');
+        if (++failures >= SubtitleFixLimits.pollFailures) throw const SubtitleFixException('Bazarr stopped answering.');
+      }
+      final now = clock.now();
+      final job = jobs.current;
+      if (job != null && job.progress != lastProgress) {
+        lastProgress = job.progress;
+        moved = now;
+      }
+      if (jobs.seen && jobs.finished) {
+        // Its job is done; the file may take a moment to be listed.
+        finishedAt ??= now;
+        if (now.difference(finishedAt) >= SubtitleFixLimits.settle) {
+          throw const SubtitleFixException(
+              'Bazarr finished translating but wrote no file. Its log (System > Logs) says why.');
+        }
+      } else if (now.difference(moved) >= SubtitleFixLimits.translate ||
+          now.difference(started) >= SubtitleFixLimits.translateMost) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    final job = jobs.current;
+    if (job != null && !job.finished) {
+      final why = _bazarrWords(job.message);
+      if (job.progress == 0) {
+        throw SubtitleFixException("Bazarr's translator isn't answering${why.isEmpty ? '' : ' ($why)'}. Bazarr keeps "
+            'trying; the translation shows up if it finishes.');
+      }
+      final done = job.fraction == null ? '' : ' (${(job.fraction! * 100).round()}%)';
+      throw SubtitleFixException('Bazarr is still translating$done. The translation shows up when it is done.');
+    }
+    // No job to follow, and no file: most likely no translator at all.
+    throw const SubtitleFixException("Bazarr couldn't translate this subtitle. Check that a translator is set up "
+        'in Bazarr (Settings > Subtitles > Translating).');
   }
 
   Future<T> _bazarr<T>(Future<T> Function() call) async {
@@ -415,6 +643,9 @@ class SubtitleFixService {
           final found = await check();
           failures = 0;
           if (found != null) return found;
+        } on SubtitleFixException {
+          // Bazarr's own answer that it failed: not a missed poll.
+          rethrow;
         } catch (error) {
           _log.fine('Waiting on Bazarr failed: $error');
           if (++failures >= SubtitleFixLimits.pollFailures) {
@@ -440,58 +671,131 @@ class SubtitleFixService {
     onPhase?.call(SubtitleFixPhase.working);
 
     final text = await _download(file, format);
-    final fixed = switch (fix) {
-      ShiftFix(:final offset) => shiftSubtitle(text, format, offset),
-      FrameRateFix(:final from, :final to) => changeSubtitleFrameRate(text, format, from, to),
-      RemoveHearingImpairedFix() => removeHearingImpaired(text, format),
-      _ => throw const SubtitleFixException('This needs Bazarr.'),
-    };
-
-    final before = (await _streams() ?? const <dto.MediaStream>[]).map((s) => s.path).nonNulls.toSet();
+    final fixed = _fixText(text, format, fix);
     onPhase?.call(SubtitleFixPhase.adding);
-    final response = await ref.read(jellyApiProvider).api.videosItemIdSubtitlesPost(
-          itemId: file.itemId,
-          body: dto.UploadSubtitleDto(
+
+    // The fixed file keeps the old one's name - its language as written
+    // (en stays en, not eng), its forced and hearing-impaired tags - so it
+    // is the same file to everyone after. Removing the hearing-impaired
+    // lines drops that tag. A name another file already has is not used:
+    // Jellyfin adds to a folder, it never writes over a file.
+    final source = await _source();
+    final listed = _subtitlesOf(source) ?? const <dto.MediaStream>[];
+    final kept = _uploadName(file, videoPath: source?.path, format: format, dropHearingImpaired: fix is RemoveHearingImpairedFix);
+    bool sameName(String? path, String name) => subtitleFileName(path).toLowerCase() == name.toLowerCase();
+    final inPlace = kept != null && sameName(file.path, kept.fileName);
+    final taken = kept != null && !inPlace && listed.any((s) => sameName(s.path, kept.fileName));
+    final canDelete = _isAdmin && file.isExternal && file.path != null;
+    final name = kept == null || taken || (inPlace && !canDelete)
+        ? (
             language: file.language ?? 'und',
-            format: switch (format) {
-              SubtitleTextFormat.srt => 'srt',
-              SubtitleTextFormat.vtt => 'vtt',
-              SubtitleTextFormat.ass => 'ass',
-            },
-            isForced: file.forced,
-            isHearingImpaired: fix is RemoveHearingImpairedFix ? false : file.hearingImpaired,
-            data: base64Encode(utf8.encode(fixed)),
-          ),
-        )
-        .timeout(SubtitleFixLimits.upload, onTimeout: () => throw _serverSlow);
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      throw const SubtitleFixException('The server does not allow this account to change subtitles.');
-    }
-    if (!response.isSuccessful) throw SubtitleFixException('The server refused the new file (${response.statusCode}).');
+            forced: file.forced,
+            hearingImpaired: fix is RemoveHearingImpairedFix ? false : file.hearingImpaired,
+            fileName: '',
+          )
+        : kept;
+    Future<dto.MediaStream?> send(String body) => upload(
+          itemId: file.itemId,
+          mediaSourceId: file.mediaSourceId,
+          text: body,
+          format: format,
+          language: name.language,
+          forced: name.forced,
+          hearingImpaired: name.hearingImpaired,
+        );
 
-    final stream = await _awaitStream(file, (s) => s.isExternal == true && s.path != null && !before.contains(s.path),
-        attempts: 12);
-
-    // The new copy is in; the old one goes when this account may delete it -
-    // the way any removal goes: tried again on trouble, and checked.
-    var oldKept = false;
-    if (stream != null && _isAdmin && file.isExternal && file.path != null) {
-      final old = (await _streams())?.firstWhereOrNull((s) => s.path == file.path);
-      if (old?.index != null) {
+    if (inPlace && canDelete) {
+      // Under its own name: the old file goes first, since Jellyfin would
+      // only add the new one beside it. Should the upload fail, the old
+      // text goes back under that name.
+      await _removeOld(file, listed, failure: "The old file couldn't be removed, so nothing was changed.");
+      try {
+        final stream = await send(fixed);
+        return SubtitleFixResult(path: stream?.path ?? file.path, stream: stream, inPlace: stream != null);
+      } catch (error) {
+        _log.warning('Uploading the fixed subtitle failed ($error); putting the old one back');
         try {
-          await ref.read(subtitleFileActionsProvider).remove(SubtitleRemoval(
-                itemId: file.itemId,
-                index: old!.index!,
-                path: file.path,
-                jellyfinCanDelete: true,
-              ));
-        } catch (error) {
-          _log.warning('Removing the old copy failed: $error');
-          oldKept = true;
+          await send(text);
+        } catch (again) {
+          _log.severe('Putting the old subtitle back failed too: $again');
         }
+        rethrow;
+      }
+    }
+
+    final stream = await send(fixed);
+    // The new copy is in; the old one goes when this account may delete it.
+    var oldKept = false;
+    if (stream != null && canDelete) {
+      try {
+        await _removeOld(file, _subtitlesOf(await _source()) ?? listed, failure: '');
+      } catch (error) {
+        _log.warning('Removing the old copy failed: $error');
+        oldKept = true;
       }
     }
     return SubtitleFixResult(path: stream?.path, stream: stream, oldKept: oldKept);
+  }
+
+  /// Removes [file] from the server, the way any removal goes: tried again
+  /// on trouble, and checked. [listed] is what the server lists now, for
+  /// the file's current number. Throws [failure] when it stays.
+  Future<void> _removeOld(SubtitleFileRef file, List<dto.MediaStream> listed, {required String failure}) async {
+    final old = listed.firstWhereOrNull((s) => s.path == file.path);
+    if (old?.index == null) return;
+    try {
+      await ref.read(subtitleFileActionsProvider).remove(SubtitleRemoval(
+            itemId: file.itemId,
+            index: old!.index!,
+            path: file.path,
+            jellyfinCanDelete: true,
+          ));
+    } catch (error) {
+      if (failure.isEmpty) rethrow;
+      _log.warning('Removing ${file.fileName} failed: $error');
+      throw SubtitleFixException(failure);
+    }
+  }
+
+  /// What Jellyfin's upload needs to write [file]'s name again. Jellyfin
+  /// names an upload `<video>.<language>[.forced][.sdh].<format>`, the
+  /// language as sent; so the part of the old name between the video's and
+  /// the format is sent back as the language, its trailing forced and sdh
+  /// as the flags. Null when the file is not named after the video.
+  static ({String language, bool forced, bool hearingImpaired, String fileName})? _uploadName(
+    SubtitleFileRef file, {
+    required String? videoPath,
+    required SubtitleTextFormat format,
+    bool dropHearingImpaired = false,
+  }) {
+    final video = subtitleFileName(videoPath);
+    final dot = video.lastIndexOf('.');
+    final stem = dot > 0 ? video.substring(0, dot) : video;
+    final name = file.fileName;
+    final ext = _extension(format);
+    final lower = name.toLowerCase();
+    if (stem.isEmpty || !lower.startsWith('${stem.toLowerCase()}.') || !lower.endsWith('.$ext')) return null;
+    if (name.length <= stem.length + ext.length + 2) return null;
+    var parts = name.substring(stem.length + 1, name.length - ext.length - 1).split('.');
+    if (dropHearingImpaired) parts = parts.where((p) => !{'hi', 'sdh', 'cc'}.contains(p.toLowerCase())).toList();
+    var hearingImpaired = false;
+    var forced = false;
+    if (parts.length > 1 && parts.last.toLowerCase() == 'sdh') {
+      hearingImpaired = true;
+      parts.removeLast();
+    }
+    if (parts.length > 1 && parts.last.toLowerCase() == 'forced') {
+      forced = true;
+      parts.removeLast();
+    }
+    if (parts.isEmpty || parts.any((p) => p.isEmpty)) return null;
+    final language = parts.join('.');
+    return (
+      language: language,
+      forced: forced,
+      hearingImpaired: hearingImpaired,
+      fileName: '$stem.$language${forced ? '.forced' : ''}${hearingImpaired ? '.sdh' : ''}.$ext',
+    );
   }
 
   /// Makes [fix] here and keeps the result on this device: the file itself
@@ -605,30 +909,32 @@ class SubtitleFixService {
     return utf8.decode(response.bodyBytes, allowMalformed: true);
   }
 
-  /// Waits until the server hands out something other than [before] for
-  /// [file]: the rewrite has landed and can be played.
-  Future<void> _awaitRewrite(
+  /// The file's text once Bazarr's work on it has had [patience] to show:
+  /// the first that differs from [before], or [before] when nothing
+  /// changed in that time.
+  Future<String> _settledText(
     SubtitleFileRef file,
     SubtitleTextFormat format,
     String before, {
-    required bool mustChange,
+    required Duration patience,
   }) async {
     // The clock's stopwatch, so a test on fake time sees the wait end.
     final timer = clock.stopwatch()..start();
-    final patience = mustChange ? const Duration(seconds: 30) : const Duration(seconds: 4);
-    while (timer.elapsed < patience) {
+    while (true) {
       try {
-        if (await _download(file, format, timeout: const Duration(seconds: 8)) != before) {
+        final now = await _download(file, format, timeout: const Duration(seconds: 8));
+        if (now != before) {
           _log.info('The rewritten subtitle was there after ${timer.elapsedMilliseconds}ms');
-          return;
+          return now;
         }
       } catch (error) {
         _log.fine('Reading the subtitle after the fix failed: $error');
       }
+      if (timer.elapsed >= patience) break;
       await Future<void>.delayed(const Duration(milliseconds: 700));
     }
-    _log.warning('The subtitle had not changed ${timer.elapsedMilliseconds}ms after the fix');
-    if (mustChange) throw const SubtitleFixException("Bazarr didn't change the subtitle file.");
+    _log.info('The subtitle had not changed ${timer.elapsedMilliseconds}ms after the fix');
+    return before;
   }
 
   /// Asks the server to look at the item's folder again. Only a nudge: the
@@ -655,7 +961,9 @@ class SubtitleFixService {
   String? _currentItemId;
   String? _currentSourceId;
 
-  Future<List<dto.MediaStream>?> _streams() async {
+  /// The playing version of the item, as the server has it now; null when
+  /// it could not be asked.
+  Future<dto.MediaSourceInfo?> _source() async {
     final itemId = _currentItemId;
     if (itemId == null) return null;
     try {
@@ -664,13 +972,17 @@ class SubtitleFixService {
           .api
           .itemsItemIdGet(itemId: itemId, userId: ref.read(userProvider)?.id)
           .timeout(SubtitleFixLimits.server);
-      final source = response.body?.mediaSources.sourceFor(_currentSourceId);
-      return (source?.mediaStreams ?? const []).where((s) => s.type == dto.MediaStreamType.subtitle).toList();
+      return response.body?.mediaSources.sourceFor(_currentSourceId);
     } catch (error) {
       _log.fine('Listing subtitles failed: $error');
       return null;
     }
   }
+
+  static List<dto.MediaStream>? _subtitlesOf(dto.MediaSourceInfo? source) =>
+      source?.mediaStreams?.where((s) => s.type == dto.MediaStreamType.subtitle).toList();
+
+  Future<List<dto.MediaStream>?> _streams() async => _subtitlesOf(await _source());
 
   Future<dto.MediaStream?> _awaitStream(
     SubtitleFileRef file,
@@ -685,11 +997,7 @@ class SubtitleFixService {
     return null;
   }
 
-  static bool _sameFile(String? a, String? b) {
-    if (a == null || b == null) return false;
-    String name(String p) => p.substring(p.lastIndexOf(RegExp(r'[\\/]')) + 1);
-    return name(a) == name(b);
-  }
+  static bool _sameFile(String? a, String? b) => a != null && b != null && subtitleFileName(a) == subtitleFileName(b);
 }
 
 /// A subtitle file's text: UTF-8 when it is, Windows-1252/Latin-1 when it is
@@ -703,4 +1011,91 @@ String decodeSubtitleBytes(List<int> bytes) {
   } on FormatException {
     return latin1.decode(body);
   }
+}
+
+/// What Bazarr said of the work a request started.
+enum _BazarrWork {
+  /// Done: it ran the tool while it answered, or its queue says so.
+  done,
+
+  /// No queue to ask: only the file can tell.
+  unconfirmed,
+
+  /// Its queue still had it running when the time was up.
+  stillRunning,
+}
+
+/// Bazarr's queue, followed for the work one request asked of it: the jobs
+/// that appeared since [start], their progress for the fix's notice
+/// ([subtitleFixProgressProvider]), and their failure as the fix's error, in
+/// Bazarr's own words.
+class _JobWatch {
+  _JobWatch._(this._bazarr, this._before, this._file, this._ref, this._relevant);
+
+  /// What is in the queue before the request; a Bazarr without one (before
+  /// 1.5) is followed by its files only. With [relevant], a job of that
+  /// kind already at work is followed as well: Bazarr starts no second job
+  /// for the same work - a translation asked again while the last one is
+  /// still retrying gets none of its own - and that job's fate is this
+  /// request's.
+  static Future<_JobWatch> start(
+    BazarrClient bazarr,
+    SubtitleFileRef file,
+    Ref ref, {
+    bool Function(BazarrJob job)? relevant,
+  }) async {
+    Set<int>? before;
+    try {
+      final jobs = await bazarr.jobs(timeout: SubtitleFixLimits.poll);
+      before = jobs?.where((j) => relevant == null || j.finished || !relevant(j)).map((j) => j.id).toSet();
+    } catch (error) {
+      _log.fine("Reading Bazarr's queue failed: $error");
+    }
+    return _JobWatch._(bazarr, before, file, ref, relevant);
+  }
+
+  final BazarrClient _bazarr;
+  final Set<int>? _before;
+  final SubtitleFileRef _file;
+  final Ref _ref;
+  final bool Function(BazarrJob job)? _relevant;
+  var _lost = false;
+
+  /// The jobs that appeared since [start], as last read.
+  List<BazarrJob> ours = const [];
+
+  bool get available => _before != null && !_lost;
+  bool get seen => ours.isNotEmpty;
+  bool get finished => ours.every((j) => j.finished);
+
+  /// The one still at work, or the last one.
+  BazarrJob? get current => ours.firstWhereOrNull((j) => !j.finished) ?? ours.lastOrNull;
+
+  /// Reads the queue once. Throws a [SubtitleFixException] - [failure],
+  /// then Bazarr's message - when one of the jobs failed.
+  Future<void> read({required String failure}) async {
+    final before = _before;
+    if (before == null || _lost) return;
+    final jobs = await _bazarr.jobs(timeout: SubtitleFixLimits.poll);
+    if (jobs == null) {
+      _lost = true;
+      return;
+    }
+    ours = jobs.where((j) => !before.contains(j.id) && (_relevant?.call(j) ?? true)).toList();
+    final working = current;
+    _ref
+        .read(subtitleFixProgressProvider.notifier)
+        .set(_file.fixKey, working == null || working.finished ? null : working.fraction);
+    final failed = ours.firstWhereOrNull((j) => j.failed);
+    if (failed != null) {
+      final why = _bazarrWords(failed.message);
+      throw SubtitleFixException('$failure${why.isEmpty ? '.' : ': $why'}');
+    }
+  }
+}
+
+/// Bazarr's own message on one line, short enough for a notice.
+String _bazarrWords(String? message) {
+  final words = (message ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+  return words.length <= 180 ? words : '${words.substring(0, 179).trimRight()}…';
 }
