@@ -99,7 +99,10 @@ class WatchNextWorker(context: Context, params: WorkerParameters) : Worker(conte
             WatchNextPublisher.publish(context, items)
             Result.success()
         } catch (e: WatchNextServer.Refused) {
-            if (e.code != 401) return Result.retry()
+            if (e.code != 401) {
+                Log.w(TAG, "Row not updated: ${e.message}")
+                return if (e.worthRetrying) Result.retry() else Result.failure()
+            }
             // Signed out elsewhere: the row is the old sign-in's.
             WatchNextConfig.clear(context)
             WatchNextPublisher.clear(context)
