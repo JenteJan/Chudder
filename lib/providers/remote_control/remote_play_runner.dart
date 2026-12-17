@@ -1,14 +1,19 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/remote_control/remote_commands.dart';
 import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/track_selection.dart';
+import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 
@@ -19,27 +24,34 @@ const _tracksWait = Duration(seconds: 60);
 
 /// Plays or queues what another Jellyfin app sent - as a play started here
 /// would: the same loading, player and queue, a series standing for its
-/// episodes - then switches to the tracks it asked for once the item plays.
+/// episodes - in the version and with the tracks it asked for.
 Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue}) async {
   final context = ref.read(routerProvider)?.navigatorKey.currentContext;
   if (context == null || !context.mounted) return;
-  final items = await _itemsInOrder(ref, play.orderedIds);
-  if (items.isEmpty) {
+  // Queued, from where it says on; played, the whole list, so the items
+  // before the one it starts at stay in the queue.
+  final fetched = await _itemsInOrder(ref, queue ? play.orderedIds : play.itemIds);
+  if (fetched.isEmpty) {
     _log.warning('Remote play: none of its ${play.itemIds.length} item(s) could be found');
     return;
   }
 
   if (queue) {
     final player = ref.read(videoPlayerProvider.notifier);
-    await (play.mode == RemotePlayMode.next ? player.playNextInQueue(items) : player.addToTemporaryQueue(items));
+    await (play.mode == RemotePlayMode.next ? player.playNextInQueue(fetched) : player.addToTemporaryQueue(fetched));
     return;
   }
 
-  if (play.audioStreamIndex != null || play.subtitleStreamIndex != null) {
+  final start = remotePlayStart(fetched, play);
+  final items = start.items;
+  final first = items[start.index];
+  if (!start.choiceApplied && (play.audioStreamIndex != null || play.subtitleStreamIndex != null)) {
+    // An item that carries no versions to choose from: its tracks are
+    // switched once it plays.
     unawaited(
       _applyTracksOnceStarted(
         ProviderScope.containerOf(context, listen: false),
-        items.first.id,
+        first.id,
         audio: play.audioStreamIndex,
         subtitle: play.subtitleStreamIndex,
       ),
@@ -49,21 +61,63 @@ Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue}
   final shuffle = play.mode == RemotePlayMode.shuffle;
   // Each returns once the player is left again; nothing waits on that here.
   if (items.every((item) => item is AudioModel)) {
-    unawaited(items.playMusicItems(context, ref, shuffle: shuffle));
+    unawaited(items.playMusicItems(context, ref, shuffle: shuffle, startId: first.id));
   } else if (items.length == 1 && !shuffle) {
-    unawaited(items.first.play(context, ref, startPosition: play.startPosition));
+    unawaited(first.play(context, ref, startPosition: play.startPosition));
   } else {
-    unawaited(items.playLibraryItems(context, ref, shuffle: shuffle, startPosition: play.startPosition));
+    unawaited(
+      items.playLibraryItems(context, ref, shuffle: shuffle, startPosition: play.startPosition, startId: first.id),
+    );
   }
+}
+
+/// Where a remote [play] of [items] starts, with the version and tracks it
+/// asked for set on that item the way the pickers on its page set them, so
+/// the playback is made for that version and its track numbers mean that
+/// version's tracks. [choiceApplied] is false when the item carries no
+/// versions to set them on.
+@visibleForTesting
+({List<ItemBaseModel> items, int index, bool choiceApplied}) remotePlayStart(List<ItemBaseModel> items, RemotePlay play) {
+  final startId = play.startId;
+  final found = items.indexWhere((item) => item.id == startId);
+  final index = found < 0 ? 0 : found;
+  final chosen = _withChoice(items[index], play);
+  if (chosen == null) return (items: items, index: index, choiceApplied: false);
+  return (items: [...items]..[index] = chosen, index: index, choiceApplied: true);
+}
+
+/// [item] in the version and with the tracks [play] names, or null when it
+/// has no versions to choose from (or no copy to carry the choice).
+ItemBaseModel? _withChoice(ItemBaseModel item, RemotePlay play) {
+  final streams = item.streamModel;
+  if (streams == null || streams.versionStreams.isEmpty) return null;
+  if (play.mediaSourceId == null && play.audioStreamIndex == null && play.subtitleStreamIndex == null) return item;
+  var chosen = streams;
+  final version = streams.versionStreams.firstWhereOrNull((version) => version.id == play.mediaSourceId);
+  if (version != null) chosen = chosen.copyWith(versionStreamIndex: version.index);
+  // Track numbers are the version's own: one it does not have is left to
+  // the version's default.
+  final audio = play.audioStreamIndex;
+  final subtitle = play.subtitleStreamIndex;
+  chosen = chosen.copyWith(
+    defaultAudioStreamIndex: audio != null && chosen.audioStreams.any((stream) => stream.index == audio) ? audio : null,
+    defaultSubStreamIndex:
+        subtitle != null && (subtitle == -1 || chosen.subStreams.any((stream) => stream.index == subtitle))
+        ? subtitle
+        : null,
+    pickedByHand: true,
+  );
+  return switch (item) {
+    MovieModel movie => movie.copyWith(mediaStreams: chosen),
+    EpisodeModel episode => episode.copyWith(mediaStreams: chosen),
+    _ => null,
+  };
 }
 
 Future<List<ItemBaseModel>> _itemsInOrder(WidgetRef ref, List<String> ids) async {
   final api = ref.read(jellyApiProvider);
   try {
-    if (ids.length == 1) {
-      final item = (await api.usersUserIdItemsItemIdGet(itemId: ids.first)).body;
-      return [?item];
-    }
+    if (ids.length == 1) return [?await api.itemOrNull(ids.first)];
     final found = (await api.itemsGet(ids: ids, recursive: true)).body?.items ?? const <ItemBaseModel>[];
     final byId = {for (final item in found) item.id: item};
     return ids.map((id) => byId[id]).nonNulls.toList();

@@ -922,12 +922,16 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
   /// Plays these in order - or mixed, with [shuffle] - with a show standing
   /// for its episodes. [startPosition] and [showPlaybackOptions] apply to the
   /// first, as they do to a single item's play.
+  ///
+  /// [startId] starts at that item instead of the first, with the ones before
+  /// it kept in the queue (not when shuffled).
   Future<void> playLibraryItems(
     BuildContext context,
     WidgetRef ref, {
     bool shuffle = false,
     Duration? startPosition,
     bool showPlaybackOptions = false,
+    String? startId,
 
     /// The collection or playlist these are, for languages remembered there.
     LanguageScope? origin,
@@ -955,11 +959,13 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
         expandedList.shuffle();
       }
 
+      final startAt = shuffle ? 0 : _indexOfStart(expandedList, startId);
+
       // If in SyncPlay group, set the queue via SyncPlay
       final isSyncPlayActive = site.read(isSyncPlayActiveProvider);
       if (isSyncPlayActive) {
         _closeLoadingDialog(site.navigator.context); // Pop loading indicator
-        final first = expandedList.firstOrNull;
+        final first = expandedList.elementAtOrNull(startAt);
         if (first == null) return (null, expandedList);
         final ids = expandedList.map((e) => e.id).toList();
         final syncPlay = site.read(syncPlayProvider.notifier);
@@ -971,7 +977,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
         if (origin != null) site.read(rememberedQueuesProvider).remember(origin, ids);
         await syncPlay.setNewQueue(
           itemIds: ids,
-          playingItemPosition: 0,
+          playingItemPosition: startAt,
           startPositionTicks: startPosition?.toRuntimeTicks ?? 0,
         );
         return (null, expandedList);
@@ -979,7 +985,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
       PlaybackModel? model = await site.read(playbackModelHelper).createPlaybackModel(
             site.context,
-            expandedList.firstOrNull,
+            expandedList.elementAtOrNull(startAt),
             libraryQueue: expandedList,
             startPosition: startPosition,
             showPlaybackOptions: showPlaybackOptions,
@@ -989,7 +995,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
     }));
 
     // Shuffled, what plays first is not known until the list is in.
-    final early = _showVideoLoading(site, op, shuffle ? null : firstOrNull);
+    final early = _showVideoLoading(site, op, shuffle ? null : elementAtOrNull(_indexOfStart(this, startId)));
 
     final result = await op.valueOrCancellation(null);
     if (op.isCanceled || result == null) {
@@ -1021,7 +1027,10 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
     );
   }
 
-  Future<void> playMusicItems(BuildContext context, WidgetRef ref, {bool shuffle = false}) async {
+  /// Plays these as music, in order or mixed. [startId] starts at that track
+  /// instead of the first, with the ones before it kept in the queue (not
+  /// when shuffled).
+  Future<void> playMusicItems(BuildContext context, WidgetRef ref, {bool shuffle = false, String? startId}) async {
     if (isEmpty) return;
     final site = ActionSite.of(context);
 
@@ -1050,7 +1059,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
       final model = await site.read(playbackModelHelper).createPlaybackModel(
             site.context,
-            expandedList.firstOrNull,
+            expandedList.elementAtOrNull(shuffle ? 0 : _indexOfStart(expandedList, startId)),
             libraryQueue: expandedList,
           );
 
@@ -1081,6 +1090,14 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
     await site.refreshOrigin();
   }
+}
+
+/// Where in [items] the play starts: at [startId] when it is among them,
+/// and otherwise at the first.
+int _indexOfStart(List<ItemBaseModel> items, String? startId) {
+  if (startId == null) return 0;
+  final index = items.indexWhere((item) => item.id == startId);
+  return index < 0 ? 0 : index;
 }
 
 /// Closes the loading dialog and nothing else.

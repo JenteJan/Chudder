@@ -10,6 +10,7 @@ import 'package:chudder/providers/remote_control/remote_commands.dart';
 import 'package:chudder/providers/remote_control/remote_control_dispatcher.dart';
 import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -151,13 +152,8 @@ class RemoteControlReceiver implements RemoteControlActions {
   Future<bool> confirmInGroup(RemotePlay play) async {
     final context = getNavigatorKey(ref)?.currentContext;
     if (context == null || !context.mounted) return false;
-    String title;
-    try {
-      final item = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: play.orderedIds.first);
-      title = item.body?.name ?? '';
-    } catch (_) {
-      title = '';
-    }
+    final startId = play.startId;
+    final title = startId == null ? '' : (await ref.read(jellyApiProvider).itemOrNull(startId))?.name ?? '';
     if (!context.mounted) return false;
     final l10n = context.localized;
     final queues = play.queues && hasPlayback;

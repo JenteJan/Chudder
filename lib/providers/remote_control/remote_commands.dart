@@ -47,6 +47,9 @@ class RemotePlay extends RemoteCommand {
   /// The items in the order they are to play: from [startIndex] on.
   List<String> get orderedIds => startIndex > 0 && startIndex < itemIds.length ? itemIds.sublist(startIndex) : itemIds;
 
+  /// The item it starts at.
+  String? get startId => orderedIds.firstOrNull;
+
   bool get queues => mode == RemotePlayMode.next || mode == RemotePlayMode.last;
 }
 
