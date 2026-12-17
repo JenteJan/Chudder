@@ -55,6 +55,7 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/shimmer.dart';
 import 'package:chudder/widgets/shared/shimmer_poster_row.dart';
+import 'package:chudder/widgets/shared/sliver_swipe_pages.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
@@ -1040,7 +1041,16 @@ class ShowEpisodeSection extends StatelessWidget {
       current: viewType,
       onChanged: onViewTypeChanged,
     );
-    final seasonPicker = allEpisodes.episodesBySeason.length > 1
+    final bySeason = allEpisodes.episodesBySeason;
+    final seasonNumbers = bySeason.keys.toList();
+    // A phone's list, in the hand: a remote walks the rows with its keys, and
+    // a wider window keeps its one list. "All" is a list of its own, not a
+    // page among the seasons.
+    final swipesSeasons = seasonNumbers.length > 1 &&
+        seasonNumbers.contains(selectedSeason) &&
+        AdaptiveLayout.viewSizeOf(context) == ViewSize.phone &&
+        AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad;
+    final seasonPicker = bySeason.length > 1
         ? SeasonSelectionBox(
             episodes: allEpisodes,
             seasons: seasons,
@@ -1098,12 +1108,29 @@ class ShowEpisodeSection extends StatelessWidget {
               ),
             ),
           ),
-          EpisodeDetailsList(
-            episodes: seasonEpisodes,
-            padding: padding,
-            selectedEpisode: selectedEpisode,
-            onEpisodeTap: _tapEpisode,
-          ),
+          if (swipesSeasons)
+            // On a phone each season is a page, swiped between sideways: a
+            // season further on was a trip up to the picker and back down.
+            // The picker and the pages are one choice - [selectedSeason] -
+            // so either moves the other.
+            SliverSwipePages(
+              count: seasonNumbers.length,
+              index: seasonNumbers.indexOf(selectedSeason!),
+              onChanged: (index) => onSeasonChanged(seasonNumbers[index]),
+              pageBuilder: (context, index) => EpisodeDetailsList(
+                episodes: bySeason[seasonNumbers[index]]!,
+                padding: padding,
+                selectedEpisode: selectedEpisode,
+                onEpisodeTap: _tapEpisode,
+              ),
+            )
+          else
+            EpisodeDetailsList(
+              episodes: seasonEpisodes,
+              padding: padding,
+              selectedEpisode: selectedEpisode,
+              onEpisodeTap: _tapEpisode,
+            ),
         ],
       ),
     );

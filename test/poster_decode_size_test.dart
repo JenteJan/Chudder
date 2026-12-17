@@ -46,7 +46,13 @@ Future<ui.Image> _decoded(WidgetTester tester) async {
   return image!;
 }
 
-Widget _cell(File file, {required double width, required double height, required bool decodeToLayout}) {
+Widget _cell(
+  File file, {
+  required double width,
+  required double height,
+  required bool decodeToLayout,
+  int? decodeHeight,
+}) {
   return ProviderScope(
     child: MaterialApp(
       home: MediaQuery(
@@ -58,6 +64,7 @@ Widget _cell(File file, {required double width, required double height, required
             child: FladderImage(
               image: ImageData(path: file.path, key: file.path),
               decodeToLayout: decodeToLayout,
+              decodeHeight: decodeHeight,
             ),
           ),
         ),
@@ -115,5 +122,30 @@ void main() {
     await tester.pumpWidget(_cell(file, width: 104, height: 156, decodeToLayout: true));
     final after = poster();
     expect(after, before);
+  });
+
+  testWidgets('a picture with a decode height is decoded to it', (tester) async {
+    final file = await _posterFile(tester);
+    await tester.pumpWidget(_cell(file, width: 100, height: 150, decodeToLayout: false, decodeHeight: 160));
+    final image = await _decoded(tester);
+    expect(image.height, 160);
+  });
+
+  testWidgets('a picture already in memory as sent is drawn from that copy rather than decoded again smaller',
+      (tester) async {
+    // The episode row's still, decoded whole; then the season's list, which
+    // asks for a smaller copy of the same picture.
+    final file = await _posterFile(tester);
+    await tester.pumpWidget(_cell(file, width: 100, height: 150, decodeToLayout: false));
+    await _decoded(tester);
+
+    await tester.pumpWidget(_cell(file, width: 100, height: 150, decodeToLayout: false, decodeHeight: 160));
+    expect(
+      tester.widgetList<Image>(find.byType(Image)).map((image) => image.image).whereType<ResizeImage>(),
+      isEmpty,
+      reason: 'no second, smaller decode asked for',
+    );
+    final drawn = tester.widgetList<RawImage>(find.byType(RawImage)).map((raw) => raw.image).nonNulls;
+    expect(drawn.map((image) => image.height), contains(900), reason: 'the copy in memory is drawn on the first frame');
   });
 }
