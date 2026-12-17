@@ -89,6 +89,13 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     await player.setPlaybackSpeed(speed);
   }
 
+  /// A no-op: Android's own player picks its subtitles in its own screen,
+  /// from the list [sendPlaybackDataToNative] handed it. So nothing the app
+  /// does to the subtitle timing after that - a correction turned on or
+  /// off, the timing bar, the app drawing the lines itself
+  /// (setNativeSubtitlesHidden) - reaches it; a correction counts from the
+  /// next time the video is loaded. Reaching it would take a native call to
+  /// swap the subtitle in place.
   @override
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
     return model?.index ?? 0;
@@ -142,6 +149,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   /// [subtitleUrls] stand in for the server's addresses of those subtitles,
   /// by stream number: corrected copies of files corrected while playing,
   /// which Android's player cannot retime itself.
+  /// Read once, here: a correction changed while it plays applies from the
+  /// next load (see [setSubtitleTrack]).
   Future<void> sendPlaybackDataToNative(
     BuildContext? context,
     PlaybackModel model,
