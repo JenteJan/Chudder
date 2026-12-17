@@ -26,7 +26,17 @@ class WatchNextImageProvider : ContentProvider() {
 
         fun authority(context: Context) = "${context.packageName}.watchnext"
 
-        fun key(image: WatchNextItem.Image) = "${image.itemId}/${image.imageType}"
+        /** The width a picture of [image]'s shape is fetched at; nothing else is asked for. */
+        fun width(image: WatchNextItem.Image) = if (image.wide) MAX_WIDTH_WIDE else MAX_WIDTH_POSTER
+
+        /**
+         * What a card's picture is known by: item, kind, version and width.
+         * Only these keys are served, so no other app can make this one
+         * fetch and keep pictures, versions or sizes the row never showed.
+         */
+        fun key(image: WatchNextItem.Image) = key(image.itemId, image.imageType, image.tag, width(image).toString())
+
+        fun key(itemId: String, imageType: String, tag: String, width: String) = "$itemId/$imageType/$tag/$width"
 
         fun uri(context: Context, image: WatchNextItem.Image): Uri = Uri.Builder()
             .scheme("content")
@@ -35,20 +45,21 @@ class WatchNextImageProvider : ContentProvider() {
             .appendPath(image.itemId)
             .appendPath(image.imageType)
             .appendQueryParameter("tag", image.tag)
-            .appendQueryParameter("w", (if (image.wide) MAX_WIDTH_WIDE else MAX_WIDTH_POSTER).toString())
+            .appendQueryParameter("w", width(image).toString())
             .build()
 
         private fun cacheDir(context: Context) = File(context.cacheDir, DIR)
 
-        private fun cacheFile(context: Context, itemId: String, imageType: String, tag: String) =
-            File(cacheDir(context), "${itemId}_${imageType}_$tag".replace(Regex("[^A-Za-z0-9_]"), "_"))
+        private fun fileName(key: String) = key.replace(Regex("[^A-Za-z0-9]"), "_")
+
+        private fun cacheFile(context: Context, key: String) = File(cacheDir(context), fileName(key))
 
         /** Drops the kept pictures no card points at any more. */
         fun trimCache(context: Context) {
-            val keep = WatchNextConfig.publishedImages(context)
-                .map { it.replace('/', '_').replace(Regex("[^A-Za-z0-9_]"), "_") + "_" }
+            val keep = WatchNextConfig.publishedImages(context).map(::fileName).toSet()
             cacheDir(context).listFiles()?.forEach { file ->
-                if (keep.none { file.name.startsWith(it) }) file.delete()
+                // A picture being fetched right now is kept too.
+                if (file.name.removeSuffix(".part") !in keep) file.delete()
             }
         }
     }
@@ -62,19 +73,19 @@ class WatchNextImageProvider : ContentProvider() {
         if (segments.size != 3 || segments[0] != "image") throw FileNotFoundException("Unknown picture")
         val itemId = segments[1]
         val imageType = segments[2]
-        if ("$itemId/$imageType" !in WatchNextConfig.publishedImages(context)) {
-            throw FileNotFoundException("Not on the row")
-        }
-        val tag = uri.getQueryParameter("tag").orEmpty()
-        val width = uri.getQueryParameter("w")?.toIntOrNull()?.coerceIn(100, 1280) ?: MAX_WIDTH_WIDE
+        val tag = uri.getQueryParameter("tag") ?: throw FileNotFoundException("No version")
+        val width = uri.getQueryParameter("w")?.toIntOrNull() ?: throw FileNotFoundException("No width")
+        // Exactly a picture on the row, at the version and width it was published with.
+        val key = key(itemId, imageType, tag, width.toString())
+        if (key !in WatchNextConfig.publishedImages(context)) throw FileNotFoundException("Not on the row")
 
-        val file = cacheFile(context, itemId, imageType, tag)
+        val file = cacheFile(context, key)
         if (!file.exists()) {
             val config = WatchNextConfig.read(context) ?: throw FileNotFoundException("Signed out")
             try {
                 file.parentFile?.mkdirs()
                 val partial = File(file.path + ".part")
-                val (stream, _) = WatchNextServer(config).image(itemId, imageType, tag.ifEmpty { null }, width)
+                val (stream, _) = WatchNextServer(config).image(itemId, imageType, tag, width)
                 stream.use { input -> partial.outputStream().use { input.copyTo(it) } }
                 if (!partial.renameTo(file)) partial.delete()
             } catch (e: Exception) {
