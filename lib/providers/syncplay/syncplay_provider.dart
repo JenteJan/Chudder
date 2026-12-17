@@ -5,6 +5,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/settings/syncplay_settings_provider.dart';
+import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_controller.dart';
 import 'package:chudder/providers/syncplay/syncplay_group_queue.dart';
 import 'package:chudder/providers/syncplay/syncplay_log.dart';
@@ -74,14 +75,7 @@ class SyncPlay extends _$SyncPlay {
   void forgetSession() => controller.forgetSession();
 
   /// The item [itemId] as the server has it now, or null.
-  Future<ItemBaseModel?> fetchItem(String itemId) async {
-    try {
-      return (await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: itemId)).body;
-    } catch (e) {
-      log('SyncPlay: could not fetch $itemId: $e');
-      return null;
-    }
-  }
+  Future<ItemBaseModel?> fetchItem(String itemId) => ref.read(jellyApiProvider).itemOrNull(itemId);
 
   /// Join an existing group
   Future<bool> joinGroup(String groupId, {List<String>? knownParticipants}) =>

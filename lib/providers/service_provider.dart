@@ -2269,3 +2269,19 @@ extension ParsedMap on Map<String, dynamic> {
     return parsedMap;
   }
 }
+
+/// Looking up a single item where a missing one is no error to stop for: an
+/// item someone else named (a remote play, a SyncPlay group, a cast picked
+/// back up), which may be gone or not this user's.
+extension ItemLookup on JellyService {
+  /// The item [itemId] as the server has it now, or null when it cannot be
+  /// had.
+  Future<ItemBaseModel?> itemOrNull(String itemId) async {
+    try {
+      return (await usersUserIdItemsItemIdGet(itemId: itemId)).body;
+    } catch (error) {
+      Logger('Items').info('Could not fetch item $itemId: $error');
+      return null;
+    }
+  }
+}
