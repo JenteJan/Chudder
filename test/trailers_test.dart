@@ -6,8 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/trailers.dart';
+
+import 'dpad/dpad_fakes.dart';
+
+/// The administrator, who can sign another account in.
+class _SwitchingUser extends AdminUser {
+  void signIn(AccountModel account) => state = account;
+}
 
 void main() {
   test('YouTube video ids from every shape of link', () {
@@ -71,5 +80,18 @@ void main() {
     expect(lookup.peek('film')?.isEmpty, isTrue);
     expect(lookup.peek('bare'), isNull);
     expect(lookup.peek('ep'), isNull);
+  });
+
+  test('what is known is forgotten when another account signs in', () {
+    final user = _SwitchingUser();
+    final container = ProviderContainer(overrides: [userProvider.overrideWith(() => user)]);
+    addTearDown(container.dispose);
+    final lookup = container.read(trailerLookupProvider);
+    lookup.remember(const BaseItemDto(id: 'film', type: BaseItemKind.movie, remoteTrailers: []));
+    expect(lookup.peek('film'), isNotNull);
+
+    user.signIn(container.read(userProvider)!.copyWith(id: 'someone-else'));
+    expect(container.read(trailerLookupProvider), same(lookup));
+    expect(lookup.peek('film'), isNull);
   });
 }
