@@ -61,6 +61,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   enableSpeedBoost: json['enableSpeedBoost'] as bool? ?? false,
   speedBoostRate: (json['speedBoostRate'] as num?)?.toDouble() ?? 2.0,
   enableDoubleTapSeek: json['enableDoubleTapSeek'] as bool? ?? true,
+  hdrVideo: json['hdrVideo'] as bool? ?? true,
   hdrBrightness:
       $enumDecodeNullable(_$HdrBrightnessEnumMap, json['hdrBrightness']) ??
       HdrBrightness.asMastered,
@@ -143,6 +144,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'enableSpeedBoost': instance.enableSpeedBoost,
   'speedBoostRate': instance.speedBoostRate,
   'enableDoubleTapSeek': instance.enableDoubleTapSeek,
+  'hdrVideo': instance.hdrVideo,
   'hdrBrightness': _$HdrBrightnessEnumMap[instance.hdrBrightness]!,
   'debanding': instance.debanding,
   'upscaling': _$VideoUpscalingEnumMap[instance.upscaling]!,

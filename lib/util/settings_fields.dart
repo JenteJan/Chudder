@@ -199,6 +199,13 @@ abstract final class SettingFields {
     scope: SettingScope.device,
   );
   static const volumeLimit = SettingField(SettingsSection.player, 'volumeLimit', scope: SettingScope.device);
+  /// Whether this machine's display shows HDR films in HDR, and how bright.
+  static const hdrVideo = SettingField(
+    SettingsSection.player,
+    'hdrVideo',
+    scope: SettingScope.device,
+    appliesWhere: _windowsApp,
+  );
   static const hdrBrightness = SettingField(SettingsSection.player, 'hdrBrightness', scope: SettingScope.device);
 
   /// mpv's buffer: what the machine has memory for.
@@ -389,6 +396,7 @@ abstract final class SettingFields {
     crossfade,
     crossfadeDuration,
     volumeLimit,
+    hdrVideo,
     hdrBrightness,
     bufferSize,
     replayGain,

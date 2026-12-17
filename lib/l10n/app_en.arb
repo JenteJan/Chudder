@@ -4208,6 +4208,14 @@
   "@syncSharedTitle": {},
   "syncSharedDesc": "Whatever settings profile a device uses, or none",
   "@syncSharedDesc": {},
+  "hdrVideoTitle": "HDR",
+  "@hdrVideoTitle": {
+    "description": "Player option and setting: show HDR films in HDR (on) or toned down to SDR (off)"
+  },
+  "hdrVideoDesc": "HDR films in HDR on a display with HDR switched on. Off, they are toned down to SDR, as on a display without HDR, and the window leaves HDR.",
+  "@hdrVideoDesc": {
+    "description": "Settings description of the HDR on/off setting"
+  },
   "hdrBrightnessTitle": "HDR brightness",
   "@hdrBrightnessTitle": {
     "description": "Player option: how bright an HDR film is shown"

@@ -143,6 +143,10 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(false) bool enableSpeedBoost,
     @Default(2.0) double speedBoostRate,
     @Default(true) bool enableDoubleTapSeek,
+    /// HDR films in HDR on a display with HDR on (Windows). Off, they are
+    /// tone-mapped to SDR as on a display without HDR, and the window stays
+    /// SDR.
+    @Default(true) bool hdrVideo,
     /// Where an HDR film's paper white is drawn: as mastered, or brighter for
     /// a bright room. Only used while the picture is in HDR.
     @Default(HdrBrightness.asMastered) HdrBrightness hdrBrightness,

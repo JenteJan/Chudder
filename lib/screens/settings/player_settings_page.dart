@@ -485,6 +485,16 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 labelOf: (context, value) => value.label(context),
                 onChanged: provider.setUpscaling,
               ),
+            if (!kIsWeb &&
+                mpvDrawsPicture(videoSettings) &&
+                SettingFields.hdrVideo.appliesHere &&
+                ref.watch(windowsHdrSupportedProvider).value == true)
+              SettingsListTile(
+                label: Text(context.localized.hdrVideoTitle),
+                subLabel: Text(context.localized.hdrVideoDesc),
+                onTap: () => provider.setHdrVideo(!videoSettings.hdrVideo),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.hdrVideo),
+              ),
           ],
           // Both players: mpv falls back to the processor, the native player
           // to the system's software decoders.

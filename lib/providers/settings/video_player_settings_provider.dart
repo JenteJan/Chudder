@@ -26,6 +26,11 @@ final videoPlayerSettingsProvider =
 
 final playbackRateProvider = StateProvider<double>((ref) => 1.0);
 
+/// Whether the window can show HDR at all (an engine built with HDR support,
+/// on Windows; see [WindowsHdr.supported]): the HDR setting is only offered
+/// where it does something.
+final windowsHdrSupportedProvider = FutureProvider<bool>((ref) => WindowsHdr.supported());
+
 /// What the film playing is upscaled as (see [UpscalingSubject]): set anew
 /// for each item the player opens.
 final upscalingSubjectProvider = StateProvider<UpscalingSubject>((ref) => const UpscalingSubject());
@@ -93,6 +98,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     super.state = value;
     ref.read(sharedUtilityProvider).videoPlayerSettings = value;
     WindowsHdr.paperWhiteNits.value = value.hdrBrightness.paperWhiteNits;
+    WindowsHdr.enabled.value = value.hdrVideo;
     if (!oldState.playerSame(value)) {
       ref.read(videoPlayerProvider.notifier).init();
     }
@@ -309,6 +315,9 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   void setAmbientBlur(bool value) => state = state.copyWith(ambientBlur: value);
 
   void setHdrBrightness(HdrBrightness value) => state = state.copyWith(hdrBrightness: value);
+
+  /// HDR films in HDR or tone-mapped to SDR; the playing film follows at once.
+  void setHdrVideo(bool value) => state = state.copyWith(hdrVideo: value);
 
   void setAdaptiveQuality(bool value) => state = state.copyWith(adaptiveQuality: value);
 

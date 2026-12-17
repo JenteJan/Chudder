@@ -2570,6 +2570,8 @@
     "syncProfileTapHint": "Tik om van profiel te wisselen of te stoppen met synchroniseren",
     "syncSharedTitle": "Gedeeld op al je apparaten",
     "syncSharedDesc": "Welk instellingenprofiel een apparaat ook gebruikt, of geen",
+    "hdrVideoTitle": "HDR",
+    "hdrVideoDesc": "HDR-films in HDR op een scherm waarop HDR aanstaat. Uit worden ze omgezet naar SDR, zoals op een scherm zonder HDR, en verlaat het venster HDR.",
     "hdrBrightnessTitle": "HDR-helderheid",
     "hdrBrightnessAsMastered": "Zoals gemasterd",
     "hdrBrightnessBrighter": "Helderder",

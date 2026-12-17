@@ -505,14 +505,10 @@ class LibMPV extends BasePlayer {
       );
     }
     if (_player != null) {
-      _hdrOutput = false;
-      _hdrContent = false;
+      _hdr.outputReplaced();
       // A new context: mpv's own scaling, whatever the last one had.
       _scalingApplied = null;
-      WindowsHdr.paperWhiteNits.removeListener(_onPaperWhite);
-      WindowsHdr.paperWhiteNits.addListener(_onPaperWhite);
-      WindowsHdr.display.removeListener(_updateHdr);
-      WindowsHdr.display.addListener(_updateHdr);
+      _hdr.attach();
       GameInFront.notifier.removeListener(_onGameInFront);
       GameInFront.notifier.addListener(_onGameInFront);
       // The probe may answer after the film has started.
@@ -893,24 +889,19 @@ class LibMPV extends BasePlayer {
     }
   }
 
-  /// Whether the window and the video output are in HDR (Windows, on an
-  /// engine with HDR support; see [WindowsHdr]).
-  bool _hdrOutput = false;
-
-  /// The HDR mode last switched to.
-  bool _hdrWanted = false;
+  /// This player's HDR: the window and the video output (Windows, on an
+  /// engine with HDR support), or the badge for a television's layer.
+  late final _hdr = PlayerHdr(
+    output: () => _controller?.platform.future.then(_MpvHdrOutput.new),
+    inLayer: () => _layerHdr,
+  );
 
   /// Whether the file is HDR video (PQ or HLG, as mpv reads it).
-  bool _hdrContent = false;
-
-  /// Switches run one after another, each on the latest state.
-  Future<void> _hdrSwitches = Future.value();
+  bool get _hdrContent => _hdr.content;
 
   /// HDR video switches the window to an HDR swap chain and the output to
-  /// linear light while the window's display is in HDR; anything else
-  /// switches both back. A file that has not reported yet (no transfer
-  /// function) changes nothing, so going from one HDR episode to the next
-  /// does not flicker through SDR.
+  /// linear light while the window's display is in HDR (see [PlayerHdr]);
+  /// anything else switches both back.
   void _onVideoParams(mpv.VideoParams params) {
     unawaited(_matchRefreshRate());
     final width = params.dw ?? 0, height = params.dh ?? 0;
@@ -937,7 +928,7 @@ class LibMPV extends BasePlayer {
     if (gamma == null || gamma.isEmpty) return;
     final hdrContent = gamma == 'pq' || gamma == 'hlg';
     if (hdrContent != _hdrContent) {
-      _hdrContent = hdrContent;
+      _hdr.content = hdrContent;
       // HDR films get no shader (see mpvScalingOptions).
       unawaited(_applyScaling());
     }
@@ -945,7 +936,7 @@ class LibMPV extends BasePlayer {
       unawaited(_updateLayerHdr(gamma));
       return;
     }
-    _updateHdr();
+    _hdr.update();
   }
 
   static const _displayMode = MethodChannel('uk.jentejan.chudder/display_mode');
@@ -1027,19 +1018,6 @@ class LibMPV extends BasePlayer {
     if (_plan.layer && !leanBackMode) unawaited(AndroidVideoSurface.setFrameRate(0));
   }
 
-  /// HDR goes on or off to match the file and the display: also when the
-  /// window moves to another display mid-film, or HDR is switched on or off
-  /// in Windows' settings.
-  void _updateHdr() {
-    _hdrSwitches = _hdrSwitches.then((_) async {
-      final enabled = _hdrContent && _controller != null && await WindowsHdr.displayHdr();
-      if (_hdrContent && !enabled && !_hdrWanted) {
-        log('LibMPV: HDR video on a display that is not in HDR; staying SDR');
-      }
-      await _setHdrOutput(enabled);
-    }).catchError((Object error) => log('LibMPV: HDR switch failed: $error'));
-  }
-
   /// In the video's own layer on Android the picture reaches the TV in HDR
   /// by itself - the layer carries the stream's colour space - when the
   /// screen takes the film's format. Nothing to switch: only the badge to
@@ -1054,7 +1032,7 @@ class LibMPV extends BasePlayer {
         log('LibMPV: could not ask the screen for its HDR formats: $error');
       }
     }
-    WindowsHdr.active.value = onScreen;
+    _hdr.showLayer(onScreen);
   }
 
   /// Whether the decoder hands the picture to the screen in the layer, which
@@ -1062,50 +1040,7 @@ class LibMPV extends BasePlayer {
   /// HDR reaches the screen by itself. mpv drawing a phone's layer is SDR.
   bool get _layerHdr => _plan.layer && !_plan.mpvDraws;
 
-  void _stopHdr() {
-    if (_layerHdr) WindowsHdr.active.value = false;
-    _hdrContent = false;
-    if (_hdrWanted) _updateHdr();
-  }
-
-  /// The HDR brightness setting changed: the output keeps the level while
-  /// SDR and applies it at once while HDR.
   void _onAudioFilters() => unawaited(_applySound());
-
-  void _onPaperWhite() {
-    final controller = _controller;
-    if (controller == null) return;
-    unawaited(controller.platform.future.then(
-      (output) => (output as dynamic).setHdrPaperWhite(WindowsHdr.paperWhiteNits.value) as Future<void>,
-    ));
-  }
-
-  Future<void> _setHdrOutput(bool enabled) async {
-    if (enabled == _hdrWanted) return;
-    _hdrWanted = enabled;
-    final controller = _controller;
-    if (controller == null || !await WindowsHdr.supported()) return;
-    final output = await controller.platform.future as dynamic;
-    if (enabled) {
-      await output.setHdrPaperWhite(WindowsHdr.paperWhiteNits.value);
-      // The window first: an HDR texture in an SDR window would clip.
-      if (!await WindowsHdr.setHdr(true)) return;
-      final ok = await output.setHdr(true) as bool;
-      if (!ok) {
-        await WindowsHdr.setHdr(false);
-        return;
-      }
-      _hdrOutput = true;
-      WindowsHdr.active.value = true;
-      log('LibMPV: HDR output on');
-    } else {
-      if (_hdrOutput) await output.setHdr(false);
-      await WindowsHdr.setHdr(false);
-      _hdrOutput = false;
-      WindowsHdr.active.value = false;
-      log('LibMPV: HDR output off');
-    }
-  }
 
   @override
   Future<void> dispose() async {
@@ -1119,11 +1054,10 @@ class LibMPV extends BasePlayer {
     final layer = _layer;
     _layer = null;
     if (layer != null) unawaited(layer.detach());
-    WindowsHdr.paperWhiteNits.removeListener(_onPaperWhite);
-    WindowsHdr.display.removeListener(_updateHdr);
+    _hdr.detach();
     GameInFront.notifier.removeListener(_onGameInFront);
     MpvAudioFilters.probed.removeListener(_onAudioFilters);
-    _stopHdr();
+    _hdr.stop();
     _hwdecCheck?.cancel();
     _hwdecFellBack = false;
     _scrubber.cancel();
@@ -2651,7 +2585,7 @@ class LibMPV extends BasePlayer {
     await dropPreopenedNext();
     _clearRefreshRate();
     await _layer?.detach();
-    _stopHdr();
+    _hdr.stop();
     final player = _player;
     if (player == null) return;
     try {
@@ -2906,4 +2840,18 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
     _sentLift = lift;
     report(lift);
   }
+}
+
+/// media_kit's video output on Windows, as [PlayerHdr] drives it (methods of
+/// Chudder's media_kit fork).
+class _MpvHdrOutput implements HdrVideoOutput {
+  _MpvHdrOutput(this._platform);
+
+  final dynamic _platform;
+
+  @override
+  Future<bool> setHdr(bool enabled) async => await _platform.setHdr(enabled) as bool;
+
+  @override
+  Future<void> setHdrPaperWhite(double nits) async => await _platform.setHdrPaperWhite(nits);
 }

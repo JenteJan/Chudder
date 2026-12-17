@@ -32,6 +32,7 @@ const _sameInDutch = {
   'filter',
   'formattedTime',
   'genre',
+  'hdrVideoTitle',
   'home',
   'homeBannerTV',
   'incognito',

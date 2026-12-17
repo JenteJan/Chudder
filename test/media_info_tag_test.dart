@@ -38,7 +38,7 @@ MediaStreamsModel _streams({required bool hdr}) => MediaStreamsModel(
     );
 
 void main() {
-  tearDown(() => WindowsHdr.active.value = false);
+  tearDown(WindowsHdr.debugShow);
 
   Widget host(MediaStreamsModel streams) =>
       MaterialApp(home: Scaffold(body: Center(child: MediaInfoTag(streams: streams))));
@@ -52,26 +52,26 @@ void main() {
   testWidgets('shown in HDR, the format turns rainbow and back', (tester) async {
     final streams = _streams(hdr: true);
     await tester.pumpWidget(host(streams));
-    WindowsHdr.active.value = true;
+    WindowsHdr.debugShow(active: true);
     await tester.pump();
     expect(find.byKey(const Key('hdr-rainbow')), findsOneWidget);
     expect(find.text(streams.displayProfile!.value), findsOneWidget);
     expect(find.text('${streams.resolution!.value} '), findsOneWidget);
 
-    WindowsHdr.active.value = false;
+    WindowsHdr.debugShow();
     await tester.pump();
     expect(find.byKey(const Key('hdr-rainbow')), findsNothing);
     expect(find.text(streams.qualityLabel!), findsOneWidget);
   });
 
   testWidgets('an SDR file never turns rainbow', (tester) async {
-    WindowsHdr.active.value = true;
+    WindowsHdr.debugShow(active: true);
     await tester.pumpWidget(host(_streams(hdr: false)));
     expect(find.byKey(const Key('hdr-rainbow')), findsNothing);
   });
 
   testWidgets('takes no focus, so remote navigation passes it by', (tester) async {
-    WindowsHdr.active.value = true;
+    WindowsHdr.debugShow(active: true);
     await tester.pumpWidget(host(_streams(hdr: true)));
     expect(find.descendant(of: find.byType(MediaInfoTag), matching: find.byType(Focus)), findsNothing);
   });
@@ -98,7 +98,7 @@ void main() {
   });
 
   testWidgets('in HDR the size still comes first', (tester) async {
-    WindowsHdr.active.value = true;
+    WindowsHdr.debugShow(active: true);
     await tester.pumpWidget(host(_streams(hdr: true)));
     final size = tester.getTopLeft(find.text('4K '));
     final format = tester.getTopLeft(find.text('HDR10'));

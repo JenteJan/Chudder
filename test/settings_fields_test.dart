@@ -36,6 +36,7 @@ void main() {
         'enableCrossfade',
         'crossfadeDurationMs',
         'volumeLimit',
+        'hdrVideo',
         'hdrBrightness',
         'enablePictureInPicture',
         'playVideoInBackground',

@@ -374,29 +374,19 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         // On a phone or tablet, the picture filling the screen. The film's glow
         // round the picture is set once, in the player settings.
         if (SettingFields.fillScreen.appliesHere)
-          LookActionRow(
-            leading: const PlayerOptionGlyph(PlayerOptionIcon.scaleCover),
+          _SwitchRow(
+            icon: PlayerOptionIcon.scaleCover,
             title: localized.videoScalingFill,
-            onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(!videoSettings.fillScreen),
-            trailing: ExcludeFocus(
-              child: _RowSwitch(
-                value: videoSettings.fillScreen,
-                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(value),
-              ),
-            ),
+            value: videoSettings.fillScreen,
+            onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(value),
             beside: showDebanding ? const SizedBox(width: _besideSlot) : null,
           ),
         if (showDebanding) ...[
-          LookActionRow(
-            leading: const PlayerOptionGlyph(PlayerOptionIcon.deband),
+          _SwitchRow(
+            icon: PlayerOptionIcon.deband,
             title: localized.playerSettingsDebandingTitle,
-            onTap: () => ref.read(videoPlayerSettingsProvider.notifier).setDebanding(!videoSettings.debanding),
-            trailing: ExcludeFocus(
-              child: _RowSwitch(
-                value: videoSettings.debanding,
-                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setDebanding(value),
-              ),
-            ),
+            value: videoSettings.debanding,
+            onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setDebanding(value),
             // A bare info button of its own beside the row. The other switch
             // rows keep its room empty, so every switch shares one edge.
             beside: LookIconButton(
@@ -483,8 +473,22 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
             title: localized.chapter(2),
             onTap: () => _then((host) => showChapterPicker(host)),
           ),
+        // Only for an HDR film on a display in HDR, on an engine that can
+        // show it: off, the film is tone-mapped to SDR instead.
+        ValueListenableBuilder<bool>(
+          valueListenable: WindowsHdr.available,
+          builder: (context, available, _) => !available
+              ? const SizedBox.shrink()
+              : _SwitchRow(
+                  icon: PlayerOptionIcon.hdr,
+                  title: localized.hdrVideoTitle,
+                  value: videoSettings.hdrVideo,
+                  onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setHdrVideo(value),
+                  beside: showDebanding ? const SizedBox(width: _besideSlot) : null,
+                ),
+        ),
         // Only while the picture is in HDR: the level means nothing to an
-        // SDR film, a stock engine or a display without HDR.
+        // SDR film, a stock engine, a display without HDR or HDR switched off.
         ValueListenableBuilder<bool>(
           valueListenable: WindowsHdr.active,
           builder: (context, hdr, _) => !hdr
@@ -586,18 +590,35 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
 /// button, kept empty on the other switch rows so the switches line up.
 const double _besideSlot = 40;
 
-/// A row's switch at the row's own height: Material's 48 tap target made the
-/// switch rows taller than the rows round them. The row is the stop, so the
-/// switch needs no target of its own.
-class _RowSwitch extends StatelessWidget {
-  const _RowSwitch({required this.value, required this.onChanged});
+/// A setting that is on or off: the row is the stop and OK flips it; the
+/// switch only shows the state, at the row's own height (Material's 48 tap
+/// target made the switch rows taller than the rows round them).
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onChanged,
+    this.beside,
+  });
 
+  final PlayerOptionIcon icon;
+  final String title;
   final bool value;
   final ValueChanged<bool> onChanged;
 
+  /// See [LookActionRow.beside]; [_besideSlot] of room keeps the switches in
+  /// line with the debanding row's.
+  final Widget? beside;
+
   @override
-  Widget build(BuildContext context) =>
-      Switch(value: value, onChanged: onChanged, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap);
+  Widget build(BuildContext context) => LookActionRow(
+        leading: PlayerOptionGlyph(icon),
+        title: title,
+        onTap: () => onChanged(!value),
+        trailing: Switch(value: value, onChanged: onChanged, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        beside: beside,
+      );
 }
 
 /// A row holding a slider of its own (brightness, volume): the slider is the

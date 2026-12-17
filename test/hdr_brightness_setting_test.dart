@@ -19,4 +19,12 @@ void main() {
     final old = Map<String, dynamic>.of(saved)..remove('hdrBrightness');
     expect(VideoPlayerSettingsModel.fromJson(old).hdrBrightness, HdrBrightness.asMastered);
   });
+
+  test('HDR is on unless switched off, and the switch survives saving', () {
+    expect(VideoPlayerSettingsModel().hdrVideo, isTrue, reason: 'today\'s behaviour');
+    final saved = VideoPlayerSettingsModel(hdrVideo: false).toJson();
+    expect(VideoPlayerSettingsModel.fromJson(saved).hdrVideo, isFalse);
+    final old = Map<String, dynamic>.of(saved)..remove('hdrVideo');
+    expect(VideoPlayerSettingsModel.fromJson(old).hdrVideo, isTrue, reason: 'a save from before the switch');
+  });
 }
