@@ -51,28 +51,6 @@ class AndroidVideoSurface {
   /// [followsMoves] as last heard, for what is decided during a frame.
   static bool get movesWithPicture => _followsMoves ?? false;
 
-  /// Whether it is asked for from the next start.
-  static Future<bool> enabled() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
-    return await _channel.invokeMethod<bool>('enabled').catchError((_) => false) ?? false;
-  }
-
-  /// Takes effect from the app's next start.
-  static Future<void> setEnabled(bool enabled) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    await _channel.invokeMethod<bool>('setEnabled', enabled);
-  }
-
-  /// Makes the screen again, so a changed [setEnabled] is in effect now; the
-  /// app runs on, on the page it was on. Not while a picture is attached.
-  static Future<void> reopen() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android || _owner != null) return;
-    // The new screen is see-through when the setting says so; it is not
-    // there yet to be asked.
-    _active = await enabled();
-    await _channel.invokeMethod<bool>('reopen');
-  }
-
   static _Owner? _owner;
 
   /// Whether mpv has a picture in the layer now: a hole over nothing shows

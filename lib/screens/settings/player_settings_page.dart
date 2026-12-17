@@ -8,19 +8,15 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
-import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
-import 'package:chudder/wrappers/players/android_video_surface.dart';
 import 'package:chudder/screens/settings/language_preferences_dialog.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' show CastReceiverApplication;
 import 'package:chudder/models/items/media_segments_model.dart';
-import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
-import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
 import 'package:chudder/screens/settings/widgets/key_listener.dart';
@@ -237,7 +233,6 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             onTap: () => provider.setMatchRefreshRate(!videoSettings.matchRefreshRate),
             trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.matchRefreshRate),
           ),
-        if (AndroidVideoSurface.available && currentPlayer == PlayerOptions.libMPV) const _VideoUnderAppSetting(),
         // Filling the screen and the scaling are the player's ⋯ menu's, where
         // the picture they change is in view.
         if (SettingFields.minimizedVideoAsWindow.appliesHere)
@@ -791,71 +786,6 @@ class _StatusIndicator extends StatelessWidget {
   }
 }
 
-/// The picture in its own layer under the app (see AndroidVideoSurface):
-/// asked for here, for every film and wherever it is shown. A phone or a
-/// tablet needs Android 10 for it, where the layer can follow a picture that
-/// moves, and is not offered it before. This device's alone - it is kept on
-/// the Android side, which needs it before the app has started - so it never
-/// syncs. The screen is made again at once, as whether the window is
-/// see-through is fixed when it is made; with a film open that waits for the
-/// next start.
-class _VideoUnderAppSetting extends ConsumerStatefulWidget {
-  const _VideoUnderAppSetting();
-
-  @override
-  ConsumerState<_VideoUnderAppSetting> createState() => _VideoUnderAppSettingState();
-}
-
-class _VideoUnderAppSettingState extends ConsumerState<_VideoUnderAppSetting> {
-  bool? _enabled;
-  bool _active = false;
-  bool _followsMoves = true;
-
-  @override
-  void initState() {
-    super.initState();
-    () async {
-      final enabled = await AndroidVideoSurface.enabled();
-      final active = await AndroidVideoSurface.active();
-      final followsMoves = await AndroidVideoSurface.followsMoves();
-      if (!mounted) return;
-      setState(() {
-        _enabled = enabled;
-        _active = active;
-        _followsMoves = followsMoves;
-      });
-    }();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = _enabled ?? false;
-    if (!leanBackMode && !_followsMoves) return const SizedBox.shrink();
-    return SettingsListTile(
-      label: Text(context.localized.videoUnderAppTitle),
-      subLabel: Text(
-        enabled != _active
-            ? context.localized.videoUnderAppRestart
-            : leanBackMode
-            ? context.localized.videoUnderAppDesc
-            : context.localized.videoUnderAppHandheldDesc,
-      ),
-      onTap: () async {
-        await AndroidVideoSurface.setEnabled(!enabled);
-        if (!mounted) return;
-        setState(() => _enabled = !enabled);
-        // Not with a film open, wherever its picture is: the film plays on
-        // drawing for the screen it was opened on, and a screen made anew
-        // under it left its picture over the app's own, controls and all.
-        if (ref.read(mediaPlaybackProvider).state != VideoPlayerState.disposed) return;
-        await AndroidVideoSurface.reopen();
-        final active = await AndroidVideoSurface.active();
-        if (mounted) setState(() => _active = active);
-      },
-      trailing: LookStateMark(kind: LookMarkKind.toggle, value: enabled),
-    );
-  }
-}
 /// The sound device mpv plays on. mpv lists them; until a film has played
 /// a quiet mpv is asked once, so the list is there the first time too.
 class _AudioOutputSetting extends ConsumerStatefulWidget {

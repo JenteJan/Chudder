@@ -557,7 +557,9 @@ void main() {
     });
   });
 
-  group('the setting', () {
+  // The layer is how video is shown on Android now, not a choice: the
+  // setting that switched it is gone everywhere.
+  group('no setting', () {
     Future<void> open(WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       await pumpDpad(
@@ -572,72 +574,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<bool> reach(WidgetTester tester, String text) async {
-      for (var i = 0; i < 200; i++) {
-        final node = FocusManager.instance.primaryFocus;
-        final focused = node is FocusScopeNode ? null : node?.context;
-        if (focused != null &&
-            find.descendant(of: find.byWidget(focused.widget), matching: find.text(text)).evaluate().isNotEmpty) {
-          return true;
-        }
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pumpAndSettle();
-      }
-      return false;
-    }
-
     tearDown(() => leanBackMode = false);
 
-    testWidgets('a phone or a tablet: offered, with what it does there, and switched by remote', (tester) async {
-      final calls = _fakeSurfaceHost(tester);
-      await open(tester);
-      expect(await reach(tester, 'Video in its own layer (experimental)'), isTrue);
-      expect(find.textContaining('full screen, in the mini player and in picture-in-picture alike'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(calls.map((call) => call.method), containsAllInOrder(['setEnabled', 'reopen']));
-      expect(calls.firstWhere((call) => call.method == 'setEnabled').arguments, isTrue);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-    testWidgets('with a film open, either way: kept for the next start, the screen left as it is', (tester) async {
-      for (final enabled in [true, false]) {
-        AndroidVideoSurface.debugReset();
-        final calls = _fakeSurfaceHost(tester, enabled: enabled);
+    for (final tv in [false, true]) {
+      testWidgets('${tv ? 'a television' : 'a phone or a tablet'}: not offered, the page still walks', (tester) async {
+        leanBackMode = tv;
+        _fakeSurfaceHost(tester);
         await open(tester);
-        final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
-        container.read(mediaPlaybackProvider.notifier).state = MediaPlaybackModel(state: VideoPlayerState.minimized);
-        expect(await reach(tester, 'Video in its own layer (experimental)'), isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(calls.firstWhere((call) => call.method == 'setEnabled').arguments, !enabled);
-        expect(calls.where((call) => call.method == 'reopen'), isEmpty, reason: 'switched ${enabled ? 'off' : 'on'}');
-        expect(find.text('Takes effect when Chudder next starts.'), findsOneWidget);
-        // A new ProviderScope for the other way round.
-        await tester.pumpWidget(const SizedBox());
-      }
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-    testWidgets('a phone before Android 10: not offered, its layer could not follow the picture', (tester) async {
-      _fakeSurfaceHost(tester, followsMoves: false);
-      await open(tester);
-      expect(find.text('Video in its own layer (experimental)'), findsNothing);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-    testWidgets('a television: offered, as before', (tester) async {
-      leanBackMode = true;
-      _fakeSurfaceHost(tester, followsMoves: false);
-      await open(tester);
-      expect(await reach(tester, 'Video in its own layer (experimental)'), isTrue);
-      expect(find.textContaining('HDR reaches the TV'), findsOneWidget);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-    testWidgets('a desktop: never', (tester) async {
-      _fakeSurfaceHost(tester);
-      await open(tester);
-      final walk = await walkDpad(tester, maxStops: 400);
-      walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
-      expect(find.text('Video in its own layer (experimental)'), findsNothing);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+        expect(find.textContaining('own layer'), findsNothing);
+        final walk = await walkDpad(tester, maxStops: 400);
+        walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }
 
     test('nowhere but Android', () {
       for (final platform in TargetPlatform.values) {
