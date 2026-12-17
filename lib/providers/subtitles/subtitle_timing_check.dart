@@ -174,25 +174,24 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
   /// are no lines to compare in a picture. Resolves when the check is over
   /// (done, failed or cancelled).
   ///
-  /// A [background] check - while the file plays - is not stopped by a menu
-  /// closing, and reads a Blu-ray picture track (tens of megabytes, after
-  /// the server has spent half a minute taking it out of the video) only
-  /// when [allowPictures]; else it stops short and tells nothing.
+  /// Each [start] is one viewer of the check - a menu open on the file, or
+  /// with [background] the player while the file plays - and each [cancel]
+  /// takes its own back: the check stops only when nobody wants it any
+  /// more. It reads a Blu-ray picture track (tens of megabytes, after the
+  /// server has spent half a minute taking it out of the video) only when a
+  /// viewer [allowPictures]; else it stops short and tells nothing.
   Future<void> start(SubtitleFileRef file, {bool background = false, bool allowPictures = true}) async {
     final key = file.fixKey;
     final now = state[key];
     final running = _runs[key];
     if (running != null) {
-      // Someone looks now: the menu's own check from here on.
-      if (!background) running.background = false;
+      running.join(background: background, allowPictures: allowPictures);
       return running.done;
     }
     // Done already: kept for the session.
     if (now != null && (now.verdict != null || now.phase == SubtitleTimingCheckPhase.noReference)) return;
     if (file.format == null) return;
-    final run = _Run()
-      ..background = background
-      ..allowPictures = allowPictures;
+    final run = _Run()..join(background: background, allowPictures: allowPictures);
     _runs[key] = run;
     _set(key, SubtitleTimingCheck(phase: SubtitleTimingCheckPhase.reading, syncRefused: now?.syncRefused ?? false));
     return run.done = _check(file, key, run);
@@ -206,16 +205,20 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
     return state[file.fixKey];
   }
 
-  /// Stops the check of [key], if it runs, and forgets it: the menu was
-  /// closed before it was done. A read of the reference that no other check
-  /// waits for stops too.
+  /// One viewer of [key]'s check is gone: a menu closed, or with
+  /// [background] the player moved on. The check stops, and is forgotten,
+  /// once it has no viewer left; a read of the reference that no other
+  /// check waits for stops too.
   void cancel(String key, {bool background = false}) {
     // The app closing takes the menu and this together.
     if (!ref.mounted) return;
     final run = _runs[key];
     if (run == null) return;
-    // A menu closing leaves the check the player runs.
-    if (run.background && !background) return;
+    if (!run.leave(background: background)) return;
+    _stop(key, run);
+  }
+
+  void _stop(String key, _Run run) {
     _runs.remove(key);
     run.cancelled = true;
     for (final entry in [..._reading.entries]) {
@@ -235,7 +238,8 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
 
   /// Forgets what was found for [key]: the file changed.
   void forget(String key) {
-    cancel(key, background: true);
+    final run = _runs[key];
+    if (run != null && ref.mounted) _stop(key, run);
     final refused = state[key]?.syncRefused ?? false;
     _set(key, refused ? const SubtitleTimingCheck(phase: SubtitleTimingCheckPhase.done, syncRefused: true) : null);
   }
@@ -307,7 +311,7 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
         update((now) => now.copyWith(phase: SubtitleTimingCheckPhase.noReference, hint: hint));
         return;
       }
-      if (run.background && !run.allowPictures && isPgsSubtitleCodec(reference.codec ?? '')) {
+      if (!run.allowPictures && isPgsSubtitleCodec(reference.codec ?? '')) {
         // Not worth the download here; the menu checks it when opened.
         _log.info('${file.fileName}: the track to compare with is a picture track, left for the menu');
         if (identical(_runs[key], run)) _runs.remove(key);
@@ -420,9 +424,33 @@ List<double> pgsStartTimes(Uint8List bytes) => [
 
 class _Run {
   bool cancelled = false;
+
+  /// Whether the player wants it, and how many menus look at it.
   bool background = false;
-  bool allowPictures = true;
+  int viewers = 0;
+
+  /// Whether any of them lets it read a picture track.
+  bool allowPictures = false;
   Future<void> done = Future.value();
+
+  void join({required bool background, required bool allowPictures}) {
+    if (background) {
+      this.background = true;
+    } else {
+      viewers++;
+    }
+    this.allowPictures |= allowPictures;
+  }
+
+  /// Takes one viewer away; true when none is left.
+  bool leave({required bool background}) {
+    if (background) {
+      this.background = false;
+    } else if (viewers > 0) {
+      viewers--;
+    }
+    return !this.background && viewers == 0;
+  }
 }
 
 /// One read of a reference track, shared by every check that waits for it.

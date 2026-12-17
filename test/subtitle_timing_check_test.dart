@@ -5,6 +5,8 @@
 // happens once, and a check stopped half-way leaves nothing behind. Then the
 // wide sync after Bazarr refused the ordinary one.
 
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,6 +188,48 @@ void main() {
     expect(cancelled, isNull);
     expect(kept.verdict!.off, isTrue);
     expect(reads, setup.servers.embeddedReads, reason: 'opened again: from what was kept');
+  });
+
+  test('the menu opened and closed while the player checks in the background: the player\'s check goes on', () {
+    final setup = _film(rate: _pal, offset: -72.04);
+    setup.servers.embeddedDelay = const Duration(seconds: 30);
+    final file = setup.servers.fileRef(setup.film, setup.path);
+    final (afterMenu, done) = _run(setup, (container) async {
+      final checks = container.read(subtitleTimingChecksProvider.notifier);
+      final background = checks.start(file, background: true);
+      await Future<void>.delayed(const Duration(seconds: 5));
+      // Two menus open and close; the player still wants it.
+      unawaited(checks.start(file));
+      unawaited(checks.start(file));
+      await Future<void>.delayed(const Duration(seconds: 1));
+      checks
+        ..cancel(file.fixKey)
+        ..cancel(file.fixKey);
+      final afterMenu = container.read(subtitleTimingChecksProvider)[file.fixKey];
+      await background;
+      return (afterMenu, container.read(subtitleTimingChecksProvider)[file.fixKey]);
+    });
+    expect(afterMenu?.running, isTrue);
+    expect(done!.verdict!.off, isTrue);
+  });
+
+  test('the player moves on while a menu looks: the menu\'s check goes on; both gone, it stops', () {
+    final setup = _film(rate: _pal, offset: -72.04);
+    setup.servers.embeddedDelay = const Duration(seconds: 30);
+    final file = setup.servers.fileRef(setup.film, setup.path);
+    final (afterPlayer, afterBoth) = _run(setup, (container) async {
+      final checks = container.read(subtitleTimingChecksProvider.notifier);
+      final background = checks.start(file, background: true);
+      await Future<void>.delayed(const Duration(seconds: 5));
+      unawaited(checks.start(file));
+      checks.cancel(file.fixKey, background: true);
+      final afterPlayer = container.read(subtitleTimingChecksProvider)[file.fixKey];
+      checks.cancel(file.fixKey);
+      await background;
+      return (afterPlayer, container.read(subtitleTimingChecksProvider)[file.fixKey]);
+    });
+    expect(afterPlayer?.running, isTrue);
+    expect(afterBoth, isNull);
   });
 
   test('no track inside the video to compare with: nothing to say, nothing read', () {
