@@ -288,8 +288,6 @@ Future<void> runSubtitleTimingFix(
   if (fix == null) return;
   final outcome = await runSubtitleFix(container, localized, file: file, fix: fix, parentId: parentId);
   if (outcome != SubtitleFixOutcome.fixed) return;
-  // Fixed for everyone: a correction while playing is not wanted any more.
-  container.read(subtitleTimingMemoryProvider.notifier).forget(file.fixKey);
   final after = (await checks.recheck(file))?.verdict;
   if (after == null) return;
   final still = subtitleTimingVerdictLine(localized, after);

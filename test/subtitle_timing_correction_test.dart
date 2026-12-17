@@ -37,6 +37,7 @@ import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/subtitles/subtitle_timing_tile.dart';
+import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/screens/video_player/components/subtitle_clock.dart';
 import 'package:chudder/util/background_work.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
@@ -423,6 +424,51 @@ void main() {
       expect(timings.first.rate, _pal);
       expect(timings.last, SubtitleTimeMap.identity);
       expect(corrected, isFalse);
+    });
+
+    test('nudged on top of the correction and kept: the file gets the speed change and offset with the nudge, '
+        'and plays as the file says from then on', () async {
+      final preferences = await _preferences();
+      final setup = _film();
+      final file = setup.servers.fileRef(setup.film, setup.path);
+      final original = SubtitleCueList.parse(setup.servers.disk[setup.path]!).cues;
+      final player = _TimingPlayer();
+      final (fix, outcome, entry, timing) = _run(setup, preferences, (container) async {
+        await container.read(subtitleTimingChecksProvider.notifier).start(file);
+        container.read(playBackModel.notifier).state = _playing(setup.film, [_subOf(file)], file.index);
+        await setSubtitleCorrection(container, _english, file: file, corrected: true);
+        final timing = container.read(subtitleTimingProvider.notifier);
+        await timing.set(const Duration(milliseconds: 300));
+        final fix = keptSubtitleTimingFix(container.read(subtitleTimingProvider));
+        final outcome = await runSubtitleFix(container, _english, file: file, fix: fix, bakesPlayerTiming: true);
+        await Future<void>.delayed(const Duration(seconds: 5));
+        return (
+          fix,
+          outcome,
+          container.read(subtitleTimingMemoryProvider.notifier).entryFor(file.fixKey),
+          container.read(subtitleTimingProvider),
+        );
+      }, extra: [videoPlayerProvider.overrideWith((ref) => _Player(ref, player))]);
+      expect(fix, isA<SpeedAndShiftFix>());
+      expect(outcome, SubtitleFixOutcome.fixed);
+      final kept = setup.servers.disk.entries
+          .where((e) => e.key.startsWith('${setup.film.folder}/') && e.key.endsWith('.srt'))
+          .map((e) => SubtitleCueList.parse(e.value).cues)
+          .single;
+      final moved = _twelveMonkeys.withDelay(const Duration(milliseconds: 300));
+      for (final i in [0, 100, 400]) {
+        expect((kept[i].start - moved.toVideo(original[i].start)).inMilliseconds.abs(), lessThanOrEqualTo(40));
+      }
+      // The file is right now: no correction left to put on top of it.
+      expect(entry?.corrected ?? false, isFalse);
+      expect(timing.delay, Duration.zero);
+      expect(timing.correction, SubtitleTimeMap.identity);
+    });
+
+    test('only nudged, no correction: kept as a plain shift', () {
+      const timing = SubtitleTiming(delay: Duration(milliseconds: 300));
+      final fix = keptSubtitleTimingFix(timing);
+      expect(fix, isA<ShiftFix>().having((f) => f.offset, 'offset', const Duration(milliseconds: 300)));
     });
 
     test('a player that cannot retime gets a corrected copy; a stream begun later is timed from there', () async {
