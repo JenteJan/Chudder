@@ -4,6 +4,8 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 
@@ -38,6 +40,10 @@ void bindPlayerExit(Object owner, BuildContext context, VoidCallback leave) {
 
 void unbindPlayerExit(Object owner) => _playerExits.remove(owner);
 
+/// The full-screen player that is up, by its controls' way out.
+({Route<dynamic> route, VoidCallback leave})? get _activePlayerExit =>
+    _playerExits.values.where((exit) => exit.route.isActive).lastOrNull;
+
 /// Takes the full-screen player out of the way of a page about to open, and
 /// whatever stands over it - its menu, a panel, an item's sheet in a panel.
 ///
@@ -49,12 +55,50 @@ void unbindPlayerExit(Object owner) => _playerExits.remove(owner);
 ///
 /// Answers whether there was a player to leave.
 bool leavePlayerForPage() {
-  final exit = _playerExits.values.where((exit) => exit.route.isActive).lastOrNull;
+  final exit = _activePlayerExit;
   if (exit == null) return false;
   // The player's way out pops the route on top, so what is over it goes
   // first. One already on its way out is past already.
   if (!exit.route.isCurrent) exit.route.navigator?.popUntil((route) => route == exit.route);
   exit.leave();
+  return true;
+}
+
+/// Whether [page] is the details page for [id] opened on [item]. An episode
+/// or a season opens its show's page on itself, so the show's page counts
+/// only when it was opened on that one; anything else by its id.
+bool isSameDetailsPage(DetailsRouteArgs page, {required String id, ItemBaseModel? item}) =>
+    page.id == id &&
+    switch (item) {
+      EpisodeModel(id: final itemId) || SeasonModel(id: final itemId) => page.item?.id == itemId,
+      _ => true,
+    };
+
+/// With the full-screen player up and a page [isIt] in the tab's stack under
+/// it: the pages over that page go, without a transition, and the player is
+/// left the way Back leaves it - on a television the film stops and the
+/// remote lands back on the page. Answers whether it did.
+///
+/// "Open show" from an episode started on its show's page used to push a
+/// fresh copy of that page over it: a whole show page built and fetched
+/// again, its transition on top of the player's, where Back only uncovers
+/// the page that is there.
+bool backToPageUnderPlayer(StackRouter root, bool Function(DetailsRouteArgs page) isIt) {
+  if (_activePlayerExit == null) return false;
+  // The tab's stack, under the player: a route of its own on the root
+  // navigator, with no page.
+  final tab = root.topMostRouter(ignorePagelessRoutes: true);
+  if (tab is! StackRouter) return false;
+  final pages = tab.stack;
+  final at = pages.lastIndexWhere((page) {
+    final args = page.routeData.args;
+    return args is DetailsRouteArgs && isIt(args);
+  });
+  if (at < 0) return false;
+  final over = {for (final page in pages.skip(at + 1)) page.routeData.matchId};
+  if (over.isNotEmpty) tab.removeWhere((data) => over.contains(data.matchId));
+  _pagesFromPlayer.removeAll(over);
+  leavePlayerForPage();
   return true;
 }
 
@@ -70,7 +114,14 @@ class LeavePlayerGuard extends AutoRouteGuard {
 
   @override
   void onNavigation(NavigationResolver resolver, StackRouter router) {
-    if (pages.contains(resolver.routeName)) leavePlayerForPage();
+    if (!pages.contains(resolver.routeName)) return resolver.next(true);
+    // Its page already under the player: back to it, nothing pushed.
+    final args = resolver.route.args;
+    if (args is DetailsRouteArgs &&
+        backToPageUnderPlayer(router.root, (page) => isSameDetailsPage(page, id: args.id, item: args.item))) {
+      return resolver.next(false);
+    }
+    leavePlayerForPage();
     resolver.next(true);
   }
 }
@@ -91,8 +142,15 @@ extension OpenFromPlayer on ItemBaseModel {
   ///
   /// The full-screen player is left first, the way it is left here: see
   /// [leavePlayerForPage].
+  ///
+  /// The page already under the player is gone back to, as Back goes there:
+  /// "Open show" from an episode started on its show's page. A fresh copy
+  /// pushed over it was a whole show page built and fetched again, and its
+  /// transition on top of the player's, where Back only uncovers the page
+  /// that is there.
   Future<void> openFromPlayer(BuildContext context, {WidgetRef? ref, Object? tag}) async {
     final root = ProviderScope.containerOf(context, listen: false).read(routerProvider);
+    if (root != null && backToPageUnderPlayer(root, (page) => _isPageOfThis(page))) return;
     leavePlayerForPage();
     if (root == null) return navigateTo(context, ref: ref, tag: tag);
 
@@ -131,6 +189,17 @@ extension OpenFromPlayer on ItemBaseModel {
       }
     }
   }
+
+  /// Whether [page] is the page [navigateTo] opens for this item.
+  bool _isPageOfThis(DetailsRouteArgs page) => isSameDetailsPage(
+    page,
+    id: switch (this) {
+      EpisodeModel(:final parentId) => parentId ?? id,
+      SeasonModel(:final showId) => showId,
+      _ => id,
+    },
+    item: this,
+  );
 
   bool _showsThis(RouteData data) {
     final args = data.args;
