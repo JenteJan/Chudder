@@ -48,6 +48,11 @@ class AmbientBlur extends StatefulWidget {
   /// to reach the texture first.
   static const frameSettle = Duration(milliseconds: 300);
 
+  /// Awaited before each capture is taken, so a test can hold one in flight;
+  /// a capture in a test otherwise lands within the frame it starts in.
+  @visibleForTesting
+  static Future<void> Function()? debugBeforeCapture;
+
   @override
   State<AmbientBlur> createState() => _AmbientBlurState();
 }
@@ -59,6 +64,10 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
   ui.Image? _oldImage;
   ui.Image? _currentImage;
   bool _isCapturing = false;
+
+  /// A capture was asked for while one was being taken: the picture may have
+  /// changed since that one started, so another follows it.
+  bool _captureAgain = false;
 
   /// Due for the next capture.
   Timer? _next;
@@ -125,13 +134,19 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
   }
 
   Future<void> _captureAndBlur({required bool isFirst}) async {
-    if (!mounted || _isCapturing) return;
+    if (!mounted) return;
+    if (_isCapturing) {
+      _captureAgain = true;
+      return;
+    }
     _isCapturing = true;
 
     ui.Image? unblurredImage;
     ui.Image? blurredImage;
 
     try {
+      final gate = AmbientBlur.debugBeforeCapture;
+      if (gate != null) await gate();
       final boundary = _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null || !boundary.hasSize) {
         if (widget.live) _captureSoon(widget.duration);
@@ -196,7 +211,13 @@ class _AmbientBlurState extends State<AmbientBlur> with SingleTickerProviderStat
       }
     } finally {
       unblurredImage?.dispose();
-      if (mounted) _isCapturing = false;
+      if (mounted) {
+        _isCapturing = false;
+        if (_captureAgain) {
+          _captureAgain = false;
+          _captureAndBlur(isFirst: false);
+        }
+      }
     }
   }
 
