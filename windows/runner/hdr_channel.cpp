@@ -33,15 +33,15 @@ SetHdrFn ResolveSetHdrBrowse() {
   return set_hdr_browse;
 }
 
-// Whether the display showing |window| is in HDR right now: Windows reports
-// the HDR10 colour space for an output only while "Use HDR" is on. An HDR
-// swap chain on any other display is clipped at SDR white, which loses every
-// highlight mpv would otherwise have tone-mapped into SDR.
-bool DisplayIsHdr(HWND window) {
-  if (window == nullptr) {
+// Whether |monitor| is in HDR right now: Windows reports the HDR10 colour
+// space for an output only while "Use HDR" is on. An HDR swap chain on any
+// other display is clipped at SDR white, which loses every highlight mpv
+// would otherwise have tone-mapped into SDR. Walks every adapter and output,
+// so callers keep the answer instead of asking on every message.
+bool DisplayIsHdr(HMONITOR monitor) {
+  if (monitor == nullptr) {
     return false;
   }
-  HMONITOR monitor = ::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
   Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
   if (FAILED(::CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
     return false;
@@ -115,7 +115,7 @@ HdrChannel::HdrChannel(flutter::FlutterEngine* engine) {
                         ? nullptr
                         : FlutterDesktopViewGetHWND(
                               static_cast<FlutterDesktopViewRef>(view_));
-      const bool wanted = enabled && DisplayIsHdr(window);
+      const bool wanted = enabled && DisplayHdr(window, false);
       result->Success(
           flutter::EncodableValue(ApplyHdrBrowse(wanted) && wanted));
       return;
@@ -143,9 +143,21 @@ bool HdrChannel::QueryDisplayHdr() {
   HWND window = view_ == nullptr ? nullptr
                                  : FlutterDesktopViewGetHWND(
                                        static_cast<FlutterDesktopViewRef>(view_));
-  const bool hdr = DisplayIsHdr(window);
+  const bool hdr = DisplayHdr(window, true);
   display_hdr_ = hdr;
   return hdr;
+}
+
+bool HdrChannel::DisplayHdr(HWND window, bool refresh) {
+  if (window == nullptr) {
+    return false;
+  }
+  HMONITOR monitor = ::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+  if (refresh || !hdr_cached_.has_value() || monitor != hdr_monitor_) {
+    hdr_monitor_ = monitor;
+    hdr_cached_ = DisplayIsHdr(monitor);
+  }
+  return *hdr_cached_;
 }
 
 void HdrChannel::CheckDisplay(HWND window, bool monitor_changes_only) {
@@ -160,7 +172,9 @@ void HdrChannel::CheckDisplay(HWND window, bool monitor_changes_only) {
   if (!display_hdr_.has_value() && !browse_wanted_) {
     return;
   }
-  const bool hdr = DisplayIsHdr(window);
+  // A move to another display asks that display once; a display or setting
+  // change may have switched HDR on the same one, so it asks again.
+  const bool hdr = DisplayHdr(window, !monitor_changes_only);
   ApplyHdrBrowse(browse_wanted_ && hdr);
   if (!display_hdr_.has_value() || hdr == *display_hdr_) {
     return;
@@ -188,10 +202,13 @@ void HdrChannel::OnWindowMessage(HWND window, UINT message) {
       break;
     case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
-    case WM_ACTIVATE:
       // "Use HDR" switched in Settings: Windows does not say so directly, but
-      // the display changes mode and the window is activated again after.
+      // the display changes mode, which arrives as one of these.
       CheckDisplay(window, false);
+      break;
+    case WM_ACTIVATE:
+      // Alt-tab: only a display the window has moved to needs asking.
+      CheckDisplay(window, true);
       break;
   }
 }

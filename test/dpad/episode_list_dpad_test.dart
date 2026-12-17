@@ -199,5 +199,31 @@ void main() {
       expect(seen, [for (var e = 1; e <= 100; e++) e]);
       expect(_builtRows(episodes), lessThanOrEqualTo(35));
     });
+
+    testWidgets('a phone\'s own keys are no remote: a row selected after one is not scrolled to', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      await pumpDpad(
+        tester,
+        overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
+        child: _longSeason(episodes),
+      );
+      // A touch, then the volume key: Flutter's highlight mode goes to keys,
+      // but nothing is steering.
+      await tester.tapAt(const Offset(4, 400));
+      await tester.sendKeyEvent(LogicalKeyboardKey.audioVolumeUp);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.highlightMode, FocusHighlightMode.traditional);
+
+      final scrollable = tester.state<ScrollableState>(find.byType(Scrollable).first);
+      final before = scrollable.position.pixels;
+      // Built in the cache below the screen, not on it.
+      final below = episodes.lastWhere(
+        (episode) => find.text('${episode.episode}. ${episode.name}', skipOffstage: false).evaluate().isNotEmpty,
+      );
+      Focus.of(tester.element(find.text('${below.episode}. ${below.name}', skipOffstage: false))).requestFocus();
+      await tester.pumpAndSettle();
+      expect(scrollable.position.pixels, before, reason: 'the page stays where it is');
+    });
   });
 }

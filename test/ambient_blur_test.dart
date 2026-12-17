@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -58,6 +60,25 @@ void main() {
     await letCaptureLand(tester);
     expect(glows(tester), 2, reason: 'a seek while paused fades in its frame');
     await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('a seek while a capture is still being taken gets its own capture after it', (tester) async {
+    // The first capture has started and is still being taken when the seek's
+    // frame has settled.
+    final held = Completer<void>();
+    var captures = 0;
+    AmbientBlur.debugBeforeCapture = () => captures++ == 0 ? held.future : Future.value();
+    addTearDown(() => AmbientBlur.debugBeforeCapture = null);
+    await tester.pumpWidget(blur(live: false));
+    await tester.pumpWidget(blur(live: false, frameKey: const Duration(minutes: 3)));
+    await tester.pump(AmbientBlur.frameSettle);
+    held.complete();
+    await letCaptureLand(tester);
+    expect(captures, 2);
+    expect(glows(tester), 2, reason: "the seek's frame fades in over the first capture");
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(glows(tester), 1);
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 

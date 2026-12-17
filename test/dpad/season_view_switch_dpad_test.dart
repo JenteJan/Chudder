@@ -63,9 +63,12 @@ EpisodeModel _episode(int season, int episode) => EpisodeModel(
 
 /// The episode section the show page builds, with the page's state round it.
 class _Page extends StatefulWidget {
-  const _Page({required this.episodes});
+  const _Page({required this.episodes, this.sharedView});
 
   final List<EpisodeModel> episodes;
+
+  /// The view as a setting other pages follow too; the page's own otherwise.
+  final ValueNotifier<EpisodeDetailsViewType>? sharedView;
 
   @override
   State<_Page> createState() => _PageState();
@@ -74,6 +77,20 @@ class _Page extends StatefulWidget {
 class _PageState extends State<_Page> {
   EpisodeDetailsViewType view = EpisodeDetailsViewType.row;
   int? season = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sharedView?.addListener(_follow);
+  }
+
+  void _follow() => setState(() => view = widget.sharedView!.value);
+
+  @override
+  void dispose() {
+    widget.sharedView?.removeListener(_follow);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +108,10 @@ class _PageState extends State<_Page> {
             selectedEpisode: inSeason.first,
             selectedSeason: season,
             viewType: view,
-            onViewTypeChanged: (value) => setState(() => view = value),
+            onViewTypeChanged: (value) {
+              final shared = widget.sharedView;
+              shared == null ? setState(() => view = value) : shared.value = value;
+            },
             onSeasonChanged: (value) => setState(() => season = value),
             onEpisodeSelected: (_) {},
             onPlayEpisode: (_) {},
@@ -117,6 +137,9 @@ bool _focusedIn(Finder finder) {
   });
   return found;
 }
+
+/// [child] under [levels] more elements.
+Widget _deeper(Widget child, int levels) => levels == 0 ? child : KeyedSubtree(child: _deeper(child, levels - 1));
 
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
@@ -225,4 +248,26 @@ void main() {
       expect(_focusedIn(_segment(EpisodeDetailsViewType.row)), isTrue, reason: 'the focus stays on the switch');
     });
   }
+
+  testWidgets('a press keeps the focus on its own page, not on a page under it that follows the same choice', (
+    tester,
+  ) async {
+    // The choice is one setting: a show page under the one in front switches
+    // along with it, and its switch is built anew in its new place too.
+    final view = ValueNotifier(EpisodeDetailsViewType.row);
+    addTearDown(view.dispose);
+    final episodes = [for (var e = 1; e <= 4; e++) _episode(1, e)];
+    await pumpDpad(tester, overrides: overrides(), child: _Page(episodes: episodes, sharedView: view));
+    Navigator.of(tester.element(find.byType(EpisodeViewTypeButton))).push(
+      // Built deeper than the page under it, as another page's layout may be:
+      // the page under it is rebuilt first.
+      MaterialPageRoute(builder: (_) => _deeper(_Page(episodes: episodes, sharedView: view), 40)),
+    );
+    await _settle(tester);
+    expect(find.byType(EpisodeViewTypeButton), findsOneWidget, reason: 'only the page in front is on screen');
+
+    await _press(tester, EpisodeDetailsViewType.list);
+    expect(view.value, EpisodeDetailsViewType.list);
+    expect(_focusedIn(_segment(EpisodeDetailsViewType.list)), isTrue, reason: 'the focus stays on the page in front');
+  });
 }

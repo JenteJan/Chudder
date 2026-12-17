@@ -75,10 +75,6 @@ Duration reconnectDelay(
   return scaled > max ? max : scaled;
 }
 
-/// Manages a single WebSocket connection to the Jellyfin server.
-///
-/// App-level shared connection (formerly `WebSocketManager`, owned by
-/// SyncPlay). Connection / keep-alive / reconnect logic is unchanged.
 /// How long after the server says it is going away (a nightly restart, an
 /// update) a socket that drops or cannot connect is that restart, not a
 /// fault: a restart took about forty seconds before the socket was back.
@@ -92,6 +88,10 @@ bool serverRestartExplains(DateTime? announcedAt, DateTime now) =>
 /// The messages a server sends as it goes away.
 const _serverLeaving = {'ServerShuttingDown', 'ServerRestarting'};
 
+/// Manages a single WebSocket connection to the Jellyfin server.
+///
+/// App-level shared connection (formerly `WebSocketManager`, owned by
+/// SyncPlay). Connection / keep-alive / reconnect logic is unchanged.
 class JellyfinWebSocket {
   JellyfinWebSocket({
     required this.serverUrl,

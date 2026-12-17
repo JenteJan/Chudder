@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
@@ -248,8 +249,8 @@ class _TvDialogFrameState extends ConsumerState<TvDialogFrame> {
 
 /// [showDialog] with the pad kept inside the dialog and back closing it.
 ///
-/// [barrierColor] left out, the theme's [ModalScrim.base]; a dialog opened
-/// over another passes [ModalScrim.nested].
+/// [barrierColor] left out, [defaultDialogScrim]; a dialog opened over
+/// another passes [ModalScrim.nested].
 Future<T?> showTvDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -264,9 +265,25 @@ Future<T?> showTvDialog<T>({
       useRootNavigator: useRootNavigator,
       useSafeArea: useSafeArea,
       // The whole window, the chrome above the pages too (see [ModalDim]).
-      barrierColor: barrierColor,
+      barrierColor: barrierColor ?? defaultDialogScrim(context),
       builder: (context) => TvDialogFrame(child: Builder(builder: builder)),
     );
+
+/// The dim for a dialog that asks for none: [ModalScrim.overVideo] straight
+/// over the playing film, as the player's own panels have, so every dialog
+/// over the picture stands out of it alike; null (the theme's
+/// [ModalScrim.base]) anywhere else.
+///
+/// Straight over the film means asked from the player's page, or from the
+/// navigator itself (the "still watching?" question), while the player is
+/// open. A dialog asked from inside a panel or another dialog is over that,
+/// which already dims the film.
+Color? defaultDialogScrim(BuildContext context) {
+  final route = ModalRoute.of(context);
+  if (route != null && route is! PageRoute) return null;
+  final playerOpen = ProviderScope.containerOf(context, listen: false).read(isVideoPlayerRouteOpenProvider);
+  return playerOpen ? ModalScrim.overVideo(context) : null;
+}
 
 /// The focus half on its own, for a sheet that hosts its own close button.
 class TvModalScope extends StatelessWidget {

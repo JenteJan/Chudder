@@ -123,15 +123,22 @@ class WindowsHdr {
   /// Only ever on a display in HDR: the runner follows the window to other
   /// displays and Windows' HDR switch, and keeps 8-bit frames everywhere
   /// else whatever this asks. Nothing on a stock engine.
+  ///
+  /// A wish the runner failed to take is asked again at the next call.
   static Future<void> setBrowse(bool enabled) async {
     if (_browse == enabled) return;
-    _browse = enabled;
-    if (!await supported()) return;
+    if (!await supported()) {
+      _browse = enabled;
+      return;
+    }
     try {
       await _channel.invokeMethod<bool>('setHdrBrowse', {'enabled': enabled});
+      _browse = enabled;
     } on MissingPluginException {
-      // A runner without the switch.
+      // A runner without the switch: asking again changes nothing.
+      _browse = enabled;
     } on PlatformException catch (error) {
+      _browse = null;
       log('HDR: browsing frames not set: $error');
     }
   }
