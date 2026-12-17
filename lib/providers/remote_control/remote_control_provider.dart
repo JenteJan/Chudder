@@ -73,9 +73,35 @@ class RemoteControlReceiver implements RemoteControlActions {
   /// Set by the app's root once it is up (see [RemotePlayRunner]).
   void attachRunner(RemotePlayRunner runner) => _runner = runner;
 
+  /// The post in flight, and whether another was asked for meanwhile.
+  Future<void>? _posting;
+  bool _postAgain = false;
+
   /// Tells the server what this app takes: controllable, or - incognito, or
   /// the setting off - nothing, so other apps do not offer it.
-  Future<void> postCapabilities() async {
+  ///
+  /// One post at a time: asked again while one is on its way, one more
+  /// follows it with the setting as it is then, so an earlier answer can
+  /// never land after a later one and leave the server with the old value.
+  Future<void> postCapabilities() {
+    final posting = _posting;
+    if (posting != null) {
+      _postAgain = true;
+      return posting;
+    }
+    return _posting = () async {
+      try {
+        do {
+          _postAgain = false;
+          await _postCapabilitiesOnce();
+        } while (_postAgain);
+      } finally {
+        _posting = null;
+      }
+    }();
+  }
+
+  Future<void> _postCapabilitiesOnce() async {
     final controllable = ref.read(remoteControllableProvider);
     try {
       final response = await ref

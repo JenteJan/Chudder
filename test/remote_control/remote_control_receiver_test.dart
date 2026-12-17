@@ -26,6 +26,9 @@ import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
 
 final _requests = <http.Request>[];
+var _inFlight = 0;
+var _mostInFlight = 0;
+var _slowAnswers = false;
 
 class _Api extends JellyApi {
   @override
@@ -35,7 +38,14 @@ class _Api extends JellyApi {
       baseUrl: Uri.parse('http://server'),
       httpClient: MockClient((request) async {
         _requests.add(request);
-        return http.Response('', 204);
+        _inFlight++;
+        if (_inFlight > _mostInFlight) _mostInFlight = _inFlight;
+        try {
+          if (_slowAnswers) await Future<void>.delayed(const Duration(milliseconds: 60));
+          return http.Response('', 204);
+        } finally {
+          _inFlight--;
+        }
       }),
       converter: const FladderJsonConverter(),
     ),
@@ -79,6 +89,8 @@ void main() {
 
   setUp(() async {
     _requests.clear();
+    _mostInFlight = 0;
+    _slowAnswers = false;
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     container = ProviderContainer(
@@ -112,6 +124,22 @@ void main() {
     socket.connect();
     await _settle();
     expect(_capabilityPosts.last['SupportsMediaControl'], isFalse, reason: 'a reconnect keeps incognito');
+  });
+
+  test('switched back and forth while a post is on its way: one post at a time, the last says how it is now', () async {
+    socket.connect();
+    await _settle();
+    _slowAnswers = true;
+    final settings = container.read(videoPlayerSettingsProvider.notifier);
+    settings.setAllowRemoteControl(false);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    settings.setAllowRemoteControl(true);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    settings.setAllowRemoteControl(false);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(_mostInFlight, 1, reason: 'a later post could otherwise land before an earlier one');
+    expect(_capabilityPosts.last['SupportsMediaControl'], isFalse);
+    expect(_capabilityPosts, hasLength(3), reason: 'the connect, the first switch, and one for the rest');
   });
 
   test('a Play from the server reaches the app; held while locked, it starts on unlock', () async {
