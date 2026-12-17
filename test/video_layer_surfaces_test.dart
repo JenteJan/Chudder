@@ -1,7 +1,9 @@
 // The minimized surfaces with the picture in the layer under the app: the
 // floating window keeps its rounded corners and its controls round a hole,
-// and the mini bar's thumbnail is walked by remote as it was.
+// and the mini bar's thumbnail is walked by remote as it was. Under a sheet
+// both stay, the picture dimmed through them rather than the page.
 
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -32,9 +34,11 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/video_player_bar_content.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/wrappers/players/android_video_surface.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
@@ -513,6 +517,211 @@ void main() {
       );
     },
   );
+
+  /// [surface] above a red page, dimmed as MinimizedPlayerOverlay dims it,
+  /// and a sheet opened on the page's navigator with a barrier of [barrier].
+  /// The page, the sheet and [surface] under [shot]. Returns the layer's
+  /// calls from the moment the sheet was asked for.
+  Future<List<MethodCall>> pumpUnderSheet(
+    WidgetTester tester, {
+    required Widget surface,
+    required Key shot,
+    bool coveredInside = true,
+    Color barrier = const Color(0x8A000000),
+  }) async {
+    tester.view.physicalSize = _screen;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final episodes = [for (var e = 1; e <= 3; e++) _episode(e)];
+    final PlaybackModel playing = DirectPlaybackModel(
+      item: episodes[1],
+      media: const Media(url: 'episode'),
+      queue: episodes,
+    );
+    final dim = ModalDim();
+    addTearDown(dim.dispose);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ..._fakes(layered: true),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          playBackModel.overrideWith((ref) => playing),
+          mediaPlaybackProvider.overrideWith(
+            (ref) => MediaPlaybackModel(
+              state: VideoPlayerState.minimized,
+              playing: true,
+              position: const Duration(minutes: 3),
+              duration: const Duration(minutes: 22),
+            ),
+          ),
+          modalDimProvider.overrideWithValue(dim),
+        ],
+        child: AdaptiveLayout(
+          data: const AdaptiveLayoutModel(
+            viewSize: ViewSize.tablet,
+            layoutMode: LayoutMode.dual,
+            inputDevice: InputDevice.touch,
+            platform: TargetPlatform.android,
+            isDesktop: false,
+            posterDefaults: PosterDefaults(size: 350, ratio: 0.55),
+            controller: {},
+            sideBarWidth: 0,
+            topBarHeight: 0,
+            statusBarHeight: 0,
+          ),
+          child: MaterialApp(
+            navigatorKey: navigator,
+            navigatorObservers: [dim.observer()],
+            theme: FladderTheme.theme(
+              FladderTheme.defaultScheme(Brightness.light),
+              DynamicSchemeVariant.tonalSpot,
+            ),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            // As in the app: the minimized player in an Overlay of its own
+            // above the navigator, out of reach of a sheet's barrier.
+            builder: (context, child) => RepaintBoundary(
+              key: shot,
+              child: Stack(
+                children: [
+                  child!,
+                  Overlay(
+                    initialEntries: [
+                      OverlayEntry(
+                        builder: (_) => ModalDimmed(
+                          player: true,
+                          coveredInside: coveredInside,
+                          child: Material(type: MaterialType.transparency, child: surface),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            home: const ColoredBox(color: Color(0xFFFF0000), child: SizedBox.expand()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('uk.jentejan.chudder/video_surface'),
+      (call) async {
+        calls.add(call);
+        return true;
+      },
+    );
+    // The SyncPlay and cast sheets, the item menu: a sheet with a barrier.
+    unawaited(
+      showModalBottomSheet<void>(
+        context: navigator.currentContext!,
+        barrierColor: barrier,
+        builder: (context) => const SizedBox(height: 120, child: Text('Sheet')),
+      ),
+    );
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(dim.forPlayer, closeTo(barrier.a, 0.01), reason: 'the sheet is all the way up');
+    return calls;
+  }
+
+  List<int> rgbaAt(ByteData pixels, Offset point) {
+    final at = (point.dy.floor() * _screen.width.round() + point.dx.floor()) * 4;
+    return [for (var i = 0; i < 4; i++) pixels.getUint8(at + i)];
+  }
+
+  group('a sheet over the minimized player', () {
+    testWidgets(
+      'the floating window stays: the picture dimmed through it, never the page',
+      (tester) async {
+        const shot = Key('shot');
+        final calls = await pumpUnderSheet(tester, surface: const FloatingVideoWindow(), shot: shot);
+        final hole = find.descendant(
+          of: find.byType(FloatingVideoWindow),
+          matching: find.byType(VideoHole),
+        );
+        expect(hole, findsOneWidget);
+        final window = tester.getRect(hole);
+        expect(tester.renderObject<RenderVideoHole>(hole).covered, isFalse);
+
+        final pixels = await pixelsOf(tester, shot);
+        // Black at the barrier's strength over the layer: the film shows
+        // through, as dark as the page under the barrier. Before, the dim was
+        // a colour filter round the window, the hole cleared only its copy,
+        // and the red page showed where the film was.
+        expect(
+          rgbaAt(pixels, window.center),
+          [0, 0, 0, closeTo(0x8A, 2)],
+          reason: 'the picture, dimmed, in the middle of the window',
+        );
+        expect(
+          alphaAt(pixels, window.topLeft),
+          255,
+          reason: 'past the window\'s round corner the page stays over the layer',
+        );
+        expect(
+          rgbaAt(pixels, const Offset(5, 5)),
+          [closeTo(0x75, 2), 0, 0, 255],
+          reason: 'the page under the barrier, as dark as the picture',
+        );
+
+        expect(VideoHoles.owner, same(tester.renderObject<RenderVideoHole>(hole)));
+        expect(
+          calls.where((call) => call.method == 'hide' || call.method == 'detach'),
+          isEmpty,
+          reason: 'the layer stays where the picture is',
+        );
+      },
+    );
+
+    testWidgets(
+      'the mini bar\'s thumbnail too',
+      (tester) async {
+        const shot = Key('shot');
+        await pumpUnderSheet(
+          tester,
+          surface: const Align(alignment: Alignment.bottomCenter, child: FloatingPlayerBar()),
+          shot: shot,
+        );
+        final hole = find.descendant(
+          of: find.byType(FloatingPlayerBar),
+          matching: find.byType(VideoHole),
+        );
+        expect(hole, findsOneWidget);
+        final thumbnail = tester.getRect(hole);
+        expect(tester.renderObject<RenderVideoHole>(hole).covered, isFalse);
+        final pixels = await pixelsOf(tester, shot);
+        expect(rgbaAt(pixels, thumbnail.center), [0, 0, 0, closeTo(0x8A, 2)]);
+      },
+    );
+
+    testWidgets(
+      'a picture dimmed as a whole goes black rather than see-through',
+      (tester) async {
+        const shot = Key('shot');
+        await pumpUnderSheet(
+          tester,
+          surface: const FloatingVideoWindow(),
+          shot: shot,
+          coveredInside: false,
+        );
+        await tester.pump();
+        final hole = find.descendant(
+          of: find.byType(FloatingVideoWindow),
+          matching: find.byType(VideoHole),
+        );
+        expect(tester.renderObject<RenderVideoHole>(hole).covered, isTrue);
+        final pixels = await pixelsOf(tester, shot);
+        expect(rgbaAt(pixels, tester.getRect(hole).center), [0, 0, 0, 255]);
+      },
+    );
+  });
 
   testWidgets(
     'the mini bar by remote: the same stops with the picture in the layer as in the texture',

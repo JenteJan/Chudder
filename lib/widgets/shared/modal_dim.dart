@@ -125,7 +125,7 @@ class _ModalDimObserver extends NavigatorObserver {
 /// look: it keeps taking presses, so the window's buttons still work over
 /// a dialog. Nothing is drawn while no modal dims.
 class ModalDimmed extends ConsumerWidget {
-  const ModalDimmed({required this.child, this.player = false, super.key});
+  const ModalDimmed({required this.child, this.player = false, this.coveredInside = false, super.key});
 
   final Widget child;
 
@@ -133,13 +133,58 @@ class ModalDimmed extends ConsumerWidget {
   /// [ModalDim.sparesPlayer]).
   final bool player;
 
+  /// Whether [child] lays the dim over itself, with a [ModalDimCover] on
+  /// each of its surfaces, rather than being darkened as a whole.
+  ///
+  /// For chrome with the picture in it. While the video is in its own layer
+  /// under the app (see VideoHole), the picture shows through a hole the
+  /// chrome clears; darkened as a whole, the chrome is drawn apart and laid
+  /// on the screen afterwards, the hole cleared that copy only, and the
+  /// floating window turned see-through - the page where the film was -
+  /// whenever a dialog or a sheet was open. A cover over the hole darkens
+  /// the picture under it as the barrier does the page.
+  final bool coveredInside;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dim = ref.watch(modalDimProvider);
     return ListenableBuilder(
       listenable: dim,
-      builder: (context, child) => _Dim(amount: player ? dim.forPlayer : dim.value, child: child),
+      builder: (context, child) {
+        final amount = player ? dim.forPlayer : dim.value;
+        return coveredInside ? _DimScope(amount: amount, child: child!) : _Dim(amount: amount, child: child);
+      },
       child: child,
+    );
+  }
+}
+
+/// The dim of a [ModalDimmed] that is [ModalDimmed.coveredInside], for its
+/// [ModalDimCover]s.
+class _DimScope extends InheritedWidget {
+  const _DimScope({required this.amount, required super.child});
+
+  final double amount;
+
+  @override
+  bool updateShouldNotify(_DimScope oldWidget) => oldWidget.amount != amount;
+}
+
+/// The dim of the [ModalDimmed] above, as black over the box it is given:
+/// laid last over a surface, inside its clip, it darkens all the surface
+/// shows - the picture through a hole in it too. Takes no presses. Nothing
+/// while no modal dims, and nowhere but under a [ModalDimmed.coveredInside].
+class ModalDimCover extends StatelessWidget {
+  const ModalDimCover({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = context.dependOnInheritedWidgetOfExactType<_DimScope>()?.amount ?? 0;
+    if (amount <= 0) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: SizedBox.expand(
+        child: ColoredBox(color: Colors.black.withValues(alpha: amount)),
+      ),
     );
   }
 }
