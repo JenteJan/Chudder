@@ -55,6 +55,10 @@ class SleepTimerNotifier extends Notifier<SleepTimerState?> {
   ProviderSubscription<String?>? _itemWatch;
   bool _ending = false;
 
+  /// Bumped whenever the timer is turned off or set again: a fade under way
+  /// sees it changed and stops, the volume back and playback going on.
+  int _generation = 0;
+
   @override
   SleepTimerState? build() {
     ref.onDispose(_clear);
@@ -67,6 +71,11 @@ class SleepTimerNotifier extends Notifier<SleepTimerState?> {
     final length = Duration(minutes: minutes);
     state = SleepTimerState.at(clock.now().add(length));
     _timer = Timer(length - sleepTimerFade, () => unawaited(end()));
+    // The timer belongs to this playback: closing the player turns it off,
+    // so it never stops something started later.
+    _itemWatch = ref.listen(playBackModel.select((model) => model?.item.id), (_, id) {
+      if (id == null) cancel();
+    });
     _log.info('set for $minutes minutes');
   }
 
@@ -118,30 +127,37 @@ class SleepTimerNotifier extends Notifier<SleepTimerState?> {
     if (_ending) return;
     _ending = true;
     _clear();
+    final generation = _generation;
+    bool calledOff() => !ref.mounted || _generation != generation;
     _log.info('ending playback');
+    var fades = false;
     try {
       if (ref.read(syncPlayProvider).isActive) {
         await ref.read(syncPlayProvider.notifier).leaveGroup();
       }
       final player = ref.read(videoPlayerProvider);
-      final fades = fade && !player.isCasting && ref.read(mediaPlaybackProvider).playing;
+      if (calledOff()) return;
+      fades = fade && !player.isCasting && ref.read(mediaPlaybackProvider).playing;
       if (fades) {
         const steps = 40;
         for (var step = 1; step <= steps; step++) {
           await Future<void>.delayed(sleepTimerFade ~/ steps);
-          if (!ref.mounted) return;
+          if (calledOff()) return;
           await player.setOutputFade(1 - step / steps);
         }
       }
+      if (calledOff()) return;
       await player.pause();
-      if (fades) await player.setOutputFade(1);
     } finally {
       _ending = false;
-      if (ref.mounted) state = null;
+      // Called off half way, the sound comes back and playback goes on.
+      if (fades && ref.mounted) await ref.read(videoPlayerProvider).setOutputFade(1);
+      if (ref.mounted && _generation == generation) state = null;
     }
   }
 
   void _clear() {
+    _generation++;
     _timer?.cancel();
     _timer = null;
     _positionWatch?.close();

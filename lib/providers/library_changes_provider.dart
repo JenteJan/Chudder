@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/providers/websocket/websocket_log.dart';
 import 'package:chudder/util/app_in_use.dart';
@@ -291,16 +293,32 @@ class LibraryChangesNotifier extends StateNotifier<LibraryChange?> {
 ///
 /// The server says so at most once a second per library, so this is cheap to
 /// watch - and only the control panel's library page does.
-final libraryScanProgressProvider = StateNotifierProvider<LibraryScanProgressNotifier, Map<String, double>>(
-  (ref) => LibraryScanProgressNotifier(ref.read(jellyfinWebSocketControllerProvider.notifier).messages),
-);
+final libraryScanProgressProvider = StateNotifierProvider<LibraryScanProgressNotifier, Map<String, double>>((ref) {
+  final socket = ref.read(jellyfinWebSocketControllerProvider.notifier);
+  return LibraryScanProgressNotifier(socket.messages, connectionStates: socket.connectionState);
+});
+
+/// How long a scan may go without a word before it is taken for over: the
+/// server reports a running scan every second, so this is a missed end.
+const kScanProgressStale = Duration(minutes: 2);
 
 class LibraryScanProgressNotifier extends StateNotifier<Map<String, double>> {
-  LibraryScanProgressNotifier(Stream<Map<String, dynamic>> messages) : super(const {}) {
+  LibraryScanProgressNotifier(
+    Stream<Map<String, dynamic>> messages, {
+    Stream<WebSocketConnectionState>? connectionStates,
+  }) : super(const {}) {
     _subscription = messages.listen(_onMessage);
+    // A new connection: the end of a scan may have been missed in between,
+    // and a scan still running says so again within a second.
+    _states = connectionStates?.listen((connection) {
+      if (connection == WebSocketConnectionState.connected) _forgetAll();
+    });
   }
 
   StreamSubscription<Map<String, dynamic>>? _subscription;
+  StreamSubscription<WebSocketConnectionState>? _states;
+  final _heardAt = <String, DateTime>{};
+  Timer? _sweep;
 
   void _onMessage(Map<String, dynamic> message) {
     if (message['MessageType'] != 'RefreshProgress') return;
@@ -311,17 +329,49 @@ class LibraryScanProgressNotifier extends StateNotifier<Map<String, double>> {
     if (id is! String || progress == null) return;
     final key = LibraryChange.normaliseId(id);
     if (progress >= 100) {
-      if (!state.containsKey(key)) return;
-      state = {...state}..remove(key);
+      _heardAt.remove(key);
+      if (state.containsKey(key)) state = {...state}..remove(key);
     } else {
-      if (state[key] == progress) return;
-      state = {...state, key: progress};
+      _heardAt[key] = clock.now();
+      if (state[key] != progress) state = {...state, key: progress};
     }
+    _keepSweeping();
+  }
+
+  /// Checks now and then, while any scan shows, for scans gone quiet.
+  void _keepSweeping() {
+    if (_heardAt.isEmpty) {
+      _sweep?.cancel();
+      _sweep = null;
+    } else {
+      _sweep ??= Timer.periodic(kScanProgressStale ~/ 4, (_) => _dropQuiet());
+    }
+  }
+
+  void _dropQuiet() {
+    final now = clock.now();
+    final quiet = [
+      for (final entry in _heardAt.entries)
+        if (now.difference(entry.value) >= kScanProgressStale) entry.key,
+    ];
+    if (quiet.isNotEmpty) {
+      quiet.forEach(_heardAt.remove);
+      state = {...state}..removeWhere((key, _) => quiet.contains(key));
+    }
+    _keepSweeping();
+  }
+
+  void _forgetAll() {
+    _heardAt.clear();
+    _keepSweeping();
+    if (state.isNotEmpty) state = const {};
   }
 
   @override
   void dispose() {
     _subscription?.cancel();
+    _states?.cancel();
+    _sweep?.cancel();
     super.dispose();
   }
 }

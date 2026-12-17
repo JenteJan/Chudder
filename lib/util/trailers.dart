@@ -12,6 +12,7 @@ import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/items/special_feature_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/shared/media/external_urls.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/settings_fields.dart';
@@ -99,6 +100,17 @@ class TrailerLookup {
   final Map<String, ItemTrailers> _known = {};
   final Map<String, Future<ItemTrailers?>> _asking = {};
 
+  /// Bumped by [forget]: an answer asked for before then is not kept.
+  int _generation = 0;
+
+  /// Forgets everything known: another account, or another server, has
+  /// other items and other trailers.
+  void forget() {
+    _generation++;
+    _known.clear();
+    _asking.clear();
+  }
+
   /// Kept from an item fetched whole (films and shows only).
   void remember(BaseItemDto dto) {
     final id = dto.id;
@@ -114,7 +126,13 @@ class TrailerLookup {
   Future<ItemTrailers?> lookup(String itemId) {
     final known = _known[itemId];
     if (known != null) return SynchronousFuture(known);
-    return _asking[itemId] ??= _ask(itemId).whenComplete(() => _asking.remove(itemId));
+    final asking = _asking[itemId];
+    if (asking != null) return asking;
+    late final Future<ItemTrailers?> ask;
+    ask = _ask(itemId).whenComplete(() {
+      if (identical(_asking[itemId], ask)) _asking.remove(itemId);
+    });
+    return _asking[itemId] = ask;
   }
 
   /// [itemId]'s own first trailer file, to play.
@@ -129,6 +147,7 @@ class TrailerLookup {
   }
 
   Future<ItemTrailers?> _ask(String itemId) async {
+    final generation = _generation;
     try {
       final response = await ref
           .read(jellyApiProvider)
@@ -141,14 +160,20 @@ class TrailerLookup {
           );
       final dto = response.body?.sources.firstOrNull;
       if (dto == null) return null;
-      return _known[itemId] = ItemTrailers.fromDto(dto);
+      final trailers = ItemTrailers.fromDto(dto);
+      if (generation == _generation) _known[itemId] = trailers;
+      return trailers;
     } catch (_) {
       return null;
     }
   }
 }
 
-final trailerLookupProvider = Provider<TrailerLookup>((ref) => TrailerLookup(ref));
+final trailerLookupProvider = Provider<TrailerLookup>((ref) {
+  final lookup = TrailerLookup(ref);
+  ref.listen(userProvider.select((user) => (user?.id, user?.credentials.serverId)), (_, _) => lookup.forget());
+  return lookup;
+});
 
 /// How [item]'s trailer would be watched here, or null when it has none this
 /// device can show: its own trailer file plays in the player; a link opens in

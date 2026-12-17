@@ -285,6 +285,46 @@ void main() {
       expect(again.memoriesChanged, isFalse);
     });
 
+    test('another account signed in on the same device keeps its hidden shows and memories out of this account',
+        () async {
+      List<Map> hiddenOn(_Device device) =>
+          (jsonDecode(device.values[SettingsSection.hiddenSeries.key] ?? '[]') as List).cast<Map>();
+      final ownSync = SyncEngine(local: tv, remote: account, clock: clock.call, kind: DeviceKind.tv, userId: 'u');
+      tv.values[SettingsSection.hiddenSeries.key] = jsonEncode([
+        {'userId': 'u', 'id': 'show-x', 'name': 'X', 'savedAt': '2026-10-10T00:00:00.000Z', 'hidden': true},
+        {'userId': 'v', 'id': 'show-y', 'name': 'Y', 'savedAt': '2026-10-10T00:00:00.000Z', 'hidden': true},
+      ]);
+      tv.set(SettingsSection.languages, {
+        ...tv.json(SettingsSection.languages),
+        'remembered': [
+          {'userId': 'u', 'scopeId': 'show-a', 'audioLanguage': 'ja', 'savedAt': '2026-10-01T00:00:00.000'},
+          {'userId': 'v', 'scopeId': 'show-b', 'audioLanguage': 'de', 'savedAt': '2026-10-01T00:00:00.000'},
+        ],
+      });
+      // What an older version put in the account's record for a third account.
+      final leaked = await account.read();
+      account.prefs = leaked!
+          .withMemories(SyncMemories.fromJson({
+            'hidden': [
+              {'userId': 'w', 'id': 'show-z', 'name': 'Z', 'savedAt': '2026-10-09T00:00:00.000Z', 'hidden': true},
+            ],
+          }))
+          .toPrefs();
+
+      tvSetup = (await ownSync.sync(tvSetup, deviceKind: DeviceKind.tv)).setup;
+      final record = (await account.read())!;
+      expect(record.memories.hidden.map((e) => e['id']), ['show-x']);
+      expect(record.memories.remembered.values.map((e) => e['scopeId']), ['show-a']);
+      // The other account's stay on this device, as they were.
+      expect(hiddenOn(tv).map((e) => '${e['userId']}:${e['id']}'), unorderedEquals(['u:show-x', 'v:show-y']));
+      expect(
+        (tv.json(SettingsSection.languages)['remembered'] as List).map((e) => e['scopeId']),
+        unorderedEquals(['show-a', 'show-b']),
+      );
+      final again = await ownSync.sync(tvSetup, deviceKind: DeviceKind.tv);
+      expect(again.memoriesChanged, isFalse);
+    });
+
     test('a subtitle file checked and corrected on one device plays corrected on the other; undone on both', () async {
       List<Map> timingsOn(_Device device) =>
           (jsonDecode(device.values[SettingsSection.subtitleTimings.key] ?? '[]') as List).cast<Map>();

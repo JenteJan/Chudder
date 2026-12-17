@@ -16,7 +16,14 @@ import java.time.temporal.ChronoUnit
  */
 class WatchNextServer(private val config: WatchNextConfig) {
     /** The server said no; 401 means the sign-in is gone. */
-    class Refused(val code: Int) : IOException("Server answered $code")
+    class Refused(val code: Int) : IOException("Server answered $code") {
+        /**
+         * Whether asking again later may go differently: a server error, or
+         * a request timed out or rate-limited. Any other 4xx answers the same
+         * every time, so retrying it would only repeat forever.
+         */
+        val worthRetrying: Boolean get() = code >= 500 || code == 408 || code == 429
+    }
 
     private companion object {
         const val TIMEOUT_MS = 15_000
@@ -39,9 +46,10 @@ class WatchNextServer(private val config: WatchNextConfig) {
         return JSONArray(ids.mapNotNull { byId[it] })
     }
 
-    /** What is part-way watched, newest first. */
+    /** What is part-way watched, newest first; the route the app uses too. */
     fun resume(limit: Int): JSONArray = getJson(
-        "Users/${config.userId}/Items/Resume",
+        "UserItems/Resume",
+        "UserId" to config.userId,
         "MediaTypes" to "Video",
         "Limit" to limit.toString(),
         "Fields" to FIELDS,
