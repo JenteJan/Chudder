@@ -70,6 +70,23 @@ void main() {
     expect(_titleLines(r), everyElement(1.0));
   });
 
+  // The name in the top row stands for the title up the page, and a tap on
+  // it goes back there.
+  renderScreen('top_row_title_scrolls_to_top', sizes: const [ScreenSize.phone, ScreenSize.desktop], (r) async {
+    await r.open('/details?id=show-0');
+    final name = r.cat.get('show-0').name!;
+    await r.scroll(r.size.size.height * 2);
+    expect(_topRowTitle(r, name), 1);
+    final scrolled = Scrollable.of(find.byType(DetailTitleLine, skipOffstage: false).evaluate().first).position;
+    expect(scrolled.pixels, greaterThan(0));
+
+    await r.tester.tap(find.text(name).hitTestable().last);
+    await r.settle();
+    expect(scrolled.pixels, scrolled.minScrollExtent, reason: 'the tap left the page where it was');
+    expect(_topRowTitle(r, name), 0);
+    expect(_titleLines(r), everyElement(1.0));
+  });
+
   renderScreen('film_without_chapters', sizes: sizes, (r) async {
     r.cat.byId['movie-0'] = r.cat.get('movie-0').copyWith(chapters: const []);
     await r.open('/details?id=movie-0');

@@ -251,8 +251,15 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   /// button (the touch back button, 48) and a little air.
   double _chromeExtent(double safeTop, double topBar) => safeTop + topBar + 12 + 48 + 8;
 
+  /// The page's own vertical scroll, as its notifications last came from:
+  /// the pages build their scroll views themselves, so this is how the top
+  /// row's title gets back to the top of whichever one is scrolled.
+  ScrollPosition? _pagePosition;
+
   bool _onScroll(ScrollNotification notification) {
     if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
+      final scrollContext = notification.context;
+      if (scrollContext != null && scrollContext.mounted) _pagePosition = Scrollable.maybeOf(scrollContext)?.position;
       _scrolled.value = notification.metrics.pixels > 8;
       _checkTitleSoon();
     }
@@ -283,6 +290,13 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
       if (box.localToGlobal(Offset.zero, ancestor: page).dy >= _chromeBottom) return false;
     }
     return true;
+  }
+
+  /// Back to the top of the page, from the name in the top row.
+  void _scrollToTop() {
+    final position = _pagePosition;
+    if (position == null || !position.hasPixels) return;
+    position.animateTo(position.minScrollExtent, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
   }
 
   void _pushTitle() {
@@ -655,7 +669,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                                 ),
                               ),
                             Expanded(
-                              child: _TopRowTitle(title: widget.label, shown: _titleUnder),
+                              child: _TopRowTitle(title: widget.label, shown: _titleUnder, onTap: _scrollToTop),
                             ),
                             const PlaybackChromeActions(),
                             if (item != null || widget.actions != null || widget.onRefresh != null)
@@ -716,12 +730,14 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
 /// The name in the top row, once the page's own title has scrolled in under
 /// it: the back button sat on the title, and the title was nowhere to read.
 /// On a pane of its own, as the buttons beside it are: the page puts no
-/// shade behind its top row (see [ChromeVeil.top]).
+/// shade behind its top row (see [ChromeVeil.top]). A tap on it goes back to
+/// the top of the page, where the title it stands for is.
 class _TopRowTitle extends StatelessWidget {
-  const _TopRowTitle({required this.title, required this.shown});
+  const _TopRowTitle({required this.title, required this.shown, required this.onTap});
 
   final String title;
   final ValueNotifier<bool> shown;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -730,6 +746,7 @@ class _TopRowTitle extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: shown,
       builder: (context, shown, child) => IgnorePointer(
+        ignoring: !shown,
         child: AnimatedOpacity(
           opacity: shown ? 1 : 0,
           duration: const Duration(milliseconds: 150),
@@ -741,15 +758,23 @@ class _TopRowTitle extends StatelessWidget {
         child: frostChrome(
           context,
           radius: radius,
-          DecoratedBox(
-            decoration: BoxDecoration(color: chromeOverArtFill(context), borderRadius: radius),
-            child: SizedBox(
-              height: ChromeIconButton.backgroundSize,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Center(
-                  widthFactor: 1,
-                  child: Text(title, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Semantics(
+            button: true,
+            onTapHint: context.localized.scrollToTop,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: chromeOverArtFill(context), borderRadius: radius),
+                child: SizedBox(
+                  height: ChromeIconButton.backgroundSize,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Text(title, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
                 ),
               ),
             ),
