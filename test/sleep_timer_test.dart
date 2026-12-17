@@ -156,6 +156,46 @@ void main() {
       });
     });
 
+    test('closing the player turns a timer set to a length off, so it never stops what plays later', () {
+      fakeAsync((async) {
+        final (:container, :player, group: _, asked: _) = app();
+        container.read(sleepTimerProvider.notifier).setMinutes(30);
+        async.elapse(const Duration(minutes: 10));
+        container.read(playBackModel.notifier).state = null;
+        expect(container.read(sleepTimerProvider), isNull);
+
+        async.elapse(const Duration(minutes: 20));
+        container.read(playBackModel.notifier).state = _playing(_film);
+        async.elapse(const Duration(minutes: 30));
+        expect(player.fades, isEmpty);
+        expect(player.pauses, 0);
+        container.dispose();
+      });
+    });
+
+    test('turned off while the sound fades, the fade stops, the volume comes back and playback goes on', () {
+      fakeAsync((async) {
+        final (:container, :player, group: _, asked: _) = app();
+        container.read(sleepTimerProvider.notifier).setMinutes(15);
+        async.elapse(const Duration(minutes: 14, seconds: 55));
+        expect(player.fades, isNotEmpty);
+        final fadedSoFar = player.fades.length;
+
+        container.read(sleepTimerProvider.notifier).cancel();
+        async.elapse(const Duration(seconds: 30));
+        expect(player.fades.length, fadedSoFar + 1, reason: 'no further steps, only the volume back');
+        expect(player.fades.last, 1);
+        expect(player.pauses, 0);
+        expect(container.read(sleepTimerProvider), isNull);
+
+        // Set again afterwards, it still works.
+        container.read(sleepTimerProvider.notifier).setMinutes(15);
+        async.elapse(const Duration(minutes: 15, seconds: 1));
+        expect(player.pauses, 1);
+        container.dispose();
+      });
+    });
+
     test('set to the end of what plays, the next item does not start and playback pauses', () {
       fakeAsync((async) {
         final (:container, :player, group: _, asked: _) = app();
