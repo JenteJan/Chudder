@@ -25,6 +25,7 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_watch.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/background_work.dart';
@@ -145,6 +146,7 @@ _Watched _watch(
   ConnectionState network = ConnectionState.wifi,
   bool serverAtHome = true,
   void Function(ProviderContainer container)? before,
+  void Function(ProviderContainer container, int second)? everySecond,
 }) {
   return fakeAsync((time) {
     final container = ProviderContainer(
@@ -169,7 +171,10 @@ _Watched _watch(
         if (seekAt != null && tick == seekAt * 4) position += const Duration(minutes: 10);
         container.read(mediaPlaybackProvider.notifier).state = MediaPlaybackModel(position: position, playing: true);
         time.elapse(const Duration(milliseconds: 250));
-        if (tick % 4 == 3) notices.add(container.read(subtitleTimingWatchProvider));
+        if (tick % 4 == 3) {
+          notices.add(container.read(subtitleTimingWatchProvider));
+          everySecond?.call(container, tick ~/ 4);
+        }
         if (tick == 19 * 4) {
           readsAt19 = setup.servers.embeddedReads;
           noticeAt19 = container.read(subtitleTimingWatchProvider);
@@ -254,6 +259,28 @@ void main() {
     expect(first.notices.whereType<SubtitleTimingNotice>().first.kind, SubtitleTimingNoticeKind.correctedCanFix);
     final again = _watch(setup, preferences);
     expect(again.notices.whereType<SubtitleTimingNotice>(), isEmpty, reason: 'once a session');
+  });
+
+  test('found while the timing bar is up: held back, and not counted as told, until the bar closes', () async {
+    final setup = _film();
+    final preferences = await _preferences();
+    var noticedWhileOpen = true;
+    final watched = _watch(
+      setup,
+      preferences,
+      seconds: 40,
+      before: (container) => container.read(subtitleTimingProvider.notifier).show(),
+      everySecond: (container, second) {
+        if (second == 29) {
+          final memory = container.read(subtitleTimingMemoryProvider.notifier);
+          noticedWhileOpen = memory.entryFor(setup.file.fixKey)?.noticed ?? false;
+          container.read(subtitleTimingProvider.notifier).close();
+        }
+      },
+    );
+    expect(watched.notices.take(30).whereType<SubtitleTimingNotice>(), isEmpty, reason: 'not over the bar');
+    expect(noticedWhileOpen, isFalse);
+    expect(watched.notices.skip(30).whereType<SubtitleTimingNotice>().first.kind, SubtitleTimingNoticeKind.offCanFix);
   });
 
   test('a picture track to compare with: not downloaded on mobile data, nor on wifi away from the server; with '

@@ -85,6 +85,10 @@ class SubtitleTimingWatch extends Notifier<SubtitleTimingNotice?> {
   DateTime? _lastAt;
   Timer? _hide;
 
+  /// The notice found while the timing bar was up, where it would go, and
+  /// the version of the file it is about.
+  ({SubtitleTimingNotice notice, String fingerprint})? _waiting;
+
   @override
   SubtitleTimingNotice? build() {
     ref.listen(
@@ -97,6 +101,11 @@ class SubtitleTimingWatch extends Notifier<SubtitleTimingNotice?> {
     );
     ref.listen(mediaPlaybackProvider.select((p) => (p.position, p.playing, p.buffering)), (_, next) {
       _onPlayback(next.$1, playing: next.$2, buffering: next.$3);
+    });
+    // A notice held back while the timing bar was up comes once it is down.
+    ref.listen(subtitleTimingProvider.select((t) => t.open), (_, open) {
+      final waiting = _waiting;
+      if (!open && waiting != null) _show(waiting.notice, waiting.fingerprint);
     });
     ref.onDispose(() {
       _hide?.cancel();
@@ -111,6 +120,7 @@ class SubtitleTimingWatch extends Notifier<SubtitleTimingNotice?> {
     _done = false;
     _steadySince = null;
     _lastPosition = null;
+    _waiting = null;
     _hide?.cancel();
     state = null;
   }
@@ -167,15 +177,31 @@ class SubtitleTimingWatch extends Notifier<SubtitleTimingNotice?> {
     if (entry?.corrected ?? false) {
       // Played right already; who could fix it for everyone hears so once
       // a session.
-      if (!canFix || !_remindedThisSession.add(file.fixKey)) return;
+      if (!canFix || _remindedThisSession.contains(file.fixKey)) return;
       kind = SubtitleTimingNoticeKind.correctedCanFix;
     } else {
       if (entry?.noticed ?? false) return;
       kind = canFix ? SubtitleTimingNoticeKind.offCanFix : SubtitleTimingNoticeKind.offCannotFix;
     }
-    if (kind != SubtitleTimingNoticeKind.correctedCanFix) memory.markNoticed(file.fixKey, fingerprint);
-    _log.info('${file.fileName} is off ($verdict): telling the viewer');
-    state = SubtitleTimingNotice(kind: kind, file: file, verdict: verdict);
+    _show(SubtitleTimingNotice(kind: kind, file: file, verdict: verdict), fingerprint);
+  }
+
+  /// Puts [notice] up - and only then counts it as told: while the timing
+  /// bar is up, where the notice goes, it waits for the bar to close.
+  void _show(SubtitleTimingNotice notice, String fingerprint) {
+    if (ref.read(subtitleTimingProvider).open) {
+      _waiting = (notice: notice, fingerprint: fingerprint);
+      return;
+    }
+    _waiting = null;
+    final file = notice.file;
+    if (notice.kind == SubtitleTimingNoticeKind.correctedCanFix) {
+      _remindedThisSession.add(file.fixKey);
+    } else {
+      ref.read(subtitleTimingMemoryProvider.notifier).markNoticed(file.fixKey, fingerprint);
+    }
+    _log.info('${file.fileName} is off (${notice.verdict}): telling the viewer');
+    state = notice;
     _hide?.cancel();
     _hide = Timer(showFor, dismiss);
   }
