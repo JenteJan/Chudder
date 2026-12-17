@@ -2644,13 +2644,24 @@ class SyncPlayController {
       return;
     }
     _savedSession = record;
-    _sessionWrite = _sessionStore.write(record);
+    _queueSessionWrite((store) => store.write(record));
   }
 
   /// Drop the kept record: the person left, or turned the offer down.
   void forgetSession() {
     _savedSession = null;
-    _sessionWrite = _sessionStore.clear();
+    _queueSessionWrite((store) => store.clear());
+  }
+
+  /// Writes and clears of the record go one after another, in the order they
+  /// were asked for: a file store's write still on its way when the person
+  /// left used to land after the clear and bring the record back.
+  void _queueSessionWrite(Future<void> Function(SyncPlaySessionStore store) change) {
+    final store = _sessionStore;
+    final before = _sessionWrite ?? Future<void>.value();
+    _sessionWrite = before.then((_) => change(store)).catchError((Object error) {
+      log('SyncPlay: could not keep the session record: $error');
+    });
   }
 
   /// What to offer on starting the app: the group this copy was in when it

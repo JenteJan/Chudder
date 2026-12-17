@@ -144,6 +144,26 @@ void main() {
     });
   });
 
+  test('a write still on its way when the person leaves does not bring the record back', () {
+    FakeAsync(initialTime: DateTime.utc(2026, 12, 16, 3, 29)).run((async) {
+      final world = SimWorld(Random(7), prefs);
+      final store = _SlowStore();
+      final m = SimMember(world, 'm0', Link.lan, prefs, sessionStore: store);
+      world.members.add(m);
+      unawaited(() async {
+        await m.sync.connect();
+        await m.sync.createGroup('sim');
+      }());
+      async.elapse(const Duration(seconds: 1));
+      expect(m.group.isInGroup, isTrue);
+      expect(store.writing, isTrue, reason: 'the join\'s record is still being written');
+      unawaited(m.sync.leaveGroup());
+      async.elapse(const Duration(seconds: 10));
+      expect(store.record, isNull);
+      world.server.close();
+    });
+  });
+
   test('a drop that ends the group offers to start the same again, saying why', () {
     inGroup(['m0'], (async, world, members) {
       final m = members.single;
@@ -225,4 +245,17 @@ void main() {
       expect(statusLines, isEmpty);
     });
   });
+}
+
+/// A store on a slow disk: a write takes seconds, a clear is quick.
+class _SlowStore extends MemorySyncPlaySessionStore {
+  bool writing = false;
+
+  @override
+  Future<void> write(SyncPlaySessionRecord record) async {
+    writing = true;
+    await Future<void>.delayed(const Duration(seconds: 3));
+    this.record = record;
+    writing = false;
+  }
 }
