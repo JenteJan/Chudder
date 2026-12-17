@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:developer';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' show BaseItemKind;
 import 'package:chudder/models/account_model.dart';
@@ -92,6 +92,10 @@ class WatchNextPublish extends WatchNextAction {
   @override
   int get hashCode => Object.hash(server, userId, Object.hashAll(ids), progressKey);
 }
+
+/// In the app's own log: the launcher's row is out of sight from the app, and
+/// a row that stays empty said nothing anywhere a release build keeps.
+final _log = Logger('WatchNext');
 
 const _videoKinds = {BaseItemKind.movie, BaseItemKind.episode, BaseItemKind.video, BaseItemKind.musicvideo};
 
@@ -187,9 +191,12 @@ class WatchNextSync {
   late final Future<bool> _available = _channel
       .invokeMethod<bool>('available')
       .then(
-        (value) => value ?? false,
+        (value) {
+          if (value != true) _log.warning('The launcher\'s row is not there for this app');
+          return value ?? false;
+        },
         onError: (Object e) {
-          log('Watch Next unavailable: $e');
+          _log.warning('Watch Next unavailable: $e');
           return false;
         },
       );
@@ -236,15 +243,17 @@ class WatchNextSync {
     try {
       switch (action) {
         case WatchNextPublish():
+          _log.info('Row: ${action.ids.length} items');
           await _channel.invokeMethod('update', action.toArguments());
         case WatchNextClear():
+          _log.info('Row cleared (signed out, incognito or a locked account)');
           await _channel.invokeMethod('clear');
         case WatchNextWait():
           break;
       }
     } catch (e) {
       _sent = null;
-      log('Watch Next not updated: $e');
+      _log.warning('Watch Next not updated: $e');
     }
   }
 
