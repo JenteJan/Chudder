@@ -1,0 +1,102 @@
+import 'dart:async';
+
+/// Where a remote device is in its item between its own reports, for the
+/// controls here: the last position it reported and when that came - a
+/// wall-clock anchor, so a process frozen meanwhile (Android's cached-app
+/// freezer) wakes up with the position still right instead of minutes behind
+/// - and a one-second ticker that moves the controls on while it plays.
+///
+/// The Jellyfin cast receiver and another Jellyfin app under remote control
+/// both report every second or few; the clock runs on between.
+class RemotePositionClock {
+  RemotePositionClock(this.onTick);
+
+  /// Each second while running, with where the device is by now.
+  final void Function(Duration position) onTick;
+
+  Duration _position = Duration.zero;
+  DateTime? _at;
+  Timer? _ticker;
+
+  /// The device is at [position] now.
+  void set(Duration position) {
+    _position = position;
+    _at = DateTime.now();
+  }
+
+  /// Where the device is by now: where it last was, moved on by the time
+  /// since when [playing].
+  Duration now({required bool playing}) {
+    final at = _at;
+    return at == null || !playing ? _position : _position + DateTime.now().difference(at);
+  }
+
+  /// Ticks while [running], and stops otherwise.
+  void run(bool running) {
+    _ticker?.cancel();
+    _ticker = null;
+    if (!running) return;
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_at == null) return;
+      onTick(now(playing: true));
+    });
+  }
+
+  void stop() => run(false);
+}
+
+/// Following a device that moved on to another item by itself - the next in
+/// its queue, or a skip on its own remote - so the app shows what really
+/// plays there.
+///
+/// The device keeps reporting the item it left for a moment after a switch
+/// from here, and following those reports would drag the app back; an item
+/// being followed is not followed again on each report that comes meanwhile,
+/// and a follow that failed is tried again only after a while.
+class RemoteItemFollower {
+  /// How long an item just left is not followed back to.
+  static const leftFor = Duration(seconds: 8);
+
+  /// How long a failed follow waits before a report may try again.
+  static const retryAfter = Duration(seconds: 10);
+
+  final Map<String, DateTime> _recentlyLeft = {};
+  String? _following;
+  Timer? _retry;
+
+  /// The app now points the device at [next], away from [leaving]: whatever
+  /// was being followed is done.
+  void pointedAt(Object? leaving, Object? next) {
+    if (leaving is String && leaving != next) _recentlyLeft[leaving] = DateTime.now();
+    _following = null;
+    _retry?.cancel();
+  }
+
+  /// Whether a report of [itemId] is one to follow: not the one already
+  /// being followed, and not one just left.
+  bool wants(String itemId) {
+    if (_following == itemId) return false;
+    final left = _recentlyLeft[itemId];
+    return left == null || DateTime.now().difference(left) >= leftFor;
+  }
+
+  /// Follows to [itemId] with [follow]. Done, [pointedAt] says so; failed
+  /// ([onError]), a later report tries again after [retryAfter].
+  void follow(
+    String itemId,
+    Future<void> Function(String itemId) follow, {
+    required void Function(Object error) onError,
+    required bool Function() closed,
+  }) {
+    _following = itemId;
+    follow(itemId).catchError(onError).whenComplete(() {
+      if (_following != itemId || closed()) return;
+      _retry?.cancel();
+      _retry = Timer(retryAfter, () {
+        if (_following == itemId) _following = null;
+      });
+    });
+  }
+
+  void dispose() => _retry?.cancel();
+}

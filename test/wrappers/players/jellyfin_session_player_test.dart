@@ -214,6 +214,23 @@ void main() {
     expect(link.plays.last['audio'], 2);
   });
 
+  test('the item sent again for a track that never comes back: the controls stop loading at the deadline', () async {
+    player = playerFor(_browser)..startDeadline = const Duration(milliseconds: 50);
+    await player.init(VideoPlayerSettingsModel());
+    await load();
+    link.session(_session(item: 'ep-1', position: 600));
+    await _settle();
+    final states = <bool>[];
+    final watching = player.stateStream.listen((state) => states.add(state.error));
+    await player.setSubtitleTrack(SubStreamModel.no(), _Model());
+    // The app there never reports the item again.
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await watching.cancel();
+    expect(player.lastState.buffering, isFalse);
+    expect(player.lastState.error, isTrue, reason: 'said it never started rather than loading for good');
+    expect(states, contains(true));
+  });
+
   test('stopped there before the end: the controls let go of it', () async {
     await load();
     link.session(_session(item: 'ep-1', position: 600));

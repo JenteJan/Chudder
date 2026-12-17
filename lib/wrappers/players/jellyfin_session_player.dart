@@ -15,6 +15,7 @@ import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/jellyfin_session_target.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
+import 'package:chudder/wrappers/players/remote_follow.dart';
 
 final _log = Logger('Cast.session');
 
@@ -140,9 +141,8 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   Duration stopGrace = const Duration(seconds: 12);
   Timer? _stoppedThere;
 
-  /// Set when the item the app is being pointed at is one it moved on to.
-  String? _followingId;
-  final Map<String, DateTime> _recentlyLeft = {};
+  /// Following the app there when it moves on to another item by itself.
+  final _follower = RemoteItemFollower();
 
   // Tracks the app here would have played an item with that the app there
   // started by itself, to check against what it reports (see
@@ -151,11 +151,12 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   int? _wantedAudio;
   int? _wantedSubtitle;
 
-  // The same wall-clock anchor as the cast receiver's: the session says where
-  // it is every second or two, and the clock runs on between.
-  Duration _anchorPosition = Duration.zero;
-  DateTime? _anchorTime;
-  Timer? _ticker;
+  // The same clock as the cast receiver's: the session says where it is
+  // every second or two, and the clock runs on between.
+  late final _position = RemotePositionClock((position) {
+    lastState = lastState.update(position: position);
+    _emit();
+  });
 
   /// Until then the session's own position is not taken: a seek sent from
   /// here takes a report or two to show there.
@@ -182,9 +183,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
     ImageProvider? image,
     List<Map<String, dynamic>> upcoming = const [],
   }) {
-    final leaving = _itemStub['Id'];
-    if (leaving is String && leaving != itemStub['Id']) _recentlyLeft[leaving] = DateTime.now();
-    _followingId = null;
+    _follower.pointedAt(_itemStub['Id'], itemStub['Id']);
     _itemStub = itemStub;
     _mediaSourceId = mediaSourceId;
     _audioStreamIndex = audioStreamIndex;
@@ -203,7 +202,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
     if (id is! String) return;
     _completedSignaled = false;
     _awaitingStart = true;
-    _setAnchor(startPosition);
+    _position.set(startPosition);
     lastState = lastState.update(
       playing: play,
       buffering: true,
@@ -212,9 +211,16 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
       error: false,
     );
     _emit();
+    _awaitStart();
+    await _sendPlayNow(id, startPosition);
+  }
+
+  /// A PlayNow is on its way: what the app reports is about the item it
+  /// played before until it reports this one, or until [startDeadline].
+  void _awaitStart() {
+    _awaitingStart = true;
     _startWatchdog?.cancel();
     _startWatchdog = Timer(startDeadline, _startTimedOut);
-    await _sendPlayNow(id, startPosition);
   }
 
   Future<void> _sendPlayNow(String id, Duration startPosition) async {
@@ -243,7 +249,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
 
   @override
   Future<void> play() async {
-    _setAnchor(lastState.position);
+    _position.set(lastState.position);
     lastState = lastState.update(playing: true);
     _emit();
     _syncTicker();
@@ -254,7 +260,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
 
   @override
   Future<void> pause() async {
-    _setAnchor(lastState.position);
+    _position.set(lastState.position);
     lastState = lastState.update(playing: false);
     _emit();
     _syncTicker();
@@ -269,14 +275,14 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   Future<void> stop() async {
     _awaitingStart = false;
     _startWatchdog?.cancel();
-    _ticker?.cancel();
+    _position.stop();
     _completedSignaled = true;
     await _guard('Stop', () => link.playstate(PlaystateCommand.stop));
   }
 
   @override
   Future<void> seek(Duration position) async {
-    _setAnchor(position);
+    _position.set(position);
     _holdPositionUntil = DateTime.now().add(const Duration(seconds: 4));
     lastState = lastState.update(position: position);
     _emit();
@@ -309,7 +315,9 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
     final id = _itemStub['Id'];
     if (id is! String) return;
     _log.info('"$deviceName" takes no ${command.value}; starting the item again with it');
-    _awaitingStart = true;
+    // Loading until it reports the item again, and no longer than a first
+    // start may take: the controls could otherwise stay on loading for good.
+    _awaitStart();
     _holdPositionUntil = null;
     await _sendPlayNow(id, lastState.position);
   }
@@ -449,7 +457,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
         (position - _clock).abs() < const Duration(seconds: 4)) {
       position = null;
     }
-    if (position != null) _setAnchor(position);
+    if (position != null) _position.set(position);
     final runtime = session.nowPlayingItem?.runTimeTicks;
     lastState = lastState.update(
       playing: playing,
@@ -473,7 +481,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
       _endUnlessBack();
       return;
     }
-    _ticker?.cancel();
+    _position.stop();
     final index = _sentPlaylist.indexOf('${_itemStub['Id']}');
     final queued = index >= 0 && index < _sentPlaylist.length - 1;
     if (queued) {
@@ -500,7 +508,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
       final stoppedThere = _sawPlaying && _nowPlayingItemId == null && !_awaitingStart && !_completedSignaled;
       final why = !_listed ? 'the app went away' : (stoppedThere ? 'playback was stopped there' : null);
       if (why == null) return;
-      _ticker?.cancel();
+      _position.stop();
       lastState = lastState.update(playing: false, buffering: false);
       _emit();
       _signalSessionEnded(why);
@@ -508,25 +516,17 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   }
 
   void _follow(String itemId) {
-    if (_followingId == itemId) return;
-    final left = _recentlyLeft[itemId];
-    if (left != null && DateTime.now().difference(left) < const Duration(seconds: 8)) return;
+    if (!_follower.wants(itemId)) return;
     final follow = onReceiverChangedItem;
     if (follow == null) return;
     _log.info('"$deviceName" moved on to item $itemId - following');
-    _followingId = itemId;
     _completedSignaled = false;
-    follow(itemId)
-        .catchError((Object error) {
-          _log.warning('Could not follow "$deviceName" to $itemId: $error');
-        })
-        .whenComplete(() {
-          if (_followingId == itemId) {
-            Timer(const Duration(seconds: 10), () {
-              if (_followingId == itemId) _followingId = null;
-            });
-          }
-        });
+    _follower.follow(
+      itemId,
+      follow,
+      onError: (error) => _log.warning('Could not follow "$deviceName" to $itemId: $error'),
+      closed: () => _closed,
+    );
   }
 
   bool _reachedEnd() {
@@ -553,24 +553,9 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   }
 
   /// Where the clock here has it now.
-  Duration get _clock {
-    final since = _anchorTime;
-    return since == null || !lastState.playing ? _anchorPosition : _anchorPosition + DateTime.now().difference(since);
-  }
+  Duration get _clock => _position.now(playing: lastState.playing);
 
-  void _setAnchor(Duration position) {
-    _anchorPosition = position;
-    _anchorTime = DateTime.now();
-  }
-
-  void _syncTicker() {
-    _ticker?.cancel();
-    if (!lastState.playing || _closed || _awaitingStart) return;
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      lastState = lastState.update(position: _clock);
-      _emit();
-    });
-  }
+  void _syncTicker() => _position.run(lastState.playing && !_closed && !_awaitingStart);
 
   Future<void> _guard(String what, Future<void> Function() send) async {
     if (_closed) return;
@@ -598,7 +583,8 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
     _closed = true;
     _startWatchdog?.cancel();
     _stoppedThere?.cancel();
-    _ticker?.cancel();
+    _position.stop();
+    _follower.dispose();
     await _updates?.cancel();
     await link.close();
     if (!_stateController.isClosed) await _stateController.close();

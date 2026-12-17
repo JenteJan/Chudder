@@ -16,6 +16,7 @@ import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
+import 'package:chudder/wrappers/players/remote_follow.dart';
 
 final _log = Logger('Cast.jellyfin');
 
@@ -124,17 +125,16 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// reports within a few seconds of the one that lands.
   @visibleForTesting
   Duration startDeadline = const Duration(seconds: 50);
-  Timer? _positionTicker;
 
-  // Wall-clock anchor for the position ticker: the receiver's last reported
-  // position and when it arrived. Position is always computed as
-  // anchor + elapsed wall time, so a frozen process (Android cached-app
-  // freezer) wakes up with the position still correct instead of minutes
-  // behind. Session loss is detected by each transport's authoritative signal
-  // (Cast SDK session events / socket close / SESSION_ENDED) — there is
-  // deliberately no message-staleness watchdog, matching the official clients.
-  Duration _anchorPosition = Duration.zero;
-  DateTime? _anchorTime;
+  // The receiver's last reported position, run on between its reports (see
+  // [RemotePositionClock]). Session loss is detected by each transport's
+  // authoritative signal (Cast SDK session events / socket close /
+  // SESSION_ENDED) — there is deliberately no message-staleness watchdog,
+  // matching the official clients.
+  late final _position = RemotePositionClock((position) {
+    lastState = lastState.update(position: position);
+    _stateController.add(lastState);
+  });
 
   // Where the item just sent is meant to start. A receiver loading it reports
   // the very start (0:00) before it has seeked there; taken at its word, the
@@ -221,10 +221,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// rejoined from an earlier run of the app).
   List<String> _receiverPlaylist = const [];
 
-  /// Items this player just moved on from, and when. The receiver keeps
-  /// reporting the old one for a moment after a switch, and following those
-  /// reports would drag the app back.
-  final Map<String, DateTime> _recentlyLeft = {};
+  /// Following the receiver when it moves on by itself; the items this
+  /// player just moved on from are not followed back to while the receiver
+  /// still reports them.
+  final _follower = RemoteItemFollower();
 
   /// While a PlayNow is on its way, the receiver may still report whatever it
   /// played before (a TV rejoined with an earlier cast on it). Until it has
@@ -232,11 +232,6 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// not something it moved on to.
   DateTime? _ignoreOtherItemsUntil;
 
-  /// The item the app is being pointed at after the receiver moved on to it,
-  /// until that is done — so the reports that keep coming meanwhile do not
-  /// start it again.
-  String? _followingId;
-  Timer? _followRetryTimer;
 
   /// Waits for the receiver to start the next queued item after one ended.
   /// If it does not, the app carries on from its own queue.
@@ -313,7 +308,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _completedSignaled = false;
     _ignoreOtherItemsUntil = DateTime.now().add(const Duration(seconds: 30));
     _playNowOptions = _buildPlayNowOptions(startPosition);
-    _setAnchor(startPosition);
+    _position.set(startPosition);
     _holdStartAt(startPosition);
     lastState = lastState.update(buffering: true, playing: play, position: startPosition, completed: false, error: false);
     _stateController.add(lastState);
@@ -390,7 +385,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   @override
   Future<void> play() async {
     // Optimistic; the receiver confirms via playstatechange.
-    _setAnchor(lastState.position);
+    _position.set(lastState.position);
     lastState = lastState.update(playing: true);
     _stateController.add(lastState);
     _syncPositionTicker(true);
@@ -399,7 +394,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
 
   @override
   Future<void> pause() async {
-    _setAnchor(lastState.position);
+    _position.set(lastState.position);
     lastState = lastState.update(playing: false);
     _stateController.add(lastState);
     _syncPositionTicker(false);
@@ -416,7 +411,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _playNowTimer?.cancel();
     _startWatchdog?.cancel();
     _awaitingStart = false;
-    _positionTicker?.cancel();
+    _position.stop();
     _playNowOptions = null;
     // We are tearing down — the resulting playbackstop is ours, not an
     // end-of-item.
@@ -430,7 +425,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // new position), and it reports the old one stopped. That stop is ours.
     expectReceiverStop();
     await sendCommand('Seek', {'position': position.inSeconds});
-    _setAnchor(position);
+    _position.set(position);
     _holdStartAt(position);
     lastState = lastState.update(position: position);
     _stateController.add(lastState);
@@ -498,10 +493,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     ImageProvider? image,
     List<Map<String, dynamic>> upcoming = const [],
   }) {
-    final leaving = _itemStub['Id'];
-    if (leaving is String && leaving != itemStub['Id']) _recentlyLeft[leaving] = DateTime.now();
-    _followingId = null;
-    _followRetryTimer?.cancel();
+    _follower.pointedAt(_itemStub['Id'], itemStub['Id']);
     _advanceWatchdog?.cancel();
     _upcoming = upcoming;
     _itemStub = itemStub;
@@ -519,7 +511,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     expectReceiverStop();
     _ignoreOtherItemsUntil = DateTime.now().add(const Duration(seconds: 30));
     _playNowOptions = _buildPlayNowOptions(resumeAt);
-    _setAnchor(resumeAt);
+    _position.set(resumeAt);
     _holdStartAt(resumeAt);
     lastState = lastState.update(buffering: true, completed: false, error: false);
     _stateController.add(lastState);
@@ -730,9 +722,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _playNowTimer?.cancel();
     _clearSubtitlesTimer?.cancel();
     _startWatchdog?.cancel();
-    _positionTicker?.cancel();
+    _position.stop();
     _advanceWatchdog?.cancel();
-    _followRetryTimer?.cancel();
+    _follower.dispose();
     if (stopReceiver) await _stopAndWait(const Duration(seconds: 2));
     for (final sub in subs) {
       await sub.cancel();
@@ -857,7 +849,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     var position = stopped && (report.position ?? Duration.zero) <= Duration.zero ? null : report.position;
     // The stop of the stream being replaced says nothing about the new one.
     if (position != null && _startingAt != null && (stopped || _stillStarting(position, reportedItem))) position = null;
-    if (position != null) _setAnchor(position);
+    if (position != null) _position.set(position);
     // `playbackstop` carries no live state, so without this the ticker keeps
     // dead-reckoning a stream that no longer exists — the phone "finishes"
     // the episode on its own clock and auto-advance then queues the next one
@@ -929,27 +921,21 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       _ignoreOtherItemsUntil = null;
       return;
     }
-    if (current == null || _followingId == itemId) return;
+    if (current == null || !_follower.wants(itemId)) return;
     final ignoreUntil = _ignoreOtherItemsUntil;
     if (ignoreUntil != null && DateTime.now().isBefore(ignoreUntil)) return;
-    final left = _recentlyLeft[itemId];
-    if (left != null && DateTime.now().difference(left) < const Duration(seconds: 8)) return;
     final follow = onReceiverChangedItem;
     if (follow == null) return;
 
     _log.info('Receiver moved on to item $itemId — following');
-    _followingId = itemId;
     _advanceWatchdog?.cancel();
     _completedSignaled = false;
-    follow(itemId).catchError((Object error) {
-      _log.warning('Could not follow the receiver to $itemId: $error');
-    }).whenComplete(() {
-      // Done means the app now points at the item ([updateItem] clears this).
-      // Failed: try again, but not on every report that arrives meanwhile.
-      if (_followingId != itemId || _closed) return;
-      _followRetryTimer?.cancel();
-      _followRetryTimer = Timer(const Duration(seconds: 10), () => _followingId = null);
-    });
+    _follower.follow(
+      itemId,
+      follow,
+      onError: (error) => _log.warning('Could not follow the receiver to $itemId: $error'),
+      closed: () => _closed,
+    );
   }
 
   /// True when the receiver's last known position is at (or very near) the end
@@ -975,7 +961,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   void _signalCompleted() {
     if (_completedSignaled || _sessionEnded) return;
     _completedSignaled = true;
-    _positionTicker?.cancel();
+    _position.stop();
     _log.info('Receiver reached the end of the item — signaling completion');
     lastState = lastState.update(playing: false, buffering: false, completed: true);
     _stateController.add(lastState);
@@ -997,8 +983,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// Freeze the position clock and show buffering; nothing is torn down.
   void onConnectionSuspended() {
     _linkSuspended = true;
-    _positionTicker?.cancel();
-    _setAnchor(lastState.position);
+    _position.stop();
+    _position.set(lastState.position);
     lastState = lastState.update(buffering: true);
     _stateController.add(lastState);
     _log.info('Cast link suspended — waiting for it to come back');
@@ -1070,22 +1056,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     return true;
   }
 
-  void _setAnchor(Duration position) {
-    _anchorPosition = position;
-    _anchorTime = DateTime.now();
-  }
-
   /// Runs a 1s UI clock while playing, so the scrubber moves smoothly between
-  /// the receiver's periodic reports. Position is computed from the wall-clock
-  /// anchor rather than incremented, so frozen timers can't make it drift.
-  void _syncPositionTicker(bool playing) {
-    _positionTicker?.cancel();
-    if (!playing || _closed) return;
-    _positionTicker = Timer.periodic(const Duration(seconds: 1), (_) {
-      final anchorTime = _anchorTime;
-      if (anchorTime == null) return;
-      lastState = lastState.update(position: _anchorPosition + DateTime.now().difference(anchorTime));
-      _stateController.add(lastState);
-    });
-  }
+  /// the receiver's periodic reports.
+  void _syncPositionTicker(bool playing) => _position.run(playing && !_closed);
 }
