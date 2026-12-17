@@ -442,7 +442,7 @@ enum HdrBrightness {
   asMastered(203),
   brighter(300),
   muchBrighter(400),
-  daylight(600);
+  daylight(800);
 
   const HdrBrightness(this.paperWhiteNits);
 
