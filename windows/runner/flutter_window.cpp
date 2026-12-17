@@ -10,7 +10,16 @@
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
-FlutterWindow::~FlutterWindow() {}
+FlutterWindow::~FlutterWindow() {
+  // window_manager's destroy() only posts WM_QUIT, so the message loop can end
+  // while the window still exists and OnDestroy has not run. Tear Flutter down
+  // here, while this object is whole: otherwise the members die in reverse
+  // order with the window alive, the view's child window sends
+  // WM_PARENTNOTIFY back to MessageHandler mid-teardown, and the engine is
+  // asked for a view it already let go of (access violation on every close).
+  // Destroy is safe to repeat: OnDestroy and DestroyWindow check first.
+  Destroy();
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -55,6 +64,13 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  // The channels talk through the engine's messenger, so they go first.
+  hdr_channel_ = nullptr;
+  decoder_channel_ = nullptr;
+  gpu_memory_channel_ = nullptr;
+  // Assigning nullptr empties flutter_controller_ before the controller is
+  // deleted, so the messages its teardown sends skip Flutter in
+  // MessageHandler.
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -85,7 +101,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
   }
 
