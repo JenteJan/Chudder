@@ -135,6 +135,7 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
     local: _PrefsStore(ref.read(sharedPreferencesProvider)),
     remote: _AccountRemote(ref),
     kind: currentDeviceKind(ref.read(applicationInfoProvider)),
+    userId: userId,
   );
 
   Future<void>? _running;

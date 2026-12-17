@@ -312,6 +312,41 @@ class SyncMemories {
         updatedAt: at,
       );
 
+  /// Only what belongs to the account [userId]: what another account on the
+  /// same device remembers stays on the device, out of this account's
+  /// record. An entry without an account (none are written so) counts as
+  /// this one's. The watched languages are the device's, kept as they are.
+  SyncMemories forUser(String userId) => _where((owner) => owner.isEmpty || owner == userId);
+
+  /// What belongs to accounts other than [userId]; see [forUser].
+  SyncMemories otherUsers(String userId) =>
+      _where((owner) => owner.isNotEmpty && owner != userId, watched: const {});
+
+  /// These memories with [other]'s added, for lists that share no entry.
+  SyncMemories plus(SyncMemories other) => SyncMemories(
+        remembered: {...other.remembered, ...remembered},
+        queues: [...queues, ...other.queues],
+        watched: {...other.watched, ...watched},
+        hidden: [...hidden, ...other.hidden],
+        subtitleTimings: [...subtitleTimings, ...other.subtitleTimings],
+        updatedAt: updatedAt,
+      );
+
+  SyncMemories _where(bool Function(String owner) keep, {Map<String, List<num>>? watched}) {
+    bool mine(Map<String, Object?> entry) => keep(entry['userId']?.toString() ?? '');
+    return SyncMemories(
+      remembered: {
+        for (final entry in remembered.entries)
+          if (mine(entry.value)) entry.key: entry.value,
+      },
+      queues: queues.where(mine).toList(),
+      watched: watched ?? this.watched,
+      hidden: hidden.where(mine).toList(),
+      subtitleTimings: subtitleTimings.where(mine).toList(),
+      updatedAt: updatedAt,
+    );
+  }
+
   /// The same memories, whatever order they were put together in.
   bool sameAs(SyncMemories other) => _canonical(toJson()) == _canonical(other.toJson());
 

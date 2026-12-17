@@ -158,8 +158,13 @@ enum SyncError { unreachable, profileGone, writeFailed }
 /// Syncs one device with its account. No state of its own: everything it
 /// knows comes in as a [SyncSetup] and goes out as a new one.
 class SyncEngine {
-  SyncEngine({required this.local, required this.remote, DateTime Function()? clock, this.kind = DeviceKind.desktop})
-    : clock = clock ?? DateTime.now;
+  SyncEngine({
+    required this.local,
+    required this.remote,
+    DateTime Function()? clock,
+    this.kind = DeviceKind.desktop,
+    this.userId,
+  }) : clock = clock ?? DateTime.now;
 
   final SyncLocalStore local;
   final SyncRemote remote;
@@ -169,6 +174,10 @@ class SyncEngine {
   /// [SettingScope.deviceKind]) travel as `field@kind`, and only this kind's
   /// are taken in.
   final DeviceKind kind;
+
+  /// The account whose record this is. The memories on this device are kept
+  /// for every account signed in here; only this one's go into its record.
+  final String? userId;
 
   static String _kindKey(String field, DeviceKind kind) => '$field@${kind.name}';
 
@@ -319,7 +328,15 @@ class SyncEngine {
 
   // ---- Memories ----
 
+  /// What this device remembers for the account (see [userId]).
   SyncMemories localMemories() {
+    final all = _allLocalMemories();
+    final userId = this.userId;
+    return userId == null ? all : all.forUser(userId);
+  }
+
+  /// What this device remembers, for every account signed in here.
+  SyncMemories _allLocalMemories() {
     final languages = _decoded(SettingsSection.languages);
     final remembered = <String, Map<String, Object?>>{};
     if (languages is Map && languages[_rememberedField] is List) {
@@ -340,7 +357,18 @@ class SyncEngine {
     });
   }
 
-  Future<void> _writeMemories(SyncMemories memories) async {
+  /// Keeps [memories] as the account's, beside what the other accounts on
+  /// this device remember.
+  /// [memories] without other accounts' - ones an older version put in
+  /// this account's record are taken out of it at the next sync.
+  SyncMemories _forUser(SyncMemories memories) {
+    final userId = this.userId;
+    return userId == null ? memories : memories.forUser(userId);
+  }
+
+  Future<void> _writeMemories(SyncMemories merged) async {
+    final userId = this.userId;
+    final memories = userId == null ? merged : merged.forUser(userId).plus(_allLocalMemories().otherUsers(userId));
     final languages = _decoded(SettingsSection.languages);
     final languageMap = languages is Map ? Map<String, Object?>.from(languages) : <String, Object?>{};
     languageMap[_rememberedField] = memories.remembered.values.toList();
@@ -503,7 +531,7 @@ class SyncEngine {
     var memoriesChanged = false;
     if (setup.shareMemories) {
       final mine = localMemories();
-      final merged = SyncMemories.merge(record.memories, mine);
+      final merged = _forUser(SyncMemories.merge(record.memories, mine));
       if (!merged.sameAs(mine)) {
         await _writeMemories(merged);
         memoriesChanged = true;
@@ -597,7 +625,7 @@ class SyncEngine {
     // What this device remembers goes along from the start, for the next
     // device to set up from it.
     if (setup.shareMemories) {
-      final merged = SyncMemories.merge(record.memories, localMemories());
+      final merged = _forUser(SyncMemories.merge(record.memories, localMemories()));
       updated = updated.withMemories(merged.stampedAt(now));
     }
     updated = _seen(updated, withId.copyWith(profileId: () => profile.id), name: deviceName, kind: kind, now: now);
