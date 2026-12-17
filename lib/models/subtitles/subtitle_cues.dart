@@ -69,11 +69,23 @@ class SubtitleCueList {
   /// Reads SubRip, WebVTT or ASS/SSA. Formatting tags are dropped: the app
   /// draws the text in the viewer's own subtitle style.
   factory SubtitleCueList.parse(String text) {
-    if (RegExp(r'^\[Events\]', multiLine: true).hasMatch(text)) return SubtitleCueList._parseAss(text);
     final cues = <SubtitleCue>[];
+    for (final _ in parseSteps(text, cues)) {}
+    return SubtitleCueList(cues);
+  }
+
+  /// [SubtitleCueList.parse] a line or block at a time, each read into
+  /// [into]: for reading a file between frames (see SteppedWork).
+  static Iterable<void> parseSteps(String text, List<SubtitleCue> into) {
+    if (RegExp(r'^\[Events\]', multiLine: true).hasMatch(text)) return _assSteps(text, into);
+    return _blockSteps(text, into);
+  }
+
+  static Iterable<void> _blockSteps(String text, List<SubtitleCue> cues) sync* {
     final blocks = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split(RegExp(r'\n\s*\n'));
     final timing = RegExp(r'((?:\d+:)?\d{1,2}:\d{2}[,.]\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}[,.]\d{1,3})');
     for (final block in blocks) {
+      yield null;
       final lines = block.split('\n');
       final at = lines.indexWhere((l) => timing.hasMatch(l));
       if (at == -1) continue;
@@ -86,15 +98,14 @@ class SubtitleCueList {
       if (body.isEmpty) continue;
       cues.add(SubtitleCue(_parse(m[1]!), _parse(m[2]!), body));
     }
-    return SubtitleCueList(cues);
   }
 
   /// The dialogue of an ASS/SSA file - what a download keeps of an ASS
   /// track, where the server would have handed out SubRip.
-  factory SubtitleCueList._parseAss(String text) {
-    final cues = <SubtitleCue>[];
+  static Iterable<void> _assSteps(String text, List<SubtitleCue> cues) sync* {
     var start = 1, end = 2, body = 9;
     for (final raw in text.replaceAll('\r\n', '\n').split('\n')) {
+      yield null;
       final line = raw.trimLeft();
       if (line.startsWith('Format:')) {
         final fields = line.substring(7).split(',').map((f) => f.trim().toLowerCase()).toList();
@@ -125,7 +136,6 @@ class SubtitleCueList {
         continue;
       }
     }
-    return SubtitleCueList(cues);
   }
 
   static Duration _parse(String value) {

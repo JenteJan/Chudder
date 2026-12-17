@@ -247,6 +247,11 @@ class _TimingCheckEntryState extends ConsumerState<_TimingCheckEntry> {
             : localized.subtitleTimingNoReference,
         hint: check?.hint != null ? localized.subtitleTimingHintOnly : localized.subtitleTimingNoReferenceHint,
       ),
+      SubtitleTimingCheckPhase.picturesHeld => entry(
+        icon: const Icon(IconsaxPlusLinear.info_circle),
+        label: localized.subtitleTimingPicturesHeld,
+        hint: localized.subtitleTimingPicturesHeldHint,
+      ),
       SubtitleTimingCheckPhase.failed => entry(
         icon: const Icon(IconsaxPlusLinear.info_circle),
         label: localized.subtitleTimingCheckFailed,

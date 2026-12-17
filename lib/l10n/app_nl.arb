@@ -3217,6 +3217,8 @@
     "subtitleTimingHintOnly": "Geschat aan de lengte; er is geen ondertitelspoor in de video om mee te vergelijken",
     "subtitleTimingNoReference": "Timing kan niet gecontroleerd worden",
     "subtitleTimingNoReferenceHint": "Er is geen ondertitelspoor in de video om mee te vergelijken",
+    "subtitleTimingPicturesHeld": "Niet gecontroleerd op mobiele data",
+    "subtitleTimingPicturesHeldHint": "Vergelijken betekent de beeldondertitels in de video downloaden, tientallen MB; gecontroleerd op wifi",
     "subtitleTimingNoticeTitle": "Deze ondertitels lopen niet gelijk",
     "subtitleTimingNoticeCorrectedTitle": "Deze ondertitels worden alleen tijdens afspelen gecorrigeerd",
     "subtitleTimingNoticeFix": "Bestand repareren"

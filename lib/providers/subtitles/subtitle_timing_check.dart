@@ -15,6 +15,7 @@ import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
@@ -55,6 +56,10 @@ enum SubtitleTimingCheckPhase {
 
   /// No track inside the video to compare with.
   noReference,
+
+  /// The track to compare with is a picture track, not downloaded on this
+  /// connection (mobile data); checked on another.
+  picturesHeld,
   failed,
 }
 
@@ -177,21 +182,21 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
   /// Each [start] is one viewer of the check - a menu open on the file, or
   /// with [background] the player while the file plays - and each [cancel]
   /// takes its own back: the check stops only when nobody wants it any
-  /// more. It reads a Blu-ray picture track (tens of megabytes, after the
-  /// server has spent half a minute taking it out of the video) only when a
-  /// viewer [allowPictures]; else it stops short and tells nothing.
-  Future<void> start(SubtitleFileRef file, {bool background = false, bool allowPictures = true}) async {
+  /// more. A Blu-ray picture track to compare with (tens of megabytes, after
+  /// the server has spent half a minute taking it out of the video) is read
+  /// only as [_picturesAllowed] says; else the check stops short.
+  Future<void> start(SubtitleFileRef file, {bool background = false}) async {
     final key = file.fixKey;
     final now = state[key];
     final running = _runs[key];
     if (running != null) {
-      running.join(background: background, allowPictures: allowPictures);
+      running.join(background: background);
       return running.done;
     }
     // Done already: kept for the session.
     if (now != null && (now.verdict != null || now.phase == SubtitleTimingCheckPhase.noReference)) return;
     if (file.format == null) return;
-    final run = _Run()..join(background: background, allowPictures: allowPictures);
+    final run = _Run()..join(background: background);
     _runs[key] = run;
     _set(key, SubtitleTimingCheck(phase: SubtitleTimingCheckPhase.reading, syncRefused: now?.syncRefused ?? false));
     return run.done = _check(file, key, run);
@@ -301,7 +306,7 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
         final hint = runtime == null
             ? null
             : guessSubtitleRateFromRuntime(
-                lastEnd: await runInBackground(subtitleLastEnd, text),
+                lastEnd: await subtitleLastEndInBackground(text),
                 runtime: Duration(microseconds: runtime ~/ 10),
               );
         if (hint != null) {
@@ -311,15 +316,18 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
         update((now) => now.copyWith(phase: SubtitleTimingCheckPhase.noReference, hint: hint));
         return;
       }
-      if (!run.allowPictures && isPgsSubtitleCodec(reference.codec ?? '')) {
-        // Not worth the download here; the menu checks it when opened.
-        _log.info('${file.fileName}: the track to compare with is a picture track, left for the menu');
+      if (isPgsSubtitleCodec(reference.codec ?? '') && !await _picturesAllowed(run)) {
+        if (run.cancelled) return;
+        // Not worth the download here: a menu says so, the player says
+        // nothing; checked again on another connection.
+        _log.info('${file.fileName}: the track to compare with is a picture track, not downloaded here');
         if (identical(_runs[key], run)) _runs.remove(key);
         run.cancelled = true;
-        _set(key, null);
+        _set(key, run.viewers > 0 ? state[key]?.copyWith(phase: SubtitleTimingCheckPhase.picturesHeld) : null);
         return;
       }
-      final cues = await runInBackground(subtitleCueStarts, text);
+      if (run.cancelled) return;
+      final cues = await subtitleCueStartsInBackground(text);
       final times = await _referenceTimes(file, reference, run, (progress) {
         update((now) => now.copyWith(progress: progress, clearProgress: progress == null));
       });
@@ -340,6 +348,18 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
     } finally {
       if (identical(_runs[key], run)) _runs.remove(key);
     }
+  }
+
+  /// Whether [run] may download a Blu-ray picture track to compare with.
+  /// Someone looking at the file's menu asked for the check: anywhere but on
+  /// mobile data, where tens of megabytes are not spent unasked for a line
+  /// in a menu. The player's own check, which nobody asked for: only with
+  /// the server on the home network ([serverOnLocalNetworkProvider]) - it
+  /// is the server's half minute of work as much as the download.
+  Future<bool> _picturesAllowed(_Run run) async {
+    if (run.viewers > 0 && ref.read(connectivityStatusProvider) != ConnectionState.mobile) return true;
+    if (!run.background) return false;
+    return ref.read(serverOnLocalNetworkProvider)();
   }
 
   /// The start times of [reference], read once per session.
@@ -365,39 +385,67 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
 
   Future<List<double>> _read(SubtitleFileRef file, dto.MediaStream reference, String key, _Read read) async {
     final pgs = isPgsSubtitleCodec(reference.codec ?? '');
-    final url = subtitleStreamUrl(
-      ref,
-      itemId: file.itemId,
-      mediaSourceId: file.mediaSourceId,
-      index: reference.index!,
-      extension: pgs ? 'pgssub' : 'srt',
-    );
+    final watch = Stopwatch()..start();
     try {
-      final watch = Stopwatch()..start();
+      if (pgs) {
+        // The very track the player draws: its pictures are read already,
+        // or being read - not downloaded a second time.
+        final drawn = ref
+            .read(pgsSubtitlesProvider.notifier)
+            .readAlready(file.itemId, file.mediaSourceId, reference.index!);
+        if (drawn != null) {
+          try {
+            final timeline = await drawn;
+            final times = [for (final set in timeline.sets) set.start.inMicroseconds / 1e6];
+            _log.info('Track #${reference.index} taken from the player: ${times.length} lines');
+            _references[key] = times;
+            return times;
+          } catch (error) {
+            _log.fine('The player\'s read of track #${reference.index} failed, reading it here: $error');
+          }
+        }
+      }
+      final url = subtitleStreamUrl(
+        ref,
+        itemId: file.itemId,
+        mediaSourceId: file.mediaSourceId,
+        index: reference.index!,
+        extension: pgs ? 'pgssub' : 'srt',
+      );
       // No answer until the server has the track out of the video; then the
       // bytes, counted when it says how many.
       final response = await read.client.send(http.Request('GET', Uri.parse(url))).timeout(const Duration(minutes: 3));
       if (response.statusCode != 200) throw Exception('The server could not read the track (${response.statusCode})');
       final total = response.contentLength;
-      final bytes = BytesBuilder(copy: false);
+      // A picture track is scanned for its start times as it comes, never
+      // held: tens of megabytes at once, and the pictures a full parse keeps
+      // on top, are too much on a television. A text track is small; it is
+      // read whole.
+      final scanner = pgs ? PgsStartScanner() : null;
+      final text = pgs ? null : BytesBuilder(copy: false);
+      var received = 0;
       var last = -1;
       // No limit of its own: the menu it is for closes the client.
       await for (final chunk in response.stream) {
-        bytes.add(chunk);
+        received += chunk.length;
+        if (scanner != null) {
+          scanner.add(chunk);
+        } else {
+          text!.add(chunk);
+        }
         if (total != null && total > 0) {
-          final percent = bytes.length * 100 ~/ total;
+          final percent = received * 100 ~/ total;
           if (percent != last) {
             last = percent;
-            read.tell(bytes.length / total);
+            read.tell(received / total);
           }
         }
       }
-      final data = bytes.takeBytes();
-      final times = pgs
-          ? await runInBackground(pgsStartTimes, data)
-          : await runInBackground(subtitleCueStarts, utf8.decode(data, allowMalformed: true));
+      final times = scanner != null
+          ? [for (final start in scanner.starts) start.inMicroseconds / 1e6]
+          : await subtitleCueStartsInBackground(utf8.decode(text!.takeBytes(), allowMalformed: true));
       _log.info(
-        'Track #${reference.index} read: ${data.length} bytes, ${times.length} lines, ${watch.elapsedMilliseconds} ms',
+        'Track #${reference.index} read: $received bytes, ${times.length} lines, ${watch.elapsedMilliseconds} ms',
       );
       _references[key] = times;
       return times;
@@ -408,19 +456,44 @@ class SubtitleTimingChecks extends Notifier<Map<String, SubtitleTimingCheck>> {
   }
 }
 
-/// The start of every line of a text subtitle, in seconds.
-List<double> subtitleCueStarts(String text) => [
-  for (final cue in SubtitleCueList.parse(text).cues) cue.start.inMicroseconds / 1e6,
-];
+/// The start of every line of a text subtitle, in seconds: read away from
+/// the UI thread, or a step at a time on the web ([runSteppedWork]).
+Future<List<double>> subtitleCueStartsInBackground(String text) =>
+    runSteppedWork(() => _CueStarts(text), debugName: 'subtitle cue starts');
 
-/// When the last line of a text subtitle ends.
-Duration subtitleLastEnd(String text) =>
-    SubtitleCueList.parse(text).cues.fold(Duration.zero, (last, cue) => cue.end > last ? cue.end : last);
+/// When the last line of a text subtitle ends, read as
+/// [subtitleCueStartsInBackground] reads it.
+Future<Duration> subtitleLastEndInBackground(String text) =>
+    runSteppedWork(() => _LastEnd(text), debugName: 'subtitle last end');
 
-/// The start of every picture of a PGS stream, in seconds.
-List<double> pgsStartTimes(Uint8List bytes) => [
-  for (final set in PgsParser.parse(bytes).sets) set.start.inMicroseconds / 1e6,
-];
+/// A text subtitle's lines, read a block at a time, then [finish]ed.
+abstract class _CueScan<T> extends SteppedWork<T> {
+  _CueScan(this._text);
+  final String _text;
+  final List<SubtitleCue> _cues = [];
+
+  @override
+  Iterable<void> steps() => SubtitleCueList.parseSteps(_text, _cues);
+
+  @override
+  T get result => finish(_cues);
+
+  T finish(List<SubtitleCue> cues);
+}
+
+class _CueStarts extends _CueScan<List<double>> {
+  _CueStarts(super.text);
+
+  @override
+  List<double> finish(List<SubtitleCue> cues) => [for (final cue in cues) cue.start.inMicroseconds / 1e6];
+}
+
+class _LastEnd extends _CueScan<Duration> {
+  _LastEnd(super.text);
+
+  @override
+  Duration finish(List<SubtitleCue> cues) => cues.fold(Duration.zero, (last, cue) => cue.end > last ? cue.end : last);
+}
 
 class _Run {
   bool cancelled = false;
@@ -428,18 +501,14 @@ class _Run {
   /// Whether the player wants it, and how many menus look at it.
   bool background = false;
   int viewers = 0;
-
-  /// Whether any of them lets it read a picture track.
-  bool allowPictures = false;
   Future<void> done = Future.value();
 
-  void join({required bool background, required bool allowPictures}) {
+  void join({required bool background}) {
     if (background) {
       this.background = true;
     } else {
       viewers++;
     }
-    this.allowPictures |= allowPictures;
   }
 
   /// Takes one viewer away; true when none is left.

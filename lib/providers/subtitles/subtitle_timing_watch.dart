@@ -47,8 +47,8 @@ class SubtitleTimingNotice {
 /// [SubtitleTimingMemories]), so it is not run again on this device or any
 /// other. It compares with a text track inside the video, which is cheap;
 /// a Blu-ray picture track (tens of megabytes, after half a minute of the
-/// server's work) only on a home connection - the one the bitrate settings
-/// call home ([ConnectionState.homeInternet]) - and never on mobile data.
+/// server's work) only with the server on the home network
+/// ([serverOnLocalNetworkProvider]) - never on mobile data or a café's wifi.
 /// Another item or file, or the player closing, stops it.
 ///
 /// The notice comes once per file and account; for a file that only plays
@@ -148,9 +148,8 @@ class SubtitleTimingWatch extends Notifier<SubtitleTimingNotice?> {
     _fileKey = file.fixKey;
     _running = true;
     final checks = ref.read(subtitleTimingChecksProvider.notifier);
-    final home = ref.read(connectivityStatusProvider).homeInternet;
     try {
-      await checks.start(file, background: true, allowPictures: home);
+      await checks.start(file, background: true);
     } catch (error) {
       _log.fine('Checking ${file.fileName} in the background failed: $error');
     }

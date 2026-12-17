@@ -8,7 +8,6 @@ import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
-import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -18,7 +17,6 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_quality.dart';
 import 'package:chudder/util/bitrate_helper.dart';
-import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 
@@ -94,8 +92,7 @@ class AdaptiveQualityRunner {
   }
 
   Future<void> _placeServer(String itemId) async {
-    final home = ref.read(connectivityStatusProvider).homeInternet;
-    final local = home && await LocalNetworkPermission.isLocalUrl(ref.read(serverUrlProvider));
+    final local = await ref.read(serverOnLocalNetworkProvider)();
     if (_itemId == itemId) _onLocalNetwork = local;
   }
 

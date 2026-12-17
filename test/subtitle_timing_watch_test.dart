@@ -20,6 +20,7 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_fit.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
+import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
@@ -72,6 +73,7 @@ _Setup _film({bool pictures = false}) {
   final servers = FakeSubtitleServers([film]);
   final reference = filmLineStarts(lines: 600, from: 120);
   servers.embeddedText[film.itemId] = {0: srtAt(reference)};
+  if (pictures) servers.embeddedBytes[film.itemId] = {0: supAt(reference)};
   final path = servers.addSubtitle(film, 'en.srt', srtAt([for (final t in reference) (t + 72.05) / _pal.scale]));
   return (servers: servers, film: film, file: servers.fileRef(film, path));
 }
@@ -141,6 +143,7 @@ _Watched _watch(
   int? seekAt,
   bool canFix = true,
   ConnectionState network = ConnectionState.wifi,
+  bool serverAtHome = true,
   void Function(ProviderContainer container)? before,
 }) {
   return fakeAsync((time) {
@@ -150,6 +153,7 @@ _Watched _watch(
         sharedPreferencesProvider.overrideWithValue(preferences),
         videoPlayerProvider.overrideWith(_Player.new),
         connectivityStatusProvider.overrideWith(() => _Network(network)),
+        serverOnLocalNetworkProvider.overrideWithValue(() async => serverAtHome && network.homeInternet),
       ],
     );
     final notices = <SubtitleTimingNotice?>[];
@@ -252,14 +256,46 @@ void main() {
     expect(again.notices.whereType<SubtitleTimingNotice>(), isEmpty, reason: 'once a session');
   });
 
-  test('a picture track to compare with: not downloaded on mobile data; on a home connection it is', () async {
+  test('a picture track to compare with: not downloaded on mobile data, nor on wifi away from the server; with '
+      'the server at home it is, read as it streams', () async {
     final mobile = _film(pictures: true);
     final onMobile = _watch(mobile, await _preferences(), network: ConnectionState.mobile);
     expect(mobile.servers.embeddedReads, 0);
     expect(onMobile.notices.whereType<SubtitleTimingNotice>(), isEmpty);
 
+    final cafe = _film(pictures: true);
+    final inCafe = _watch(cafe, await _preferences(), network: ConnectionState.wifi, serverAtHome: false);
+    expect(cafe.servers.embeddedReads, 0);
+    expect(inCafe.notices.whereType<SubtitleTimingNotice>(), isEmpty);
+
     final home = _film(pictures: true);
-    _watch(home, await _preferences(), network: ConnectionState.wifi);
+    final atHome = _watch(home, await _preferences(), network: ConnectionState.wifi);
     expect(home.servers.embeddedReads, 1);
+    final notice = atHome.notices.whereType<SubtitleTimingNotice>().first;
+    expect(notice.verdict.best!.rate, _pal);
+    expect(notice.verdict.best!.offset, closeTo(-72.05, 0.05));
+  });
+
+  group('the server on the home network', () {
+    Future<bool> ask(String url, ConnectionState network, {bool localAddressAnswers = false}) async {
+      final container = ProviderContainer(
+        overrides: [
+          connectivityStatusProvider.overrideWith(() => _Network(network)),
+          serverUrlProvider.overrideWith((ref) => url),
+          localConnectionAvailableProvider.overrideWith((ref) => localAddressAnswers),
+        ],
+      );
+      addTearDown(container.dispose);
+      return container.read(serverOnLocalNetworkProvider)();
+    }
+
+    test('a private address on wifi or ethernet is home; a public one, or mobile data, is not', () async {
+      expect(await ask('http://192.168.1.20:8096', ConnectionState.wifi), isTrue);
+      expect(await ask('http://10.0.0.5:8096', ConnectionState.ethernet), isTrue);
+      expect(await ask('http://8.8.8.8:8096', ConnectionState.wifi), isFalse);
+      expect(await ask('http://192.168.1.20:8096', ConnectionState.mobile), isFalse);
+      // The account's local address answering is home too.
+      expect(await ask('http://8.8.8.8:8096', ConnectionState.wifi, localAddressAnswers: true), isTrue);
+    });
   });
 }
