@@ -66,17 +66,23 @@ class TvPlaybackModel extends PlaybackModel {
     super.queueSource,
   });
 
+  /// Follows the programme on air. What the last channel showed goes first:
+  /// a channel without guide data has no programme to show progress of.
   void startTracking(Ref ref) {
     _stopTimers();
+    ref.read(liveProgrammeProgressProvider.notifier).state = null;
     _switchProgram(ref);
 
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tick(ref));
   }
 
-  void stopTracking() {
+  /// Stops following the programme; with [ref], also forgets where in it
+  /// live TV was (the next [startTracking] does so either way).
+  void stopTracking([Ref? ref]) {
     _stopTimers();
     _isSwitching = false;
     _lastGuideProgId = null;
+    if (ref != null) ref.read(liveProgrammeProgressProvider.notifier).state = null;
   }
 
   @override
@@ -289,7 +295,7 @@ class TvPlaybackModel extends PlaybackModel {
 
   @override
   Future<PlaybackModel?> playbackStopped(Duration position, Duration? totalDuration, Ref ref) async {
-    stopTracking();
+    stopTracking(ref);
 
     await ref.read(jellyApiProvider).sessionsPlayingStoppedPost(
           body: PlaybackStopInfo(
