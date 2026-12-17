@@ -27,6 +27,7 @@ import 'package:chudder/profiles/dlna_profile.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/remote_control/server_session_link.dart';
+import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
@@ -503,6 +504,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     }
   }
 
+  /// Set while "Play on…" has the picker open: a connect is followed by a
+  /// play of its own item there, so whatever the device already plays is not
+  /// picked up (see [adoptRemotePlayback]).
+  bool playFollowsConnect = false;
+
   /// Connects to [device] and hands the current playback off to it.
   Future<void> connect(RemoteDevice device) async {
     // Asked for again: whatever was left playing may be joined once more.
@@ -658,8 +664,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       // phone), adopt it as the active playback instead of leaving the app
       // blank. Applies to every Jellyfin-receiver transport — mobile SDK,
       // desktop CASTV2 and web alike.
-      if (player is ServerItemPlayer && ref.read(playBackModel) == null) {
-        unawaited(_adoptRemotePlayback(player as ServerItemPlayer));
+      // Not for "Play on…", which plays its own item there next: adopting
+      // what the device played before raced that play.
+      if (player is ServerItemPlayer && ref.read(playBackModel) == null && !playFollowsConnect) {
+        unawaited(adoptRemotePlayback(player as ServerItemPlayer));
       }
     } catch (error, stack) {
       final cancelled = error is CastConnectException && error.failure == CastConnectFailure.cancelled;
@@ -1023,7 +1031,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     }
     // An idle receiver — stopped on the TV since — is nothing to come back
     // to: leave it be rather than hold a session on it.
-    if (!await _adoptRemotePlayback(player)) {
+    if (!await adoptRemotePlayback(player)) {
       _log.info('"$name" is not playing anything — letting it go');
       await leave();
       // A leave keeps the Android Cast session open so a TV plays on (see
@@ -1440,18 +1448,29 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// item, builds a playback model for it (without restarting the stream) and
   /// surfaces the bottom player bar so the app controls the existing cast.
   /// Returns whether the receiver was playing something.
-  Future<bool> _adoptRemotePlayback(ServerItemPlayer player) async {
+  ///
+  /// Something started from the app meanwhile - "Play on…", or any play
+  /// while the device was still being asked - wins: the adoption stops
+  /// rather than put the old item back over it.
+  @visibleForTesting
+  Future<bool> adoptRemotePlayback(ServerItemPlayer player) async {
+    bool overtaken() {
+      if (ref.read(playBackModel) == null) return false;
+      _log.info('Something else started meanwhile - not adopting what the device played');
+      return true;
+    }
+
     try {
       final itemId = await player.waitForNowPlayingItem(const Duration(seconds: 4));
       if (itemId == null) return false;
+      if (overtaken()) return true;
       _log.info('Adopting in-progress cast of item $itemId');
 
-      final response = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: itemId);
-      final item = response.body;
-      if (item == null) return true;
+      final item = await ref.read(jellyApiProvider).itemOrNull(itemId);
+      if (item == null || overtaken()) return true;
 
       final model = await ref.read(playbackModelHelper).createPlaybackModel(null, item);
-      if (model == null) return true;
+      if (model == null || overtaken()) return true;
 
       ref.read(playBackModel.notifier).update((_) => model);
       // Future restarts (track/quality changes) must target the adopted item,

@@ -140,13 +140,23 @@ Future<void> showCastPicker(
 /// "Play on…": the cast menu, and [item] played on whatever is picked there -
 /// a Chromecast, a television, another Jellyfin app - with the controls of a
 /// cast to follow it.
-Future<void> showPlayOnPicker(BuildContext context, WidgetRef ref, ItemBaseModel item) => showCastPicker(
+Future<void> showPlayOnPicker(BuildContext context, WidgetRef ref, ItemBaseModel item) async {
+  // The device's own playback is not picked up on connecting: [item] is
+  // about to play there instead.
+  final cast = ProviderScope.containerOf(context, listen: false).read(castProvider.notifier);
+  cast.playFollowsConnect = true;
+  try {
+    await showCastPicker(
       context,
       ref,
       onPicked: () {
         if (context.mounted) unawaited(item.play(context, ref));
       },
     );
+  } finally {
+    cast.playFollowsConnect = false;
+  }
+}
 
 /// The picker's title, with the help and a fresh search beside it.
 class _CastPickerHeader extends ConsumerWidget {
