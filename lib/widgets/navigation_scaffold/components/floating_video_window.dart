@@ -38,6 +38,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/minimized_segment_skip.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
@@ -685,6 +686,9 @@ class _FloatingVideoWindowState extends ConsumerState<FloatingVideoWindow>
                 ),
               ),
             ),
+            // Dimmed with the page under a dialog, the picture through its
+            // hole as well (see ModalDimmed.coveredInside).
+            const ModalDimCover(),
           ],
         ),
       ),

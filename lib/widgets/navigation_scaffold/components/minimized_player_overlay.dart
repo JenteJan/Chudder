@@ -64,8 +64,12 @@ class MinimizedPlayerOverlay extends ConsumerWidget {
         if (!asWindow && routeName == HomeRoute.name) return const SizedBox.shrink();
         // Above the pages, so out of a dialog's barrier: dimmed with them,
         // but for a loading card, which is about the page and not the film.
+        // The window and the bar lay the dim over themselves: the picture
+        // shows through them from its own layer, which a dim of the whole
+        // would have cut off (see ModalDimmed.coveredInside).
         return ModalDimmed(
           player: true,
+          coveredInside: true,
           child: Material(
             type: MaterialType.transparency,
             child: asWindow

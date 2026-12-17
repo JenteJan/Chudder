@@ -88,8 +88,14 @@ class _CountingPlayer extends VideoPlayerNotifier {
 const _segmentStart = Duration(minutes: 2, seconds: 55);
 const _segmentEnd = Duration(minutes: 4);
 
-/// The full player on a television, ten seconds into a segment of [type].
-Future<void> _pumpPlayer(WidgetTester tester, MediaSegmentType type) async {
+/// The full player on a television, [into] a segment of [type] - five
+/// seconds, where its skip button is at full strength - or with no segments at
+/// all when there is no [type].
+Future<void> _pumpPlayer(
+  WidgetTester tester,
+  MediaSegmentType? type, {
+  Duration into = const Duration(seconds: 5),
+}) async {
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -106,7 +112,7 @@ Future<void> _pumpPlayer(WidgetTester tester, MediaSegmentType type) async {
     media: const Media(url: 'episode'),
     queue: episodes,
     mediaSegments: MediaSegmentsModel(
-      segments: [MediaSegment(type: type, start: _segmentStart, end: _segmentEnd)],
+      segments: [if (type != null) MediaSegment(type: type, start: _segmentStart, end: _segmentEnd)],
     ),
   );
   final theme = FladderTheme.theme(FladderTheme.defaultScheme(Brightness.dark), DynamicSchemeVariant.tonalSpot);
@@ -122,7 +128,7 @@ Future<void> _pumpPlayer(WidgetTester tester, MediaSegmentType type) async {
           (ref) => MediaPlaybackModel(
             state: VideoPlayerState.fullScreen,
             playing: true,
-            position: _segmentStart + const Duration(seconds: 5),
+            position: _segmentStart + into,
             duration: const Duration(minutes: 22),
           ),
         ),
@@ -355,5 +361,161 @@ void main() {
     await tester.pump();
     await _press(tester, LogicalKeyboardKey.select);
     expect(_CountingPlayer.seeks, [_segmentEnd], reason: 'OK on the skip in the bar did not skip');
+  });
+
+  // OK before the arrows - the controls down, nobody having walked onto them -
+  // is what a television's own players make of the one button: the skip on
+  // screen if there is one, else play/pause, at once. It used to wake the
+  // controls onto play/pause instead whenever the selection was not resting
+  // on a full-strength skip button: a dimmed one, or one the selection had
+  // not come back to.
+  group('OK before the arrows', () {
+    ProviderContainer container(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+
+    bool playing(WidgetTester tester) => container(tester).read(mediaPlaybackProvider).playing;
+
+    bool onPlay(WidgetTester tester) {
+      final primary = FocusManager.instance.primaryFocus;
+      final play = find.byType(PlayerPlayButton);
+      if (primary == null || primary.context == null || play.evaluate().isEmpty) return false;
+      return tester.getRect(play).contains(primary.rect.center);
+    }
+
+    testWidgets('a dimmed skip button: OK skips, and the controls stay down', (tester) async {
+      // Forty seconds into a 65-second intro the button has dimmed.
+      await _pumpPlayer(tester, MediaSegmentType.intro, into: const Duration(seconds: 40));
+      await _timeOut(tester);
+      expect(find.byType(PlayerPlayButton), findsNothing, reason: 'the controls did not time out');
+      expect(_skip, findsOneWidget, reason: 'the dimmed skip button is not on screen');
+
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(_CountingPlayer.seeks, [_segmentEnd], reason: 'OK did not skip the dimmed intro');
+      expect(_CountingPlayer.pauses, 0, reason: 'OK paused the film instead of skipping');
+      expect(find.byType(PlayerPlayButton), findsNothing, reason: 'OK brought the controls instead');
+
+      await _close(tester);
+    });
+
+    testWidgets('a skip on offer with the selection elsewhere: the first OK skips', (tester) async {
+      await _pumpPlayer(tester, MediaSegmentType.intro);
+      await _timeOut(tester);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(_onSkip(tester), isFalse, reason: 'the selection is still on the skip button');
+
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(_CountingPlayer.seeks, [_segmentEnd], reason: 'the first OK only put the selection on Skip');
+      expect(_CountingPlayer.pauses, 0);
+      expect(find.byType(PlayerPlayButton), findsNothing, reason: 'OK brought the controls instead');
+      expect(onPlay(tester), isFalse, reason: 'OK put the selection on play/pause');
+
+      await _close(tester);
+    });
+
+    for (final key in [LogicalKeyboardKey.select, LogicalKeyboardKey.enter, LogicalKeyboardKey.gameButtonA]) {
+      testWidgets('nothing to skip, ${key.debugName}: the first press pauses, the next plays', (tester) async {
+        await _pumpPlayer(tester, null);
+        await _timeOut(tester);
+        expect(find.byType(PlayerPlayButton), findsNothing, reason: 'the controls did not time out');
+
+        await _press(tester, key);
+        expect(_CountingPlayer.pauses, 1, reason: 'the first OK did not pause');
+        expect(playing(tester), isFalse);
+        // The controls come up to show it, on play/pause.
+        expect(find.byType(PlayerPlayButton), findsOneWidget);
+        expect(onPlay(tester), isTrue, reason: 'the controls did not open onto play/pause');
+
+        await _press(tester, key);
+        expect(playing(tester), isTrue, reason: 'the second OK did not play');
+        expect(_CountingPlayer.pauses, 1);
+
+        await _close(tester);
+      });
+    }
+
+    testWidgets('paused under hidden controls - a group member paused - the first OK plays', (tester) async {
+      await _pumpPlayer(tester, null);
+      await _timeOut(tester);
+      container(tester).read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(playing: false));
+      await tester.pump();
+      expect(find.byType(PlayerPlayButton), findsNothing);
+
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(playing(tester), isTrue, reason: 'the first OK did not play');
+      expect(_CountingPlayer.pauses, 0);
+
+      await _close(tester);
+    });
+
+    testWidgets('controls opened with an arrow: OK presses the selected control, not the skip', (tester) async {
+      await _pumpPlayer(tester, MediaSegmentType.intro);
+      await _timeOut(tester);
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+      expect(find.byType(PlayerPlayButton), findsOneWidget, reason: 'up did not bring the controls');
+      // Walked over to play/pause.
+      focusNodeIn(find.byType(PlayerPlayButton)).requestFocus();
+      await tester.pump();
+      expect(onPlay(tester), isTrue);
+
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(_CountingPlayer.pauses, 1, reason: 'OK did not press play/pause');
+      expect(_CountingPlayer.seeks, isEmpty, reason: 'OK skipped instead of pressing the selected control');
+
+      await _close(tester);
+    });
+
+    testWidgets('a dialog over the player takes OK', (tester) async {
+      await _pumpPlayer(tester, MediaSegmentType.intro);
+      await _timeOut(tester);
+      var answered = 0;
+      showDialog<void>(
+        context: tester.element(find.byType(DesktopControls)),
+        builder: (context) => AlertDialog(
+          content: const Text('Still watching?'),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () {
+                answered++;
+                Navigator.of(context).pop();
+              },
+              child: const Text('Yes'),
+            ),
+          ],
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      await _press(tester, LogicalKeyboardKey.select);
+      expect(answered, 1, reason: 'the dialog did not get OK');
+      expect(_CountingPlayer.seeks, isEmpty, reason: 'OK skipped under the dialog');
+      expect(_CountingPlayer.pauses, 0, reason: 'OK paused under the dialog');
+
+      await _close(tester);
+    });
+
+    testWidgets("the remote's play/pause key is as it was: the skip on offer, else pause, controls down", (
+      tester,
+    ) async {
+      await _pumpPlayer(tester, MediaSegmentType.intro);
+      await _timeOut(tester);
+
+      await _press(tester, LogicalKeyboardKey.mediaPlayPause);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_CountingPlayer.seeks, [_segmentEnd], reason: 'play/pause did not skip the intro');
+      expect(_CountingPlayer.pauses, 0);
+
+      await tester.pump(const Duration(seconds: 1));
+      await _press(tester, LogicalKeyboardKey.mediaPlayPause);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_CountingPlayer.pauses, 1, reason: 'play/pause did not pause');
+      expect(_CountingPlayer.seeks, [_segmentEnd]);
+      expect(find.byType(PlayerPlayButton), findsNothing, reason: 'play/pause brought the controls');
+
+      await _close(tester);
+    });
   });
 }

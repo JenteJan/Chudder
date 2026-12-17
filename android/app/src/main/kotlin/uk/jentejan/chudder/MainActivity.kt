@@ -71,7 +71,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
 
     /**
      * See-through, so a video surface under it can show (VideoSurfaceHost):
-     * only when the setting asks for it, read as the screen is made - the
+     * wherever the device can have it (VideoSurfaceHost.enabled) - the
      * window's kind cannot change while it is up.
      */
     override fun getBackgroundMode(): FlutterActivityLaunchConfigs.BackgroundMode =

@@ -15,6 +15,7 @@ import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/modal_dim.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/music_player_bar_content.dart';
@@ -195,13 +196,22 @@ class _PlayerBarSurface extends StatelessWidget {
         borderRadius: radius,
         border: glass && look.secondaryBorder != null ? Border.all(color: look.secondaryBorder!) : null,
       ),
-      child: Padding(
-        // Glass's capsule starts after the side bar (below), the others run
-        // under it and keep their content clear of it.
-        padding: EdgeInsetsDirectional.only(start: (glass ? 0 : sideBarWidth) + ends, end: ends),
-        // The progress line along the bottom stays on the capsule's straight
-        // edge: the round ends curved up through it and cut it off.
-        child: glass ? PlayerBarRoundEnds(inset: height / 2 - ends, child: child) : child,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Padding(
+            // Glass's capsule starts after the side bar (below), the others
+            // run under it and keep their content clear of it.
+            padding: EdgeInsetsDirectional.only(start: (glass ? 0 : sideBarWidth) + ends, end: ends),
+            // The progress line along the bottom stays on the capsule's
+            // straight edge: the round ends curved up through it and cut it
+            // off.
+            child: glass ? PlayerBarRoundEnds(inset: height / 2 - ends, child: child) : child,
+          ),
+          // Dimmed with the page under a dialog, the thumbnail's picture
+          // too (see ModalDimmed.coveredInside).
+          const Positioned.fill(child: ModalDimCover()),
+        ],
       ),
     );
     if (glass && frosted) {
