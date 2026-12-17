@@ -692,9 +692,7 @@ class SyncPlayController {
       milliseconds: _ref.read(syncPlaySettingsProvider).timeOffsetMs,
     );
     _timeSync!.keepPolling = () => _state.isInGroup;
-    _timeSync!.needsFastSync = () =>
-        (_state.groupState == SyncPlayGroupState.playing || _state.groupState == SyncPlayGroupState.waiting) &&
-        _state.participants.length > 1;
+    _timeSync!.needsFastSync = () => _wantsFastClock(_state);
     _timeSync!.start();
 
     _wsStateSubscription = ws.connectionState.listen(_handleConnectionState);
@@ -2498,15 +2496,32 @@ class SyncPlayController {
   }
 
   void _updateState(SyncPlayState newState) {
+    final fastBefore = _wantsFastClock(_state);
     _state = newState;
     _stateController.add(newState);
     _watchWaiting();
+    _hurryClockIfNowNeeded(fastBefore);
   }
 
   void _updateStateWith(SyncPlayState Function(SyncPlayState) updater) {
+    final fastBefore = _wantsFastClock(_state);
     _state = updater(_state);
     _stateController.add(_state);
     _watchWaiting();
+    _hurryClockIfNowNeeded(fastBefore);
+  }
+
+  /// The clock is measured quickly while the group plays or waits with
+  /// others in it, and slowly otherwise (see [TimeSyncService.needsFastSync]).
+  static bool _wantsFastClock(SyncPlayState state) =>
+      (state.groupState == SyncPlayGroupState.playing || state.groupState == SyncPlayGroupState.waiting) &&
+      state.participants.length > 1;
+
+  /// Someone joined, or the group went to waiting or playing: a measurement
+  /// put off for the slow pace comes when the fast pace would have had it,
+  /// not up to a minute and a half later.
+  void _hurryClockIfNowNeeded(bool fastBefore) {
+    if (!fastBefore && _wantsFastClock(_state)) _timeSync?.hurry();
   }
 
   Timer? _waitingWatchdog;
