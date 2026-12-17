@@ -205,6 +205,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// [_playbackBecameActive]. Cleared whenever playback stops being active.
   bool _mediaKeysTaken = false;
 
+  /// Counts the stops ([_silence]), so a take of the keys still on its way
+  /// when one comes in knows it was overtaken.
+  int _stops = 0;
+
   bool initializedWrapper = false;
   bool _isStopped = false;
 
@@ -1279,7 +1283,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (_mediaKeysTaken || _settlingTransport) return;
     _mediaKeysTaken = true;
     _log.info('playback active: taking the media keys');
-    await systemMediaKeys.take();
+    final stops = _stops;
+    // Cast, nothing plays on this device: the keys are taken for the remote
+    // controls, but the phone's audio focus is left to whatever plays here.
+    await systemMediaKeys.take(audioFocus: !isCasting);
+    if (_stops != stops) {
+      // A stop came in meanwhile and gave the keys up before this had them;
+      // given up again now, unless a start since has taken them for itself.
+      if (!_mediaKeysTaken) await systemMediaKeys.release();
+      return;
+    }
     // A pause may have come in meanwhile; it published itself.
     if (!_mediaKeysTaken) return;
     await _refreshMediaControls(model: model, playing: true);
@@ -1713,6 +1726,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     smtc?.clearMetadata();
     unawaited(_thumbnailControls.hide());
     _mediaKeysTaken = false;
+    _stops++;
     await systemMediaKeys.release();
     playbackState.add(
       playbackState.value.copyWith(
@@ -2239,8 +2253,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 /// does, and every other start with it (see
 /// [MediaControlsWrapper._playbackBecameActive]).
 abstract class SystemMediaKeys {
-  /// Takes the keys from whatever played meanwhile.
-  Future<void> take();
+  /// Takes the keys from whatever played meanwhile. Without [audioFocus] -
+  /// a cast, with nothing playing on this device - the other app's sound is
+  /// left alone.
+  Future<void> take({required bool audioFocus});
 
   /// Gives them up: playback here has stopped.
   Future<void> release();
@@ -2255,10 +2271,10 @@ class _PlatformMediaKeys implements SystemMediaKeys {
   final MediaControlsWrapper _wrapper;
 
   @override
-  Future<void> take() async {
+  Future<void> take({required bool audioFocus}) async {
     final controls = _wrapper.smtc;
     await Future.wait([
-      _wrapper._takeAudioFocus(),
+      if (audioFocus) _wrapper._takeAudioFocus(),
       if (controls != null) _wrapper._reclaimWindowsMediaKeys(controls),
     ]);
   }

@@ -19,6 +19,7 @@ import 'package:chudder/providers/remote_control/remote_commands.dart';
 import 'package:chudder/providers/remote_control/remote_control_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 import 'syncplay_sim/sim_world.dart';
 
@@ -27,11 +28,55 @@ class _FakeKeys implements SystemMediaKeys {
   int taken = 0;
   int released = 0;
 
-  @override
-  Future<void> take() async => taken++;
+  /// Takes that asked for the audio focus too.
+  int focusTaken = 0;
+
+  /// Whether the system has the keys with this app, after the last take or
+  /// release to finish.
+  bool held = false;
+
+  /// When set, a take finishes only once this completes.
+  Completer<void>? slowTake;
 
   @override
-  Future<void> release() async => released++;
+  Future<void> take({required bool audioFocus}) async {
+    taken++;
+    if (audioFocus) focusTaken++;
+    await slowTake?.future;
+    held = true;
+  }
+
+  @override
+  Future<void> release() async {
+    released++;
+    held = false;
+  }
+}
+
+/// A cast device as the wrapper sees it.
+class _Tv extends SimPlayer implements RemotePlayer {
+  _Tv() : super(Random(2));
+
+  @override
+  String get deviceName => 'TV';
+
+  @override
+  bool get reportsOwnProgress => false;
+
+  @override
+  int? get remoteVolumeLevel => null;
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => ValueNotifier(RemoteVolumeControl.unknown);
+
+  @override
+  bool get canLeavePlaying => false;
+
+  @override
+  bool? get transcoding => null;
+
+  @override
+  Future<void> leave() async {}
 }
 
 void main() {
@@ -177,6 +222,43 @@ void main() {
       );
       async.elapse(const Duration(seconds: 5));
       expectActive(m, keys, before);
+    });
+  });
+
+  test('a stop while the keys are still being taken leaves them given up', () {
+    phone((async, world, m, keys) {
+      final take = keys.slowTake = Completer<void>();
+      unawaited(
+        m.player.loadPlaybackItem(
+          m.lonelyModel(m.firstEpisodes.first),
+          Duration.zero,
+          openFullScreen: true,
+        ),
+      );
+      async.elapse(const Duration(seconds: 3));
+      expect(keys.taken, 1, reason: 'the take is on its way');
+      unawaited(controlsOf(m).stop());
+      async.elapse(const Duration(seconds: 1));
+      take.complete();
+      async.elapse(const Duration(seconds: 1));
+      expect(keys.held, isFalse, reason: 'the take that finished after the stop was given up again');
+    });
+  });
+
+  test('casting: a play there takes the keys, not the audio focus of what plays here', () {
+    phone((async, world, m, keys) {
+      playThenPause(async, m);
+      final controls = controlsOf(m);
+      final taken = keys.taken;
+      final focus = keys.focusTaken;
+      final tv = _Tv();
+      unawaited(controls.startCasting(tv));
+      async.elapse(const Duration(seconds: 2));
+      expect(controls.isCasting, isTrue);
+      unawaited(tv.play());
+      async.elapse(const Duration(seconds: 1));
+      expect(keys.taken, greaterThan(taken), reason: 'the remote controls still follow the cast');
+      expect(keys.focusTaken, focus, reason: 'nothing plays on this device to take the sound for');
     });
   });
 
