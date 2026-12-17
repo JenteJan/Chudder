@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -54,7 +55,7 @@ class VideoFloatingPlayerBarContent extends ConsumerWidget {
       mediaPlaybackProvider.select((state) => (state: state.state, duration: state.duration, playing: state.playing)),
     );
     final player = ref.read(videoPlayerProvider);
-    final nextVideo = ref.watch(playBackModel.select((value) => value?.nextVideo));
+    final nextVideo = ref.watchEveryCopy(playBackModel, (value) => value?.nextVideo);
     // Same window the fullscreen next-up card uses as its fallback rule; a
     // boolean select so the bar doesn't rebuild on every position tick.
     final inNextUpWindow =

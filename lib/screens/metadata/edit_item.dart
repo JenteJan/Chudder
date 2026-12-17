@@ -9,6 +9,7 @@ import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/providers/edit_item_provider.dart';
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/screens/metadata/edit_screens/edit_fields.dart';
 import 'package:chudder/screens/metadata/edit_screens/edit_image_content.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
@@ -123,7 +124,7 @@ class _EditDialogSwitcherState extends ConsumerState<EditDialogSwitcher> with Ti
 
   @override
   Widget build(BuildContext context) {
-    final currentItem = ref.watch(editItemProvider.select((value) => value.item));
+    final currentItem = ref.watchEveryCopy(editItemProvider, (value) => value.item);
     final saving = ref.watch(editItemProvider.select((value) => value.saving));
     final state = ref.watch(editItemProvider).editedJson;
     final generalFields = ref.watch(editItemProvider.notifier).getFields ?? {};

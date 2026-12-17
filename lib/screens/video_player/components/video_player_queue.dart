@@ -7,6 +7,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
@@ -333,7 +334,7 @@ class _VideoPlayerQueueState extends ConsumerState<VideoPlayerQueue> {
     final providerItems = player.audioQueueForDisplay(wrapAround: shouldWrap);
     // A film on its own has no queue of its own, only what was added after
     // it: the list starts with it all the same, as "up next" counts from it.
-    final current = ref.watch(playBackModel.select((value) => value?.item)) ?? widget.currentItem;
+    final current = ref.watchEveryCopy(playBackModel, (value) => value?.item) ?? widget.currentItem;
     final listed = providerItems.isNotEmpty ? providerItems : widget.items;
     final items = current != null && listed.firstOrNull?.id != current.id ? [current, ...listed] : listed;
     final tempStart = player.temporaryQueueStartInDisplay(wrapAround: shouldWrap);

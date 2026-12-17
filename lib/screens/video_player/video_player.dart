@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/models/media_playback_model.dart';
@@ -660,7 +661,7 @@ class _OpeningOverlay extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final item = ref.watch(playerOpeningProvider.select((opening) => opening?.item));
+    final item = ref.watchEveryCopy(playerOpeningProvider, (opening) => opening?.item);
     // The controls' own title-safe inset - a television's, not a wide window's.
     final television = AdaptiveLayout.televisionOf(context);
     final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;

@@ -28,6 +28,7 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/phone_bottom_bars.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
@@ -200,6 +201,21 @@ Object? _overrideTarget(Object override) {
 Duration? seekedTo(ProviderContainer container) => (container.read(videoPlayerProvider.notifier) as _SeekRecorder).lastSeek;
 
 void main() {
+  // The bar's heart reads the item it is handed. Made a favourite, the item
+  // playing is a new copy of the same episode - and copies compare by id, so
+  // a bar picking the item out of the playback model never heard of it.
+  testWidgets('the bar\'s heart fills when what plays is made a favourite', (tester) async {
+    await _pump(tester, size: const Size(1800, 900), viewSize: ViewSize.desktop, child: const FloatingPlayerBar());
+    bool heartFilled() =>
+        tester.widget<VideoFloatingPlayerBarContent>(find.byType(VideoFloatingPlayerBarContent)).item!.userData.isFavourite;
+    expect(heartFilled(), isFalse);
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(FloatingPlayerBar)));
+    container.read(playBackModel.notifier).update((state) => state?.updateUserData(const UserData(isFavourite: true)));
+    await tester.pump();
+    expect(heartFilled(), isTrue);
+  });
+
   group('mini bar', () {
     testWidgets('wide: the full player\'s pieces, every control in view', (tester) async {
       await _pump(tester, size: const Size(1800, 900), viewSize: ViewSize.desktop, child: _bar(1800, 95));

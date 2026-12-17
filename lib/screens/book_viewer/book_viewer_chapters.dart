@@ -1,5 +1,6 @@
 import 'package:chudder/models/book_model.dart';
 import 'package:chudder/providers/book_viewer_provider.dart';
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/items/book_details_provider.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -44,7 +45,7 @@ class BookViewerChapters extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final currentBook = ref.watch(bookViewerProvider.select((value) => value.book));
+    final currentBook = ref.watchEveryCopy(bookViewerProvider, (value) => value.book);
     final chapters = ref.watch(provider.select((value) => value.chapters));
 
     return Column(

@@ -7,6 +7,7 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -203,7 +204,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   }
 
   Widget topButtons(BuildContext context) {
-    final channel = ref.watch(playBackModel.select((value) => value is TvPlaybackModel ? value.channel : null));
+    final channel = ref.watchEveryCopy(playBackModel, (value) => value is TvPlaybackModel ? value.channel : null);
     final maxHeight = 150.clamp(50, (MediaQuery.sizeOf(context).height * 0.25).clamp(51, double.maxFinite)).toDouble();
     return Container(
       decoration: BoxDecoration(
@@ -522,7 +523,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   Widget get previousButton {
     return Consumer(
       builder: (context, ref, child) {
-        final previousVideo = ref.watch(playBackModel.select((value) => value?.previousVideo));
+        final previousVideo = ref.watchEveryCopy(playBackModel, (value) => value?.previousVideo);
         return MinimizedIconButton(
           tooltip: previousVideo?.detailedName(context.localized) ?? context.localized.prevVideo,
           overMedia: true,
@@ -544,7 +545,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   Widget get nextVideoButton {
     return Consumer(
       builder: (context, ref, child) {
-        final nextVideo = ref.watch(playBackModel.select((value) => value?.nextVideo));
+        final nextVideo = ref.watchEveryCopy(playBackModel, (value) => value?.nextVideo);
         return MinimizedIconButton(
           tooltip: nextVideo?.detailedName(context.localized) ?? context.localized.nextVideo,
           overMedia: true,

@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
@@ -53,7 +54,7 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> with Fu
 
   @override
   Widget build(BuildContext context) {
-    final item = ref.watch(playBackModel.select((value) => value?.item));
+    final item = ref.watchEveryCopy(playBackModel, (value) => value?.item);
     final isFavourite = item?.userData.isFavourite == true;
     // A video playing in the bar's own little picture.
     final showsVideo = item is! AudioModel &&

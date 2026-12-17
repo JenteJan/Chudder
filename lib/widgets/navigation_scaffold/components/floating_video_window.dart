@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/screens/video_player/components/picture_with_subtitles.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
@@ -1177,7 +1178,7 @@ class _FloatingNextUpState extends ConsumerState<_FloatingNextUp> {
 
   @override
   Widget build(BuildContext context) {
-    final nextVideo = ref.watch(playBackModel.select((value) => value?.nextVideo));
+    final nextVideo = ref.watchEveryCopy(playBackModel, (value) => value?.nextVideo);
     final autoNext = ref.watch(videoPlayerSettingsProvider.select((value) => value.nextVideoType));
 
     ref.listen(mediaPlaybackProvider.select((s) => s.position), (previous, next) {

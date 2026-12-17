@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
@@ -255,7 +256,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
   Widget build(BuildContext context) {
     final localized = context.localized;
     final layout = AdaptiveLayout.of(context);
-    final currentItem = ref.watch(playBackModel.select((value) => value?.item));
+    final currentItem = ref.watchEveryCopy(playBackModel, (value) => value?.item);
     final playbackModel = ref.watch(playBackModel);
     final videoSettings = ref.watch(videoPlayerSettingsProvider);
     final cultures = ref.watch(culturesProvider);

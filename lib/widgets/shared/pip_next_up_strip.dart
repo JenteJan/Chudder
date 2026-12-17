@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/sleep_timer_provider.dart';
@@ -31,7 +32,7 @@ class _PipNextUpStripState extends ConsumerState<PipNextUpStrip> {
   @override
   Widget build(BuildContext context) {
     final inPip = ref.watch(pipStateProvider).asData?.value ?? false;
-    final nextVideo = ref.watch(playBackModel.select((value) => value?.nextVideo));
+    final nextVideo = ref.watchEveryCopy(playBackModel, (value) => value?.nextVideo);
     final autoNext = ref.watch(videoPlayerSettingsProvider.select((value) => value.nextVideoType));
 
     ref.listen(mediaPlaybackProvider.select((s) => s.position), (previous, next) {

@@ -9,6 +9,7 @@ import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -451,8 +452,8 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     }
 
     const animSpeed = Duration(milliseconds: 250);
-    final queuedNext = ref.watch(playBackModel.select((value) => value?.nextVideo));
-    final currentItem = ref.watch(playBackModel.select((value) => value?.item));
+    final queuedNext = ref.watchEveryCopy(playBackModel, (value) => value?.nextVideo);
+    final currentItem = ref.watchEveryCopy(playBackModel, (value) => value?.item);
     final recommendNext = ref.watch(videoPlayerSettingsProvider.select((value) => value.recommendNextItem));
     final nextUp =
         queuedNext ?? (recommendNext && currentItem != null && recommendedFor == currentItem.id ? recommended : null);
@@ -1024,7 +1025,7 @@ class _NextUpControlsState extends ConsumerState<_NextUpControls> {
     // themselves, below, so the buttons do not rebuild with every tick.
     final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
     final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
-    final previousVideo = ref.watch(playBackModel.select((value) => value?.previousVideo));
+    final previousVideo = ref.watchEveryCopy(playBackModel, (value) => value?.previousVideo);
     // The bottom bar's rule for the same two buttons: on a handheld the volume
     // keys and a permanently full screen leave them nothing to do.
     final handheld = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone && !AdaptiveLayout.of(context).isDesktop;

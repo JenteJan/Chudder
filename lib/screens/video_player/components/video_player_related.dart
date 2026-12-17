@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/media/poster_grid.dart';
@@ -42,7 +43,7 @@ class PlayerRelatedInline extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final item = ref.watch(playBackModel.select((value) => value?.item));
+    final item = ref.watchEveryCopy(playBackModel, (value) => value?.item);
     if (item == null) return const SizedBox.shrink();
     // An episode stands for its show, as the next-up suggestion has it.
     final sourceId = item is EpisodeModel ? (item.parentId ?? item.id) : item.id;

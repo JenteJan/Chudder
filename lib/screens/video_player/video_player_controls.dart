@@ -4,6 +4,7 @@ import 'package:async/async.dart';
 import 'package:logging/logging.dart';
 import 'package:volume_controller/volume_controller.dart';
 
+import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
@@ -527,7 +528,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// player itself.
   ({String title, String? subtitle, List<Widget> transport, List<Widget> trackButtons}) remoteParts(
       BuildContext context, WidgetRef ref) {
-    final item = ref.watch(playBackModel.select((value) => value?.item));
+    final item = ref.watchEveryCopy(playBackModel, (value) => value?.item);
     final player = ref.watch(videoPlayerProvider);
     final playing = ref.watch(mediaPlaybackProvider.select((state) => state.playing));
     final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
@@ -629,7 +630,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// The whole screen while casting - see [CastRemoteLayout].
   Widget castRemote(BuildContext context) {
     return Consumer(builder: (context, ref, child) {
-      final item = ref.watch(playBackModel.select((value) => value?.item));
+      final item = ref.watchEveryCopy(playBackModel, (value) => value?.item);
       final mediaSegments = ref.watch(playBackModel.select((value) => value?.mediaSegments));
       final player = ref.watch(videoPlayerProvider);
       final deviceName = ref.watch(castProvider.select((value) => value.connectedDeviceName));
@@ -691,7 +692,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         if (video == null || video.width <= 0 || video.height <= 0) return null;
         return Size(video.width.toDouble(), video.height.toDouble());
       }));
-      final item = ref.watch(playBackModel.select((value) => value?.item));
+      final item = ref.watchEveryCopy(playBackModel, (value) => value?.item);
       final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
       final hasPrevious = ref.watch(playBackModel.select((value) => value?.previousVideo != null));
       final hasNext = ref.watch(playBackModel.select((value) => value?.nextVideo != null));
@@ -1169,7 +1170,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   }
 
   Widget topButtons(BuildContext context) {
-    final currentItem = ref.watch(playBackModel.select((value) => value?.item));
+    final currentItem = ref.watchEveryCopy(playBackModel, (value) => value?.item);
     return Container(
       decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -1758,7 +1759,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   Widget get previousButton {
     return Consumer(
       builder: (context, ref, child) {
-        final previousVideo = ref.watch(playBackModel.select((value) => value?.previousVideo));
+        final previousVideo = ref.watchEveryCopy(playBackModel, (value) => value?.previousVideo);
         return Tooltip(
           message: previousVideo?.detailedName(context.localized) ?? "",
           textAlign: TextAlign.center,
@@ -1788,7 +1789,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   Widget get nextVideoButton {
     return Consumer(
       builder: (context, ref, child) {
-        final nextVideo = ref.watch(playBackModel.select((value) => value?.nextVideo));
+        final nextVideo = ref.watchEveryCopy(playBackModel, (value) => value?.nextVideo);
         return Tooltip(
           message: nextVideo?.detailedName(context.localized) ?? "",
           textAlign: TextAlign.center,
