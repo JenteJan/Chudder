@@ -9,6 +9,7 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/bootstrap/app_bootstrap.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
+import 'package:chudder/models/settings/episode_view_type.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
@@ -132,6 +133,8 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
     final trimmed = value?.trim();
     state = state.copyWith(omdbApiKey: (trimmed == null || trimmed.isEmpty) ? null : trimmed);
   }
+
+  void setEpisodeViewType(EpisodeDetailsViewType value) => state = state.copyWith(episodeViewType: value);
 
   void setPosterSize(double value) => state = state.copyWith(posterSize: value.clamp(0.5, 1.5));
 

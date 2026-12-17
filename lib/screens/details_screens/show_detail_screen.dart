@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 
 import 'package:chudder/models/settings/language_preferences_model.dart';
 import 'package:chudder/screens/video_player/components/remember_languages_prompt.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -111,8 +112,6 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
   /// — which is the season the show is at, and what the series page has always
   /// shown — and next-up is not known until the show has been fetched.
   late bool seasonChosen = selectedSeason != null;
-
-  EpisodeDetailsViewType episodeView = EpisodeDetailsViewType.row;
 
   /// Whether the show is still on its way. Drives the placeholders, which is
   /// the whole reason it is worth tracking: the rows have to hold their space
@@ -805,8 +804,9 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                   seasons: details.seasons ?? const [],
                   selectedEpisode: selectedEpisode ?? details.nextUp,
                   selectedSeason: activeSeason,
-                  viewType: episodeView,
-                  onViewTypeChanged: (value) => setState(() => episodeView = value),
+                  // Remembered: a show opens as the last one was left.
+                  viewType: ref.watch(clientSettingsProvider.select((s) => s.episodeViewType)),
+                  onViewTypeChanged: ref.read(clientSettingsProvider.notifier).setEpisodeViewType,
                   onSeasonChanged: _selectSeason,
                   onEpisodeSelected: _selectEpisode,
                   onPlayEpisode: (episode) async {
