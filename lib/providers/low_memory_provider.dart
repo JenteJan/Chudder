@@ -88,7 +88,9 @@ final lowMemoryProvider = NotifierProvider<LowMemoryNotifier, LowMemoryState>(Lo
 /// never refuses the card's memory - past it, it pages what a process holds
 /// in and out over PCIe while it draws, and with a game in front, whose
 /// share comes first, a playing copy cost the game half its frames with the
-/// machine's own RAM nowhere near short.
+/// machine's own RAM nowhere near short. A game in front counts the same
+/// from the moment it is seen (see [GameInFront]): by the time the budget
+/// says so, Windows has already started moving our memory off the card.
 class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObserver {
   static const _pollEvery = Duration(seconds: 10);
   static const _warningHolds = Duration(minutes: 5);
@@ -106,8 +108,10 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
   @override
   LowMemoryState build() {
     WidgetsBinding.instance.addObserver(this);
+    GameInFront.notifier.addListener(_onGameInFront);
     ref.onDispose(() {
       WidgetsBinding.instance.removeObserver(this);
+      GameInFront.notifier.removeListener(_onGameInFront);
       _poll?.cancel();
     });
 
@@ -174,13 +178,21 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
     final gpu = await GpuMemory.read();
     if (!ref.mounted || gpu == null) return;
     final wasShort = _gpuShort;
-    _gpuShort = gpu.nearBudget;
+    _gpuShort = gpu.nearBudget || GameInFront.value;
     if (!_gpuShort) return;
     _warnedAt = DateTime.now();
     _update();
     if (!wasShort) {
       _releaseImages('GPU memory ${gpu.localUsage >> 20} MB of a ${gpu.localBudget >> 20} MB budget');
     }
+  }
+
+  void _onGameInFront() {
+    if (!GameInFront.value || _gpuShort) return;
+    _gpuShort = true;
+    _warnedAt = DateTime.now();
+    _update();
+    _releaseImages('a full-screen program in front');
   }
 
   void _update() {

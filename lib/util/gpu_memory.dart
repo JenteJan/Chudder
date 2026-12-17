@@ -22,6 +22,7 @@ class GpuMemory {
     required this.localBudget,
     required this.nonLocalUsage,
     required this.nonLocalBudget,
+    this.gameInFront = false,
   });
 
   /// WDDM process scheduling class. Normal is 2, below normal is 1.
@@ -34,6 +35,10 @@ class GpuMemory {
   /// In system RAM, where the card reaches it over PCIe.
   final int nonLocalUsage;
   final int nonLocalBudget;
+
+  /// Another program fills the screen in front of the app: a game, most
+  /// likely, and the one Windows gives the card to first.
+  final bool gameInFront;
 
   /// Over what Windows lets this process keep on the card.
   bool get overBudget => localUsage > localBudget;
@@ -58,12 +63,60 @@ class GpuMemory {
         localBudget: map['localBudget'] ?? 0,
         nonLocalUsage: map['nonLocalUsage'] ?? 0,
         nonLocalBudget: map['nonLocalBudget'] ?? 0,
+        gameInFront: map['gameInFront'] == 1,
       );
     } on MissingPluginException {
       return null;
     } on PlatformException {
       return null;
     }
+  }
+}
+
+/// Whether a game - any other program in full screen - is in front, checked
+/// every five seconds on Windows. True at the first reading that says so;
+/// false only once half a minute of readings agree, so a game left for a
+/// moment with alt-tab does not set everything going back and forth.
+///
+/// With a game in front, the card is the game's: Windows moves what a
+/// background app holds off the card when it runs short, and a playing
+/// Chudder then drew its frames from system RAM, slowly, on the same engine
+/// the game draws with.
+class GameInFront {
+  GameInFront._();
+
+  static final ValueNotifier<bool> notifier = ValueNotifier(false);
+
+  static bool get value => notifier.value;
+
+  static const _checkEvery = Duration(seconds: 5);
+  static const _leaveAfter = Duration(seconds: 30);
+  static final _log = Logger('LowMemory');
+
+  static Timer? _timer;
+  static DateTime? _lastSeen;
+
+  static void start() {
+    if (!GpuMemory.supported || _timer != null) return;
+    _timer = Timer.periodic(_checkEvery, (_) => _check());
+  }
+
+  static Future<void> _check() async {
+    final memory = await GpuMemory.read();
+    if (memory == null) {
+      _timer?.cancel();
+      return;
+    }
+    final now = DateTime.now();
+    if (memory.gameInFront) _lastSeen = now;
+    final inFront = _lastSeen != null && now.difference(_lastSeen!) < _leaveAfter;
+    if (inFront == notifier.value) return;
+    _log.info(
+      inFront
+          ? 'A full-screen program is in front: making room on the graphics card'
+          : 'No full-screen program in front any more',
+    );
+    notifier.value = inFront;
   }
 }
 
@@ -110,6 +163,7 @@ class GpuMemoryLog {
     return 'GPU memory ${mb(memory.localUsage)} of ${mb(memory.localBudget)} budget, '
         '${mb(memory.nonLocalUsage)} in system RAM; '
         'GPU scheduling class ${memory.priority ?? 'unknown'}, '
+        '${memory.gameInFront ? 'full-screen program in front, ' : ''}'
         'artwork ${cache.currentSize} cached (${mb(cache.currentSizeBytes)}), ${cache.liveImageCount} live';
   }
 }

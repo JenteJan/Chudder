@@ -66,6 +66,7 @@ void main(List<String> args) async {
   final bootstrap = await bootstrapApplication(args);
   // The card's memory against Windows' budget, once a minute in the log.
   GpuMemoryLog.start();
+  GameInFront.start();
 
   // A television has no touch screen: the selection is always marked.
   // Flutter decides by the last input, and since 3.47 takes no key from

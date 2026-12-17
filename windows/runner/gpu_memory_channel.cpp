@@ -3,11 +3,35 @@
 #include <flutter/standard_method_codec.h>
 
 #include <d3dkmthk.h>
+#include <shellapi.h>
 
 #include <cstdint>
 #include <utility>
 
 #pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "shell32.lib")
+
+namespace {
+
+// Whether another program fills the screen in front of us: a game in
+// exclusive or borderless full screen, a full-screen video, a presentation.
+// Windows says so for whichever window is in front, so ours in full screen
+// is told apart by its process.
+bool GameInFront() {
+  QUERY_USER_NOTIFICATION_STATE state;
+  if (FAILED(::SHQueryUserNotificationState(&state))) {
+    return false;
+  }
+  if (state != QUNS_RUNNING_D3D_FULL_SCREEN && state != QUNS_BUSY &&
+      state != QUNS_PRESENTATION_MODE) {
+    return false;
+  }
+  DWORD owner = 0;
+  ::GetWindowThreadProcessId(::GetForegroundWindow(), &owner);
+  return owner != 0 && owner != ::GetCurrentProcessId();
+}
+
+}  // namespace
 
 GpuMemoryChannel::GpuMemoryChannel(flutter::FlutterEngine* engine) {
   Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
@@ -58,6 +82,8 @@ GpuMemoryChannel::GpuMemoryChannel(flutter::FlutterEngine* engine) {
       map[flutter::EncodableValue("priority")] =
           flutter::EncodableValue(static_cast<int32_t>(priority));
     }
+    map[flutter::EncodableValue("gameInFront")] =
+        flutter::EncodableValue(GameInFront() ? 1 : 0);
     map[flutter::EncodableValue("localUsage")] = bytes(local.CurrentUsage);
     map[flutter::EncodableValue("localBudget")] = bytes(local.Budget);
     map[flutter::EncodableValue("nonLocalUsage")] =

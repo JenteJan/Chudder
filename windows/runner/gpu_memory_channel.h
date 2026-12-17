@@ -20,7 +20,8 @@
 //
 // Methods:
 //   query -> Map {localUsage, localBudget, nonLocalUsage, nonLocalBudget}
-//            in bytes, or null when DXGI 1.4 is not there.
+//            in bytes, gameInFront 1 while another program fills the screen
+//            in front of us; null when DXGI 1.4 is not there.
 class GpuMemoryChannel {
  public:
   explicit GpuMemoryChannel(flutter::FlutterEngine* engine);

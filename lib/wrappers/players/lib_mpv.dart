@@ -24,6 +24,7 @@ import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/util/adaptive_quality.dart';
 import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/system_memory.dart';
 import 'package:chudder/wrappers/players/android_video_surface.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
@@ -512,6 +513,8 @@ class LibMPV extends BasePlayer {
       WindowsHdr.paperWhiteNits.addListener(_onPaperWhite);
       WindowsHdr.display.removeListener(_updateHdr);
       WindowsHdr.display.addListener(_updateHdr);
+      GameInFront.notifier.removeListener(_onGameInFront);
+      GameInFront.notifier.addListener(_onGameInFront);
       // The probe may answer after the film has started.
       MpvAudioFilters.probed.removeListener(_onAudioFilters);
       MpvAudioFilters.probed.addListener(_onAudioFilters);
@@ -663,7 +666,7 @@ class LibMPV extends BasePlayer {
   Future<void> _applyScaling() => _scalingUpdates = _scalingUpdates.then((_) async {
         if (_player?.platform is! mpv.NativePlayer || !SettingFields.upscaling.appliesHere) return;
         final wanted = mpvScalingOptions(
-          _settings.upscaling,
+          GameInFront.value ? VideoUpscaling.off : _settings.upscaling,
           animation: _upscaleAnimation,
           hdr: _hdrContent,
           large: _largeVideo,
@@ -679,6 +682,16 @@ class LibMPV extends BasePlayer {
           log('Unable to apply scaling: $error');
         }
       });
+
+  /// With a game in front (see [GameInFront]) the picture is drawn the plain
+  /// way: no sharper scaling, no debanding. Each of those passes needs
+  /// textures of its own the size of the window, and with the card short
+  /// Windows keeps them in system RAM, where every pass over them is slow -
+  /// on the engine the game draws with. Back as set when the game goes.
+  void _onGameInFront() {
+    unawaited(_applyScaling());
+    unawaited(_applyDeband());
+  }
 
   @override
   Future<void> setUpscaling(VideoUpscaling tier, {required bool animation}) async {
@@ -696,7 +709,7 @@ class LibMPV extends BasePlayer {
 
   Future<void> _applyDeband() async {
     if (_player?.platform is! mpv.NativePlayer) return;
-    final wanted = _settings.debanding && _debandablePicture == true;
+    final wanted = _settings.debanding && _debandablePicture == true && !GameInFront.value;
     if (wanted == _debandApplied) return;
     _debandApplied = wanted;
     try {
@@ -1108,6 +1121,7 @@ class LibMPV extends BasePlayer {
     if (layer != null) unawaited(layer.detach());
     WindowsHdr.paperWhiteNits.removeListener(_onPaperWhite);
     WindowsHdr.display.removeListener(_updateHdr);
+    GameInFront.notifier.removeListener(_onGameInFront);
     MpvAudioFilters.probed.removeListener(_onAudioFilters);
     _stopHdr();
     _hwdecCheck?.cancel();
