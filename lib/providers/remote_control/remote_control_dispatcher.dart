@@ -53,8 +53,14 @@ class RemoteControlDispatcher {
   RemotePlay? _held;
 
   /// A question about the group is up: another play waits for its answer
-  /// rather than stacking a second dialog.
+  /// in [_afterAsking] rather than stacking a second dialog.
   bool _asking = false;
+
+  /// The latest play that came in while the group question was up. Run once
+  /// the person said yes - the group was left or the first play queued, and
+  /// this one is what the other app wants now; dropped with a no, which
+  /// turned the other app's plays down for the group.
+  RemotePlay? _afterAsking;
 
   Future<void> handle(RemoteCommand command) async {
     if (!actions.controllable) {
@@ -91,19 +97,30 @@ class RemoteControlDispatcher {
     // Queued with nothing playing is the same as played.
     final queues = play.queues && actions.hasPlayback;
     if (actions.inSyncPlayGroup) {
-      if (_asking) return;
+      if (_asking) {
+        _log.info('Remote play waits for the answer about the SyncPlay group');
+        _afterAsking = play;
+        return;
+      }
       _asking = true;
+      final bool confirmed;
       try {
-        if (!await actions.confirmInGroup(play)) {
-          _log.info('Remote play declined: it would change the SyncPlay group');
-          return;
-        }
+        confirmed = await actions.confirmInGroup(play);
       } finally {
         _asking = false;
+      }
+      if (!confirmed) {
+        _log.info('Remote play declined: it would change the SyncPlay group');
+        if (_afterAsking != null) _log.info('Remote play sent meanwhile declined with it');
+        _afterAsking = null;
+        return;
       }
       // Queued for the whole group; played, the group is left first.
       if (!queues) await actions.leaveGroup();
     }
     await (queues ? actions.queue(play) : actions.playNow(play));
+    final next = _afterAsking;
+    _afterAsking = null;
+    if (next != null && actions.controllable) await _play(next);
   }
 }

@@ -3,6 +3,8 @@
 // nothing, the app lock holds a new playback until it is unlocked, and a
 // SyncPlay group is not taken over without asking.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -23,14 +25,21 @@ class _Actions implements RemoteControlActions {
   bool confirms = true;
   final done = <String>[];
 
+  /// When set, the group question stays up until this completes.
+  Completer<void>? answering;
+
   @override
   Future<bool> confirmInGroup(RemotePlay play) async {
     done.add('asked ${play.queues ? 'queue' : 'play'}');
+    await answering?.future;
     return confirms;
   }
 
   @override
-  Future<void> leaveGroup() async => done.add('left group');
+  Future<void> leaveGroup() async {
+    done.add('left group');
+    inSyncPlayGroup = false;
+  }
 
   @override
   Future<void> playNow(RemotePlay play) async => done.add('play ${play.itemIds.join(',')}');
@@ -140,6 +149,27 @@ void main() {
     test('queueing asks too, and goes into the group\'s queue without leaving it', () async {
       await dispatcher.handle(_play('ep', mode: RemotePlayMode.next));
       expect(actions.done, ['asked queue', 'queue next ep']);
+    });
+
+    test('a play sent while the question is up is not lost: the latest runs once the answer is yes', () async {
+      final answer = actions.answering = Completer<void>();
+      final first = dispatcher.handle(_play('film'));
+      await dispatcher.handle(_play('second'));
+      await dispatcher.handle(_play('third'));
+      expect(actions.done, ['asked play'], reason: 'one dialog, not three');
+      answer.complete();
+      await first;
+      expect(actions.done, ['asked play', 'left group', 'play film', 'play third']);
+    });
+
+    test('a no turns down the plays sent while it was asked as well', () async {
+      final answer = actions.answering = Completer<void>();
+      actions.confirms = false;
+      final first = dispatcher.handle(_play('film'));
+      await dispatcher.handle(_play('second'));
+      answer.complete();
+      await first;
+      expect(actions.done, ['asked play']);
     });
 
     test('a held play asks as well once unlocked', () async {
