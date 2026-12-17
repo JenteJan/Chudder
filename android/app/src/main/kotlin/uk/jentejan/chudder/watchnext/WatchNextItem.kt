@@ -95,17 +95,19 @@ data class WatchNextItem(
         }
 
         /**
-         * A film gets its poster; an episode a wide picture - its own still,
-         * else the show's thumb, else the show's backdrop - the way the
-         * launcher draws episodes.
+         * A wide picture wherever there is one: Google TV's Continue watching
+         * row draws every card 16:9, whatever the kind. A film: its thumb,
+         * else its backdrop, its poster only when it has neither. An episode:
+         * its own still, else the show's thumb, else the show's backdrop.
          */
         private fun imageOf(item: JSONObject, type: Type): Image? {
             val id = item.optString("Id")
             val tags = item.optJSONObject("ImageTags")
             val backdrops = item.optJSONArray("BackdropImageTags")
             if (type == Type.MOVIE) {
-                tags?.optStringOrNull("Primary")?.let { return Image(id, "Primary", it, wide = false) }
+                tags?.optStringOrNull("Thumb")?.let { return Image(id, "Thumb", it, wide = true) }
                 backdrops?.optStringOrNull(0)?.let { return Image(id, "Backdrop", it, wide = true) }
+                tags?.optStringOrNull("Primary")?.let { return Image(id, "Primary", it, wide = false) }
                 return null
             }
             tags?.optStringOrNull("Primary")?.let { return Image(id, "Primary", it, wide = true) }

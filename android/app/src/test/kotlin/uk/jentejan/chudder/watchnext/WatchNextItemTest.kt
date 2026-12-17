@@ -68,9 +68,23 @@ class WatchNextItemTest {
     }
 
     @Test
-    fun filmGetsItsPosterEpisodeAWidePicture() {
+    fun filmGetsAWidePictureBeforeItsPoster() {
         val film = WatchNextItem.fromJson(movie("m1", 10_000_000))!!
         assertEquals(WatchNextItem.Image("m1", "Primary", "postertag", wide = false), film.image)
+        val withBackdrop = WatchNextItem.fromJson(
+            movie("m2", 10_000_000).put("BackdropImageTags", JSONArray().put("backtag")),
+        )!!
+        assertEquals(WatchNextItem.Image("m2", "Backdrop", "backtag", wide = true), withBackdrop.image)
+        val withThumb = WatchNextItem.fromJson(
+            movie("m3", 10_000_000)
+                .put("ImageTags", JSONObject().put("Primary", "postertag").put("Thumb", "thumbtag"))
+                .put("BackdropImageTags", JSONArray().put("backtag")),
+        )!!
+        assertEquals(WatchNextItem.Image("m3", "Thumb", "thumbtag", wide = true), withThumb.image)
+    }
+
+    @Test
+    fun episodeGetsAWidePicture() {
         val withStill = WatchNextItem.fromJson(episode("e1", primary = "still"))!!
         assertEquals(WatchNextItem.Image("e1", "Primary", "still", wide = true), withStill.image)
         val withoutStill = WatchNextItem.fromJson(episode("e2", series = "s2"))!!
