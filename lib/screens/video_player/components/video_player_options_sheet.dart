@@ -623,9 +623,6 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
 /// button, kept empty on the other switch rows so the switches line up.
 const double _besideSlot = 40;
 
-/// A setting that is on or off: the row is the stop and OK flips it; the
-/// switch only shows the state, at the row's own height (Material's 48 tap
-/// target made the switch rows taller than the rows round them).
 /// What the player's two HDR rows - the HDR switch and HDR brightness - show,
 /// and why they are greyed out when they are.
 ///
@@ -683,6 +680,9 @@ class PlayerHdrRows {
   }
 }
 
+/// A setting that is on or off: the row is the stop and OK flips it; the
+/// switch only shows the state, at the row's own height (Material's 48 tap
+/// target made the switch rows taller than the rows round them).
 class _SwitchRow extends StatelessWidget {
   const _SwitchRow({
     required this.icon,
