@@ -699,7 +699,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     // The letter strip: one letter narrows to titles starting with it, and
     // '#' to everything the server sorts ahead of A - digits and symbols.
     final letter = searchTerm == null ? state.filters.nameStartsWith : null;
-    final sortBy = shuffle == true ? [ItemSortBy.random] : state.filters.sortingOption.toSortBy;
+    final query = _filterQuery(types: types);
     final response = await api.itemsGet(
       enableTotalRecordCount: enableTotalRecordCount,
       // One of each kind is all a poster can use. Left to the default, every
@@ -710,27 +710,61 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       searchTerm: searchString,
       nameStartsWith: letter != null && letter != '#' ? letter : null,
       nameLessThan: letter == '#' ? 'A' : null,
-      genres: state.filters.genres.included,
-      tags: state.filters.tags.included,
+      genres: query.genres,
+      tags: query.tags,
       recursive: searchString?.isNotEmpty == true ? true : recursive ?? state.filters.recursive,
-      officialRatings: state.filters.officialRatings.included,
-      years: state.filters.years.included,
+      officialRatings: query.officialRatings,
+      years: query.years,
       isMissing: false,
       limit: (limit ?? 0) > 0 ? limit : null,
       startIndex: (limit ?? 0) > 0 ? startIndex : null,
+      collapseBoxSetItems: query.collapseBoxSetItems,
+      studioIds: query.studioIds,
+      sortBy: shuffle == true ? [ItemSortBy.random] : query.sortBy,
+      sortOrder: query.sortOrder,
+      fields: _posterFields(childCount: viewModel?.collectionType == CollectionType.tvshows),
+      isFavorite: query.isFavorite,
+      filters: query.filters,
+      includeItemTypes: query.includeItemTypes,
+    );
+    return response.body;
+  }
+
+  /// What the filters ask the server for, in one place for every request
+  /// that lists the library - the page, the summaries a Random order and the
+  /// language filters choose among, the search suggestions - so none of them
+  /// can come to match other items than the rest. [types] in place of the
+  /// ticked kinds.
+  ({
+    List<String> genres,
+    List<String> tags,
+    List<String> officialRatings,
+    List<int> years,
+    bool? collapseBoxSetItems,
+    List<String> studioIds,
+    List<ItemSortBy> sortBy,
+    List<SortOrder> sortOrder,
+    bool? isFavorite,
+    List<ItemFilter> filters,
+    List<BaseItemKind> includeItemTypes,
+  }) _filterQuery({List<BaseItemKind>? types}) {
+    final filters = state.filters;
+    return (
+      genres: filters.genres.included,
+      tags: filters.tags.included,
+      officialRatings: filters.officialRatings.included,
+      years: filters.years.included,
       // Collections ticked: the server shows each collection in place of the
       // films it holds, which is the only way it lists collections among
       // films at all - asked not to fold them, it leaves the collections out.
-      collapseBoxSetItems: state.filters.types[FladderItemType.boxset] == true ? null : false,
-      studioIds: state.filters.studios.included.map((e) => e.id).toList(),
-      sortBy: sortBy,
-      sortOrder: [state.filters.sortOrder.sortOrder],
-      fields: _posterFields(childCount: viewModel?.collectionType == CollectionType.tvshows),
-      isFavorite: state.filters.favourites,
-      filters: state.filters.itemFilters.included,
-      includeItemTypes: types ?? state.filters.types.included.map((e) => e.dtoKind).expand((e) => e).toList(),
+      collapseBoxSetItems: filters.types[FladderItemType.boxset] == true ? null : false,
+      studioIds: filters.studios.included.map((e) => e.id).toList(),
+      sortBy: filters.sortingOption.toSortBy,
+      sortOrder: [filters.sortOrder.sortOrder],
+      isFavorite: filters.favourites,
+      filters: filters.itemFilters.included,
+      includeItemTypes: types ?? filters.types.included.map((e) => e.dtoKind).expand((e) => e).toList(),
     );
-    return response.body;
   }
 
   /// Every item the filters match in the libraries or folders shown, as
@@ -747,24 +781,25 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   Future<List<ItemSummary>> _loadLibrarySummaries({required String parentId}) {
     final searchString = state.filters.searchQuery.isNotEmpty ? state.filters.searchQuery : null;
     final letter = state.filters.nameStartsWith;
+    final query = _filterQuery();
     return api.itemSummariesGet(
       parentId: parentId,
       searchTerm: searchString,
       nameStartsWith: letter != null && letter != '#' ? letter : null,
       nameLessThan: letter == '#' ? 'A' : null,
-      genres: state.filters.genres.included,
-      tags: state.filters.tags.included,
+      genres: query.genres,
+      tags: query.tags,
       recursive: searchString?.isNotEmpty == true ? true : state.filters.recursive,
-      officialRatings: state.filters.officialRatings.included,
-      years: state.filters.years.included,
+      officialRatings: query.officialRatings,
+      years: query.years,
       isMissing: false,
-      collapseBoxSetItems: state.filters.types[FladderItemType.boxset] == true ? null : false,
-      studioIds: state.filters.studios.included.map((e) => e.id).toList(),
-      sortBy: state.filters.sortingOption.toSortBy,
-      sortOrder: [state.filters.sortOrder.sortOrder],
-      isFavorite: state.filters.favourites,
-      filters: state.filters.itemFilters.included,
-      includeItemTypes: state.filters.types.included.map((e) => e.dtoKind).expand((e) => e).toList(),
+      collapseBoxSetItems: query.collapseBoxSetItems,
+      studioIds: query.studioIds,
+      sortBy: query.sortBy,
+      sortOrder: query.sortOrder,
+      isFavorite: query.isFavorite,
+      filters: query.filters,
+      includeItemTypes: query.includeItemTypes,
     );
   }
 
@@ -974,28 +1009,30 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   /// [_suggestionPool] as names: the same request, the same matches in the
   /// same order, without fields or pictures.
-  Future<List<ItemSummary>> _suggestionNames(String searchTerm, int poolLimit, List<BaseItemKind>? types) =>
-      _overScope(
-        (parentId, _) => api.itemSummariesGet(
-          parentId: parentId,
-          searchTerm: searchTerm,
-          genres: state.filters.genres.included,
-          tags: state.filters.tags.included,
-          recursive: true,
-          officialRatings: state.filters.officialRatings.included,
-          years: state.filters.years.included,
-          isMissing: false,
-          limit: poolLimit,
-          collapseBoxSetItems: state.filters.types[FladderItemType.boxset] == true ? null : false,
-          studioIds: state.filters.studios.included.map((e) => e.id).toList(),
-          sortBy: state.filters.sortingOption.toSortBy,
-          sortOrder: [state.filters.sortOrder.sortOrder],
-          isFavorite: state.filters.favourites,
-          filters: state.filters.itemFilters.included,
-          includeItemTypes: types ?? state.filters.types.included.map((e) => e.dtoKind).expand((e) => e).toList(),
-          withFavourites: true,
-        ),
-      );
+  Future<List<ItemSummary>> _suggestionNames(String searchTerm, int poolLimit, List<BaseItemKind>? types) {
+    final query = _filterQuery(types: types);
+    return _overScope(
+      (parentId, _) => api.itemSummariesGet(
+        parentId: parentId,
+        searchTerm: searchTerm,
+        genres: query.genres,
+        tags: query.tags,
+        recursive: true,
+        officialRatings: query.officialRatings,
+        years: query.years,
+        isMissing: false,
+        limit: poolLimit,
+        collapseBoxSetItems: query.collapseBoxSetItems,
+        studioIds: query.studioIds,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+        isFavorite: query.isFavorite,
+        filters: query.filters,
+        includeItemTypes: query.includeItemTypes,
+        withFavourites: true,
+      ),
+    );
+  }
 
   void setSearch(String query) {
     state = state.copyWith(filters: state.filters.copyWith(searchQuery: query));

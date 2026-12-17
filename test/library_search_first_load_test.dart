@@ -210,6 +210,55 @@ void main() {
     expect(pages.single.args[#ids], whole);
   });
 
+  test('the page and the suggestions ask the server for the same filters', () async {
+    final t = setUp();
+    t.api.contents['movies'] = [for (final name in ['Bob', 'Boba', 'Baby Driver']) _item('movies', name)];
+    final run = t.notifier.initRefresh(
+      parentIds: ['movies'],
+      filters: CollectionType.movies.defaultFilters.copyWith(
+        genres: {'Drama': true, 'Comedy': false},
+        tags: {'4K': true},
+        years: {1999: true},
+        officialRatings: {'PG': true},
+        favourites: true,
+        itemFilters: {ItemFilter.isunplayed: true},
+        sortingOption: SortingOptions.dateAdded,
+        sortOrder: SortingOrder.descending,
+      ),
+    );
+    t.api.filterLists.complete();
+    if (!t.api.libraries.isCompleted) t.api.libraries.complete();
+    await run;
+    // Once the filter lists are in: they drop picks the server no longer lists.
+    t.api.calls.clear();
+    await t.notifier.refreshInPlace();
+    final page = t.api.calls.firstWhere((call) => call.name == 'itemsGet');
+    t.api.calls.clear();
+
+    await t.notifier.fetchSuggestions('b');
+    final summaries = t.api.calls.where((call) => call.name == 'itemSummariesGet').toList();
+    expect(summaries, isNotEmpty);
+    const shared = [
+      #genres,
+      #tags,
+      #officialRatings,
+      #years,
+      #collapseBoxSetItems,
+      #studioIds,
+      #sortBy,
+      #sortOrder,
+      #isFavorite,
+      #filters,
+    ];
+    expect(page.args[#genres], ['Drama']);
+    for (final call in summaries) {
+      for (final name in shared) {
+        expect(call.args[name], page.args[name], reason: '$name');
+      }
+    }
+    expect(summaries.first.args[#includeItemTypes], page.args[#includeItemTypes]);
+  });
+
   test('the first load asks for its first page once, and nothing asks for it again', () async {
     final t = setUp();
     final run = t.notifier.initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);
