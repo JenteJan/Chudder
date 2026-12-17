@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -13,7 +12,6 @@ import 'package:chudder/models/subtitles/subtitle_cues.dart';
 import 'package:chudder/models/subtitles/subtitle_line_match.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/models/subtitles/subtitle_time_map.dart';
-import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
@@ -349,16 +347,19 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
   /// The track as text, which the server makes of any text subtitle - one
   /// inside the video as well as a file next to it.
   Future<SubtitleCueList> _fetchCues(SubtitleStreamRef current) async {
-    final url = subtitleStreamUrl(
-      ref,
-      itemId: current.itemId,
-      mediaSourceId: current.mediaSourceId,
-      index: current.sub.index,
-      extension: 'srt',
-    );
-    final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
-    if (response.statusCode != 200) throw Exception('HTTP ${response.statusCode}');
-    return SubtitleCueList.parse(utf8.decode(response.bodyBytes, allowMalformed: true));
+    final sub = current.sub;
+    final text = await ref.read(subtitleFixServiceProvider).readText(
+          SubtitleFileRef(
+            itemId: current.itemId,
+            mediaSourceId: current.mediaSourceId,
+            index: sub.index,
+            path: sub.path,
+            codec: sub.codec,
+            isExternal: sub.isExternal,
+          ),
+          as: SubtitleTextFormat.srt,
+        );
+    return SubtitleCueList.parse(text ?? '');
   }
 
   Future<void> reset() => set(Duration.zero);

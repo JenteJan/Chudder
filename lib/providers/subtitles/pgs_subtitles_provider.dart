@@ -122,6 +122,20 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     return cached != null;
   }
 
+  /// Track [index] of [itemId]'s version [mediaSourceId] from the server,
+  /// when it is read already or being read - for the timing check, which
+  /// then does not download it again. Null when it is neither.
+  Future<PgsTimeline>? readAlready(String itemId, String? mediaSourceId, int index) {
+    final prefix = '$itemId|$mediaSourceId|$index|';
+    for (final key in _cache.keys) {
+      if (key.startsWith(prefix)) return Future.value(_cache.peek(key)!);
+    }
+    for (final MapEntry(:key, :value) in _reading.entries) {
+      if (key.startsWith(prefix)) return value;
+    }
+    return null;
+  }
+
   /// Whether the app draws [sub] of [playback] at this moment.
   bool drawing(PlaybackModel playback, SubStreamModel sub) {
     if (!state.active) return false;

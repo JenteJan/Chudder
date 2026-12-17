@@ -28,6 +28,7 @@ import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_check.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
+import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -108,12 +109,17 @@ enum SubtitleFixOutcome {
 /// switched on in place of the old one if that was the track on; otherwise
 /// the next playback reads it from the server. Either way the copies the
 /// player read before are forgotten, and pages showing the item reload.
+///
+/// With [bakesPlayerTiming] the fix is the timing the player plays the file
+/// with ([keptSubtitleTimingFix]): once in the file, the player plays it as
+/// the file says.
 Future<SubtitleFixOutcome> runSubtitleFix(
   ProviderContainer container,
   AppLocalizations localized, {
   required SubtitleFileRef file,
   required SubtitleFix fix,
   String? parentId,
+  bool bakesPlayerTiming = false,
 }) async {
   final running = container.read(subtitleFixesRunningProvider.notifier);
   final key = file.fixKey;
@@ -132,7 +138,8 @@ Future<SubtitleFixOutcome> runSubtitleFix(
   final notice = FladderSnack.progress(label(SubtitleFixPhase.working));
   // The timing bar holds still while the timing it shows goes into the
   // file; nothing else waits on a fix.
-  final timing = fix is ShiftFix && _playing(container, file) ? container.read(subtitleTimingProvider.notifier) : null;
+  final bakes = fix is ShiftFix || bakesPlayerTiming;
+  final timing = bakes && _playing(container, file) ? container.read(subtitleTimingProvider.notifier) : null;
   // What is happening, and how far along when Bazarr counts it: a
   // translation goes line by line.
   var now = SubtitleFixPhase.working;
@@ -171,6 +178,10 @@ Future<SubtitleFixOutcome> runSubtitleFix(
     if (_playing(container, file) || container.read(videoPlayerProvider.exists)) {
       container.read(videoPlayerProvider).forgetLoadedSubtitles();
     }
+    // Speed and offset in the file: the file is right now, and a correction
+    // while playing - the one it had, or the one just kept - is not wanted
+    // any more.
+    if (fix is SpeedAndShiftFix) container.read(subtitleTimingMemoryProvider.notifier).forget(key);
     container.invalidate(subtitleItemProvider((itemId: file.itemId, mediaSourceId: file.mediaSourceId)));
     markSubtitlesChanged(container.read(subtitleChangeProvider.notifier), file.itemId, parentId);
     if (result.notListed) {
@@ -181,7 +192,7 @@ Future<SubtitleFixOutcome> runSubtitleFix(
       );
       return SubtitleFixOutcome.notListed;
     }
-    await _pickUpFix(container, file, fix, result);
+    await _pickUpFix(container, file, result, bakes: bakes);
     notice.done(result.local && !result.inPlace
         ? localized.subtitleFixDoneLocal
         : result.oldKept
@@ -233,9 +244,9 @@ bool _playing(ProviderContainer container, SubtitleFileRef file) =>
 Future<void> _pickUpFix(
   ProviderContainer container,
   SubtitleFileRef file,
-  SubtitleFix fix,
-  SubtitleFixResult result,
-) async {
+  SubtitleFixResult result, {
+  required bool bakes,
+}) async {
   final current = container.read(playBackModel);
   if (current == null || !_playing(container, file)) return;
   bool isFile(SubStreamModel? sub) =>
@@ -259,7 +270,17 @@ Future<void> _pickUpFix(
   await selectSubtitleIn(container, target);
   // The timing is in the file now - only once the fixed file is on, or the
   // old one plays unmoved in between.
-  if (fix is ShiftFix) await timing.baked();
+  if (bakes) await timing.baked();
+}
+
+/// The fix that puts the timing the player plays [timing]'s file with into
+/// the file: the viewer's move alone, or - for a file played corrected - the
+/// speed change and offset with the move on top, so the file comes out as
+/// it plays now and not only moved.
+SubtitleFix keptSubtitleTimingFix(SubtitleTiming timing) {
+  if (timing.correction.isIdentity) return ShiftFix(timing.delay);
+  final map = timing.map;
+  return SpeedAndShiftFix(map.rate, map.offset);
 }
 
 /// Puts [fix] into the file behind [sub], the playing video's, in the
@@ -269,8 +290,9 @@ Future<bool> applySubtitleFixInPlayer(
   ProviderContainer container,
   AppLocalizations localized,
   SubStreamModel sub,
-  SubtitleFix fix,
-) async {
+  SubtitleFix fix, {
+  bool bakesPlayerTiming = false,
+}) async {
   final playback = container.read(playBackModel);
   if (playback == null) return false;
   final outcome = await runSubtitleFix(
@@ -279,6 +301,7 @@ Future<bool> applySubtitleFixInPlayer(
     file: subtitleFileRefOf(playback, sub),
     fix: fix,
     parentId: playback.item.parentId,
+    bakesPlayerTiming: bakesPlayerTiming,
   );
   return outcome == SubtitleFixOutcome.fixed;
 }
@@ -674,7 +697,8 @@ class _TimingPanel extends ConsumerWidget {
                               ProviderScope.containerOf(context, listen: false),
                               context.localized,
                               sub,
-                              ShiftFix(timing.delay),
+                              keptSubtitleTimingFix(timing),
+                              bakesPlayerTiming: true,
                             ),
                             icon: const Icon(IconsaxPlusLinear.tick_circle, size: 18),
                             child: Text(context.localized.subtitleTimingKeep),

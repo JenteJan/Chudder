@@ -5167,6 +5167,8 @@
   "subtitleTimingHintOnly": "Guessed from its length; there is no subtitle track inside the video to compare with",
   "subtitleTimingNoReference": "Timing can't be checked",
   "subtitleTimingNoReferenceHint": "There is no subtitle track inside the video to compare with",
+  "subtitleTimingPicturesHeld": "Not checked on mobile data",
+  "subtitleTimingPicturesHeldHint": "Comparing means downloading the picture subtitles inside the video, tens of MB; checked on wifi",
   "subtitleTimingNoticeTitle": "These subtitles are out of sync",
   "@subtitleTimingNoticeTitle": {"description": "Player notice when the background check finds the playing subtitle off"},
   "subtitleTimingNoticeCorrectedTitle": "These subtitles are only corrected while playing",

@@ -1033,9 +1033,14 @@ class SubtitleFixService {
   }
 
   /// [file]'s text as the server has it, or as this device keeps it; null
-  /// for a subtitle that is not text.
-  Future<String?> readText(SubtitleFileRef file, {Duration timeout = const Duration(seconds: 30)}) async {
-    final format = file.format;
+  /// for a subtitle that is not text. [as] asks the server for it in that
+  /// format rather than the file's own - it converts any text subtitle.
+  Future<String?> readText(
+    SubtitleFileRef file, {
+    SubtitleTextFormat? as,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final format = as ?? file.format;
     return format == null ? null : _download(file, format, timeout: timeout);
   }
 

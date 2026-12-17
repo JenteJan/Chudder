@@ -1903,6 +1903,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // hears the two in the order they happened.
     if (reportStopped) _pendingStopReport = _reportStopped(playbackModel, position, totalDuration);
     _remoteSessionHandoff = false;
+    // Android's own player had any corrected subtitle copies: not needed now.
+    if (_player is NativePlayer) unawaited(clearCorrectedSubtitleCopies());
 
     ref.read(playBackModel.notifier).update((_) => null);
 

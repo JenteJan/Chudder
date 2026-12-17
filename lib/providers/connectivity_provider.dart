@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:logging/logging.dart';
@@ -541,3 +541,21 @@ Future<PublicSystemInfo?> fetchSystemInfoDynamic(String baseUrl) async {
 final localConnectionAvailableProvider = StateProvider<bool>((ref) {
   return false;
 });
+
+/// Asks whether the server is on the network this device is on - home, not
+/// just wifi: [ConnectionState.homeInternet] says wifi or ethernet, which a
+/// café is too. The server counts as local when the account's local
+/// address answers, or its address is a private one (a LAN resolver's
+/// rewrite of the public name included, see
+/// [LocalNetworkPermission.isLocalUrl]). Never on mobile data, and never on
+/// the web, which cannot look an address up.
+///
+/// A function to call, not a value: asked at the moment it matters. A
+/// provider so tests can answer it.
+final serverOnLocalNetworkProvider = Provider<Future<bool> Function()>(
+  (ref) => () async {
+    if (kIsWeb || !ref.read(connectivityStatusProvider).homeInternet) return false;
+    if (ref.read(localConnectionAvailableProvider)) return true;
+    return LocalNetworkPermission.isLocalUrl(ref.read(serverUrlProvider));
+  },
+);

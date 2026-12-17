@@ -247,6 +247,11 @@ class _TimingCheckEntryState extends ConsumerState<_TimingCheckEntry> {
             : localized.subtitleTimingNoReference,
         hint: check?.hint != null ? localized.subtitleTimingHintOnly : localized.subtitleTimingNoReferenceHint,
       ),
+      SubtitleTimingCheckPhase.picturesHeld => entry(
+        icon: const Icon(IconsaxPlusLinear.info_circle),
+        label: localized.subtitleTimingPicturesHeld,
+        hint: localized.subtitleTimingPicturesHeldHint,
+      ),
       SubtitleTimingCheckPhase.failed => entry(
         icon: const Icon(IconsaxPlusLinear.info_circle),
         label: localized.subtitleTimingCheckFailed,
@@ -288,8 +293,6 @@ Future<void> runSubtitleTimingFix(
   if (fix == null) return;
   final outcome = await runSubtitleFix(container, localized, file: file, fix: fix, parentId: parentId);
   if (outcome != SubtitleFixOutcome.fixed) return;
-  // Fixed for everyone: a correction while playing is not wanted any more.
-  container.read(subtitleTimingMemoryProvider.notifier).forget(file.fixKey);
   final after = (await checks.recheck(file))?.verdict;
   if (after == null) return;
   final still = subtitleTimingVerdictLine(localized, after);

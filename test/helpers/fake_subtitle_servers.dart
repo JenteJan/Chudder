@@ -217,6 +217,10 @@ class FakeSubtitleServers {
   /// without one is not readable (404).
   final Map<String, Map<int, String>> embeddedText = {};
 
+  /// Tracks inside each video as raw bytes - a Blu-ray .sup - by item and
+  /// place, in place of [embeddedText].
+  final Map<String, Map<int, List<int>>> embeddedBytes = {};
+
   /// How often a track inside a video was read: the server extracting it,
   /// the slow part.
   int embeddedReads = 0;
@@ -398,11 +402,12 @@ class FakeSubtitleServers {
       final video = videos.firstWhereOrNull((v) => v.itemId == segments[1]);
       final index = int.tryParse(segments[4]);
       if (video != null && index != null && index >= 1 && index <= video.embedded.length) {
+        final bytes = embeddedBytes[video.itemId]?[index - 1];
         final text = embeddedText[video.itemId]?[index - 1];
-        if (text == null) return http.Response('', 404);
+        if (bytes == null && text == null) return http.Response('', 404);
         embeddedReads++;
         if (embeddedDelay > Duration.zero) await Future<void>.delayed(embeddedDelay);
-        return http.Response.bytes(utf8.encode(text), 200);
+        return http.Response.bytes(bytes ?? utf8.encode(text!), 200);
       }
       if (video != null && index != null) {
         final listed = video.jellyfinLists.elementAtOrNull(index - _firstExternalIndex(video));
@@ -893,6 +898,31 @@ String srtAt(Iterable<double> starts) {
   return [
     for (final (i, start) in starts.indexed) '${i + 1}\n${time(start)} --> ${time(start + 1.5)}\nLine ${i + 1}\n',
   ].join('\n');
+}
+
+/// A Blu-ray PGS track (.sup) with a one-pixel picture at each of [starts],
+/// each taken down 1.5 s later.
+List<int> supAt(Iterable<double> starts) {
+  final out = <int>[];
+  void segment(int type, double seconds, List<int> body) {
+    final pts = (seconds * 90000).round();
+    out.addAll([
+      0x50, 0x47, (pts >> 24) & 0xff, (pts >> 16) & 0xff, (pts >> 8) & 0xff, pts & 0xff, 0, 0, 0, 0, //
+      type, (body.length >> 8) & 0xff, body.length & 0xff, ...body,
+    ]);
+  }
+
+  for (final start in starts) {
+    // Presentation: 1920x1080, epoch start, palette 0, one object at 100,900.
+    segment(0x16, start, [7, 128, 4, 56, 0x10, 0, 0, 0x80, 0, 0, 1, 0, 0, 0, 0, 0, 100, 3, 132]);
+    segment(0x14, start, [0, 0, 1, 235, 128, 128, 255]);
+    // One pixel of colour 1, then the end of the line.
+    segment(0x15, start, [0, 0, 0, 0xc0, 0, 0, 7, 0, 1, 0, 1, 1, 0, 0]);
+    segment(0x80, start, const []);
+    segment(0x16, start + 1.5, [7, 128, 4, 56, 0x10, 0, 1, 0x00, 0, 0, 0]);
+    segment(0x80, start + 1.5, const []);
+  }
+  return out;
 }
 
 /// [lines] line starts of a film, as a track inside the video has them:
