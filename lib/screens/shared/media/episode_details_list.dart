@@ -10,6 +10,7 @@ import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/humanize_duration.dart';
+import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
@@ -218,7 +219,7 @@ class _RevealOnKeyFocus extends StatelessWidget {
         canRequestFocus: false,
         skipTraversal: true,
         onFocusChange: (focused) {
-          if (focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional) {
+          if (focused && KeySteering.active) {
             context.ensureVisible();
           }
         },
