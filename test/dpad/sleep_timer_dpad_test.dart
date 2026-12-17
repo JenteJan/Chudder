@@ -61,7 +61,7 @@ void main() {
         builder: (_) => Dialog(
           child: SizedBox(
             width: 452,
-            child: VideoOptions(controller: ScrollController(), minimizePlayer: () {}, hostContext: context),
+            child: VideoOptions(controller: ScrollController(), hostContext: context),
           ),
         ),
       ),

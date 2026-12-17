@@ -39,7 +39,7 @@ Future<void> _open(WidgetTester tester, {bool supported = true}) async {
         builder: (context) => Dialog(
           child: SizedBox(
             width: 452,
-            child: VideoOptions(controller: ScrollController(), minimizePlayer: () {}),
+            child: VideoOptions(controller: ScrollController()),
           ),
         ),
       );

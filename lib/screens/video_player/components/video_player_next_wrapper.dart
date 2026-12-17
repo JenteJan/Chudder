@@ -638,7 +638,6 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
                                     child: _NextUpControls(
                                       playNext: nextUp != null ? () => onTimeOut() : null,
                                       playItem: playItem,
-                                      minimizePlayer: minimizePlayer,
                                     ),
                                   ),
                                 )
@@ -1004,12 +1003,9 @@ class _NextUpControls extends ConsumerStatefulWidget {
   /// one up.
   final void Function(ItemBaseModel item) playItem;
 
-  final VoidCallback minimizePlayer;
-
   const _NextUpControls({
     required this.playNext,
     required this.playItem,
-    required this.minimizePlayer,
   });
 
   @override
@@ -1090,7 +1086,7 @@ class _NextUpControlsState extends ConsumerState<_NextUpControls> {
                   children: [
                     PlayerIconButton(
                       tooltip: context.localized.options,
-                      onPressed: () => showVideoPlayerOptions(context, widget.minimizePlayer),
+                      onPressed: () => showVideoPlayerOptions(context),
                       icon: const PlayerGlyph.more(),
                     ),
                   ],
