@@ -82,10 +82,12 @@ abstract final class MpvContexts {
       logFile: kIsWeb ? null : mpvLogFile(Platform.environment['CHUDDER_MPV_LOG'], ++_logContexts),
     );
     if (options.isEmpty) return;
+    // Dynamic: the web build has no setProperty on its stub player.
+    final dynamic native = platform;
     unawaited(platform.waitForPlayerInitialization
-        .then((_) => Future.wait([
+        .then((_) => Future.wait<void>([
               for (final MapEntry(:key, :value) in options.entries)
-                platform.setProperty(key, value, waitForInitialization: false),
+                native.setProperty(key, value, waitForInitialization: false) as Future<void>,
             ]))
         .catchError((Object error) {
       log('MpvContexts: early options not set: $error');
