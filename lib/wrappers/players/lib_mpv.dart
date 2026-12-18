@@ -835,8 +835,31 @@ class LibMPV extends BasePlayer {
   /// goes: the list is kept for the settings, and the chosen device used
   /// whenever it is among them.
   void _onAudioDevices(List<mpv.AudioDevice> devices) {
+    final before = AudioOutputs.listed.value.map((output) => output.name).toSet();
     AudioOutputs.listed.value = audioOutputChoices(devices);
-    unawaited(_applyAudioOutput().then((_) => _findOutput()).then((_) => _audioReturn.outputsChanged(_restoreSound)));
+    final arrived = before.isNotEmpty && AudioOutputs.listed.value.any((output) => !before.contains(output.name));
+    unawaited(
+      _applyAudioOutput()
+          .then((_) => arrived ? _reopenAutomaticOutput() : null)
+          .then((_) => _findOutput())
+          .then((_) => _audioReturn.outputsChanged(_restoreSound)),
+    );
+  }
+
+  /// A device that comes while mpv plays on "automatic" (headphones plugged
+  /// in, a headset switched on): mpv keeps the output it opened on the old
+  /// default until it is reopened, which used to happen only on a pause and
+  /// play. Reopening it now follows the system to the new default.
+  Future<void> _reopenAutomaticOutput() async {
+    final player = _player;
+    if (player == null || player.platform is! mpv.NativePlayer || !SettingFields.audioDevice.appliesHere) return;
+    if (audioOutputToUse(_settings.audioDevice, AudioOutputs.listed.value) != automaticAudioOutput) return;
+    try {
+      await (player.platform as dynamic).command(['ao-reload']);
+      _log.info('sound output reopened: a new device came');
+    } catch (error) {
+      _log.warning('sound output not reopened: $error');
+    }
   }
 
   /// Brings the sound back when mpv gave up on it as the output went away

@@ -849,12 +849,10 @@ class _AudioOutputSettingState extends ConsumerState<_AudioOutputSetting> {
       valueListenable: AudioOutputs.listed,
       builder: (context, listed, _) {
         final outputs = listed.isEmpty ? audioOutputChoices(const []) : listed;
-        // A device chosen before and away now is still what is set: it is
-        // named, and played on again once it is back.
-        final value = outputs.firstWhere(
-          (output) => output.name == (chosen ?? automaticAudioOutput),
-          orElse: () => AudioOutput(chosen!, chosen),
-        );
+        // A device chosen before and away now shows as automatic, which is
+        // what plays; the choice is kept and shown again once it is back.
+        final inUse = audioOutputToUse(chosen, outputs);
+        final value = outputs.firstWhere((output) => output.name == inUse);
         return SettingsListTileEnum.choice(
           context,
           label: Text(context.localized.audioOutputTitle),

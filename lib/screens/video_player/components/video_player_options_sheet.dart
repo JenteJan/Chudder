@@ -1598,7 +1598,7 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
                       for (final output in outputs)
                         LookChoiceRow(
                           title: audioOutputLabel(context, output),
-                          selected: output.name == (chosen ?? automaticAudioOutput),
+                          selected: output.name == audioOutputToUse(chosen, outputs),
                           onTap: () {
                             ref.read(videoPlayerSettingsProvider.notifier).setAudioOutput(output.name);
                             _closeChoice(context, picker);
