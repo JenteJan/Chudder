@@ -216,6 +216,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4.1.1
 
+      # The windows-2022 image no longer has unzip, which the Flutter setup
+      # action needs to unpack Flutter on a cache miss.
+      - name: Install unzip
+        shell: pwsh
+        run: if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip -y --no-progress }
+
       - name: Set up Flutter
         uses: subosito/flutter-action@e938fdf56512cc96ef2f93601a5a40bde3801046 # v2.19.0
         with:
