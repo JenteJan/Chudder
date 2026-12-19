@@ -49,6 +49,14 @@ class SyncPlayController {
     _messageHandler = SyncPlayMessageHandler(
       onStateUpdate: _updateStateWith,
       fetchParticipants: _fetchParticipants,
+      onUserLeft: (name) {
+        if (_state.isInGroup &&
+            _state.groupState == SyncPlayGroupState.playing &&
+            _ref.read(syncPlaySettingsProvider).pauseOnDisconnect &&
+            name != _ref.read(userProvider)?.name) {
+          unawaited(requestPause());
+        }
+      },
       onNewPlaylist: _onNewPlaylist,
       onQueueChanged: _onGroupQueueChanged,
       reportReady: () => reportReady(),

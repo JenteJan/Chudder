@@ -35,6 +35,7 @@ class SyncPlayMessageHandler {
     this.onGroupGone,
     this.onLocalPauseForBuffer,
     this.fetchParticipants,
+    this.onUserLeft,
     this.onNewPlaylist,
     this.onQueueChanged,
     this.isSeeking,
@@ -65,6 +66,7 @@ class SyncPlayMessageHandler {
   /// showed a group of nobody while the same person was still in it from
   /// another client. The list is taken from the server after each frame.
   final Future<List<String>?> Function()? fetchParticipants;
+  final void Function(String userName)? onUserLeft;
 
   /// Told of every queue the server hands over as a new playlist, and
   /// whether it was empty. The one that follows a join says whether the
@@ -203,6 +205,7 @@ class SyncPlayMessageHandler {
     onStateUpdate((state) => state.copyWith(participants: participants));
     _refreshParticipants();
 
+    onUserLeft?.call(userName);
     showSnack((l) => l.syncPlayUserLeft(userName));
     log('SyncPlay: User left: $userName');
   }

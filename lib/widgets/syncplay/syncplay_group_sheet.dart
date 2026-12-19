@@ -295,6 +295,14 @@ class _ActiveGroupView extends ConsumerWidget {
         const SizedBox(height: 16),
         _Participants(names: state.participants),
         _TimeOffsetControl(autofocus: !showResume),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(context.localized.syncPlayPauseOnDisconnect),
+          value: ref.watch(syncPlaySettingsProvider.select((s) => s.pauseOnDisconnect)),
+          onChanged: (value) => ref.read(syncPlaySettingsProvider.notifier).update(
+                (s) => s.copyWith(pauseOnDisconnect: value),
+              ),
+        ),
         const SizedBox(height: 20),
         // The look's danger button: an outline with red words kept its red
         // under the focus fill and read as a plain button there. As wide as

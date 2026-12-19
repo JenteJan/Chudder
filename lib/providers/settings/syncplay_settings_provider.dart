@@ -16,9 +16,11 @@ class SyncPlaySettingsModel {
   /// playback consistently sits ahead of or behind the group nudge themselves
   /// back into alignment. Positive = play further ahead of the group.
   final int timeOffsetMs;
+  final bool pauseOnDisconnect;
 
   SyncPlaySettingsModel({
     this.timeOffsetMs = 0,
+    this.pauseOnDisconnect = false,
   });
 
   /// Bounds for [timeOffsetMs] (mirrors jellyfin-web's ±2s `extraTimeOffset`).
@@ -27,21 +29,25 @@ class SyncPlaySettingsModel {
 
   SyncPlaySettingsModel copyWith({
     int? timeOffsetMs,
+    bool? pauseOnDisconnect,
   }) {
     return SyncPlaySettingsModel(
       timeOffsetMs: timeOffsetMs ?? this.timeOffsetMs,
+      pauseOnDisconnect: pauseOnDisconnect ?? this.pauseOnDisconnect,
     );
   }
 
   Map<String, dynamic> toMap() {
     return {
       'timeOffsetMs': timeOffsetMs,
+      'pauseOnDisconnect': pauseOnDisconnect,
     };
   }
 
   factory SyncPlaySettingsModel.fromMap(Map<String, dynamic> map) {
     return SyncPlaySettingsModel(
       timeOffsetMs: (map['timeOffsetMs'] as int?) ?? 0,
+      pauseOnDisconnect: (map['pauseOnDisconnect'] as bool?) ?? false,
     );
   }
 

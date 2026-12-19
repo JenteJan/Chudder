@@ -1225,6 +1225,8 @@
   "@syncPlayResumePlayback": {},
   "syncPlayOpen": "SyncPlay",
   "@syncPlayOpen": {},
+  "syncPlayPauseOnDisconnect": "Pause the group when someone leaves or disconnects",
+  "@syncPlayPauseOnDisconnect": {},
   "syncPlayTimeOffset": "Playback offset",
   "@syncPlayTimeOffset": {},
   "syncPlayTimeOffsetDescription": "Nudge your playback earlier or later to line up with the group. Increase it if you are always running behind.",

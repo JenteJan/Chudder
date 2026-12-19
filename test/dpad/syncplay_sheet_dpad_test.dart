@@ -104,6 +104,14 @@ void main() {
       await tester.pump();
       expect(container.read(syncPlaySettingsProvider).timeOffsetMs, 0);
 
+      final toggle = find.text('Pause the group when someone leaves or disconnects');
+      expect(container.read(syncPlaySettingsProvider).pauseOnDisconnect, isFalse);
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(container.read(syncPlaySettingsProvider).pauseOnDisconnect, isTrue);
+      await tester.ensureVisible(find.text('Leave'));
+
       await tester.tap(find.text('Leave'));
       await tester.pump();
       expect(syncPlay.left, 1);

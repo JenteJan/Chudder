@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/providers/settings/syncplay_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
@@ -29,6 +30,26 @@ void main() {
       (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]),
     );
   });
+
+  for (final enabled in [false, true]) {
+    test('a member leaves with pause on disconnect set to $enabled', () {
+      late SimWorld world;
+      final outcome = runScenario(
+        const Scenario(8, Start.createdWhilePlaying, [Link.lan, Link.lan, Link.lan], 0, 2700, [
+          Step(6000, 2, Act.leaveForGood, 0),
+        ]),
+        prefs,
+        prepare: (w) {
+          world = w;
+          w.members.first.container.read(syncPlaySettingsProvider.notifier).update(
+                (s) => s.copyWith(pauseOnDisconnect: enabled),
+              );
+        },
+      );
+      expect(outcome.problems, isEmpty);
+      expect(world.server.groups.values.single.type.name, enabled ? 'paused' : 'playing');
+    });
+  }
 
   // Real web found this one: a Pause a few milliseconds behind the resume it
   // cancels, while the play was waiting for the audio focus.
