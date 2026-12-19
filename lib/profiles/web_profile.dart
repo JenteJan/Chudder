@@ -360,8 +360,16 @@ const DeviceProfile webProfile = DeviceProfile(
       ],
     ),
   ],
+  // A browser shows no subtitle track from inside the file, so none is
+  // declared Embed: the server took that as delivered, and the film played
+  // without it. Every text track comes as a file of its own, which the app
+  // reads and shows (see BrowserSubtitles). The server will not plan to
+  // convert ASS or SSA, and drew them into a transcode instead, so they are
+  // asked for as they are and shown as plain text, as elsewhere with libass
+  // off. Picture subtitles are still drawn in by the server.
   subtitleProfiles: [
-    SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.embed),
-    SubtitleProfile(format: 'srt', method: SubtitleDeliveryMethod.embed),
+    SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.$external),
+    SubtitleProfile(format: 'ass', method: SubtitleDeliveryMethod.$external),
+    SubtitleProfile(format: 'ssa', method: SubtitleDeliveryMethod.$external),
   ],
 );

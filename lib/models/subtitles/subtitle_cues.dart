@@ -1,4 +1,5 @@
 import 'package:chudder/models/subtitles/subtitle_time_map.dart';
+import 'package:chudder/util/background_work.dart';
 
 /// One line (or block of lines) of a text subtitle and when it shows.
 class SubtitleCue {
@@ -150,4 +151,21 @@ class SubtitleCueList {
       milliseconds: int.parse((seconds.length > 1 ? seconds[1] : '0').padRight(3, '0').substring(0, 3)),
     );
   }
+}
+
+/// [SubtitleCueList.parse] away from the UI thread, or a step at a time on
+/// the web (see [runSteppedWork]): an ASS file can run to megabytes.
+Future<SubtitleCueList> parseSubtitleCuesInBackground(String text) =>
+    runSteppedWork(() => _CueParse(text), debugName: 'subtitle cues');
+
+class _CueParse extends SteppedWork<SubtitleCueList> {
+  _CueParse(this._text);
+  final String _text;
+  final List<SubtitleCue> _cues = [];
+
+  @override
+  Iterable<void> steps() => SubtitleCueList.parseSteps(_text, _cues);
+
+  @override
+  SubtitleCueList get result => SubtitleCueList(_cues);
 }

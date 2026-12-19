@@ -453,6 +453,23 @@ class AudioStreamModel extends AudioAndSubStreamModel {
   });
 }
 
+/// The server's address for a subtitle it hands out as a file of its own,
+/// relative to the server.
+///
+/// The server names the file after the format the profile asked for, and
+/// converts a text track to any text format when asked: the SubRip copy is
+/// what mpv is given, and what the app reads for a browser (see
+/// BrowserSubtitles). ASS and SSA come as they are.
+///
+/// In a browser, null when the server gave no address: the track is inside
+/// the stream or drawn into the picture. Elsewhere such a track keeps the
+/// empty address it always had.
+String? subtitleDeliveryPath(String? deliveryUrl, {bool browser = kIsWeb}) {
+  final uri = Uri.tryParse(deliveryUrl ?? '');
+  if (browser && (uri == null || uri.path.isEmpty)) return null;
+  return uri?.replace(path: uri.path.replaceAll('.vtt', '.srt')).toString();
+}
+
 class SubStreamModel extends AudioAndSubStreamModel {
   String id;
   String title;
@@ -523,11 +540,8 @@ class SubStreamModel extends AudioAndSubStreamModel {
   }
 
   factory SubStreamModel.fromMediaStream(dto.MediaStream stream, Ref ref) {
-    final deliveryUrl = stream.deliveryUrl;
-    final deliveryUri = Uri.tryParse(deliveryUrl ?? '');
-    final relativeSrtUrl = deliveryUri?.replace(path: deliveryUri.path.replaceAll('.vtt', '.srt')).toString();
-
-    final subStreamUrl = relativeSrtUrl == null ? null : buildServerUrl(ref, relativeUrl: relativeSrtUrl);
+    final relativeUrl = subtitleDeliveryPath(stream.deliveryUrl);
+    final subStreamUrl = relativeUrl == null ? null : buildServerUrl(ref, relativeUrl: relativeUrl);
 
     return SubStreamModel(
       name: stream.title ?? "",

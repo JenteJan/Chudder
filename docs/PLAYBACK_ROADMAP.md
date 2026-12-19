@@ -55,9 +55,17 @@ and AV1 by container, stream properties and browser support at playback and
 reload. Missing or inconclusive results retain the previous profile. Verify
 the positive path on HEVC-capable hardware before expanding to HDR.
 
+Text subtitles in the browser come as separate WebVTT files, read by the app
+and timed by the browser, instead of forcing a transcode to draw them into
+the picture. ASS and SSA show their text without styling. Picture subtitles
+are still drawn by the server. Styled ASS would need a WebAssembly libass
+loaded only when such a track is picked; reusing the app's PGS renderer would
+keep picture subtitles out of the transcode too.
+
 **Test** H.264, HEVC, VP9 and AV1 in representative MP4, WebM and MKV files
 on Safari, Chromium and Firefox. Count failed starts and unnecessary video
-transcodes. Include a file that only needs a container change. Use that same
+transcodes. Turn a text subtitle on, off and to another track, and seek with
+it on. Include a file that only needs a container change. Use that same
 file to compare server remuxing with the browser prototype below.
 
 ### 4. Check high-bitrate playback before changing defaults

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer';
 import 'dart:math' as math;
 
@@ -10,6 +11,7 @@ import 'package:async/async.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart' as logging;
 import 'package:media_kit/media_kit.dart' as mpv;
 import 'package:media_kit_video/media_kit_video.dart';
@@ -17,6 +19,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/subtitles/subtitle_cues.dart';
 import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
@@ -34,6 +37,7 @@ import 'package:chudder/util/subtitle_position_calculator.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/browser_subtitles.dart';
 import 'package:chudder/wrappers/players/mpv_properties.dart'
     if (dart.library.html) 'package:chudder/stubs/web/mpv_properties_web.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -1108,6 +1112,7 @@ class LibMPV extends BasePlayer {
     _fadeTimer?.cancel();
     _fadeTimer = null;
     _crossfadeGeneration++;
+    _browserSubtitles.clear(_player?.platform);
     _cancelPlayerStreams();
     // A context that is kept for the next player gets its options back.
     unawaited(dropPreopenedNext().catchError((_) {}));
@@ -1472,6 +1477,8 @@ class LibMPV extends BasePlayer {
     await _findOutput();
     await _prepareVideoSurface();
     await _applyStartTracks();
+    // In a browser the last film's subtitle would play on over this one.
+    _browserSubtitles.clear(_player?.platform);
     if (!await _playPreopenedNext(url, mediaStart, play)) {
       await dropPreopenedNext();
       await _player?.open(mpv.Media(url, start: mediaStart), play: play);
@@ -2076,7 +2083,7 @@ class LibMPV extends BasePlayer {
     }
     if (player == null) return;
     if (player.platform is! mpv.NativePlayer) {
-      await player.setSubtitleTrack(mpv.SubtitleTrack.uri(stream.url!, title: tag));
+      await _selectBrowserSubtitle(player, stream, pick);
       return;
     }
     final native = player.platform as dynamic;
@@ -2095,6 +2102,47 @@ class LibMPV extends BasePlayer {
     if (pick != _subtitlePick || !identical(player, _player) || id == null) return;
     await _subtitleStep('select the file (sid=$id)', native.setProperty('sid', id) as Future<void>);
   }
+
+  /// A subtitle file in a browser. Given the file's address on the server,
+  /// as media_kit's web player is, the browser read nothing at all: its
+  /// video element does not ask for CORS, so a file from another origin is
+  /// refused, and it reads WebVTT only. The app reads the file instead, from
+  /// an API that allows any origin, and shows its lines in a track of its
+  /// own ([BrowserSubtitles]): ASS without its styling, as elsewhere with
+  /// libass off, and without the comment lines the server's own WebVTT copy
+  /// of an ASS file shows. Neither the film nor its start waits for it.
+  Future<void> _selectBrowserSubtitle(mpv.Player player, SubStreamModel stream, int pick) async {
+    // Not the last pick's lines while this one is read, nor after it failed.
+    _browserSubtitles.clear(player.platform);
+    final url = stream.url;
+    if (url == null || url.isEmpty) return;
+    var cues = _browserSubtitle?.$1 == url ? _browserSubtitle!.$2 : null;
+    if (cues == null) {
+      try {
+        final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
+        if (response.statusCode != 200) {
+          _log.warning('Subtitle file not loaded: HTTP ${response.statusCode}');
+          return;
+        }
+        cues = await parseSubtitleCuesInBackground(utf8.decode(response.bodyBytes, allowMalformed: true));
+      } catch (e) {
+        // Not the error itself: it can carry the address, and with it the key.
+        _log.warning('Subtitle file not loaded: ${e.runtimeType}');
+        return;
+      }
+      _browserSubtitle = (url, cues);
+    }
+    await _opening.untilOpened();
+    if (pick != _subtitlePick || !identical(player, _player)) return;
+    _browserSubtitles.show(player.platform, cues);
+  }
+
+  /// The text subtitle showing in a browser (see [_selectBrowserSubtitle]).
+  final BrowserSubtitles _browserSubtitles = BrowserSubtitles();
+
+  /// The last file read for the browser, by address: picked again, it is not
+  /// read again.
+  (String, SubtitleCueList)? _browserSubtitle;
 
   /// One step of a subtitle pick, put in the log if it takes more than two
   /// seconds and again when it does finish: a pick whose steps never all
@@ -2140,6 +2188,7 @@ class LibMPV extends BasePlayer {
     if (wantedSubtitle == null || wantedSubtitle.index == SubStreamModel.no().index) {
       await _opening.untilOpened();
       if (pick != _subtitlePick) return -1;
+      _browserSubtitles.clear(_player?.platform);
       await _player?.setSubtitleTrack(mpv.SubtitleTrack.no());
       await _applyBitmapSubtitleRendering('');
       await _applyPlainAssRendering('', pick);
@@ -2723,6 +2772,7 @@ class LibMPV extends BasePlayer {
               controlsKey: controlsKey,
               currentSubtitleCodec: _currentSubtitleCodec,
               plainAss: _plainAss,
+              browserLines: kIsWeb ? _browserSubtitles : null,
               // Only the player's own controls lift the lines: a floating
               // window's copy has none, and would put them back down.
               onControlsLift: controlsKey == null ? null : _liftTextSubtitles,
@@ -2766,6 +2816,10 @@ class _VideoSubtitles extends ConsumerStatefulWidget {
   /// which draws inside mpv and cannot be moved from here.
   final ValueChanged<double>? onControlsLift;
 
+  /// Where the lines come from in a browser, in place of the player's own
+  /// (see [BrowserSubtitles]).
+  final BrowserSubtitles? browserLines;
+
   const _VideoSubtitles({
     required this.player,
     this.showOverlay = false,
@@ -2773,6 +2827,7 @@ class _VideoSubtitles extends ConsumerStatefulWidget {
     this.currentSubtitleCodec = '',
     this.plainAss,
     this.onControlsLift,
+    this.browserLines,
   });
 
   @override
@@ -2794,8 +2849,8 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
   void initState() {
     super.initState();
     widget.plainAss?.addListener(_onPlainAss);
-    subtitle = widget.player.state.subtitle;
-    subscription = widget.player.stream.subtitle.listen((value) {
+    subtitle = widget.browserLines?.current ?? widget.player.state.subtitle;
+    subscription = (widget.browserLines?.stream ?? widget.player.stream.subtitle).listen((value) {
       // Only a change of text rebuilds the line: the stream can say the same
       // lines again.
       if (mounted && !const ListEquality<String>().equals(value, subtitle)) {

@@ -4,8 +4,10 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/profiles/browser_video.dart';
 import 'package:chudder/profiles/web_profile.dart';
+import 'package:chudder/util/subtitle_track_selection.dart';
 
 const sdr = MediaStream(
   type: MediaStreamType.video,
@@ -118,5 +120,71 @@ void main() {
     expect(video.any((p) => p.videoCodec!.contains('av1')), isTrue);
     expect(updated.transcodingProfiles, webProfile.transcodingProfiles);
     expect(webProfile.directPlayProfiles!.first.videoCodec, contains('hevc'));
+  });
+
+  group('subtitles', () {
+    test('text tracks come as files and nothing is declared inside the stream', () {
+      final profiles = webProfile.subtitleProfiles!;
+      expect(profiles.where((p) => p.method == SubtitleDeliveryMethod.embed), isEmpty);
+      expect(
+        {for (final p in profiles) p.format: p.method},
+        {
+          'vtt': SubtitleDeliveryMethod.$external,
+          'ass': SubtitleDeliveryMethod.$external,
+          'ssa': SubtitleDeliveryMethod.$external,
+        },
+      );
+      // Picture subtitles stay burned in until the browser can draw them.
+      expect(profiles.map((p) => p.format), isNot(contains('pgssub')));
+      expect(webProfileForSupport(browserVideoQuery(source(sdr))!, false).subtitleProfiles, profiles);
+      expect(webProfileForSupport(browserVideoQuery(source(sdr))!, true).subtitleProfiles, profiles);
+    });
+
+    const base = '/Videos/item/source/Subtitles/3/0/Stream';
+
+    test('a browser and mpv are given the same file, key and all', () {
+      for (final browser in [true, false]) {
+        expect(subtitleDeliveryPath('$base.vtt?ApiKey=k', browser: browser), '$base.srt?ApiKey=k');
+        expect(subtitleDeliveryPath('$base.ass?ApiKey=k', browser: browser), '$base.ass?ApiKey=k');
+        expect(subtitleDeliveryPath('$base.ssa', browser: browser), '$base.ssa');
+      }
+    });
+
+    test('a browser gets no address for a track the server did not hand out', () {
+      expect(subtitleDeliveryPath(null, browser: true), isNull);
+      expect(subtitleDeliveryPath('', browser: true), isNull);
+    });
+
+    test('mpv keeps the empty address it always had', () {
+      expect(subtitleDeliveryPath(null, browser: false), '');
+      expect(subtitleDeliveryPath('', browser: false), '');
+    });
+
+    SubStreamModel sub(int index, {String? url, bool external = false}) => SubStreamModel(
+      name: '',
+      id: '$index',
+      title: '',
+      displayTitle: '',
+      language: 'eng',
+      codec: 'subrip',
+      isDefault: false,
+      isExternal: external,
+      index: index,
+      url: url,
+    );
+
+    test('the browser lists no tracks, so a track inside the film is loaded as a file', () {
+      final embedded = sub(2, url: 'https://server$base.vtt');
+      final file = sub(3, url: 'https://server$base.vtt', external: true);
+      final streams = [SubStreamModel.no(), embedded, file];
+      expect(resolveSubtitlePick(streams: streams, wanted: embedded, playerTrackCount: 0), const SubtitlePick.file());
+      expect(resolveSubtitlePick(streams: streams, wanted: file, playerTrackCount: 0), const SubtitlePick.file());
+      // Burned into the picture: nothing to load, nothing to guess.
+      final burned = sub(2);
+      expect(
+        resolveSubtitlePick(streams: [SubStreamModel.no(), burned], wanted: burned, playerTrackCount: 0),
+        const SubtitlePick.none(),
+      );
+    });
   });
 }
