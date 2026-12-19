@@ -792,7 +792,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       if (_isSyncPlayActive) {
         await state.stop();
       } else {
-        await state.stopForItemSwitch(finished: previousFinished, nextUrl: model.media?.url);
+        await state.stopForItemSwitch(
+          finished: previousFinished,
+          nextUrl: model.media?.url,
+          // The stream that failed is left where the recovery picks it up.
+          stoppedAt: recovering ? startPosition : null,
+        );
       }
       _playbackLog.info('load: previous item stopped after ${loadTimer.elapsedMilliseconds}ms');
       ref.read(playbackRateProvider.notifier).state = 1.0;

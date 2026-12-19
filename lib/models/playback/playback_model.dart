@@ -1425,7 +1425,7 @@ class PlaybackModelHelper {
         model!,
         recovery: attempt.request,
         recoveryPosition: attempt.position,
-        isCurrent: () => attempt.isCurrent() && identical(ref.read(playBackModel), model),
+        isCurrent: () => attempt.isCurrent() && isSameStream(ref.read(playBackModel), model),
       );
     } catch (error) {
       log('Playback recovery: the server could not be asked: $error');
@@ -1639,6 +1639,13 @@ class PlaybackModelHelper {
     return RecoveryOutcome.reloaded;
   }
 }
+
+/// Whether [current] still plays the stream [failed] was for. Not the same
+/// object: the model is replaced in place while it plays - the full item
+/// landing, a subtitle list refreshed, the watched state - and none of that
+/// is the person moving on.
+bool isSameStream(PlaybackModel? current, PlaybackModel failed) =>
+    current != null && current.item.id == failed.item.id && current.media?.url == failed.media?.url;
 
 /// The playback info to ask for when an item that plays is asked for again
 /// from [position]: the same version, tracks and quality ceiling. A

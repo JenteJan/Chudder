@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
@@ -97,6 +98,28 @@ void main() {
       phone.sim.stall(const Duration(seconds: 2));
       async.elapse(const Duration(seconds: 6));
       expect(controls.playbackState.value.playing, isFalse, reason: 'the session says it plays');
+    });
+  });
+
+  // A recovery replaces a stream that never opened: the player reads 0:00
+  // (or the film before), and a stop reported there is the resume point
+  // lost on the server.
+  test('a switch away from a stream that never opened reports the stop where the item stood', () {
+    playing((async, phone, controls) {
+      final id = phone.firstEpisodes.first.id;
+      phone.sim.lastState = phone.sim.lastState.update(position: Duration.zero);
+      controls.stopForItemSwitch(stoppedAt: const Duration(minutes: 12));
+      async.elapse(const Duration(seconds: 3));
+      final noted = phone.container.read(userDataUpdatesProvider)?.byId[id];
+      expect(noted?.playbackPositionTicks, const Duration(minutes: 12).inMicroseconds * 10);
+      // Without it, the player's own reading, as before.
+      phone.sim.lastState = phone.sim.lastState.update(position: const Duration(minutes: 7));
+      controls.stopForItemSwitch();
+      async.elapse(const Duration(seconds: 3));
+      expect(
+        phone.container.read(userDataUpdatesProvider)?.byId[id]?.playbackPositionTicks,
+        const Duration(minutes: 7).inMicroseconds * 10,
+      );
     });
   });
 }

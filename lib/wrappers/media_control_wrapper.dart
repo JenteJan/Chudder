@@ -1846,11 +1846,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   ///
   /// [finished] reports the old item at its end rather than where it was
   /// left, which is what has the server mark it played. [nextUrl] is the
-  /// stream of the item that comes next, when known.
-  Future<void> stopForItemSwitch({bool finished = false, String? nextUrl}) async {
+  /// stream of the item that comes next, when known. [stoppedAt] is where the
+  /// item stood when the player cannot say: a file that never opened reads
+  /// 0:00 (or the last film's position), and a stop reported there is the
+  /// resume point lost.
+  Future<void> stopForItemSwitch({bool finished = false, String? nextUrl, Duration? stoppedAt}) async {
     final playbackModel = ref.read(playBackModel);
     _lastLoadPosition = null;
-    final position = _player?.lastState.position ?? ref.read(mediaPlaybackProvider).lastPosition;
+    final position = stoppedAt ?? _player?.lastState.position ?? ref.read(mediaPlaybackProvider).lastPosition;
     final totalDuration = _player?.lastState.duration;
     _betweenItems = true;
     await _silence(keepNextOpen: nextUrl);

@@ -5,6 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/original_playback.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
@@ -495,4 +500,66 @@ void main() {
       );
     });
   });
+
+  // Review: what a real mpv/FFmpeg says, and the reopens that are no failure.
+  group('review', () {
+    test('FFmpeg tells the server\'s answer as a warning: a refusal is still a refusal', () {
+      expect(classifyMpvLine('ffmpeg', 'warn', 'https: HTTP error 404 Not Found'), PlaybackFailureKind.rejected);
+      expect(classifyMpvLine('ffmpeg', 'warn', 'https: HTTP error 403 Forbidden'), PlaybackFailureKind.rejected);
+      expect(classifyMpvLine('ffmpeg', 'warn', 'https: HTTP error 500 Internal Server Error'),
+          PlaybackFailureKind.serverError);
+      expect(classifyMpvLine('ffmpeg', 'info', 'https: HTTP error 404 Not Found'), isNull);
+      final log = OpenErrorLog()
+        ..add('ffmpeg', 'warn', 'https: HTTP error 401 Unauthorized')
+        ..add('stream', 'error', 'Failed to open https://server/Videos/x/stream.');
+      final failure = classifyStalledOpen(log.lines);
+      expect(failure.kind, PlaybackFailureKind.rejected);
+      expect(PlaybackRecoveryLadder().next(failure, throughServer: false), isNull,
+          reason: 'any other stream of a refused item is refused too');
+    });
+
+    test('a reopen is only a failure once mpv says it has nothing open', () {
+      final lines = (OpenErrorLog()..add('cplayer', 'error', 'Failed to recognize file format.')).lines;
+      // The web build (and a property read that failed) cannot say: a slow
+      // start there reopens too, and asked the server for a remux.
+      expect(stalledOpenFailure(idleActive: null, lines: const []), isNull);
+      expect(stalledOpenFailure(idleActive: null, lines: lines), isNull);
+      expect(stalledOpenFailure(idleActive: 'no', lines: lines), isNull);
+      expect(stalledOpenFailure(idleActive: 'yes', lines: lines)?.kind, PlaybackFailureKind.container);
+      expect(stalledOpenFailure(idleActive: 'yes', lines: const [])?.kind, PlaybackFailureKind.unknown);
+    });
+
+    test('the model replaced in place while it plays is still the stream that failed', () {
+      PlaybackModel direct(String url, {String id = 'show-1-2'}) =>
+          DirectPlaybackModel(item: _episode(id), media: Media(url: url));
+      final failed = direct('https://s/Videos/1/stream?static=true');
+      // The full item landing, a subtitle refresh, the watched state: a new
+      // object for the same stream. The step was cancelled for it.
+      expect(isSameStream(direct('https://s/Videos/1/stream?static=true'), failed), isTrue);
+      expect(isSameStream(failed, failed), isTrue);
+      expect(isSameStream(null, failed), isFalse, reason: 'the player closed');
+      expect(isSameStream(direct('https://s/Videos/1/master.m3u8'), failed), isFalse, reason: 'another stream');
+      expect(isSameStream(direct('https://s/Videos/1/stream?static=true', id: 'other'), failed), isFalse);
+    });
+  });
 }
+
+EpisodeModel _episode(String id) => EpisodeModel(
+      seriesName: 'Show',
+      season: 1,
+      episode: 2,
+      episodeEnd: null,
+      name: 'Episode 2',
+      id: id,
+      overview: const OverviewModel(),
+      parentId: 'show',
+      playlistId: null,
+      images: null,
+      childCount: null,
+      primaryRatio: null,
+      userData: const UserData(),
+      parentImages: null,
+      mediaStreams: MediaStreamsModel(versionStreams: const []),
+      canDownload: null,
+      canDelete: null,
+    );

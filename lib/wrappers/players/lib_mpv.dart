@@ -1490,7 +1490,8 @@ class LibMPV extends BasePlayer {
         // a resume that began at the right place jumped back to 0:00.
         if (loading?.isCompleted != false || !identical(loading, _loadCompleter)) return;
         final pastCap = DateTime.now().isAfter(_firstLoadAttempt.add(_maxRetryDuration));
-        switch (nextLoadRetry(pastCap: pastCap, idleActive: pastCap ? null : await _property('idle-active'))) {
+        final idleActive = pastCap ? null : await _property('idle-active');
+        switch (nextLoadRetry(pastCap: pastCap, idleActive: idleActive)) {
           case LoadRetry.giveUp:
             log("Max retry duration reached, stopping retries.");
             _retryTimer?.cancel();
@@ -1500,7 +1501,8 @@ class LibMPV extends BasePlayer {
           case LoadRetry.reopen:
             // mpv has given the file up; what it said on the way tells
             // whether the server could do better than another try of it.
-            _reportFailure(classifyStalledOpen(_openErrors.lines));
+            final failure = stalledOpenFailure(idleActive: idleActive, lines: _openErrors.lines);
+            if (failure != null) _reportFailure(failure);
             log("Retrying to load video $url");
             await setStartPosition(startPosition);
             await _player?.open(mpv.Media(url, start: mediaStart), play: play);

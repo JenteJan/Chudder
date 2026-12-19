@@ -56,6 +56,13 @@ final _httpStatus = RegExp(r'HTTP error (\d{3})');
 /// for one that says nothing (a warning, a line from a part that does not
 /// stop playback). [prefix] and [level] are mpv's own.
 PlaybackFailureKind? classifyMpvLine(String prefix, String level, String text) {
+  // FFmpeg writes the server's answer ("HTTP error 404 Not Found") as a
+  // warning, and what follows from it ("Failed to open") says nothing of
+  // the status: taken at either level.
+  final status = int.tryParse(_httpStatus.firstMatch(text)?.group(1) ?? '');
+  if (status != null && status >= 400 && (level == 'warn' || level == 'error' || level == 'fatal')) {
+    return status >= 500 ? PlaybackFailureKind.serverError : PlaybackFailureKind.rejected;
+  }
   if (level != 'error' && level != 'fatal') return null;
   if (text.startsWith('Could not open/initialize audio device') || prefix == 'ao') {
     return PlaybackFailureKind.audioOutput;
@@ -72,8 +79,6 @@ PlaybackFailureKind? classifyMpvLine(String prefix, String level, String text) {
       _ => null,
     };
   }
-  final status = int.tryParse(_httpStatus.firstMatch(text)?.group(1) ?? '');
-  if (status != null) return status >= 500 ? PlaybackFailureKind.serverError : PlaybackFailureKind.rejected;
   if (text.startsWith('tcp:') ||
       text.contains('Failed to resolve hostname') ||
       text.contains('Connection refused') ||
@@ -126,6 +131,17 @@ PlaybackFailure classifyStalledOpen(Iterable<({PlaybackFailureKind kind, String 
   }
   return PlaybackFailure(PlaybackFailureKind.unknown, detail: lines.lastOrNull?.text ?? 'no error message');
 }
+
+/// The failure to tell at a reopen of a load that has not come in, or null
+/// when it is no failure the player can vouch for. Only once mpv itself says
+/// it has nothing open ([idleActive] `yes`): a player that cannot be asked
+/// (the web build, a property read that failed) reopens on a slow start as
+/// well, and that is no reason to ask the server for another stream.
+PlaybackFailure? stalledOpenFailure({
+  required String? idleActive,
+  required Iterable<({PlaybackFailureKind kind, String text})> lines,
+}) =>
+    idleActive == 'yes' ? classifyStalledOpen(lines) : null;
 
 /// A step down from playing the file as it is.
 enum RecoveryRung {
