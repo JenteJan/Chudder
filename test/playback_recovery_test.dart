@@ -279,6 +279,47 @@ void main() {
       expect(server.attempts, hasLength(1));
     });
 
+    test('a step that loaded nothing is not used up and sets no floor', () async {
+      // The server could not be asked, then the person switched a track
+      // while it was asked: nothing loaded either time.
+      final answer = Completer<RecoveryOutcome>();
+      final server = _FakeServer([RecoveryOutcome.unavailable, answer.future, RecoveryOutcome.reloaded]);
+      final recovery = server.recovery..beginLoad('film');
+      expect(
+        await recovery.onFailure(
+          _failure(PlaybackFailureKind.container),
+          itemId: 'film',
+          throughServer: false,
+          startedAt: Duration.zero,
+        ),
+        RecoveryOutcome.unavailable,
+      );
+      expect(recovery.floorFor('film'), isNull);
+
+      // The same file again (a track switch), failing again: the same step.
+      recovery.beginLoad('film');
+      final cancelled = recovery.onFailure(
+        _failure(PlaybackFailureKind.container),
+        itemId: 'film',
+        throughServer: false,
+        startedAt: Duration.zero,
+      );
+      await Future<void>.delayed(Duration.zero);
+      recovery.beginLoad('film');
+      answer.complete(RecoveryOutcome.reloaded);
+      expect(await cancelled, RecoveryOutcome.cancelled);
+      expect(recovery.floorFor('film'), isNull);
+
+      await recovery.onFailure(
+        _failure(PlaybackFailureKind.container),
+        itemId: 'film',
+        throughServer: false,
+        startedAt: Duration.zero,
+      );
+      expect(server.attempts.map((a) => a.request), [_remux, _remux, _remux]);
+      expect(recovery.floorFor('film'), _remux);
+    });
+
     test('another item starts its own ladder', () async {
       final server = _FakeServer([RecoveryOutcome.reloaded, RecoveryOutcome.reloaded]);
       final recovery = server.recovery..beginLoad('film');

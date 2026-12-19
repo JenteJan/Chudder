@@ -212,6 +212,15 @@ class PlaybackRecoveryLadder {
     return request;
   }
 
+  /// Takes back [request], which loaded nothing (the server could not be
+  /// asked, or the person moved on while it was): its rung can be tried
+  /// again and the floor goes back to [floorBefore]. No loop: a failure
+  /// comes once per load, and this loaded nothing.
+  void giveBack(RecoveryRequest request, RecoveryRequest? floorBefore) {
+    _spent.remove(request.rung);
+    floor = floorBefore;
+  }
+
   RecoveryRequest? _choose(PlaybackFailure failure, {required bool throughServer}) {
     switch (failure.kind) {
       case PlaybackFailureKind.network:
@@ -363,13 +372,15 @@ class PlaybackRecovery {
     try {
       var server = throughServer;
       while (true) {
+        final floorBefore = ladder.floor;
         final request = ladder.next(failure, throughServer: server);
         if (request == null) return outcome;
         // One notice per failure, however many rungs it takes.
         if (outcome == null) onStep?.call(request);
         outcome = await reload(RecoveryAttempt(request: request, position: position, isCurrent: isCurrent));
-        if (!isCurrent()) {
-          outcome = RecoveryOutcome.cancelled;
+        if (!isCurrent()) outcome = RecoveryOutcome.cancelled;
+        if (outcome == RecoveryOutcome.cancelled || outcome == RecoveryOutcome.unavailable) {
+          ladder.giveBack(request, floorBefore);
           return outcome;
         }
         if (outcome != RecoveryOutcome.samePlan) return outcome;
