@@ -2749,6 +2749,7 @@
     "playerInfoVideoCopy": "Video gekopieerd",
     "playerInfoAudioCopy": "Audio gekopieerd",
     "playerInfoFallback": "Terugval decoder",
+    "playbackRetryingViaServer": "Afspelen mislukt, opnieuw via de server",
     "playerInfoStreamUrl": "Streamadres",
     "playerInfoCopyUrl": "Het streamadres kopiëren",
     "playerInfoNoUrl": "Geen",
