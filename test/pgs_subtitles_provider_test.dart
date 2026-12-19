@@ -21,6 +21,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 
+import '../packages/pgs_subtitles/test/support/vobsub_writer.dart';
 import 'dpad/dpad_fakes.dart';
 
 SubStreamModel _sub(int index, String codec, {String? url}) => SubStreamModel(
@@ -99,7 +100,12 @@ Uint8List _sup() {
 
 /// A player that only notes which subtitle it was told to show (-1: none).
 class _RecordingPlayer extends BasePlayer {
+  _RecordingPlayer({this.needsBitmapOverlay = false});
+
   final List<int> picks = [];
+
+  @override
+  final bool needsBitmapOverlay;
 
   @override
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
@@ -326,6 +332,160 @@ void main() {
         },
         () => MockClient((request) async => http.Response('', 500)),
       );
+    });
+  });
+
+  // A television hands the decoded frames straight to the screen, where
+  // mpv cannot draw a DVD's subpictures: the app reads the track from the
+  // server (Stream.dvdsub, a subtitle-only Matroska file) and draws it.
+  group('a DVD track on a direct television output', () {
+    late _RecordingPlayer player;
+    late ProviderContainer playing;
+    late Completer<void> serverDone;
+    late http.Response Function(Uri) reply;
+    var requests = 0;
+    final srt = _sub(0, 'subrip', url: 'http://media.invalid:8096/Videos/film/source/Subtitles/0/0/Stream.srt');
+    final dvd = _sub(3, 'dvdsub');
+    final other = _sub(4, 'dvdsub');
+    final film = _playing([srt, dvd, other]);
+    final track = matroska(
+      clusters: [
+        (1000, blockGroup(1, 0, spu([1, 1, 2, 2], 2), duration: 1000)),
+      ],
+    );
+
+    setUp(() {
+      player = _RecordingPlayer(needsBitmapOverlay: true);
+      requests = 0;
+      serverDone = Completer<void>()..complete();
+      reply = (_) => http.Response.bytes(track, 200);
+      playing = ProviderContainer(
+        overrides: [
+          userProvider.overrideWith(AdminUser.new),
+          serverUrlProvider.overrideWith((ref) => 'http://media.invalid:8096'),
+          videoPlayerProvider.overrideWith((ref) => _Player(ref, player)),
+        ],
+      );
+      playing.read(playBackModel.notifier).state = film;
+    });
+
+    tearDown(() => playing.dispose());
+
+    Future<T> withServer<T>(Future<T> Function() body) => http.runWithClient(
+          body,
+          () => MockClient((request) async {
+            requests++;
+            await serverDone.future;
+            return reply(request.url);
+          }),
+        );
+
+    MediaControlsWrapper wrapper() => playing.read(videoPlayerProvider);
+    PgsSubtitles pgsState() => playing.read(pgsSubtitlesProvider);
+
+    Future<void> settle() async {
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    test('read from the server and drawn by the app; mpv is told no subtitle', () async {
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film);
+        await settle();
+        expect(pgsState().active, isTrue);
+        expect(pgsState().timeline!.sets.single.stretchToVideo, isTrue);
+        expect(player.picks, [3, -1]);
+        expect(requests, 1);
+      });
+    });
+
+    test('a player that draws its own keeps the track', () async {
+      final own = _RecordingPlayer();
+      final container = ProviderContainer(
+        overrides: [
+          userProvider.overrideWith(AdminUser.new),
+          serverUrlProvider.overrideWith((ref) => 'http://media.invalid:8096'),
+          videoPlayerProvider.overrideWith((ref) => _Player(ref, own)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(playBackModel.notifier).state = film;
+      await withServer(() async {
+        await container.read(videoPlayerProvider).setSubtitleTrack(dvd, film);
+        await settle();
+      });
+      expect(own.picks, [3]);
+      expect(requests, 0);
+      expect(container.read(pgsSubtitlesProvider).key, isNull);
+    });
+
+    for (final (name, response, retried) in [
+      ('a refusal (400)', () => http.Response('', 400), false),
+      ('a file that is not a DVD track', () => http.Response.bytes(List.generate(500, (i) => i * 31 & 255), 200), false),
+      ('an empty track', () => http.Response.bytes(matroska(clusters: []), 200), false),
+      ('a server error (500)', () => http.Response('', 500), true),
+    ]) {
+      test('$name: no crash, the pick stands, ${retried ? 'read again on the next pick' : 'not asked for again'}',
+          () async {
+        reply = (_) => response();
+        await withServer(() async {
+          await wrapper().setSubtitleTrack(dvd, film);
+          await settle();
+          expect(pgsState().active, isFalse);
+          expect(pgsState().loading, isFalse);
+          expect(player.picks, [3]);
+          await wrapper().setSubtitleTrack(srt, film);
+          await wrapper().setSubtitleTrack(dvd, film);
+          await settle();
+          expect(requests, retried ? 2 : 1);
+          expect(player.picks, [3, 0, 3]);
+        });
+      });
+    }
+
+    test('a slow read: the track is picked meanwhile, and a pick again waits for the same read', () async {
+      serverDone = Completer<void>();
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film);
+        await settle();
+        expect(pgsState().loading, isTrue);
+        await wrapper().setSubtitleTrack(dvd, film);
+        expect(requests, 1);
+        serverDone.complete();
+        await settle();
+        expect(pgsState().active, isTrue);
+      });
+    });
+
+    test('turned off while it is read: it stays off, and is ready for the next pick', () async {
+      serverDone = Completer<void>();
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film);
+        await wrapper().setSubtitleTrack(SubStreamModel.no(), film);
+        serverDone.complete();
+        await settle();
+        expect(pgsState().key, isNull);
+        expect(player.picks, [3, -1]);
+        await wrapper().setSubtitleTrack(dvd, film);
+        expect(pgsState().active, isTrue, reason: 'read already: the app draws it at once');
+        expect(player.picks.last, -1);
+        expect(requests, 1);
+      });
+    });
+
+    test('switched to another DVD track while the first is read: the second is drawn', () async {
+      serverDone = Completer<void>();
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film);
+        await wrapper().setSubtitleTrack(other, film);
+        serverDone.complete();
+        await settle();
+        expect(pgsState().active, isTrue);
+        expect(pgsState().key, contains('|4|'));
+        expect(player.picks, [3, 4, -1]);
+        expect(requests, 2);
+      });
     });
   });
 }

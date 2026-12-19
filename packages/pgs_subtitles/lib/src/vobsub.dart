@@ -1,258 +1,514 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'pgs_palette.dart';
 import 'pgs_timeline.dart';
+import 'vobsub_inflate_stub.dart' if (dart.library.io) 'vobsub_inflate_io.dart';
 
-/// Jellyfin delivers Stream.dvdsub as Matroska with a single S_VOBSUB
-/// track. Only unpack the subtitle blocks, never the corresponding movie.
-PgsTimeline parseVobSub(Uint8List bytes) {
-  final segment = _elements(bytes).firstWhere((e) => e.id == 0x18538067).data;
-  int? track;
-  var scale = 1000000; // Nanoseconds per Matroska tick.
-  var width = 720, height = 576;
-  List<int>? palette;
-  final sets = <PgsDisplaySet>[];
-  for (final element in _elements(segment)) {
-    switch (element.id) {
-      case 0x1549a966: // Info
-        for (final field in _elements(element.data)) {
-          if (field.id == 0x2ad7b1) scale = _uint(field.data);
+/// Reads DVD subpictures (VobSub) out of Matroska: what Jellyfin delivers
+/// as Stream.dvdsub, a subtitle-only file with the S_VOBSUB track. Only the
+/// subtitle blocks are unpacked, never the corresponding movie.
+///
+/// The pictures are kept encoded until they are drawn. Each display set is
+/// marked [PgsDisplaySet.stretchToVideo]: a DVD's subpicture frame is the
+/// video's storage frame, shown at the video's display aspect.
+///
+/// The first S_VOBSUB track is read; any others are left alone. Throws a
+/// [FormatException] for a file it cannot read at all; a picture it cannot
+/// read is left out.
+PgsTimeline parseVobSub(Uint8List bytes) => _VobSubReader().read(bytes);
+
+/// How many lines a track may have: some fifty times a long film's.
+const _maxCues = 50000;
+
+/// How long a line without an end is shown, unless the next one comes first.
+const _openEnded = Duration(seconds: 5);
+
+/// What FFmpeg (and so mpv) draws a track without a palette in: shades of
+/// grey up to white.
+const _guessColor = 0xffffff;
+
+/// One of a track's ContentEncodings: a transformation of its frames (and
+/// maybe its CodecPrivate) to undo before reading them.
+class _Encoding {
+  _Encoding(this.order, this.scope, this.algo, this.settings);
+
+  final int order;
+
+  /// 1: the frames, 2: the CodecPrivate.
+  final int scope;
+
+  /// 0: zlib, 3: header stripping ([settings] go in front of each frame).
+  final int algo;
+  final Uint8List settings;
+
+  Uint8List undo(Uint8List data) => algo == 0 ? inflateZlib(data) : Uint8List.fromList([...settings, ...data]);
+}
+
+/// A subpicture as its control sequences leave it.
+class _Spu {
+  _Spu({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.even,
+    required this.odd,
+    required this.colors,
+    required this.alpha,
+    required this.rle,
+  });
+
+  final int x, y, width, height;
+
+  /// Where each field's runs start, in bytes from the packet's start.
+  final int even, odd;
+
+  /// Four palette indices and four alphas, a nibble each.
+  int colors, alpha;
+  final Uint8List rle;
+  bool forced = false;
+  Duration delay = Duration.zero;
+  Duration? stop;
+}
+
+class _Cue {
+  _Cue(this.start, this.end, this.spu);
+
+  final Duration start;
+  final Duration? end;
+  final _Spu spu;
+}
+
+class _VobSubReader {
+  int? _track;
+
+  /// Nanoseconds per Matroska tick.
+  var _scale = 1000000;
+  int? _width, _height;
+  List<int>? _palette;
+  List<_Encoding> _encodings = const [];
+  final List<_Cue> _cues = [];
+
+  /// An SPU bigger than the block it came in, waiting for the rest.
+  BytesBuilder? _pending;
+  var _pendingTicks = 0;
+  int? _pendingDuration;
+
+  PgsTimeline read(Uint8List bytes) {
+    for (final element in _elements(bytes)) {
+      if (element.id != 0x18538067) continue;
+      _segment(element.data);
+      return _timeline();
+    }
+    throw const FormatException('Not a Matroska file');
+  }
+
+  void _segment(Uint8List data) {
+    Uint8List? rest = data;
+    while (rest != null) {
+      final level1 = rest;
+      rest = null;
+      for (final element in _elements(level1)) {
+        switch (element.id) {
+          case 0x1549a966: // Info
+            for (final field in _elements(element.data)) {
+              if (field.id == 0x2ad7b1) _scale = _uint(field.data);
+            }
+          case 0x1654ae6b: // Tracks
+            _tracks(element.data);
+          case 0x1f43b675: // Cluster
+            rest = _cluster(element.data);
         }
-      case 0x1654ae6b: // Tracks
-        for (final entry in _elements(element.data)) {
-          if (entry.id != 0xae) continue;
-          final fields = {for (final e in _elements(entry.data)) e.id: e.data};
-          if (ascii.decode(fields[0x86] ?? const []) != 'S_VOBSUB') continue;
-          if (track != null || fields.containsKey(0x6d80)) {
-            throw const FormatException('Unsupported DVD tracks');
+        // A cluster of unknown size runs on over the elements after it.
+        if (rest != null) break;
+      }
+    }
+  }
+
+  void _tracks(Uint8List data) {
+    for (final entry in _elements(data)) {
+      if (entry.id != 0xae || _track != null) continue;
+      final fields = {for (final e in _elements(entry.data)) e.id: e.data};
+      if (ascii.decode(fields[0x86] ?? const [], allowInvalid: true) != 'S_VOBSUB') continue;
+      final number = fields[0xd7];
+      if (number == null) throw const FormatException('DVD track without a number');
+      _encodings = _contentEncodings(fields[0x6d80]);
+      _header(latin1.decode(_undo(fields[0x63a2] ?? Uint8List(0), 2)));
+      _track = _uint(number);
+    }
+  }
+
+  /// The .idx header mkvmerge and FFmpeg keep: `size:` and `palette:` are
+  /// what drawing needs. FFmpeg reads no others either ("custom colors",
+  /// "forced subs" and the like).
+  void _header(String text) {
+    for (final line in const LineSplitter().convert(text)) {
+      final colon = line.indexOf(':');
+      if (colon < 0) continue;
+      final value = line.substring(colon + 1);
+      switch (line.substring(0, colon).trim().toLowerCase()) {
+        case 'size':
+          final size = RegExp(r'^\s*(\d+)\s*x\s*(\d+)').firstMatch(value);
+          final width = int.tryParse(size?[1] ?? ''), height = int.tryParse(size?[2] ?? '');
+          if (width != null && height != null && width > 0 && height > 0 && width <= 4096 && height <= 4096) {
+            _width = width;
+            _height = height;
           }
-          track = _uint(fields[0xd7] ?? Uint8List(0));
-          final header = latin1.decode(fields[0x63a2] ?? const []);
-          final size = RegExp(r'size:\s*(\d+)x(\d+)').firstMatch(header);
-          if (size != null) {
-            width = int.parse(size[1]!);
-            height = int.parse(size[2]!);
+        case 'palette':
+          final colors = <int>[];
+          for (final entry in value.split(',').take(16)) {
+            final color = int.tryParse(entry.trim(), radix: 16);
+            if (color == null) break;
+            colors.add(color & 0xffffff);
           }
-          final colors = RegExp(r'palette:\s*([^\r\n]+)').firstMatch(header);
-          palette = colors?[1]
-              ?.split(',')
-              .map((s) => int.parse(s.trim(), radix: 16))
-              .toList();
-          if (width <= 0 ||
-              height <= 0 ||
-              width > 4096 ||
-              height > 4096 ||
-              palette?.length != 16) {
-            throw const FormatException('Invalid DVD canvas or palette');
-          }
+          if (colors.isNotEmpty) _palette = [...colors, ...List.filled(16 - colors.length, 0)];
+      }
+    }
+  }
+
+  List<_Encoding> _contentEncodings(Uint8List? data) {
+    if (data == null) return const [];
+    final encodings = <_Encoding>[];
+    for (final encoding in _elements(data)) {
+      if (encoding.id != 0x6240) continue;
+      var order = 0, scope = 1, type = 0, algo = 0;
+      var settings = Uint8List(0);
+      for (final field in _elements(encoding.data)) {
+        switch (field.id) {
+          case 0x5031:
+            order = _uint(field.data);
+          case 0x5032:
+            scope = _uint(field.data);
+          case 0x5033:
+            type = _uint(field.data);
+          case 0x5034:
+            for (final compression in _elements(field.data)) {
+              if (compression.id == 0x4254) algo = _uint(compression.data);
+              if (compression.id == 0x4255) settings = compression.data;
+            }
         }
-      case 0x1f43b675: // Cluster
-        var base = 0;
-        for (final child in _elements(element.data)) {
-          if (child.id == 0xe7) base = _uint(child.data);
-          if (child.id != 0xa0 && child.id != 0xa3) continue;
+      }
+      if (type != 0) throw const FormatException('Encrypted DVD subtitles');
+      if (algo != 0 && algo != 3) throw FormatException('DVD subtitles compressed with algorithm $algo');
+      encodings.add(_Encoding(order, scope, algo, settings));
+    }
+    // Undone from the highest order down.
+    return encodings..sort((a, b) => b.order.compareTo(a.order));
+  }
+
+  Uint8List _undo(Uint8List data, int scope) {
+    for (final encoding in _encodings) {
+      if (encoding.scope & scope != 0) data = encoding.undo(data);
+    }
+    return data;
+  }
+
+  /// Reads a cluster's blocks. Returns where the elements after it start
+  /// when it has no size of its own and runs on over them.
+  Uint8List? _cluster(Uint8List data) {
+    var base = 0;
+    for (final child in _elements(data)) {
+      switch (child.id) {
+        case 0xe7: // Timestamp
+          base = _uint(child.data);
+        case 0xa3: // SimpleBlock
+          _block(base, child.data, null);
+        case 0xa0: // BlockGroup
           Uint8List? block;
           int? duration;
-          if (child.id == 0xa3) {
-            block = child.data;
-          } else {
-            for (final field in _elements(child.data)) {
-              if (field.id == 0xa1) block = field.data;
-              if (field.id == 0x9b) duration = _uint(field.data);
-            }
+          for (final field in _elements(child.data)) {
+            if (field.id == 0xa1) block = field.data;
+            if (field.id == 0x9b) duration = _uint(field.data);
           }
-          if (block == null || track == null || palette == null) continue;
-          final (number, offset) = _vint(block, 0);
-          if (number != track) continue;
-          if (block[offset + 2] & 6 != 0) {
-            throw const FormatException('Laced DVD subtitle');
-          }
-          final ticks = base + ByteData.sublistView(block).getInt16(offset);
-          final start = Duration(microseconds: ticks * scale ~/ 1000);
-          final length = duration == null
-              ? null
-              : Duration(microseconds: duration * scale ~/ 1000);
-          final picture = _picture(
-            Uint8List.sublistView(block, offset + 3),
-            palette,
-          );
-          if (picture == null) continue;
-          final end =
-              start + (length ?? picture.stop ?? const Duration(seconds: 5));
-          final show = start + picture.delay;
-          if (end <= show) continue;
-          if (sets.length >= 50000) {
-            throw const FormatException('Too many DVD subtitles');
-          }
-          sets.add(
-            PgsDisplaySet(
-              start: show,
-              end: end,
-              canvasWidth: width,
-              canvasHeight: height,
-              objects: [picture.object],
-              stretchToVideo: true,
-            ),
-          );
+          if (block != null) _block(base, block, duration);
+        case 0x1f43b675 || 0x1c53bb6b || 0x1254c367 || 0x1941a469 || 0x1043a770:
+          return Uint8List.sublistView(data, child.at);
+      }
+    }
+    return null;
+  }
+
+  void _block(int base, Uint8List block, int? duration) {
+    final track = _track;
+    if (track == null) return;
+    final (number, at) = _vint(block, 0);
+    if (number != track) return;
+    if (at + 3 > block.length) throw const FormatException('Truncated Matroska block');
+    final ticks = base + ByteData.sublistView(block).getInt16(at);
+    for (final frame in _laced(block, at + 3, (block[at + 2] >> 1) & 3)) {
+      _frame(ticks, duration, _undo(frame, 1));
+    }
+  }
+
+  /// The frames of a block: one, or several laced (Xiph, fixed or EBML).
+  /// Subtitle tracks should not lace, but a laced frame is still an SPU.
+  static List<Uint8List> _laced(Uint8List block, int pos, int lacing) {
+    if (lacing == 0) return [Uint8List.sublistView(block, pos)];
+    if (pos >= block.length) throw const FormatException('Truncated Matroska lacing');
+    final count = block[pos++] + 1;
+    final sizes = <int>[];
+    switch (lacing) {
+      case 1: // Xiph
+        for (var i = 0; i < count - 1; i++) {
+          var size = 0;
+          int byte;
+          do {
+            if (pos >= block.length) throw const FormatException('Truncated Matroska lacing');
+            byte = block[pos++];
+            size += byte;
+          } while (byte == 255);
+          sizes.add(size);
         }
+      case 3: // EBML: the first size, then each one's difference from the last.
+        if (count > 1) {
+          final (first, next) = _vint(block, pos);
+          sizes.add(first);
+          pos = next;
+          for (var i = 1; i < count - 1; i++) {
+            final (raw, next) = _vint(block, pos);
+            final bits = 7 * (next - pos);
+            sizes.add(sizes.last + raw - ((1 << (bits - 1)) - 1));
+            pos = next;
+          }
+        }
+      case 2: // Fixed
+        if ((block.length - pos) % count != 0) throw const FormatException('Uneven Matroska lacing');
+        sizes.addAll(List.filled(count - 1, (block.length - pos) ~/ count));
     }
-  }
-  sets.sort((a, b) => a.start.compareTo(b.start));
-  return PgsTimeline(sets);
-}
-
-int _uint(Uint8List data) {
-  if (data.isEmpty || data.length > 8) {
-    throw const FormatException('Invalid Matroska integer');
-  }
-  return data.fold<int>(0, (n, byte) => n * 256 + byte);
-}
-
-(int, int) _vint(Uint8List data, int at, {bool id = false}) {
-  final first = data[at++];
-  if (first == 0) throw const FormatException('Invalid Matroska marker');
-  final count = 8 - first.bitLength;
-  var value = id ? first : first ^ (128 >> count);
-  for (var i = 0; i < count; i++) {
-    value = value * 256 + data[at++];
-  }
-  if (!id && value == (1 << (7 * (count + 1))) - 1) value = -1;
-  return (value, at);
-}
-
-Iterable<({int id, Uint8List data})> _elements(Uint8List data) sync* {
-  var pos = 0;
-  while (pos < data.length) {
-    final (id, next) = _vint(data, pos, id: true);
-    final (size, start) = _vint(data, next);
-    final end = size == -1 ? data.length : start + size;
-    if (end > data.length) {
-      throw const FormatException('Truncated Matroska element');
+    final frames = <Uint8List>[];
+    for (final size in sizes) {
+      if (size < 0 || pos + size > block.length) throw const FormatException('Invalid Matroska lacing');
+      frames.add(Uint8List.sublistView(block, pos, pos + size));
+      pos += size;
     }
-    yield (id: id, data: Uint8List.sublistView(data, start, end));
-    pos = end;
+    frames.add(Uint8List.sublistView(block, pos));
+    return frames;
+  }
+
+  /// One SPU: each frame is one, but an SPU larger than its frame is
+  /// joined with the next ones (as FFmpeg's decoder does), and starts when
+  /// its first part does.
+  void _frame(int ticks, int? duration, Uint8List frame) {
+    final pending = _pending;
+    if (pending != null) {
+      pending.add(frame);
+      frame = pending.toBytes();
+      ticks = _pendingTicks;
+      duration = _pendingDuration;
+      _pending = null;
+    }
+    if (frame.length >= 2 && (frame[0] << 8 | frame[1]) > frame.length) {
+      _pending = BytesBuilder()..add(frame);
+      _pendingTicks = ticks;
+      _pendingDuration = duration;
+      return;
+    }
+    final spu = _readSpu(frame);
+    if (spu == null) return;
+    final at = _time(ticks);
+    final start = at + spu.delay;
+    // The SPU's own stop date first, as FFmpeg, then the block's duration.
+    final stop = spu.stop ?? (duration == null ? null : _time(duration));
+    final end = stop == null ? null : at + stop;
+    if (end != null && end <= start) return;
+    if (_cues.length >= _maxCues) throw const FormatException('Too many DVD subtitles');
+    _cues.add(_Cue(start, end, spu));
+  }
+
+  Duration _time(int ticks) => Duration(microseconds: ticks * _scale ~/ 1000);
+
+  PgsTimeline _timeline() {
+    if (_cues.isEmpty) return PgsTimeline(const []);
+    // Without a size: the DVD frame the pictures fit, NTSC or PAL.
+    final width = _width ?? 720;
+    final height = _height ?? (_cues.any((cue) => cue.spu.y + cue.spu.height > 480) ? 576 : 480);
+    // In time order, in file order where two start together.
+    final order = List.generate(_cues.length, (i) => i)
+      ..sort((a, b) {
+        final byStart = _cues[a].start.compareTo(_cues[b].start);
+        return byStart != 0 ? byStart : a.compareTo(b);
+      });
+    final sets = <PgsDisplaySet>[];
+    for (var k = 0; k < order.length; k++) {
+      final cue = _cues[order[k]];
+      final next = k + 1 < order.length ? _cues[order[k + 1]].start : null;
+      // A DVD shows one subpicture at a time: the next replaces this one.
+      if (next == cue.start) continue;
+      var end = cue.end ?? cue.start + _openEnded;
+      if (next != null && next < end) end = next;
+      sets.add(
+        PgsDisplaySet(
+          start: cue.start,
+          end: end,
+          // A picture past the canvas widens it, for that picture, as mpv does.
+          canvasWidth: math.max(width, cue.spu.x + cue.spu.width),
+          canvasHeight: math.max(height, cue.spu.y + cue.spu.height),
+          stretchToVideo: true,
+          objects: [_DvdPicture(cue.spu, PgsPalette(0, 0, _colors(cue.spu)))],
+        ),
+      );
+    }
+    return PgsTimeline(sets);
+  }
+
+  /// The SPU's four colours as ARGB, from the track's palette or, without
+  /// one, guessed as FFmpeg does.
+  Uint32List _colors(_Spu spu) {
+    final argb = Uint32List(256);
+    final palette = _palette;
+    int index(int i) => (spu.colors >> (4 * i)) & 15;
+    int alpha(int i) => ((spu.alpha >> (4 * i)) & 15) * 17;
+    if (palette != null) {
+      for (var i = 0; i < 4; i++) {
+        argb[i] = (alpha(i) << 24) | palette[index(i)];
+      }
+      return argb;
+    }
+    // Grey levels of one colour, darkest first, for the distinct visible
+    // indices in order; a repeated index takes the colour it had.
+    const levels = [
+      [0xff],
+      [0x00, 0xff],
+      [0x00, 0x80, 0xff],
+      [0x00, 0x55, 0xaa, 0xff],
+    ];
+    final visible = {
+      for (var i = 0; i < 4; i++)
+        if (alpha(i) != 0) index(i),
+    };
+    final shades = <int, int>{};
+    for (var i = 0; i < 4; i++) {
+      if (alpha(i) == 0) continue;
+      final shade = shades.putIfAbsent(index(i), () {
+        final level = levels[visible.length - 1][shades.length];
+        int channel(int shift) => ((((_guessColor >> shift) & 255) * level) >> 8) << shift;
+        return channel(16) | channel(8) | channel(0);
+      });
+      argb[i] = (alpha(i) << 24) | shade;
+    }
+    return argb;
   }
 }
 
-// A DVD SPU contains two compressed fields followed by a linked sequence
-// of timed commands. DVD command dates are in units of 1024 / 90000 s.
-({PgsObjectPlacement object, Duration delay, Duration? stop})? _picture(
-  Uint8List packet,
-  List<int> palette,
-) {
+/// Reads an SPU's control sequences, as FFmpeg's dvdsub decoder does: the
+/// picture is the one the last sequence with field offsets (SET_DSPXA)
+/// describes, in the colours and alphas in force there. A sequence after
+/// it that only changes those - a fade, mostly to nothing as the line
+/// goes - does not change the picture; one that brings a fully
+/// transparent picture in (a fade in) gives it its first visible alphas.
+/// Null when there is no visible picture to read.
+_Spu? _readSpu(Uint8List packet) {
+  if (packet.length < 4) return null;
   final view = ByteData.sublistView(packet);
   final size = view.getUint16(0);
   final controls = view.getUint16(2);
-  if (size > packet.length || controls < 4 || controls >= size) return null;
-  var pos = controls;
-  var x = 0, y = 0, w = 0, h = 0, even = 0, odd = 0;
-  var colors = 0, alpha = 0;
+  // A size of 0 marks HD-DVD's 32-bit offsets, which this does not read.
+  if (size < 4 || size > packet.length || controls < 4 || controls >= size) return null;
+  // A copy: a view would carry the whole download into every decode's
+  // isolate, which copies a view's whole backing buffer.
+  final rle = Uint8List.fromList(Uint8List.sublistView(packet, 0, controls));
+  var x = 0, y = 0, w = 0, h = 0, colors = 0, alpha = 0;
   var forced = false;
   var delay = Duration.zero;
   Duration? stop;
+  _Spu? spu;
+  var pos = controls;
   while (pos + 4 <= size) {
     final date = Duration(microseconds: view.getUint16(pos) * 1024000 ~/ 90);
     final next = view.getUint16(pos + 2);
+    int? even, odd;
     var i = pos + 4;
     commands:
     while (i < size) {
       switch (packet[i++]) {
-        case 0:
-        case 1:
-          forced = packet[i - 1] == 0;
+        case 0: // FSTA_DSP: start, forced (FFmpeg's "menu").
+          forced = true;
           delay = date;
-        case 2:
+        case 1: // STA_DSP
+          delay = date;
+        case 2: // STP_DSP
           stop = date;
-        case 3:
+        case 3: // SET_COLOR
+          if (i + 2 > size) break commands;
           colors = view.getUint16(i);
           i += 2;
-        case 4:
-          // Keep the visible palette if the final command fades it away.
-          final value = view.getUint16(i);
-          if (value != 0) alpha = value;
+        case 4: // SET_CONTR
+          if (i + 2 > size) break commands;
+          alpha = view.getUint16(i);
           i += 2;
-        case 5:
+        case 5: // SET_DAREA
+          if (i + 6 > size) break commands;
           x = view.getUint16(i) >> 4;
           w = (view.getUint16(i + 1) & 4095) - x + 1;
           y = view.getUint16(i + 3) >> 4;
           h = (view.getUint16(i + 4) & 4095) - y + 1;
           i += 6;
-        case 6:
+        case 6: // SET_DSPXA
+          if (i + 4 > size) break commands;
           even = view.getUint16(i);
           odd = view.getUint16(i + 2);
           i += 4;
-        default:
+        default: // CMD_END, or one this does not know.
           break commands;
       }
     }
-    if (next < i || next <= pos) break;
+    if (even != null && odd != null) {
+      spu = _Spu(x: x, y: y, width: w, height: h, even: even, odd: odd, colors: colors, alpha: alpha, rle: rle);
+    } else if (spu != null && spu.alpha == 0 && alpha != 0) {
+      spu
+        ..colors = colors
+        ..alpha = alpha;
+    }
+    if (next <= pos) break;
     pos = next;
   }
-  if (alpha == 0 ||
-      w <= 0 ||
-      h <= 0 ||
-      w * h > 4096 * 2160 ||
-      even < 4 ||
-      even >= controls ||
-      (h > 1 && (odd < 4 || odd >= controls))) {
+  if (spu == null ||
+      spu.alpha == 0 ||
+      spu.width <= 0 ||
+      spu.height <= 0 ||
+      spu.width * spu.height > 4096 * 2160 ||
+      spu.even < 4 ||
+      spu.even >= controls ||
+      (spu.height > 1 && (spu.odd < 4 || spu.odd >= controls))) {
     return null;
   }
-  final argb = Uint32List(256);
-  for (var i = 0; i < 4; i++) {
-    final opacity = ((alpha >> (4 * i)) & 15) * 17;
-    argb[i] = (opacity << 24) | (palette[(colors >> (4 * i)) & 15] & 0xffffff);
-  }
-  final object = _DvdPicture(
-    x,
-    y,
-    w,
-    h,
-    // A copy: a view would carry the whole download into every decode.
-    Uint8List.fromList(Uint8List.sublistView(packet, 0, controls)),
-    PgsPalette(0, 0, argb),
-    forced,
-    even,
-    odd,
-  );
-  return (object: object, delay: delay, stop: stop);
+  return spu
+    ..forced = forced
+    ..delay = delay
+    ..stop = stop;
 }
 
 class _DvdPicture extends PgsObjectPlacement {
-  _DvdPicture(
-    int x,
-    int y,
-    int w,
-    int h,
-    Uint8List data,
-    PgsPalette palette,
-    bool forced,
-    this.even,
-    this.odd,
-  ) : super(
+  _DvdPicture(this.spu, PgsPalette palette)
+    : super(
         objectId: 0,
         windowId: 0,
-        x: x,
-        y: y,
-        width: w,
-        height: h,
+        x: spu.x,
+        y: spu.y,
+        width: spu.width,
+        height: spu.height,
         cropX: 0,
         cropY: 0,
-        objectWidth: w,
-        objectHeight: h,
-        rle: data,
+        objectWidth: spu.width,
+        objectHeight: spu.height,
+        rle: spu.rle,
         palette: palette,
-        forced: forced,
+        forced: spu.forced,
       );
 
-  final int even;
-  final int odd;
+  final _Spu spu;
 
+  /// The two interlaced fields: even rows, then odd ones. A field that runs
+  /// out of data leaves the rest of its rows transparent.
   @override
   Uint8List decodeIndices() {
     final pixels = Uint8List(width * height);
+    final nibbles = rle.length * 2;
+    fields:
     for (var field = 0; field < 2; field++) {
-      var cursor = (field == 0 ? even : odd) * 2;
+      var cursor = (field == 0 ? spu.even : spu.odd) * 2;
       for (var row = field; row < height; row += 2) {
         var col = 0;
         while (col < width) {
@@ -260,7 +516,7 @@ class _DvdPicture extends PgsObjectPlacement {
           // Each run uses one to four nibbles. Its low two bits select
           // the color and a zero length fills the remainder of this row.
           for (var limit = 4; limit <= 256; limit *= 4) {
-            if (cursor >= rle.length * 2) return pixels;
+            if (cursor >= nibbles) continue fields;
             final byte = rle[cursor >> 1];
             code = (code << 4) | (cursor.isEven ? byte >> 4 : byte & 15);
             cursor++;
@@ -271,9 +527,47 @@ class _DvdPicture extends PgsObjectPlacement {
           pixels.fillRange(row * width + col, row * width + end, code & 3);
           col = end;
         }
+        // Each row starts on a whole byte.
         if (cursor.isOdd) cursor++;
       }
     }
     return pixels;
+  }
+}
+
+int _uint(Uint8List data) {
+  if (data.isEmpty || data.length > 8) {
+    throw const FormatException('Invalid Matroska integer');
+  }
+  return data.fold<int>(0, (n, byte) => n * 256 + byte);
+}
+
+(int, int) _vint(Uint8List data, int at, {bool id = false}) {
+  if (at >= data.length) throw const FormatException('Truncated Matroska');
+  final first = data[at++];
+  if (first == 0) throw const FormatException('Invalid Matroska marker');
+  final count = 8 - first.bitLength;
+  if (at + count > data.length) throw const FormatException('Truncated Matroska');
+  var value = id ? first : first ^ (128 >> count);
+  for (var i = 0; i < count; i++) {
+    value = value * 256 + data[at++];
+  }
+  if (!id && value == (1 << (7 * (count + 1))) - 1) value = -1;
+  return (value, at);
+}
+
+/// The elements in [data]: each one's id, its content and where its header
+/// starts. An element of unknown size runs to the end of [data].
+Iterable<({int id, Uint8List data, int at})> _elements(Uint8List data) sync* {
+  var pos = 0;
+  while (pos < data.length) {
+    final (id, next) = _vint(data, pos, id: true);
+    final (size, start) = _vint(data, next);
+    final end = size == -1 ? data.length : start + size;
+    if (end > data.length) {
+      throw const FormatException('Truncated Matroska element');
+    }
+    yield (id: id, data: Uint8List.sublistView(data, start, end), at: pos);
+    pos = end;
   }
 }

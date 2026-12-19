@@ -2025,7 +2025,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     final wanted = model ?? playbackModel.defaultSubStream;
     final pgs = ref.read(pgsSubtitlesProvider.notifier);
     final appDraws = !isCasting && player.subtitlesInApp
-        ? pgs.take(playbackModel, wanted, includeDvd: player is LibMPV && player.needsBitmapOverlay)
+        ? pgs.take(playbackModel, wanted, includeDvd: player.needsBitmapOverlay)
         : pgs.release();
     if (appDraws) {
       await player.setSubtitleTrack(SubStreamModel.no(), playbackModel);

@@ -358,7 +358,11 @@ class LibMPV extends BasePlayer {
   @override
   bool get pictureInLayer => _plan.layer;
 
-  /// The direct MediaCodec output bypasses mpv's subtitle compositor.
+  /// A television's direct MediaCodec output (vo=mediacodec_embed) hands
+  /// the decoded frames straight to the screen, past mpv's drawing and its
+  /// subtitles. The plan holds for the whole session: there is no fallback
+  /// to another output mid-file there, and everywhere else mpv draws.
+  @override
   bool get needsBitmapOverlay => !_plan.mpvDraws;
   String _currentSubtitleCodec = '';
 

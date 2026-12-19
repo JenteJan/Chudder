@@ -177,12 +177,18 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       await _handOver(sub);
     } catch (error) {
       _log.warning('PGS #${sub.index} could not be read, the player draws it: $error');
-      // A slow first DVD extraction may succeed on the next explicit pick.
-      if (!_isDvd(sub.codec)) _failed.add(source.key);
+      // A slow first DVD extraction may succeed on the next pick; a track
+      // the server refused or that cannot be read will not.
+      if (!_isDvd(sub.codec) || _permanent(error)) _failed.add(source.key);
       if (load != _load || !mounted) return;
       _clear();
     }
   }
+
+  /// Whether reading again would fail the same way: the server refused the
+  /// track, or what it sent is not a track this can read.
+  static bool _permanent(Object error) =>
+      error is FormatException || (error is _HttpStatus && error.code >= 400 && error.code < 500);
 
   static Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
     final watch = Stopwatch()..start();
@@ -247,7 +253,15 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     // The first time a track is asked for the server extracts it from the
     // whole video, which for a Blu-ray remux takes a while.
     final response = await http.get(Uri.parse(address)).timeout(const Duration(minutes: 3));
-    if (response.statusCode != 200) throw HttpException('HTTP ${response.statusCode}');
+    if (response.statusCode != 200) throw _HttpStatus(response.statusCode);
     return response.bodyBytes;
   }
+}
+
+class _HttpStatus implements Exception {
+  const _HttpStatus(this.code);
+  final int code;
+
+  @override
+  String toString() => 'HTTP $code';
 }

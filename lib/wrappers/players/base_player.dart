@@ -43,6 +43,10 @@ abstract class BasePlayer {
   /// then no copy of the picture in the app to blur or sample.
   bool get pictureInLayer => false;
 
+  /// Whether this player cannot draw DVD subpictures (VobSub) over its
+  /// picture, so the app has to (see PgsSubtitlesNotifier).
+  bool get needsBitmapOverlay => false;
+
   /// Shows the subtitles of the video that is playing retimed by [map]: a
   /// file's speed corrected, the viewer's delay - everything on top of what
   /// the file says.

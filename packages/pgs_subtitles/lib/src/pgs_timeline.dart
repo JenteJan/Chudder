@@ -165,10 +165,12 @@ class PgsDisplaySet {
 
   final List<PgsObjectPlacement> objects;
 
-  /// Whether the canvas covers the whole picture, whatever its shape: a DVD
-  /// counts in the video's own pixels, which are not square (720x480 shown
-  /// at 4:3 or 16:9), so laying the canvas over the picture by its shape
-  /// (see pgsCanvasRect) would put the lines in the wrong place.
+  /// Whether the canvas covers the video's picture exactly, whatever their
+  /// shapes: a DVD's subpictures are drawn on the video's storage frame
+  /// (720x480 or 720x576), which is shown at the video's display aspect,
+  /// 4:3 or 16:9 - and on any re-encode of it, at any size. mpv stretches
+  /// them over the picture the same way. Otherwise the canvas keeps its
+  /// own shape (see pgsCanvasRect).
   final bool stretchToVideo;
 
   bool get isEmpty => objects.isEmpty;
@@ -193,7 +195,11 @@ class PgsDisplaySet {
   );
 
   bool _samePicturesAs(PgsDisplaySet other) {
-    if (canvasWidth != other.canvasWidth || canvasHeight != other.canvasHeight) return false;
+    if (canvasWidth != other.canvasWidth ||
+        canvasHeight != other.canvasHeight ||
+        stretchToVideo != other.stretchToVideo) {
+      return false;
+    }
     if (objects.length != other.objects.length) return false;
     for (var i = 0; i < objects.length; i++) {
       if (!objects[i].samePictureAs(other.objects[i])) return false;
