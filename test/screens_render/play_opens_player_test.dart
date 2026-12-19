@@ -89,6 +89,7 @@ class _Player extends VideoPlayerNotifier {
     bool openFullScreen = false,
     void Function()? onOpened,
     bool previousFinished = false,
+    bool recovering = false,
   }) async {
     final old = ref.read(playBackModel);
     if (old != null) events.add('stopped ${old.item.id}');

@@ -1585,6 +1585,10 @@
   "speed": "Speed",
   "unableToPlayMedia": "There was an error finding a compatible media type",
   "errorOpeningMedia": "Something went wrong trying to play this media",
+  "playbackRetryingViaServer": "Playback failed, retrying via the server",
+  "@playbackRetryingViaServer": {
+    "description": "Short notice while a film that could not be played as it is gets played through the server instead"
+  },
   "unableToPlayBooksOnWeb": "Books are not supported on web for now",
   "defaultFilterForLibrary": "Set default filter for library",
   "updateFilterForLibrary": "Update filter",

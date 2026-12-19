@@ -19,6 +19,7 @@ import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
@@ -390,6 +391,15 @@ class LibMPV extends BasePlayer {
   VideoPlayerSettingsModel _settings = VideoPlayerSettingsModel();
 
   RestartableTimer? _retryTimer;
+
+  /// The error lines of the file being opened, and whether its failure has
+  /// been told (once per load); see [_reportFailure].
+  final OpenErrorLog _openErrors = OpenErrorLog();
+  bool _failureReported = false;
+  final StreamController<PlaybackFailure> _failures = StreamController.broadcast();
+
+  @override
+  Stream<PlaybackFailure> get failures => _failures.stream;
 
   /// Broken-timestamp fallback, see [_onMpvLog].
   int _invalidTimestampWarnings = 0;
@@ -1294,6 +1304,10 @@ class LibMPV extends BasePlayer {
     if (entry.text.startsWith(mpvAudioOutputFailed)) {
       _audioReturn.outputFailed(_restoreSound, paused: _player?.state.playing == false);
     }
+    final failed = _openErrors.add(entry.prefix, entry.level, entry.text);
+    if (isTrackFatal(failed)) {
+      _reportFailure(PlaybackFailure(failed!, detail: entry.text, position: _player?.state.position));
+    }
     if (_fixedFrameRateTiming || !entry.text.startsWith('Invalid video timestamp')) return;
     final now = DateTime.now();
     final windowStart = _invalidTimestampWindowStart;
@@ -1305,6 +1319,17 @@ class LibMPV extends BasePlayer {
     _fixedFrameRateTiming = true;
     log('LibMPV: decoder timestamps are broken, switching to fixed-frame-rate timing');
     unawaited(_setCorrectPts(false));
+  }
+
+  /// Tells the app, once per load, that this file failed in a way it could
+  /// put a name to. The player's own recovery (reopening, the decoder and
+  /// sound fallbacks) carries on as it would; the app decides whether the
+  /// server can do better (see PlaybackRecovery).
+  void _reportFailure(PlaybackFailure failure) {
+    if (_failureReported) return;
+    _failureReported = true;
+    _log.warning('playback failed: $failure');
+    if (!_failures.isClosed) _failures.add(failure);
   }
 
   Future<void> _setCorrectPts(bool enabled) async {
@@ -1417,6 +1442,8 @@ class LibMPV extends BasePlayer {
     if (_player != null && _openingWatched[_player!] == true) _opening.begin();
 
     await _restoreHwdec();
+    _openErrors.clear();
+    _failureReported = false;
     _invalidTimestampWarnings = 0;
     _invalidTimestampWindowStart = null;
     if (_fixedFrameRateTiming) {
@@ -1471,6 +1498,9 @@ class LibMPV extends BasePlayer {
           case LoadRetry.keepWaiting:
             _retryTimer?.reset();
           case LoadRetry.reopen:
+            // mpv has given the file up; what it said on the way tells
+            // whether the server could do better than another try of it.
+            _reportFailure(classifyStalledOpen(_openErrors.lines));
             log("Retrying to load video $url");
             await setStartPosition(startPosition);
             await _player?.open(mpv.Media(url, start: mediaStart), play: play);

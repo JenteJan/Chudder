@@ -31,6 +31,7 @@ import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/playback/original_playback.dart';
+import 'package:chudder/models/playback/playback_recovery.dart';
 export 'playback_queue_source.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
@@ -1404,8 +1405,47 @@ class PlaybackModelHelper {
     PlaybackModel playbackModel, {
     bool isLocalTrackSwitch = false,
   }) async {
+    // A step down the recovery ladder holds for the rest of the item: a track
+    // or quality switch after it stays on the server's stream.
+    await _reload(
+      playbackModel,
+      isLocalTrackSwitch: isLocalTrackSwitch,
+      recovery: ref.read(videoPlayerProvider.notifier).recovery.floorFor(playbackModel.item.id),
+    );
+  }
+
+  /// Plays the item that failed on through the server, as [attempt] says,
+  /// from where it failed (see PlaybackRecovery). Nothing is loaded once the
+  /// playback it was for is no longer the one playing.
+  Future<RecoveryOutcome> recoverPlayback(RecoveryAttempt attempt) async {
+    final model = ref.read(playBackModel);
+    if (model is! DirectPlaybackModel && model is! TranscodePlaybackModel) return RecoveryOutcome.unavailable;
+    try {
+      return await _reload(
+        model!,
+        recovery: attempt.request,
+        recoveryPosition: attempt.position,
+        isCurrent: () => attempt.isCurrent() && identical(ref.read(playBackModel), model),
+      );
+    } catch (error) {
+      log('Playback recovery: the server could not be asked: $error');
+      return RecoveryOutcome.unavailable;
+    }
+  }
+
+  /// Asks the server again for [playbackModel]'s item - its version, tracks
+  /// and quality - and loads the answer when it is another stream, or always
+  /// for a [recovery] step ([recoveryPosition] set) unless the plan is the
+  /// one that failed.
+  Future<RecoveryOutcome> _reload(
+    PlaybackModel playbackModel, {
+    bool isLocalTrackSwitch = false,
+    RecoveryRequest? recovery,
+    Duration? recoveryPosition,
+    bool Function()? isCurrent,
+  }) async {
     if (playbackModel is OfflinePlaybackModel) {
-      return;
+      return RecoveryOutcome.unavailable;
     }
 
     // While casting, the remote player rebuilds its own stream on track/quality
@@ -1413,13 +1453,14 @@ class PlaybackModelHelper {
     // a fresh URL and reloading). The local stop-and-reload below would build a
     // stream for the *local* device profile and fight the cast, so skip it.
     if (ref.read(videoPlayerProvider).isCasting) {
-      return;
+      return RecoveryOutcome.unavailable;
     }
 
     final item = playbackModel.item;
+    final recovering = recoveryPosition != null;
 
     final userId = ref.read(userProvider)?.id;
-    if (userId?.isEmpty == true) return;
+    if (userId?.isEmpty == true) return RecoveryOutcome.unavailable;
 
     // Check if syncplay is active and get position from syncplay if so
     final isSyncPlayActive = ref.read(isSyncPlayActiveProvider);
@@ -1448,7 +1489,7 @@ class PlaybackModelHelper {
         await ref.read(syncPlayProvider.notifier).reportBuffering();
       }
     } else {
-      currentPosition = ref.read(mediaPlaybackProvider.select((value) => value.position));
+      currentPosition = recoveryPosition ?? ref.read(mediaPlaybackProvider.select((value) => value.position));
     }
 
     final audioIndex = selectAudioStream(
@@ -1475,27 +1516,29 @@ class PlaybackModelHelper {
       final response = await negotiatePlayback(
         quality: quality,
         request: (body) => api.itemsItemIdPlaybackInfoPost(itemId: item.id, body: body),
-        body: PlaybackInfoDto(
-          startTimeTicks: currentPosition.toRuntimeTicks,
-          audioStreamIndex: audioIndex,
-          enableDirectPlay: true,
-          enableDirectStream: true,
-          subtitleStreamIndex: serverSubtitleIndex(subIndex),
-          enableTranscoding: true,
-          autoOpenLiveStream: true,
+        body: reloadPlaybackInfoBody(
+          position: currentPosition,
+          audioIndex: audioIndex,
+          subIndex: subIndex,
           deviceProfile: await loadVideoProfile(
             ref,
             browserVideo: playbackModel.mediaStreams?.currentVersionStream?.browserVideo,
           ),
           userId: userId,
-          maxStreamingBitrate: quality?.bitRate,
+          quality: quality,
           mediaSourceId: playbackModel.mediaStreams?.currentVersionStream?.id,
+          recovery: recovery,
         ),
       );
       playbackInfo = response.bodyOrThrow;
     } catch (_) {
       giveUpReload();
       rethrow;
+    }
+
+    if (isCurrent?.call() == false) {
+      giveUpReload();
+      return RecoveryOutcome.cancelled;
     }
 
     final mediaSource = playbackInfo.mediaSources.sourceFor(playbackModel.mediaStreams?.currentVersionStream?.id);
@@ -1511,7 +1554,7 @@ class PlaybackModelHelper {
 
     if (mediaSource == null) {
       giveUpReload();
-      return;
+      return RecoveryOutcome.unavailable;
     }
 
     PlaybackModel? newModel;
@@ -1543,6 +1586,7 @@ class PlaybackModelHelper {
         item: playbackModel.item,
         queue: playbackModel.queue,
         playbackQueue: playbackModel.playbackQueue,
+        queueSource: playbackModel.queueSource,
         mediaSegments: playbackModel.mediaSegments,
         chapters: playbackModel.chapters,
         playbackInfo: playbackInfo,
@@ -1556,6 +1600,7 @@ class PlaybackModelHelper {
         item: playbackModel.item,
         queue: playbackModel.queue,
         playbackQueue: playbackModel.playbackQueue,
+        queueSource: playbackModel.queueSource,
         mediaSegments: playbackModel.mediaSegments,
         chapters: playbackModel.chapters,
         playbackInfo: playbackInfo,
@@ -1567,13 +1612,19 @@ class PlaybackModelHelper {
     }
     if (newModel == null) {
       giveUpReload();
-      return;
+      return RecoveryOutcome.unavailable;
     }
-    if (newModel.runtimeType != playbackModel.runtimeType || newModel is TranscodePlaybackModel) {
+    // The stream that just failed, offered again: nothing to load.
+    if (recovering && planSignature(newModel.media?.url ?? '') == planSignature(playbackModel.media?.url ?? '')) {
+      giveUpReload();
+      return RecoveryOutcome.samePlan;
+    }
+    if (recovering || newModel.runtimeType != playbackModel.runtimeType || newModel is TranscodePlaybackModel) {
       await ref.read(videoPlayerProvider.notifier).loadPlaybackItem(
             newModel,
             currentPosition,
             waitForSyncPlayCommand: shouldReportGroupBuffering,
+            recovering: recovering,
           );
       if (isLocalTrackSwitch) {
         await _ensureLocalTrackSwitchAutoplay();
@@ -1585,8 +1636,39 @@ class PlaybackModelHelper {
         await _ensureLocalTrackSwitchAutoplay();
       }
     }
+    return RecoveryOutcome.reloaded;
   }
 }
+
+/// The playback info to ask for when an item that plays is asked for again
+/// from [position]: the same version, tracks and quality ceiling. A
+/// [recovery] step turns direct play off (and, for a transcode, direct
+/// stream), and stream copy of a track a decoder here failed on.
+PlaybackInfoDto reloadPlaybackInfoBody({
+  required Duration position,
+  required int? audioIndex,
+  required int? subIndex,
+  required DeviceProfile? deviceProfile,
+  required String? userId,
+  required Bitrate? quality,
+  required String? mediaSourceId,
+  RecoveryRequest? recovery,
+}) =>
+    PlaybackInfoDto(
+      startTimeTicks: position.toRuntimeTicks,
+      audioStreamIndex: audioIndex,
+      enableDirectPlay: recovery?.enableDirectPlay ?? true,
+      enableDirectStream: recovery?.enableDirectStream ?? true,
+      allowVideoStreamCopy: recovery?.allowVideoStreamCopy,
+      allowAudioStreamCopy: recovery?.allowAudioStreamCopy,
+      subtitleStreamIndex: serverSubtitleIndex(subIndex),
+      enableTranscoding: true,
+      autoOpenLiveStream: true,
+      deviceProfile: deviceProfile,
+      userId: userId,
+      maxStreamingBitrate: quality?.bitRate,
+      mediaSourceId: mediaSourceId,
+    );
 
 /// The volume to report to the server for a playback here (0-100), as the
 /// person has it: the one other apps controlling this one show.

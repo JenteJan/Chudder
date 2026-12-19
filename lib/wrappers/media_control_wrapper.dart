@@ -25,6 +25,7 @@ import 'package:chudder/models/playback/audio_url_resolver.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
+import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/perf_bench/perf_bench.dart';
@@ -123,6 +124,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Duration? _castHandoffPosition;
   final StreamController<PlayerState> _stateController = StreamController.broadcast();
   StreamSubscription<PlayerState>? _playerStateSubscription;
+  final StreamController<PlaybackFailure> _failureController = StreamController.broadcast();
+  StreamSubscription<PlaybackFailure>? _playerFailureSubscription;
+
+  /// The failures of whichever player is behind this wrapper (see
+  /// [BasePlayer.failures]).
+  Stream<PlaybackFailure> get failureStream => _failureController.stream;
 
   bool get hasPlayer => _player != null;
 
@@ -432,6 +439,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     try {
       _subtitleSettingsSubscription?.close();
       await _playerStateSubscription?.cancel();
+      await _playerFailureSubscription?.cancel();
+      _playerFailureSubscription = null;
       await _previousPlayerGuard?.cancel();
     } finally {
       if (releasePlayer) _player?.dispose();
@@ -595,8 +604,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   void _subscribePlayerState() {
     _playerStateSubscription?.cancel();
+    _playerFailureSubscription?.cancel();
     final player = _player;
     if (player == null) return;
+
+    _playerFailureSubscription = player.failures.listen((failure) {
+      if (!_failureController.isClosed) _failureController.add(failure);
+    });
 
     _playerStateSubscription = player.stateStream.listen((state) {
       if (!_stateController.isClosed) {

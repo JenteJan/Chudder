@@ -1,0 +1,390 @@
+import 'dart:async';
+
+/// Why a playback could not start or carry on, as far as the player's own
+/// messages tell.
+enum PlaybackFailureKind {
+  /// The server could not be reached at all. Asking the server for another
+  /// stream would fail the same way; the player's own reopening waits it out.
+  network,
+
+  /// The server turned the stream down: signed out, not allowed, gone. Any
+  /// other stream of it would be turned down too.
+  rejected,
+
+  /// The server failed to send the file as it is (an HTTP 5xx).
+  serverError,
+
+  /// The file reached the player but could not be read as a film: the
+  /// container or the demuxer gave up.
+  container,
+
+  /// No decoder here can play the picture. Repackaging leaves the picture as
+  /// it is, so only a conversion can help.
+  videoDecoder,
+
+  /// No decoder here can play the sound; as [videoDecoder].
+  audioDecoder,
+
+  /// The sound device or passthrough would not open. Fixed here, by the
+  /// player (see MpvAudioReturn), never by the server.
+  audioOutput,
+
+  /// A failed open the messages say nothing more about.
+  unknown,
+}
+
+class PlaybackFailure {
+  const PlaybackFailure(this.kind, {this.httpStatus, this.detail = '', this.position});
+
+  final PlaybackFailureKind kind;
+  final int? httpStatus;
+
+  /// The message it was told from, for the log.
+  final String detail;
+
+  /// Where the film stood when it failed, when the player knows; null for a
+  /// file that never opened (it failed at the start it was opened at).
+  final Duration? position;
+
+  @override
+  String toString() => 'PlaybackFailure(${kind.name}${httpStatus != null ? ' $httpStatus' : ''}: $detail)';
+}
+
+final _httpStatus = RegExp(r'HTTP error (\d{3})');
+
+/// What a single error line from mpv says about a failed playback, or null
+/// for one that says nothing (a warning, a line from a part that does not
+/// stop playback). [prefix] and [level] are mpv's own.
+PlaybackFailureKind? classifyMpvLine(String prefix, String level, String text) {
+  if (level != 'error' && level != 'fatal') return null;
+  if (text.startsWith('Could not open/initialize audio device') || prefix == 'ao') {
+    return PlaybackFailureKind.audioOutput;
+  }
+  // Only once every decoder, software included, has been tried: a hardware
+  // decoder that will not open ("Could not open codec") falls back by itself.
+  if (text.startsWith('Failed to initialize a decoder')) {
+    // Passthrough wraps the track in a decoder of its own: when that will
+    // not open, it is the output's doing, and the player plays it decoded.
+    if (text.contains('spdif')) return PlaybackFailureKind.audioOutput;
+    return switch (prefix) {
+      'vd' => PlaybackFailureKind.videoDecoder,
+      'ad' => PlaybackFailureKind.audioDecoder,
+      _ => null,
+    };
+  }
+  final status = int.tryParse(_httpStatus.firstMatch(text)?.group(1) ?? '');
+  if (status != null) return status >= 500 ? PlaybackFailureKind.serverError : PlaybackFailureKind.rejected;
+  if (text.startsWith('tcp:') ||
+      text.contains('Failed to resolve hostname') ||
+      text.contains('Connection refused') ||
+      text.contains('Connection timed out') ||
+      text.contains('Network is unreachable') ||
+      text.contains('TLS handshake') ||
+      text.contains('Connection reset')) {
+    return PlaybackFailureKind.network;
+  }
+  if (text.startsWith('Failed to recognize file format') ||
+      text.contains('Invalid data found when processing input') ||
+      text.contains('EBML header parsing failed') ||
+      text.contains('moov atom not found') ||
+      prefix == 'demux' ||
+      prefix == 'lavf' ||
+      prefix == 'ffmpeg/demuxer') {
+    return PlaybackFailureKind.container;
+  }
+  if (text.startsWith('Failed to open')) return PlaybackFailureKind.unknown;
+  return null;
+}
+
+/// Whether the line alone ends playback of its track, without waiting for
+/// the open to stall: mpv has tried every decoder it has, software
+/// included, by the time it says so.
+bool isTrackFatal(PlaybackFailureKind? kind) =>
+    kind == PlaybackFailureKind.videoDecoder || kind == PlaybackFailureKind.audioDecoder;
+
+/// The one failure that best explains a stalled open from the error lines
+/// mpv wrote while it tried, in order. What the server said wins over what
+/// followed from it ("Failed to open" after an HTTP 500 is the 500).
+PlaybackFailure classifyStalledOpen(Iterable<({PlaybackFailureKind kind, String text})> lines) {
+  const precedence = [
+    PlaybackFailureKind.rejected,
+    PlaybackFailureKind.serverError,
+    PlaybackFailureKind.network,
+    PlaybackFailureKind.videoDecoder,
+    PlaybackFailureKind.audioDecoder,
+    PlaybackFailureKind.container,
+    PlaybackFailureKind.audioOutput,
+  ];
+  for (final kind in precedence) {
+    final line = lines.where((l) => l.kind == kind).firstOrNull;
+    if (line == null) continue;
+    return PlaybackFailure(
+      kind,
+      httpStatus: int.tryParse(_httpStatus.firstMatch(line.text)?.group(1) ?? ''),
+      detail: line.text,
+    );
+  }
+  return PlaybackFailure(PlaybackFailureKind.unknown, detail: lines.lastOrNull?.text ?? 'no error message');
+}
+
+/// A step down from playing the file as it is.
+enum RecoveryRung {
+  /// The server repackages the file (direct play off). Same picture and
+  /// sound, another container.
+  remux,
+
+  /// The server converts the file (direct stream off too).
+  transcode,
+}
+
+/// What to ask the server for on a step of the ladder: the same item,
+/// version, tracks, quality and position as the playback that failed, only
+/// with less of it played as it is.
+class RecoveryRequest {
+  const RecoveryRequest(this.rung, {this.allowVideoStreamCopy, this.allowAudioStreamCopy});
+
+  final RecoveryRung rung;
+
+  /// False when the picture has to be converted: a decoder here could not
+  /// play it, so a copy of it would fail again. Null leaves it to the server.
+  final bool? allowVideoStreamCopy;
+  final bool? allowAudioStreamCopy;
+
+  bool get enableDirectPlay => false;
+  bool get enableDirectStream => rung == RecoveryRung.remux;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecoveryRequest &&
+      other.rung == rung &&
+      other.allowVideoStreamCopy == allowVideoStreamCopy &&
+      other.allowAudioStreamCopy == allowAudioStreamCopy;
+
+  @override
+  int get hashCode => Object.hash(rung, allowVideoStreamCopy, allowAudioStreamCopy);
+
+  @override
+  String toString() =>
+      'RecoveryRequest(${rung.name}'
+      '${allowVideoStreamCopy == false ? ', no video copy' : ''}'
+      '${allowAudioStreamCopy == false ? ', no audio copy' : ''})';
+}
+
+/// The steps left for one item. Each rung is tried at most once per item
+/// start, and nothing puts a rung back mid-file - not even a long stretch of
+/// good playback (Jellyfin's Android TV app forgives its count after 30 s; a
+/// file that fails again after that here gets the error, not a loop).
+class PlaybackRecoveryLadder {
+  final Set<RecoveryRung> _spent = {};
+
+  /// The last step taken, which further reloads of this item keep to (a
+  /// track switch after a fall back to the server stays on the server).
+  RecoveryRequest? floor;
+
+  bool spent(RecoveryRung rung) => _spent.contains(rung);
+
+  /// The next step for [failure], or null for none. [throughServer] says the
+  /// failed playback was already the server's stream (a transcode or remux),
+  /// not the file as it is.
+  RecoveryRequest? next(PlaybackFailure failure, {required bool throughServer}) {
+    final request = _choose(failure, throughServer: throughServer);
+    if (request != null) {
+      _spent.add(request.rung);
+      floor = request;
+    }
+    return request;
+  }
+
+  RecoveryRequest? _choose(PlaybackFailure failure, {required bool throughServer}) {
+    switch (failure.kind) {
+      case PlaybackFailureKind.network:
+      case PlaybackFailureKind.rejected:
+      case PlaybackFailureKind.audioOutput:
+        return null;
+      case PlaybackFailureKind.videoDecoder:
+      case PlaybackFailureKind.audioDecoder:
+        // A remux hands the decoder the same stream: straight to a
+        // conversion of the track that failed, once.
+        if (spent(RecoveryRung.transcode)) return null;
+        return RecoveryRequest(
+          RecoveryRung.transcode,
+          allowVideoStreamCopy: failure.kind == PlaybackFailureKind.videoDecoder ? false : null,
+          allowAudioStreamCopy: failure.kind == PlaybackFailureKind.audioDecoder ? false : null,
+        );
+      case PlaybackFailureKind.serverError:
+      case PlaybackFailureKind.container:
+      case PlaybackFailureKind.unknown:
+        // A server stream the app was handed from the start has nothing to
+        // step down to: asking again gives the same stream.
+        if (throughServer && !spent(RecoveryRung.remux)) return null;
+        if (!spent(RecoveryRung.remux) && !spent(RecoveryRung.transcode)) {
+          return const RecoveryRequest(RecoveryRung.remux);
+        }
+        if (!spent(RecoveryRung.transcode)) return const RecoveryRequest(RecoveryRung.transcode);
+        return null;
+    }
+  }
+}
+
+/// The query parameters that change between two answers for the same plan.
+const _volatileParameters = {'playsessionid', 'apikey', 'api_key', 'starttimeticks', 'deviceid', 'tag'};
+
+/// [url] without what differs between two answers for the same plan (the
+/// session, the key, the start): equal for the same stream asked for twice.
+String planSignature(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return url;
+  final kept =
+      uri.queryParametersAll.entries
+          .where((e) => !_volatileParameters.contains(e.key.toLowerCase()))
+          .map((e) => '${e.key.toLowerCase()}=${[...e.value]..sort()}')
+          .toList()
+        ..sort();
+  return '${uri.path.toLowerCase()}?${kept.join('&')}';
+}
+
+/// How a step of the ladder went.
+enum RecoveryOutcome {
+  /// The server's stream is loading.
+  reloaded,
+
+  /// The server answered with the plan that just failed; the next rung is
+  /// tried, if any.
+  samePlan,
+
+  /// The server had nothing to offer, or could not be asked.
+  unavailable,
+
+  /// The person moved on (another item, the player closed) while the server
+  /// was asked; nothing was loaded.
+  cancelled,
+}
+
+/// One step for [PlaybackRecovery.reload] to carry out.
+class RecoveryAttempt {
+  const RecoveryAttempt({required this.request, required this.position, required this.isCurrent});
+
+  final RecoveryRequest request;
+
+  /// Where to start the server's stream: where the failed one stood.
+  final Duration position;
+
+  /// Whether the attempt still stands; checked after every wait, and before
+  /// anything is loaded.
+  final bool Function() isCurrent;
+}
+
+/// Plays on through the server when the player could not play a file as it
+/// is. Bounded: each rung once per item start, one step at a time, nothing
+/// asked of the server before a classified failure, and nothing loaded once
+/// the person has moved on.
+class PlaybackRecovery {
+  PlaybackRecovery({required this.reload, this.onStep});
+
+  /// Asks the server for [RecoveryAttempt.request] and loads its stream.
+  final Future<RecoveryOutcome> Function(RecoveryAttempt attempt) reload;
+
+  /// Told of the first step taken for a failure, for the notice.
+  final void Function(RecoveryRequest request)? onStep;
+
+  PlaybackRecoveryLadder _ladder = PlaybackRecoveryLadder();
+  String? _itemId;
+  int _generation = 0;
+  bool _busy = false;
+  Future<RecoveryOutcome?> Function()? _pending;
+
+  /// The step later reloads of [itemId] keep to, if one was taken.
+  RecoveryRequest? floorFor(String itemId) => itemId == _itemId ? _ladder.floor : null;
+
+  bool get busy => _busy;
+
+  /// A load is starting. One the recovery made itself changes nothing; any
+  /// other cancels a step under way, and one of another item starts its
+  /// ladder afresh.
+  void beginLoad(String itemId, {bool recovering = false}) {
+    if (recovering) return;
+    _generation++;
+    if (itemId != _itemId) {
+      _itemId = itemId;
+      _ladder = PlaybackRecoveryLadder();
+    }
+  }
+
+  /// The player was closed or set up for a new play: nothing under way
+  /// carries on, and the next play starts from the file as it is.
+  void reset() {
+    _generation++;
+    _pending = null;
+    _itemId = null;
+    _ladder = PlaybackRecoveryLadder();
+  }
+
+  /// Handles [failure] of [itemId]. [startedAt] is where the failed load was
+  /// opened, used when the failure has no position of its own. Returns how
+  /// it went, or null when no step was taken.
+  Future<RecoveryOutcome?> onFailure(
+    PlaybackFailure failure, {
+    required String itemId,
+    required bool throughServer,
+    required Duration startedAt,
+  }) async {
+    if (itemId != _itemId) return null;
+    if (_busy) {
+      // Most likely the stream the step is loading, failing as it opens:
+      // seen to once the step is done, if it still stands.
+      _pending = () => onFailure(failure, itemId: itemId, throughServer: throughServer, startedAt: startedAt);
+      return null;
+    }
+    final generation = _generation;
+    final ladder = _ladder;
+    bool isCurrent() => generation == _generation && identical(ladder, _ladder);
+    final position = failure.position != null && failure.position! > Duration.zero ? failure.position! : startedAt;
+
+    _busy = true;
+    _pending = null;
+    RecoveryOutcome? outcome;
+    try {
+      var server = throughServer;
+      while (true) {
+        final request = ladder.next(failure, throughServer: server);
+        if (request == null) return outcome;
+        // One notice per failure, however many rungs it takes.
+        if (outcome == null) onStep?.call(request);
+        outcome = await reload(RecoveryAttempt(request: request, position: position, isCurrent: isCurrent));
+        if (!isCurrent()) {
+          outcome = RecoveryOutcome.cancelled;
+          return outcome;
+        }
+        if (outcome != RecoveryOutcome.samePlan) return outcome;
+        // The same plan: step down once more if there is a rung left; the
+        // ladder runs out, so this ends.
+        server = true;
+      }
+    } finally {
+      _busy = false;
+      final pending = _pending;
+      _pending = null;
+      if (pending != null && outcome == RecoveryOutcome.reloaded && isCurrent()) unawaited(pending());
+    }
+  }
+}
+
+/// Collects the error lines of one open, for [classifyStalledOpen]. Bounded,
+/// so a file that logs an error per frame costs nothing.
+class OpenErrorLog {
+  static const _limit = 24;
+  final List<({PlaybackFailureKind kind, String text})> _lines = [];
+
+  List<({PlaybackFailureKind kind, String text})> get lines => List.unmodifiable(_lines);
+
+  void clear() => _lines.clear();
+
+  /// Keeps the line when it says something; returns what it says.
+  PlaybackFailureKind? add(String prefix, String level, String text) {
+    final kind = classifyMpvLine(prefix, level, text);
+    if (kind == null) return null;
+    if (_lines.length >= _limit) _lines.removeAt(0);
+    _lines.add((kind: kind, text: text));
+    return kind;
+  }
+}

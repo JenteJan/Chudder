@@ -12,12 +12,18 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/next_item_prepare.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
+import 'package:chudder/models/playback/playback_recovery.dart';
+import 'package:chudder/models/playback/transcode_playback_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/sleep_timer_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/src/video_player_helper.g.dart' show PlaybackChangeSource, SyncPlayCommandType;
 import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
@@ -132,6 +138,17 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
   List<StreamSubscription> subscriptions = [];
 
+  /// Plays on through the server when the player could not play a file as
+  /// it is; see [_onPlaybackFailure].
+  late final PlaybackRecovery recovery = PlaybackRecovery(
+    reload: (attempt) => ref.read(playbackModelHelper).recoverPlayback(attempt),
+    onStep: (_) => _showRecoveryNotice(),
+  );
+
+  /// Where the item loading now was opened: where a failure that never got
+  /// as far as playing stood.
+  Duration _loadStart = Duration.zero;
+
   late final mediaState = ref.read(mediaPlaybackProvider.notifier);
 
   MediaPlaybackModel get playbackState => ref.read(mediaPlaybackProvider);
@@ -226,6 +243,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   }
 
   Future<void> init() async {
+    // A play from the start: nothing of a recovery under way carries on, and
+    // the file is tried as it is again.
+    recovery.reset();
     // While casting, the app acts as a remote control: keep the cast player
     // alive and let loadPlaybackItem route the new item to the receiver
     // instead of resetting to a local player. SyncPlay must stay wired
@@ -291,6 +311,33 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     });
 
     subscriptions.add(subscription);
+    subscriptions.add(state.failureStream.listen(_onPlaybackFailure));
+  }
+
+  /// A failure the player put a name to: a step down to the server's stream
+  /// when that can help (see PlaybackRecovery), for a film or episode from
+  /// the server played here. Not for music, live TV, a downloaded or local
+  /// file, or while casting.
+  void _onPlaybackFailure(PlaybackFailure failure) {
+    final model = ref.read(playBackModel);
+    if (model == null || state.isCasting || model.isAudioPlayback) return;
+    if (model is! DirectPlaybackModel && model is! TranscodePlaybackModel) return;
+    unawaited(recovery
+        .onFailure(
+      failure,
+      itemId: model.item.id,
+      throughServer: model is TranscodePlaybackModel,
+      startedAt: _loadStart,
+    )
+        .then((outcome) {
+      _playbackLog.info('recovery after $failure: ${outcome?.name ?? 'no step'}');
+    }));
+  }
+
+  void _showRecoveryNotice() {
+    final context = getNavigatorKey(ref)?.currentContext;
+    if (context == null || !context.mounted) return;
+    FladderSnack.show(context.localized.playbackRetryingViaServer);
   }
 
   /// Sets the next item up near the end of this one, so going on to it is
@@ -697,7 +744,11 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     /// The item this load replaces was watched to its end, and is reported
     /// that way whatever position it was left at.
     bool previousFinished = false,
+
+    /// A step of [recovery]: the same item, played on through the server.
+    bool recovering = false,
   }) async {
+    recovery.beginLoad(model.item.id, recovering: recovering);
     final oldPlaybackModel = ref.read(playBackModel);
 
     if (_isSyncPlayActive) {
@@ -774,6 +825,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // requested start as-is.
       final effectiveStartPosition =
           reportingForSyncPlay ? startPosition : await model.resolvedStartPosition(startPosition);
+      _loadStart = effectiveStartPosition;
 
       if (media == null) {
         ref.read(syncPlayProvider.notifier).setPlayerBufferingState(false);

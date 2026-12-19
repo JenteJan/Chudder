@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
@@ -23,6 +24,10 @@ const libassFallbackFontName = "Droid Sans Fallback";
 abstract class BasePlayer {
   Stream<PlayerState> get stateStream;
   PlayerState lastState = PlayerState();
+
+  /// Failures the player could tell apart, for the app to play on through
+  /// the server (see PlaybackRecovery). None from players that cannot say.
+  Stream<PlaybackFailure> get failures => const Stream.empty();
 
   /// Whether [setSpeed] actually changes the playback rate. Remote players
   /// whose protocol has no rate command override this to false so consumers

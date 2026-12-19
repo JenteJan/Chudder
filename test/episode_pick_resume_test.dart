@@ -61,6 +61,7 @@ class _Player extends VideoPlayerNotifier {
     bool openFullScreen = false,
     void Function()? onOpened,
     bool previousFinished = false,
+    bool recovering = false,
   }) async {
     starts[model.item.id] = startPosition;
     return true;
