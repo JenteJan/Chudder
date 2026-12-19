@@ -43,8 +43,25 @@ Future<Response<PlaybackInfoResponse>> negotiatePlayback({
   // or switch versions if the server still needs to convert the film.
   try {
     final params = Uri.tryParse(source.transcodingUrl ?? '')?.queryParametersAll;
-    final reasons = params?.entries.where((e) => e.key.toLowerCase() == 'transcodereasons').expand((e) => e.value);
-    if (reasons?.singleOrNull != 'ContainerBitrateExceedsLimit') return first;
+    Iterable<String> param(String name) =>
+        params?.entries.where((e) => e.key.toLowerCase() == name).expand((e) => e.value) ?? const [];
+    if (param('transcodereasons').singleOrNull != 'ContainerBitrateExceedsLimit') return first;
+    // A server or account limit for remote viewers below the ceiling holds
+    // any answer to it, so asking again with a higher ceiling is a wasted
+    // round trip. It shows as a plan well below the ceiling: the picture's
+    // budget plus the sound's (sent along, or the copied track's own).
+    final video = int.tryParse(param('videobitrate').firstOrNull ?? '');
+    if (video != null) {
+      final audioIndex = body.audioStreamIndex ?? source.defaultAudioStreamIndex;
+      final audio =
+          int.tryParse(param('audiobitrate').firstOrNull ?? '') ??
+          source.mediaStreams
+              ?.where((s) => s.type == MediaStreamType.audio && s.index == audioIndex)
+              .firstOrNull
+              ?.bitRate ??
+          0;
+      if (video + audio < ceiling * 0.9) return first;
+    }
     final retry = await request(
       body.copyWith(
         mediaSourceId: id,

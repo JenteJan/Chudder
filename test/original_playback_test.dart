@@ -20,6 +20,8 @@ void main() {
     int rate = 128032672,
     String reason = 'ContainerBitrateExceedsLimit',
     bool direct = false,
+    String bitrates = 'VideoBitrate=119808000',
+    List<MediaStream>? streams,
   }) => Response(
     http.Response('', 200),
     PlaybackInfoResponse(
@@ -29,7 +31,8 @@ void main() {
           bitrate: rate,
           supportsDirectPlay: direct,
           supportsDirectStream: direct,
-          transcodingUrl: direct ? null : '/master.m3u8?VideoBitrate=119808000&TranscodeReasons=$reason',
+          mediaStreams: streams,
+          transcodingUrl: direct ? null : '/master.m3u8?$bitrates&TranscodeReasons=$reason',
         ),
       ],
     ),
@@ -73,6 +76,43 @@ void main() {
       expect(calls, 1);
       expect(result, same(first));
     }
+  });
+
+  test('no retry when the server held the plan to its own lower limit (a remote bitrate limit)', () async {
+    for (final bitrates in ['VideoBitrate=19808000&AudioBitrate=192000', 'videoBitrate=8000000']) {
+      final first = plan(bitrates: bitrates);
+      var calls = 0;
+      final result = await negotiatePlayback(
+        body: body,
+        quality: Bitrate.original,
+        request: (_) async {
+          calls++;
+          return first;
+        },
+      );
+      expect(calls, 1, reason: bitrates);
+      expect(result, same(first));
+    }
+  });
+
+  test('a copied lossless sound track below the ceiling is not mistaken for a server limit', () async {
+    final first = plan(
+      bitrates: 'VideoBitrate=104000000',
+      streams: const [
+        MediaStream(type: MediaStreamType.video, index: 0, bitRate: 120000000),
+        MediaStream(type: MediaStreamType.audio, index: 1, bitRate: 640000),
+        MediaStream(type: MediaStreamType.audio, index: 2, bitRate: 7500000),
+      ],
+    );
+    final direct = plan(direct: true);
+    var calls = 0;
+    final result = await negotiatePlayback(
+      body: body,
+      quality: Bitrate.original,
+      request: (_) async => ++calls == 1 ? first : direct,
+    );
+    expect(calls, 2);
+    expect(result, same(direct));
   });
 
   test('preserves the original transcode if retry fails, changes versions or still needs conversion', () async {
