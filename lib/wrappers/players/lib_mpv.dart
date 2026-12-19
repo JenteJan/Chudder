@@ -2057,7 +2057,11 @@ class LibMPV extends BasePlayer {
   int _subtitleGeneration = 0;
 
   @override
-  void forgetLoadedSubtitles() => _subtitleGeneration++;
+  void forgetLoadedSubtitles() {
+    _subtitleGeneration++;
+    // The browser's copy too: it is found by its address, which stays.
+    _browserSubtitle = null;
+  }
 
   /// mpv's `sub-add` adds a track every time it is called, so selecting the
   /// same file twice would leave two of them behind. The tag it is given on
@@ -2119,7 +2123,10 @@ class LibMPV extends BasePlayer {
     var cues = _browserSubtitle?.$1 == url ? _browserSubtitle!.$2 : null;
     if (cues == null) {
       try {
-        final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 30));
+        // The first time a track inside the film is asked for, the server
+        // reads it out of the whole file, which for a large one takes a
+        // while (as for a PGS track, see PgsSubtitlesNotifier).
+        final response = await http.get(Uri.parse(url)).timeout(const Duration(minutes: 3));
         if (response.statusCode != 200) {
           _log.warning('Subtitle file not loaded: HTTP ${response.statusCode}');
           return;

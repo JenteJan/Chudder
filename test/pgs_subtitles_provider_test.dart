@@ -37,7 +37,7 @@ SubStreamModel _sub(int index, String codec, {String? url}) => SubStreamModel(
   url: url,
 );
 
-PlaybackModel _playing(List<SubStreamModel> subs) {
+PlaybackModel _playing(List<SubStreamModel> subs, {String mediaUrl = 'film'}) {
   final streams = MediaStreamsModel(
     defaultAudioStreamIndex: -1,
     defaultSubStreamIndex: subs.first.index,
@@ -74,7 +74,7 @@ PlaybackModel _playing(List<SubStreamModel> subs) {
       canDownload: null,
       canDelete: null,
     ),
-    media: const Media(url: 'film'),
+    media: Media(url: mediaUrl),
     mediaStreams: streams,
   );
 }
@@ -174,6 +174,30 @@ void main() {
     final uri = Uri.parse(source.location);
     expect(uri.path, '/Videos/film/source/Subtitles/4/0/Stream.pgssub');
     expect(uri.queryParameters.keys, containsAll(['ApiKey', 'api_key']));
+  });
+
+  test('a picture track the server draws into the video is not drawn again on top', () {
+    // What a browser is given for every picture subtitle: a transcode with
+    // the track burned in.
+    const burned = 'http://media.invalid:8096/videos/film/master.m3u8?MediaSourceId=source'
+        '&SubtitleStreamIndex=4&SubtitleMethod=Encode&ApiKey=k';
+    final pgs = _sub(4, 'pgssub');
+    final dvd = _sub(4, 'dvdsub');
+    expect(notifier().sourceFor(_playing([pgs], mediaUrl: burned), pgs), isNull);
+    expect(notifier().sourceFor(_playing([dvd], mediaUrl: burned), dvd, includeDvd: true), isNull);
+    expect(notifier().take(_playing([pgs], mediaUrl: burned), pgs), isFalse);
+    expect(container.read(pgsSubtitlesProvider).active, isFalse);
+    // Lower case, and without a track index, still names the pick.
+    const anyTrack = 'http://media.invalid:8096/videos/film/master.m3u8?subtitlemethod=encode';
+    expect(notifier().sourceFor(_playing([pgs], mediaUrl: anyTrack), pgs), isNull);
+    // Another track burned in, or a subtitle the server hands out as a file
+    // or inside the stream: this one is still the app's to draw.
+    final other = _sub(5, 'pgssub');
+    expect(notifier().sourceFor(_playing([pgs, other], mediaUrl: burned), other), isNotNull);
+    for (final method in ['External', 'Embed']) {
+      final url = burned.replaceFirst('Encode', method);
+      expect(notifier().sourceFor(_playing([pgs], mediaUrl: url), pgs), isNotNull);
+    }
   });
 
   test('a .sup on this device is read from the file, and drawn once read', () async {
@@ -396,6 +420,37 @@ void main() {
         expect(pgsState().active, isTrue);
         expect(pgsState().timeline!.sets.single.stretchToVideo, isTrue);
         expect(player.picks, [3, -1]);
+        expect(requests, 1);
+      });
+    });
+
+    test('a stream the server burns the track into is not drawn again: the app lets go of it', () async {
+      // What a recovery's transcode step (or any reload into a conversion)
+      // can come back with: this track encoded into the picture. Another
+      // track burned in leaves this one the app's to draw.
+      const burnedUrl = 'http://media.invalid:8096/videos/film/master.m3u8?MediaSourceId=source'
+          '&SubtitleStreamIndex=3&SubtitleMethod=Encode';
+      final burned = _playing([srt, dvd, other], mediaUrl: burnedUrl);
+      final otherBurned = _playing([srt, dvd, other], mediaUrl: burnedUrl.replaceFirst('Index=3', 'Index=4'));
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film);
+        await settle();
+        expect(pgsState().active, isTrue);
+
+        playing.read(playBackModel.notifier).state = burned;
+        await wrapper().setSubtitleTrack(dvd, burned);
+        await settle();
+        expect(pgsState().active, isFalse);
+        expect(pgsState().key, isNull);
+        // The player is handed the track (the server's picture carries it).
+        expect(player.picks.last, 3);
+
+        playing.read(playBackModel.notifier).state = otherBurned;
+        await wrapper().setSubtitleTrack(dvd, otherBurned);
+        await settle();
+        expect(pgsState().active, isTrue);
+        expect(player.picks.last, -1);
+        // Drawn from the cache: no second read.
         expect(requests, 1);
       });
     });

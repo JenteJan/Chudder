@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -240,13 +241,10 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     }
     if (playback is OfflinePlaybackModel || playback is TvPlaybackModel) return null;
     final mediaSourceId = playback.mediaSourceId;
-    if (dvd) {
-      final params = Uri.tryParse(playback.media?.url ?? '')?.queryParameters;
-      if (params != null &&
-          params.entries.any((e) => e.key.toLowerCase() == 'subtitlemethod' && e.value.toLowerCase() == 'encode')) {
-        return null;
-      }
-    }
+    // Drawn into the picture by the server already (a browser, which has no
+    // picture subtitle of its own, gets every one that way): drawn again on
+    // top, it would show twice.
+    if (_burnedIn(playback, sub)) return null;
     // Ask for the original bitmap codec. Jellyfin packages DVD in Matroska.
     final address = subtitleStreamUrl(
       ref,
@@ -258,6 +256,19 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     if (address.isEmpty) return null;
     final key = '$itemId|$mediaSourceId|${sub.index}|${sub.path}';
     return PgsSource(dvd ? 'dvd|$key' : key, address, () => _download(address));
+  }
+
+  /// Whether the server draws [sub] into the video of [playback]: the
+  /// transcode's address asks for the subtitle encoded, and for this track
+  /// (an address without a track index names none other).
+  static bool _burnedIn(PlaybackModel playback, SubStreamModel sub) {
+    final params = Uri.tryParse(playback.media?.url ?? '')?.queryParameters;
+    if (params == null) return false;
+    String? param(String name) =>
+        params.entries.firstWhereOrNull((e) => e.key.toLowerCase() == name)?.value.toLowerCase();
+    if (param('subtitlemethod') != 'encode') return false;
+    final index = int.tryParse(param('subtitlestreamindex') ?? '');
+    return index == null || index == sub.index;
   }
 
   static Future<Uint8List> _download(String address) async {
