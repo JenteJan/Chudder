@@ -76,10 +76,16 @@ void main() {
         classifyMpvLine('cplayer', 'error', 'Could not open/initialize audio device -> no sound.'),
         PlaybackFailureKind.audioOutput,
       );
-      expect(
-        classifyMpvLine('ad', 'error', "Failed to initialize a decoder for codec 'spdif_eac3'."),
-        PlaybackFailureKind.audioOutput,
-      );
+    });
+
+    test('a passthrough wrapper that will not open is a sound track nothing here plays', () {
+      // What mpv writes: the wrapper by name as a warning, then the stream's
+      // codec, not the wrapper's, once nothing is left to try. Nothing on
+      // the device plays the track then (the sound device fallback only
+      // covers an output that will not open), so the server converts it.
+      final log = OpenErrorLog();
+      expect(log.add('ad', 'warn', 'Decoder init failed for spdif_eac3'), isNull);
+      expect(log.add('ad', 'error', "Failed to initialize a decoder for codec 'eac3'."), PlaybackFailureKind.audioDecoder);
     });
 
     test('ignores warnings and a hardware decoder that falls back by itself', () {

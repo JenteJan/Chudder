@@ -69,10 +69,11 @@ PlaybackFailureKind? classifyMpvLine(String prefix, String level, String text) {
   }
   // Only once every decoder, software included, has been tried: a hardware
   // decoder that will not open ("Could not open codec") falls back by itself.
+  // mpv names the stream's codec here ('eac3'), never the decoder: with
+  // passthrough on, its spdif wrapper failing reads the same, and as
+  // nothing on this side plays the track then, it is the server's to
+  // convert like any other.
   if (text.startsWith('Failed to initialize a decoder')) {
-    // Passthrough wraps the track in a decoder of its own: when that will
-    // not open, it is the output's doing, and the player plays it decoded.
-    if (text.contains('spdif')) return PlaybackFailureKind.audioOutput;
     return switch (prefix) {
       'vd' => PlaybackFailureKind.videoDecoder,
       'ad' => PlaybackFailureKind.audioDecoder,
