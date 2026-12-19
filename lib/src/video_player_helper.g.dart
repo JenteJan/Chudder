@@ -140,6 +140,14 @@ enum PlaybackChangeSource {
   syncplay,
 }
 
+/// The kind of track whose renderer failed, for a decoder error.
+enum PlayerErrorTrack {
+  unknown,
+  video,
+  audio,
+  text,
+}
+
 class SimpleItemModel {
   SimpleItemModel({
     required this.id,
@@ -1111,6 +1119,84 @@ class GuideProgram {
   }
 }
 
+/// What Media3 said when the native player stopped on an error
+/// (androidx.media3.common.PlaybackException).
+class PlayerError {
+  PlayerError({
+    required this.errorCode,
+    required this.codeName,
+    required this.message,
+    this.httpStatus,
+    required this.track,
+    required this.position,
+  });
+
+  /// PlaybackException.errorCode (an ERROR_CODE_* constant).
+  int errorCode;
+
+  /// PlaybackException.getErrorCodeName(), for the log.
+  String codeName;
+
+  /// The exception's message with addresses and keys taken out.
+  String message;
+
+  /// The server's answer for ERROR_CODE_IO_BAD_HTTP_STATUS, when known.
+  int? httpStatus;
+
+  /// The track the failing renderer played, for a renderer error.
+  PlayerErrorTrack track;
+
+  /// Where the film stood, in milliseconds.
+  int position;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      errorCode,
+      codeName,
+      message,
+      httpStatus,
+      track,
+      position,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static PlayerError decode(Object result) {
+    result as List<Object?>;
+    return PlayerError(
+      errorCode: result[0]! as int,
+      codeName: result[1]! as String,
+      message: result[2]! as String,
+      httpStatus: result[3] as int?,
+      track: result[4]! as PlayerErrorTrack,
+      position: result[5]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlayerError || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(errorCode, other.errorCode) && _deepEquals(codeName, other.codeName) && _deepEquals(message, other.message) && _deepEquals(httpStatus, other.httpStatus) && _deepEquals(track, other.track) && _deepEquals(position, other.position);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlayerError(errorCode: $errorCode, codeName: $codeName, message: $message, httpStatus: $httpStatus, track: $track, position: $position)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -1131,47 +1217,53 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is PlaybackChangeSource) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    }    else if (value is SimpleItemModel) {
+    }    else if (value is PlayerErrorTrack) {
       buffer.putUint8(133);
-      writeValue(buffer, value.encode());
-    }    else if (value is MediaInfo) {
+      writeValue(buffer, value.index);
+    }    else if (value is SimpleItemModel) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    }    else if (value is PlayableData) {
+    }    else if (value is MediaInfo) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    }    else if (value is MediaSegment) {
+    }    else if (value is PlayableData) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    }    else if (value is AudioTrack) {
+    }    else if (value is MediaSegment) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    }    else if (value is SubtitleTrack) {
+    }    else if (value is AudioTrack) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    }    else if (value is Chapter) {
+    }    else if (value is SubtitleTrack) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    }    else if (value is TrickPlayModel) {
+    }    else if (value is Chapter) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    }    else if (value is StartResult) {
+    }    else if (value is TrickPlayModel) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    }    else if (value is PlaybackState) {
+    }    else if (value is StartResult) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    }    else if (value is SubtitleSettings) {
+    }    else if (value is PlaybackState) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    }    else if (value is TVGuideModel) {
+    }    else if (value is SubtitleSettings) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    }    else if (value is GuideChannel) {
+    }    else if (value is TVGuideModel) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    }    else if (value is GuideProgram) {
+    }    else if (value is GuideChannel) {
       buffer.putUint8(146);
+      writeValue(buffer, value.encode());
+    }    else if (value is GuideProgram) {
+      buffer.putUint8(147);
+      writeValue(buffer, value.encode());
+    }    else if (value is PlayerError) {
+      buffer.putUint8(148);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1194,33 +1286,38 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : PlaybackChangeSource.values[value];
       case 133:
-        return SimpleItemModel.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PlayerErrorTrack.values[value];
       case 134:
-        return MediaInfo.decode(readValue(buffer)!);
+        return SimpleItemModel.decode(readValue(buffer)!);
       case 135:
-        return PlayableData.decode(readValue(buffer)!);
+        return MediaInfo.decode(readValue(buffer)!);
       case 136:
-        return MediaSegment.decode(readValue(buffer)!);
+        return PlayableData.decode(readValue(buffer)!);
       case 137:
-        return AudioTrack.decode(readValue(buffer)!);
+        return MediaSegment.decode(readValue(buffer)!);
       case 138:
-        return SubtitleTrack.decode(readValue(buffer)!);
+        return AudioTrack.decode(readValue(buffer)!);
       case 139:
-        return Chapter.decode(readValue(buffer)!);
+        return SubtitleTrack.decode(readValue(buffer)!);
       case 140:
-        return TrickPlayModel.decode(readValue(buffer)!);
+        return Chapter.decode(readValue(buffer)!);
       case 141:
-        return StartResult.decode(readValue(buffer)!);
+        return TrickPlayModel.decode(readValue(buffer)!);
       case 142:
-        return PlaybackState.decode(readValue(buffer)!);
+        return StartResult.decode(readValue(buffer)!);
       case 143:
-        return SubtitleSettings.decode(readValue(buffer)!);
+        return PlaybackState.decode(readValue(buffer)!);
       case 144:
-        return TVGuideModel.decode(readValue(buffer)!);
+        return SubtitleSettings.decode(readValue(buffer)!);
       case 145:
-        return GuideChannel.decode(readValue(buffer)!);
+        return TVGuideModel.decode(readValue(buffer)!);
       case 146:
+        return GuideChannel.decode(readValue(buffer)!);
+      case 147:
         return GuideProgram.decode(readValue(buffer)!);
+      case 148:
+        return PlayerError.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1542,6 +1639,10 @@ abstract class VideoPlayerListenerCallback {
 
   void onPlaybackStateChanged(PlaybackState state);
 
+  /// The player stopped on [error]; it stays stopped until it is given a
+  /// stream again.
+  void onPlayerError(PlayerError error);
+
   static void setUp(VideoPlayerListenerCallback? api, {BinaryMessenger? binaryMessenger, String messageChannelSuffix = '',}) {
     messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
     {
@@ -1556,6 +1657,27 @@ abstract class VideoPlayerListenerCallback {
           final PlaybackState arg_state = args[0]! as PlaybackState;
           try {
             api.onPlaybackStateChanged(arg_state);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerListenerCallback.onPlayerError$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final PlayerError arg_error = args[0]! as PlayerError;
+          try {
+            api.onPlayerError(arg_error);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

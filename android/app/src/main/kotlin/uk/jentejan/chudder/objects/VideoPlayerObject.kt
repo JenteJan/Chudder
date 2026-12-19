@@ -2,6 +2,7 @@ package uk.jentejan.chudder.objects
 
 import PlaybackChangeSource
 import PlaybackState
+import PlayerError
 import SyncPlayCommandType
 import TVGuideModel
 import VideoPlayerControlsCallback
@@ -99,6 +100,11 @@ object VideoPlayerObject {
         videoPlayerListener?.onPlaybackStateChanged(
             state, callback = {}
         )
+    }
+
+    /** The player stopped on [error]; the app decides whether to play on. */
+    fun reportPlayerError(error: PlayerError) {
+        videoPlayerListener?.onPlayerError(error, callback = {})
     }
 
     var videoPlayerListener: VideoPlayerListenerCallback? = null

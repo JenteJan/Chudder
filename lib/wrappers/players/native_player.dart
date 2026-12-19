@@ -3,11 +3,15 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'package:logging/logging.dart';
+
 import 'package:chudder/screens/video_player/components/media_info_tag.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/media3_failure.dart';
 import 'package:chudder/models/playback/offline_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
@@ -17,6 +21,8 @@ import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 
 bool nativeActivityStarted = false;
+
+final _log = Logger('NativePlayer');
 
 class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   final player = VideoPlayerApi();
@@ -41,9 +47,29 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     return player.setLooping(loop);
   }
 
+  /// Whether a stream is being handed over: what the player says until it
+  /// has taken it is about the one before.
+  bool _opening = false;
+
+  /// Told once per load (see [onPlayerError]).
+  bool _failureReported = false;
+  final StreamController<PlaybackFailure> _failures = StreamController.broadcast();
+
   @override
-  Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async =>
-      player.open(url, play);
+  Stream<PlaybackFailure> get failures => _failures.stream;
+
+  /// Replaces what plays in place, in the activity that is open: a step of
+  /// the recovery loads here as a track switch does.
+  @override
+  Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
+    _opening = true;
+    try {
+      await player.open(url, play);
+    } finally {
+      _opening = false;
+      _failureReported = false;
+    }
+  }
 
   @override
   Future<StartResult> open(BuildContext newContext) async {
@@ -135,6 +161,20 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       updateChangeSource: true,
     );
     _stateController.add(lastState);
+  }
+
+  /// Media3 stopped on [error]; the player stays stopped until it is given a
+  /// stream again. Told on as a [PlaybackFailure], once per load.
+  @override
+  void onPlayerError(PlayerError error) {
+    final failure = playbackFailureFromMedia3(error);
+    if (_opening || _failureReported) {
+      _log.info('ignored (${_opening ? 'between streams' : 'already told'}): $failure');
+      return;
+    }
+    _failureReported = true;
+    _log.warning('playback failed: $failure');
+    if (!_failures.isClosed) _failures.add(failure);
   }
 
   final StreamController<PlayerState> _stateController = StreamController.broadcast();

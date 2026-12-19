@@ -346,9 +346,52 @@ class GuideProgram {
   });
 }
 
+/// The kind of track whose renderer failed, for a decoder error.
+enum PlayerErrorTrack {
+  unknown,
+  video,
+  audio,
+  text,
+}
+
+/// What Media3 said when the native player stopped on an error
+/// (androidx.media3.common.PlaybackException).
+class PlayerError {
+  /// PlaybackException.errorCode (an ERROR_CODE_* constant).
+  final int errorCode;
+
+  /// PlaybackException.getErrorCodeName(), for the log.
+  final String codeName;
+
+  /// The exception's message with addresses and keys taken out.
+  final String message;
+
+  /// The server's answer for ERROR_CODE_IO_BAD_HTTP_STATUS, when known.
+  final int? httpStatus;
+
+  /// The track the failing renderer played, for a renderer error.
+  final PlayerErrorTrack track;
+
+  /// Where the film stood, in milliseconds.
+  final int position;
+
+  const PlayerError({
+    required this.errorCode,
+    required this.codeName,
+    required this.message,
+    this.httpStatus,
+    required this.track,
+    required this.position,
+  });
+}
+
 @FlutterApi()
 abstract class VideoPlayerListenerCallback {
   void onPlaybackStateChanged(PlaybackState state);
+
+  /// The player stopped on [error]; it stays stopped until it is given a
+  /// stream again.
+  void onPlayerError(PlayerError error);
 }
 
 @FlutterApi()

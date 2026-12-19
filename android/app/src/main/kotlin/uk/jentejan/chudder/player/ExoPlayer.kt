@@ -27,6 +27,7 @@ import androidx.core.content.getSystemService
 import androidx.core.os.postDelayed
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
@@ -56,6 +57,7 @@ import uk.jentejan.chudder.utility.DisplayModeMatch
 import uk.jentejan.chudder.utility.conditional
 import uk.jentejan.chudder.utility.getAudioTracks
 import uk.jentejan.chudder.utility.getSubtitleTracks
+import uk.jentejan.chudder.utility.toPlayerError
 import kotlin.time.Duration.Companion.seconds
 
 val LocalPlayer = compositionLocalOf<ExoPlayer?> { null }
@@ -194,6 +196,16 @@ internal fun ExoPlayer(
                         changeSource = videoHost.getAndClearPendingPlaybackChangeSource()
                     )
                 )
+            }
+
+            /**
+             * The app hears of it by its code, to play on through the
+             * server's stream when that can help; it loads that stream here
+             * with open(), as a track switch does.
+             */
+            override fun onPlayerError(error: PlaybackException) {
+                super.onPlayerError(error)
+                videoHost.reportPlayerError(error.toPlayerError(exoPlayer))
             }
 
             override fun onEvents(player: Player, events: Player.Events) {

@@ -251,6 +251,20 @@ enum class PlaybackChangeSource(val raw: Int) {
   }
 }
 
+/** The kind of track whose renderer failed, for a decoder error. */
+enum class PlayerErrorTrack(val raw: Int) {
+  UNKNOWN(0),
+  VIDEO(1),
+  AUDIO(2),
+  TEXT(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PlayerErrorTrack? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class SimpleItemModel (
   val id: String,
@@ -1041,6 +1055,74 @@ data class GuideProgram (
     return "GuideProgram(id=$id, channelId=$channelId, name=$name, startMs=$startMs, endMs=$endMs, primaryPoster=$primaryPoster, overview=$overview, subTitle=$subTitle)"
   }
 }
+
+/**
+ * What Media3 said when the native player stopped on an error
+ * (androidx.media3.common.PlaybackException).
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlayerError (
+  /** PlaybackException.errorCode (an ERROR_CODE_* constant). */
+  val errorCode: Long,
+  /** PlaybackException.getErrorCodeName(), for the log. */
+  val codeName: String,
+  /** The exception's message with addresses and keys taken out. */
+  val message: String,
+  /** The server's answer for ERROR_CODE_IO_BAD_HTTP_STATUS, when known. */
+  val httpStatus: Long? = null,
+  /** The track the failing renderer played, for a renderer error. */
+  val track: PlayerErrorTrack,
+  /** Where the film stood, in milliseconds. */
+  val position: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlayerError {
+      val errorCode = pigeonVar_list[0] as Long
+      val codeName = pigeonVar_list[1] as String
+      val message = pigeonVar_list[2] as String
+      val httpStatus = pigeonVar_list[3] as Long?
+      val track = pigeonVar_list[4] as PlayerErrorTrack
+      val position = pigeonVar_list[5] as Long
+      return PlayerError(errorCode, codeName, message, httpStatus, track, position)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      errorCode,
+      codeName,
+      message,
+      httpStatus,
+      track,
+      position,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlayerError
+    return VideoPlayerHelperPigeonUtils.deepEquals(this.errorCode, other.errorCode) && VideoPlayerHelperPigeonUtils.deepEquals(this.codeName, other.codeName) && VideoPlayerHelperPigeonUtils.deepEquals(this.message, other.message) && VideoPlayerHelperPigeonUtils.deepEquals(this.httpStatus, other.httpStatus) && VideoPlayerHelperPigeonUtils.deepEquals(this.track, other.track) && VideoPlayerHelperPigeonUtils.deepEquals(this.position, other.position)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.errorCode)
+    result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.codeName)
+    result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.message)
+    result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.httpStatus)
+    result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.track)
+    result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.position)
+    return result
+  }
+  override fun toString(): String {
+    return "PlayerError(errorCode=$errorCode, codeName=$codeName, message=$message, httpStatus=$httpStatus, track=$track, position=$position)"
+  }
+}
 private open class VideoPlayerHelperPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -1065,73 +1147,83 @@ private open class VideoPlayerHelperPigeonCodec : StandardMessageCodec() {
         }
       }
       133.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          SimpleItemModel.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlayerErrorTrack.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MediaInfo.fromList(it)
+          SimpleItemModel.fromList(it)
         }
       }
       135.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlayableData.fromList(it)
+          MediaInfo.fromList(it)
         }
       }
       136.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          MediaSegment.fromList(it)
+          PlayableData.fromList(it)
         }
       }
       137.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          AudioTrack.fromList(it)
+          MediaSegment.fromList(it)
         }
       }
       138.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          SubtitleTrack.fromList(it)
+          AudioTrack.fromList(it)
         }
       }
       139.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          Chapter.fromList(it)
+          SubtitleTrack.fromList(it)
         }
       }
       140.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          TrickPlayModel.fromList(it)
+          Chapter.fromList(it)
         }
       }
       141.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          StartResult.fromList(it)
+          TrickPlayModel.fromList(it)
         }
       }
       142.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlaybackState.fromList(it)
+          StartResult.fromList(it)
         }
       }
       143.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          SubtitleSettings.fromList(it)
+          PlaybackState.fromList(it)
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          TVGuideModel.fromList(it)
+          SubtitleSettings.fromList(it)
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          GuideChannel.fromList(it)
+          TVGuideModel.fromList(it)
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
+          GuideChannel.fromList(it)
+        }
+      }
+      147.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
           GuideProgram.fromList(it)
+        }
+      }
+      148.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          PlayerError.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -1155,60 +1247,68 @@ private open class VideoPlayerHelperPigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is SimpleItemModel -> {
+      is PlayerErrorTrack -> {
         stream.write(133)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is MediaInfo -> {
+      is SimpleItemModel -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is PlayableData -> {
+      is MediaInfo -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is MediaSegment -> {
+      is PlayableData -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is AudioTrack -> {
+      is MediaSegment -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is SubtitleTrack -> {
+      is AudioTrack -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is Chapter -> {
+      is SubtitleTrack -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is TrickPlayModel -> {
+      is Chapter -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is StartResult -> {
+      is TrickPlayModel -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is PlaybackState -> {
+      is StartResult -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is SubtitleSettings -> {
+      is PlaybackState -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is TVGuideModel -> {
+      is SubtitleSettings -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is GuideChannel -> {
+      is TVGuideModel -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is GuideProgram -> {
+      is GuideChannel -> {
         stream.write(146)
+        writeValue(stream, value.toList())
+      }
+      is GuideProgram -> {
+        stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is PlayerError -> {
+        stream.write(148)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1552,6 +1652,27 @@ class VideoPlayerListenerCallback(private val binaryMessenger: BinaryMessenger, 
     val channelName = "dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerListenerCallback.onPlaybackStateChanged$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
     channel.send(listOf(stateArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(VideoPlayerHelperPigeonUtils.createConnectionError(channelName)))
+      } 
+    }
+  }
+  /**
+   * The player stopped on [error]; it stays stopped until it is given a
+   * stream again.
+   */
+  fun onPlayerError(errorArg: PlayerError, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerListenerCallback.onPlayerError$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(errorArg)) {
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))
