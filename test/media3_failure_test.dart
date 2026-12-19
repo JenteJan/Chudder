@@ -58,9 +58,16 @@ void main() {
 
   group('classifyMedia3Error (Media3 1.11.1 PlaybackException codes)', () {
     test('the network, unreachable: no server step', () {
-      for (final code in [2000, 2001, 2002]) {
+      for (final code in [2001, 2002]) {
         expect(classifyMedia3Error(code), PlaybackFailureKind.network, reason: '$code');
       }
+    });
+
+    test('any other read error is no network failure', () {
+      // Media3 names every HTTP connect or read failure 2001/2002
+      // (HttpDataSourceException.createForIOException); 2000 is a plain
+      // IOException, such as a file that ends early.
+      expect(classifyMedia3Error(2000), PlaybackFailureKind.unknown);
     });
 
     test('a bad HTTP status reads as the mpv player reads it', () {
@@ -153,6 +160,14 @@ void main() {
         'failed to connect to /<host> after 8000ms',
       );
       expect(redactPlayerMessage('token=abc.def api_key: xyz'), 'token=<hidden> api_key=<hidden>');
+      expect(
+        redactPlayerMessage('failed to connect to /2001:db8:85a3::8a2e:370:7334 (port 8096) from /fd7a:115c:a1e0::1 (port 4321)'),
+        'failed to connect to /<host> (port 8096) from /<host> (port 4321)',
+      );
+      expect(redactPlayerMessage('to 2001:0db8:0000:0000:0000:ff00:0042:8329 now'), 'to <host> now');
+      expect(redactPlayerMessage('mapped ::ffff:192.168.0.10 and ::1'), 'mapped ::ffff:<host> and <host>');
+      // Not an address: a time, a Kotlin name, a format.
+      expect(redactPlayerMessage('at 12:34 in Foo::bar, hvc1.2.4.L153.B0'), 'at 12:34 in Foo::bar, hvc1.2.4.L153.B0');
       expect(redactPlayerMessage('x' * 400).length, 303);
     });
   });
@@ -277,6 +292,7 @@ void main() {
       expect(await run([_error(2004, status: 500)]), [const RecoveryRequest(RecoveryRung.remux)]);
       expect(await run([_error(2004, status: 403)]), isEmpty);
       expect(await run([_error(2001)]), isEmpty);
+      expect(await run([_error(2000)]), [const RecoveryRequest(RecoveryRung.remux)]);
       expect(await run([_error(5001)]), isEmpty);
     });
 

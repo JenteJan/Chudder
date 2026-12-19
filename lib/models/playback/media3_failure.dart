@@ -30,7 +30,11 @@ abstract final class Media3ErrorCode {
 /// down the same ladder (see PlaybackRecovery).
 PlaybackFailureKind classifyMedia3Error(int errorCode, {int? httpStatus, PlayerErrorTrack? track}) {
   switch (errorCode) {
-    case Media3ErrorCode.ioUnspecified:
+    // Media3 names every HTTP connect or read failure one of these two
+    // (HttpDataSourceException.createForIOException). ioUnspecified is
+    // another IOException, a file that ends early: left to unknown. Media3
+    // has retried the load itself before it reports these, and nothing
+    // reopens it after.
     case Media3ErrorCode.ioNetworkConnectionFailed:
     case Media3ErrorCode.ioNetworkConnectionTimeout:
       return PlaybackFailureKind.network;
@@ -88,6 +92,10 @@ PlaybackFailure playbackFailureFromMedia3(PlayerError error) {
 final _address = RegExp(r'[a-zA-Z][a-zA-Z0-9+.\-]*://\S+');
 final _secret = RegExp(r'(api_?key|token|authorization|x-emby-[a-z]+)\s*[=:]\s*[^\s&,;]+', caseSensitive: false);
 final _ip = RegExp(r'\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b');
+// IPv6, full or with '::' (after IPv4, so a mapped address loses its
+// IPv4 part first); not a time, nor a Kotlin name such as Foo::bar.
+final _ipv6 = RegExp(r'(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|'
+    r'(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?)(?![\w:])');
 final _host = RegExp(r'\b(?:[a-zA-Z0-9\-]+\.)+[a-zA-Z]{2,}(?::\d+)?\b');
 
 /// [message] without addresses, host names or keys, short: player messages
@@ -99,6 +107,7 @@ String redactPlayerMessage(String message) {
       .replaceAll(_address, '<url>')
       .replaceAllMapped(_secret, (m) => '${m[1]}=<hidden>')
       .replaceAll(_ip, '<host>')
+      .replaceAll(_ipv6, '<host>')
       .replaceAll(_host, '<host>')
       .trim();
   return redacted.length > 300 ? '${redacted.substring(0, 300)}...' : redacted;

@@ -334,7 +334,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }));
   }
 
+  /// Not over Android's own player: its screen is an activity on top of the
+  /// app's, so the notice would only wait there, stale, for the way back.
   void _showRecoveryNotice() {
+    if (state.isNativePlayerActive) return;
     final context = getNavigatorKey(ref)?.currentContext;
     if (context == null || !context.mounted) return;
     FladderSnack.show(context.localized.playbackRetryingViaServer);

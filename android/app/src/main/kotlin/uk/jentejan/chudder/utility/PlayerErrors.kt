@@ -15,6 +15,12 @@ private val address = Regex("""[a-zA-Z][a-zA-Z0-9+.\-]*://\S+""")
 private val secret =
     Regex("""(api_?key|token|authorization|x-emby-[a-z]+)\s*[=:]\s*[^\s&,;]+""", RegexOption.IGNORE_CASE)
 private val ip = Regex("""\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b""")
+// IPv6, full or with "::" (after IPv4, so a mapped address loses its IPv4
+// part first); not a time, nor a Kotlin name such as Foo::bar.
+private val ipv6 = Regex(
+    """(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|""" +
+        """(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?)(?![\w:])"""
+)
 private val host = Regex("""\b(?:[a-zA-Z0-9\-]+\.)+[a-zA-Z]{2,}(?::\d+)?\b""")
 
 /**
@@ -27,6 +33,7 @@ fun redactPlayerMessage(message: String): String {
         .replace(address, "<url>")
         .replace(secret) { "${it.groupValues[1]}=<hidden>" }
         .replace(ip, "<host>")
+        .replace(ipv6, "<host>")
         .replace(host, "<host>")
         .trim()
     return if (redacted.length > 300) redacted.take(300) + "..." else redacted
