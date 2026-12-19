@@ -31,7 +31,12 @@ Chudder is my take on [Fladder](https://github.com/DonutWare/Fladder), a cross-p
 [Jellyfin](https://jellyfin.org/) client. Watch together with SyncPlay, cast to your TV,
 take shows offline and choose which settings follow you from screen to screen.
 
-https://github.com/user-attachments/assets/c2d42151-d4a5-423d-a310-0b0d5ab0a919
+<p align="center">
+  <a href="https://github.com/JenteJan/Chudder/releases/download/v0.16.0/Chudder-Widescreen.mp4">
+    <img src="assets/marketing/chudder-glass.webp" width="800" alt="Chudder in Glass, showing casting, SyncPlay, subtitle selection, settings sync and Windows HDR">
+  </a><br>
+  <a href="https://github.com/JenteJan/Chudder/releases/download/v0.16.0/Chudder-Widescreen.mp4"><strong>Download the showcase with sound</strong></a> · 38 seconds · 1080p · 31 MB
+</p>
 
 ## Why I made Chudder
 
@@ -295,22 +300,23 @@ changing the file on your server. [See how subtitle correction works](docs/FEATU
 
 ## Screenshots
 
-Taken against a Jellyfin demo server stocked with the Blender Studio open movies (CC BY)
-and public-domain classics, so everything on screen is free to show.
+Here's Chudder with **Glass** enabled. I used the Windows app at desktop,
+tablet and phone sizes, plus TV mode, with a demo library of Blender Studio
+open movies (CC BY) and public-domain classics.
 
 **Desktop**
 
 <p align="center">
   <img src="assets/marketing/screenshots/Desktop/dashboard.png" alt="Dashboard" width="32%">
-  <img src="assets/marketing/screenshots/Desktop/show.png" alt="A show, with its episodes and seasons" width="32%">
-  <img src="assets/marketing/screenshots/Desktop/film.png" alt="A film" width="32%">
+  <img src="assets/marketing/screenshots/Desktop/show.png" alt="Sprite Fright in the desktop layout" width="32%">
+  <img src="assets/marketing/screenshots/Desktop/film.png" alt="Charge in the desktop layout" width="32%">
 </p>
 
 <details>
 <summary>More desktop views, tablet, phone and TV screenshots</summary>
 
 <p align="center">
-  <img src="assets/marketing/screenshots/Desktop/search.png" alt="Search finding a misspelled title" width="32%">
+  <img src="assets/marketing/screenshots/Desktop/search.png" alt="Library search results and filters" width="32%">
   <img src="assets/marketing/screenshots/Desktop/library.png" alt="A library" width="32%">
   <img src="assets/marketing/screenshots/Desktop/settings.png" alt="Settings search" width="32%">
 </p>
@@ -319,26 +325,26 @@ and public-domain classics, so everything on screen is free to show.
 
 <p align="center">
   <img src="assets/marketing/screenshots/Tablet/dashboard.png" alt="Dashboard on a tablet" width="32%">
-  <img src="assets/marketing/screenshots/Tablet/show.png" alt="A show on a tablet" width="32%">
-  <img src="assets/marketing/screenshots/Tablet/film.png" alt="A film on a tablet" width="32%">
+  <img src="assets/marketing/screenshots/Tablet/show.png" alt="Sprite Fright in the tablet layout" width="32%">
+  <img src="assets/marketing/screenshots/Tablet/film.png" alt="Charge in the tablet layout" width="32%">
 </p>
 
 **Phone**
 
 <p align="center">
   <img src="assets/marketing/screenshots/Mobile/dashboard.png" alt="Dashboard on a phone" width="20%">
-  <img src="assets/marketing/screenshots/Mobile/show.png" alt="A show on a phone" width="20%">
-  <img src="assets/marketing/screenshots/Mobile/film.png" alt="A film on a phone" width="20%">
+  <img src="assets/marketing/screenshots/Mobile/show.png" alt="Sprite Fright in the phone layout" width="20%">
+  <img src="assets/marketing/screenshots/Mobile/film.png" alt="Charge in the phone layout" width="20%">
 </p>
 
 **Television**
 
-Driven from a remote, so the focus ring shows where the d-pad is.
+The bright highlight shows where the remote's D-pad will act.
 
 <p align="center">
   <img src="assets/marketing/screenshots/Television/dashboard.png" alt="Dashboard on a television" width="32%">
-  <img src="assets/marketing/screenshots/Television/show.png" alt="A show on a television, with its episodes and seasons" width="32%">
-  <img src="assets/marketing/screenshots/Television/film.png" alt="A film on a television" width="32%">
+  <img src="assets/marketing/screenshots/Television/show.png" alt="Sprite Fright in the TV layout" width="32%">
+  <img src="assets/marketing/screenshots/Television/film.png" alt="Charge in the TV layout" width="32%">
 </p>
 
 </details>
@@ -397,10 +403,14 @@ You can support the original project through [Fladder's sponsor links](https://g
 <details>
 <summary>Showcase credits</summary>
 
-The showcase video uses ["Werq"](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1500036)
-by Kevin MacLeod (incompetech.com), licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/),
-and footage of [Caminandes: Llamigos](https://www.caminandes.com/) by the Blender Foundation (CC BY),
-as served by the public Jellyfin demo server.
+The showcase pairs recordings of Chudder's Glass interface with an original
+soundtrack. The casting and SyncPlay scenes use matching footage to illustrate
+playback across devices.
+
+Edited film excerpts and artwork from [Charge](https://studio.blender.org/films/charge/),
+[Sprite Fright](https://studio.blender.org/films/sprite-fright/) and
+[Sintel](https://studio.blender.org/films/sintel/) are by Blender Studio and
+the Blender Foundation, under Creative Commons Attribution (CC BY).
 
 </details>
 
