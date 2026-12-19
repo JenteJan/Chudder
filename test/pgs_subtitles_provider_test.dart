@@ -361,7 +361,7 @@ void main() {
       reply = (_) => http.Response.bytes(track, 200);
       playing = ProviderContainer(
         overrides: [
-          userProvider.overrideWith(AdminUser.new),
+          userProvider.overrideWith(_SwitchingUser.new),
           serverUrlProvider.overrideWith((ref) => 'http://media.invalid:8096'),
           videoPlayerProvider.overrideWith((ref) => _Player(ref, player)),
         ],
@@ -425,6 +425,8 @@ void main() {
       ('a file that is not a DVD track', () => http.Response.bytes(List.generate(500, (i) => i * 31 & 255), 200), false),
       ('an empty track', () => http.Response.bytes(matroska(clusters: []), 200), false),
       ('a server error (500)', () => http.Response('', 500), true),
+      ('a request timeout (408)', () => http.Response('', 408), true),
+      ('too many requests (429)', () => http.Response('', 429), true),
     ]) {
       test('$name: no crash, the pick stands, ${retried ? 'read again on the next pick' : 'not asked for again'}',
           () async {
@@ -487,5 +489,43 @@ void main() {
         expect(requests, 2);
       });
     });
+
+    for (final code in [401, 403]) {
+      for (final (change, apply) in <(String, void Function())>[
+        ('a new sign-in', () => (playing.read(userProvider.notifier) as _SwitchingUser).become(token: 'renewed')),
+        ('another user', () => (playing.read(userProvider.notifier) as _SwitchingUser).become(id: 'someone else')),
+        ('another server', () => playing.read(serverUrlProvider.notifier).state = 'http://other.invalid:8096'),
+      ]) {
+        test('refused ($code), then $change: asked for again', () async {
+          reply = (_) => http.Response('', code);
+          await withServer(() async {
+            await wrapper().setSubtitleTrack(dvd, film);
+            await settle();
+            await wrapper().setSubtitleTrack(srt, film);
+            await wrapper().setSubtitleTrack(dvd, film);
+            await settle();
+            expect(requests, 1, reason: 'the same account is not asked twice');
+            apply();
+            reply = (_) => http.Response.bytes(track, 200);
+            await wrapper().setSubtitleTrack(srt, film);
+            await wrapper().setSubtitleTrack(dvd, film);
+            await settle();
+            expect(requests, 2);
+            expect(pgsState().active, isTrue);
+          });
+        });
+      }
+    }
   });
+}
+
+/// The signed-in administrator, who can sign in again or be someone else.
+class _SwitchingUser extends AdminUser {
+  void become({String? id, String? token}) {
+    final account = state!;
+    state = account.copyWith(
+      id: id ?? account.id,
+      credentials: account.credentials.copyWith(token: token ?? account.credentials.token),
+    );
+  }
 }

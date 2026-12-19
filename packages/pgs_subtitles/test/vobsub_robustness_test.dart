@@ -470,6 +470,50 @@ void main() {
       expect(() => parseVobSub(Uint8List.fromList(List.generate(300, (i) => (i * 37) & 255))), throwsFormatException);
       expect(() => parseVobSub(Uint8List(0)), throwsFormatException);
     });
+
+    test('a zlib frame that inflates far past any SPU is refused before it is all in memory', () {
+      const track = VobSubTrack(encodings: [(0, 1, 0, [])]);
+      // 64 KiB of zlib standing for 64 MiB.
+      final bomb = matroska(
+        tracks: const [track],
+        clusters: [(0, blockGroup(1, 0, track.store(Uint8List(64 << 20)), duration: 500))],
+      );
+      expect(bomb.length, lessThan(1 << 20));
+      expect(() => parseVobSub(bomb), throwsFormatException);
+    });
+  });
+
+  group('ends', () {
+    test('a stop date of zero is no stop: the block duration ends the line, as in FFmpeg', () {
+      final set = parseVobSub(_file(spu(_pixels, 4, stop: 0), duration: 1500)).sets.single;
+      expect(set.start, const Duration(milliseconds: 100));
+      expect(set.end, const Duration(milliseconds: 1600));
+    });
+
+    test('a stop before the start is no end, as in mpv: the line is kept until the next', () {
+      final late = spu(
+        _pixels,
+        4,
+        sequences: [
+          SpuSequence(90, [
+            startDisplay,
+            ...setColor(0x0210),
+            ...setAlpha(0x08f0),
+            ...setArea(10, 5, 4, 2),
+            fieldOffsets,
+            0xff,
+          ]),
+          const SpuSequence(10, [stopDisplay, 0xff]),
+        ],
+      );
+      final file = matroska(
+        clusters: [(0, simpleBlock(1, 0, late)), (3000, blockGroup(1, 0, spu(_pixels, 4), duration: 500))],
+      );
+      final sets = parseVobSub(file).sets;
+      expect(sets, hasLength(2));
+      expect(sets.first.start, Duration(microseconds: 90 * 1024000 ~/ 90));
+      expect(sets.first.end, const Duration(seconds: 3));
+    });
   });
 
   // FFmpeg's own decoder against the same files, when asked for with

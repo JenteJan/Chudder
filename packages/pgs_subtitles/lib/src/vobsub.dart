@@ -43,8 +43,17 @@ class _Encoding {
   final int algo;
   final Uint8List settings;
 
-  Uint8List undo(Uint8List data) => algo == 0 ? inflateZlib(data) : Uint8List.fromList([...settings, ...data]);
+  Uint8List undo(Uint8List data, int limit) =>
+      algo == 0 ? inflateZlib(data, limit) : Uint8List.fromList([...settings, ...data]);
 }
+
+/// What one compressed frame or header may inflate to: an SPU is at most
+/// 64 KiB, an .idx header a few.
+const _maxInflated = 1 << 20;
+
+/// What a whole compressed track may inflate to: a long film's lines take
+/// some ten megabytes.
+const _maxInflatedTrack = 128 << 20;
 
 /// A subpicture as its control sequences leave it.
 class _Spu {
@@ -90,6 +99,9 @@ class _VobSubReader {
   List<int>? _palette;
   List<_Encoding> _encodings = const [];
   final List<_Cue> _cues = [];
+
+  /// Bytes inflated so far, against [_maxInflatedTrack].
+  var _inflated = 0;
 
   /// An SPU bigger than the block it came in, waiting for the rest.
   BytesBuilder? _pending;
@@ -200,7 +212,13 @@ class _VobSubReader {
 
   Uint8List _undo(Uint8List data, int scope) {
     for (final encoding in _encodings) {
-      if (encoding.scope & scope != 0) data = encoding.undo(data);
+      if (encoding.scope & scope == 0) continue;
+      if (encoding.algo == 0) {
+        data = encoding.undo(data, math.min(_maxInflated, _maxInflatedTrack - _inflated));
+        _inflated += data.length;
+      } else {
+        data = encoding.undo(data, 0);
+      }
     }
     return data;
   }
@@ -309,10 +327,14 @@ class _VobSubReader {
     if (spu == null) return;
     final at = _time(ticks);
     final start = at + spu.delay;
-    // The SPU's own stop date first, as FFmpeg, then the block's duration.
-    final stop = spu.stop ?? (duration == null ? null : _time(duration));
-    final end = stop == null ? null : at + stop;
-    if (end != null && end <= start) return;
+    // The SPU's own stop date first, as FFmpeg, then the block's duration:
+    // FFmpeg takes a stop date of zero for none. An end that is not after
+    // the start is no end at all, as in mpv: the line stays until the next.
+    final stop = spu.stop != null && spu.stop! > Duration.zero
+        ? spu.stop
+        : (duration == null || duration <= 0 ? null : _time(duration));
+    var end = stop == null ? null : at + stop;
+    if (end != null && end <= start) end = null;
     if (_cues.length >= _maxCues) throw const FormatException('Too many DVD subtitles');
     _cues.add(_Cue(start, end, spu));
   }

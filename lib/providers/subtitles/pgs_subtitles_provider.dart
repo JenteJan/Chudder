@@ -14,6 +14,7 @@ import 'package:chudder/models/playback/offline_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/recent_cache.dart';
 
@@ -90,6 +91,13 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     ref.listen(playBackModel.select((playback) => playback?.item.id), (previous, next) {
       if (state.key != null && next != state.itemId) _clear();
     });
+    // Another account, a new sign-in or another server: what was refused
+    // before may be allowed now.
+    ref.listen(
+      userProvider.select((user) => (user?.id, user?.credentials.serverId, user?.credentials.token)),
+      (_, _) => _failed.clear(),
+    );
+    ref.listen(serverUrlProvider, (_, _) => _failed.clear());
   }
 
   final Ref ref;
@@ -98,7 +106,8 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// languages does not download either again.
   final RecentCache<String, PgsTimeline> _cache = RecentCache(2);
 
-  /// Tracks that could not be read, which the player draws instead.
+  /// Tracks that could not be read, which the player draws instead - until
+  /// the account or the server changes.
   final Set<String> _failed = {};
 
   int _load = 0;
@@ -186,9 +195,11 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   }
 
   /// Whether reading again would fail the same way: the server refused the
-  /// track, or what it sent is not a track this can read.
+  /// track, or what it sent is not a track this can read. A timeout (408)
+  /// or a busy server (429) is not a refusal.
   static bool _permanent(Object error) =>
-      error is FormatException || (error is _HttpStatus && error.code >= 400 && error.code < 500);
+      error is FormatException ||
+      (error is _HttpStatus && error.code >= 400 && error.code < 500 && error.code != 408 && error.code != 429);
 
   static Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
     final watch = Stopwatch()..start();
