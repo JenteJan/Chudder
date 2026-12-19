@@ -26,6 +26,35 @@ void main() {
     expect(sample.fallback, isNull);
   });
 
+  test('polling goes on after a sample that could not be read (the file still opening)', () async {
+    const sample = (
+      codec: 'hevc',
+      hardware: null,
+      output: null,
+      transfer: null,
+      outputDrops: null,
+      decoderDrops: null,
+      cacheSeconds: null,
+      displayHz: null,
+      fallback: null,
+    );
+    final answers = <PlaybackDiagnostics?>[null, sample, null, sample];
+    var reads = 0;
+    var stopped = false;
+    final seen = await pollPlaybackDiagnostics(
+      () async => answers[reads++],
+      stopped: () => stopped,
+      interval: Duration.zero,
+    ).take(4).toList();
+    expect(seen, [null, sample, null, sample]);
+
+    // Stopped (the panel closed): no further read.
+    stopped = true;
+    reads = 0;
+    expect(await pollPlaybackDiagnostics(() async => answers[reads++], stopped: () => stopped).toList(), isEmpty);
+    expect(reads, 0);
+  });
+
   test('missing measurements stay unknown after a decoder fallback', () async {
     const values = {
       'hwdec-current': 'no',

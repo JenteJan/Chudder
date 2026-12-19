@@ -11,6 +11,24 @@ typedef PlaybackDiagnostics = ({
   String? fallback,
 });
 
+/// Samples [read] every [interval] until [stopped], each read awaited before
+/// the next is scheduled so a busy player never builds up a queue of reads.
+/// A sample that cannot be read (the file still opening, mpv's player being
+/// replaced) is passed on as null and polling goes on, so the rows come back
+/// without the panel being reopened.
+Stream<PlaybackDiagnostics?> pollPlaybackDiagnostics(
+  Future<PlaybackDiagnostics?> Function() read, {
+  required bool Function() stopped,
+  Duration interval = const Duration(seconds: 1),
+}) async* {
+  while (!stopped()) {
+    final sample = await read();
+    if (stopped()) return;
+    yield sample;
+    await Future<void>.delayed(interval);
+  }
+}
+
 Future<PlaybackDiagnostics> readPlaybackDiagnostics(Future<String?> Function(String) read, {String? fallback}) async {
   Future<String?> property(String name) async {
     final value = (await read(name))?.trim();

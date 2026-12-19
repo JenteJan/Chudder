@@ -19,20 +19,13 @@ import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/playback_diagnostics.dart';
 
-// Only poll while the dialog is mounted. Await each sample before scheduling
-// the next so a busy native player never builds up a queue of reads.
-final _diagnostics = StreamProvider.autoDispose<PlaybackDiagnostics?>((ref) async* {
+// Only poll while the dialog is mounted.
+final _diagnostics = StreamProvider.autoDispose<PlaybackDiagnostics?>((ref) {
   final player = ref.watch(videoPlayerProvider.select((value) => value.libMpv));
-  if (player == null) return;
+  if (player == null) return const Stream.empty();
   var stopped = false;
   ref.onDispose(() => stopped = true);
-  while (!stopped) {
-    final sample = await player.diagnostics();
-    if (stopped) return;
-    yield sample;
-    if (sample == null) return;
-    await Future<void>.delayed(const Duration(seconds: 1));
-  }
+  return pollPlaybackDiagnostics(player.diagnostics, stopped: () => stopped);
 });
 
 Future<void> showVideoPlaybackInformation(BuildContext context) {
