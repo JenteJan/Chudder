@@ -75,9 +75,12 @@ class PgsObjectPlacement {
   final PgsPalette palette;
   final bool forced;
 
+  /// One palette index per pixel. DVD subpictures use interlaced fields.
+  Uint8List decodeIndices() => decodePgsRle(rle, objectWidth, objectHeight);
+
   /// Decodes the visible part to RGBA.
   PgsBitmap decode({bool premultiplied = true}) {
-    final indices = decodePgsRle(rle, objectWidth, objectHeight);
+    final indices = decodeIndices();
     final words = palette.toRgbaWords(premultiplied: premultiplied);
     final rgba = Uint8List(width * height * 4);
     if (Endian.host == Endian.little) {

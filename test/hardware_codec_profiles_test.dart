@@ -12,6 +12,8 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/profiles/decoder_capabilities.dart';
 import 'package:chudder/profiles/default_profile.dart';
 
+import 'helpers/jellyfin_conditions.dart';
+
 /// A 1080p television box (Amlogic-like), as DecoderCapabilities.kt reports
 /// it: H.264, HEVC Main 10 with HDR10, VP9 profiles 0 and 2, MPEG-2, VC-1,
 /// Dolby Vision profiles 5 and 8 - all to 1080p - and AV1 in software only.
@@ -90,6 +92,101 @@ List<String> _rangeTypes(DeviceProfile profile, String codec) =>
     _main(profile, codec)[ProfileConditionValue.videorangetype]!.value!.split('|');
 
 void main() {
+  group('limits for separate decoders', () {
+    const uhd = DecodeSize(3840, 2160, 60);
+    const hd = DecodeSize(1920, 1080, 60);
+    const main = VideoDecoder(profiles: {'main': 0}, sizes: [uhd, hd]);
+    const ten = VideoDecoder(profiles: {'main 10': 0}, sizes: [hd]);
+
+    for (final (codec, standard, deep) in [
+      ('hevc', 'main', 'main 10'),
+      ('h264', 'high', 'high 10'),
+      ('vp9', 'profile 0', 'profile 2'),
+      ('av1', 'main', 'main 10'),
+    ]) {
+      test('$codec uses the matching decoder and ignores disabled software alternatives', () {
+        final profile = _profile(
+          PlayerOptions.libMPV,
+          capabilities: _with({
+            codec: [
+              VideoDecoder(profiles: {standard: 0}, sizes: const [uhd, hd]),
+              VideoDecoder(profiles: {deep: 0}, sizes: const [hd]),
+              VideoDecoder(hardware: false, profiles: {deep: 0}, sizes: const [uhd, hd]),
+            ],
+          }),
+        );
+        final file = VideoFile(
+          codec: codec,
+          profile: codec == 'av1' ? standard : deep,
+          bitDepth: 10,
+          width: 3840,
+          height: 1608,
+        );
+        expect(playsDirectly(profile, file), isFalse);
+        expect(playsDirectly(profile, file.copyWith(width: 1920, height: 1080)), isTrue);
+        expect(playsDirectly(profile, VideoFile(codec: codec, profile: standard, bitDepth: 8, width: 3840)), isTrue);
+        expect(playsDirectly(profile, VideoFile(codec: codec, width: 3840)), isTrue);
+      });
+    }
+
+    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+      test('only Main 10 is limited to HD on $platform', () {
+        final profile = _profile(
+          PlayerOptions.libMPV,
+          platform: platform,
+          capabilities: _with({
+            'hevc': [main, ten],
+          }),
+        );
+        expect(_main(profile, 'hevc')[ProfileConditionValue.width]!.value, '3840');
+        final rule = profile.codecProfiles!.singleWhere(
+          (p) => p.codec == 'hevc' && (p.applyConditions?.isNotEmpty ?? false),
+        );
+        expect(rule.applyConditions!.single.property, ProfileConditionValue.videoprofile);
+        expect(rule.applyConditions!.single.value, 'main 10');
+        expect(rule.applyConditions!.single.isRequired, isTrue);
+        expect({for (final c in rule.conditions!) c.property: c.value}, {
+          ProfileConditionValue.width: '1920',
+          ProfileConditionValue.height: '1080',
+        });
+      });
+    }
+
+    test('AV1 selects by bit depth and keeps the lower rate specific to UHD', () {
+      const slow = VideoDecoder(profiles: {'main 10': 0}, sizes: [DecodeSize(3840, 2160, 30), hd]);
+      final profile = _profile(
+        PlayerOptions.nativePlayer,
+        capabilities: _with({
+          'av1': [main, slow],
+        }),
+      );
+      final rate = profile.codecProfiles!.singleWhere(
+        (p) => p.codec == 'av1' && (p.applyConditions?.isNotEmpty ?? false),
+      );
+      expect(rate.applyConditions!.first.property, ProfileConditionValue.videobitdepth);
+      expect(rate.applyConditions!.first.value, '10');
+      expect(rate.applyConditions!.last.value, '1921');
+      expect(rate.conditions!.single.value, '30');
+    });
+
+    test('unknown sizes, a capable alternative and unrestricted mpv keep the shared profile', () {
+      const unknown = VideoDecoder(profiles: {'main 10': 0});
+      const both = VideoDecoder(profiles: {'main': 0, 'main 10': 0}, sizes: [uhd, hd]);
+      for (final (decoders, software) in [
+        ([main, unknown], false),
+        ([main, ten, both], false),
+        ([main, ten], true),
+      ]) {
+        final profile = _profile(
+          PlayerOptions.libMPV,
+          capabilities: _with({'hevc': decoders}),
+          softwareDecoding: software,
+        );
+        expect(profile.codecProfiles!.where((p) => p.codec == 'hevc'), hasLength(1));
+      }
+    });
+  });
+
   group('a 1080p box with HEVC Main 10', () {
     final profile = _profile(PlayerOptions.libMPV);
 

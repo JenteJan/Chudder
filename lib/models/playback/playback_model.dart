@@ -30,6 +30,7 @@ import 'package:chudder/models/playback/playback_queue_source.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
+import 'package:chudder/models/playback/original_playback.dart';
 export 'playback_queue_source.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
@@ -979,20 +980,24 @@ class PlaybackModelHelper {
       final trickPlayRequest = api.getTrickPlay(item: item, ref: ref);
       trickPlayRequest.ignore();
 
-      final Response<PlaybackInfoResponse> response = await api.itemsItemIdPlaybackInfoPost(
-        itemId: item.id,
+      final quality = qualityOptions.enabledFirst.keys.firstOrNull;
+      final response = await negotiatePlayback(
+        quality: quality,
+        request: (body) => api.itemsItemIdPlaybackInfoPost(itemId: item.id, body: body),
         body: PlaybackInfoDto(
           startTimeTicks: startPosition?.toRuntimeTicks,
           audioStreamIndex: audioStreamIndex,
           subtitleStreamIndex: serverSubtitleIndex(subStreamIndex),
           enableTranscoding: true,
           autoOpenLiveStream: true,
-          deviceProfile: type != PlaybackType.tv ? await loadVideoProfile(ref) : null,
+          deviceProfile: type != PlaybackType.tv
+              ? await loadVideoProfile(ref, browserVideo: newStreamModel?.currentVersionStream?.browserVideo)
+              : null,
           userId: userId,
           enableDirectPlay: type != PlaybackType.transcode,
           enableDirectStream: type != PlaybackType.transcode,
           alwaysBurnInSubtitleWhenTranscoding: isNativePlayer && isExternalSub,
-          maxStreamingBitrate: qualityOptions.enabledFirst.keys.firstOrNull?.bitRate,
+          maxStreamingBitrate: quality?.bitRate,
           mediaSourceId: newStreamModel?.currentVersionStream?.id,
         ),
       );
@@ -1466,8 +1471,10 @@ class PlaybackModelHelper {
 
     final PlaybackInfoResponse playbackInfo;
     try {
-      final response = await api.itemsItemIdPlaybackInfoPost(
-        itemId: item.id,
+      final quality = playbackModel.bitRateOptions.enabledFirst.keys.firstOrNull;
+      final response = await negotiatePlayback(
+        quality: quality,
+        request: (body) => api.itemsItemIdPlaybackInfoPost(itemId: item.id, body: body),
         body: PlaybackInfoDto(
           startTimeTicks: currentPosition.toRuntimeTicks,
           audioStreamIndex: audioIndex,
@@ -1476,9 +1483,12 @@ class PlaybackModelHelper {
           subtitleStreamIndex: serverSubtitleIndex(subIndex),
           enableTranscoding: true,
           autoOpenLiveStream: true,
-          deviceProfile: await loadVideoProfile(ref),
+          deviceProfile: await loadVideoProfile(
+            ref,
+            browserVideo: playbackModel.mediaStreams?.currentVersionStream?.browserVideo,
+          ),
           userId: userId,
-          maxStreamingBitrate: playbackModel.bitRateOptions.enabledFirst.entries.firstOrNull?.key.bitRate,
+          maxStreamingBitrate: quality?.bitRate,
           mediaSourceId: playbackModel.mediaStreams?.currentVersionStream?.id,
         ),
       );

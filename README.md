@@ -260,6 +260,7 @@ mobile apps have more playback controls than the browser.
 - ✓ Adjust poster sizes, pinch to zoom and hide individual backdrops.
 - ✓ Pick a screensaver style and how long it waits before appearing.
 - ✓ [Browse offline](docs/FEATURES.md#downloads) with local artwork, favourites and Continue watching.
+- ✓ [Play your own video files](docs/FEATURES.md#local-files) straight from your device. Add a folder, check the matches and watch with your own subtitles.
 - ✓ Update a downloaded show, album or playlist with just the new items and clear watched episodes.
 - ✓ Choose download quality, Wi-Fi requirements, folder and simultaneous download limit.
 - ✓ Set a size limit and retention period for cached images.
@@ -369,6 +370,11 @@ or choose your platform for step-by-step instructions.
 
 Windows and Android get the most hands-on testing from me. If something behaves
 differently on your setup, I'd love to hear about it.
+
+## Playback roadmap
+
+See the [playback roadmap](docs/PLAYBACK_ROADMAP.md) for planned work on
+direct play, HDR and smoother playback, including how we'll test each change.
 
 ## Found something I missed?
 

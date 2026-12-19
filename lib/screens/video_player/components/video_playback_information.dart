@@ -17,6 +17,23 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
+import 'package:chudder/wrappers/players/playback_diagnostics.dart';
+
+// Only poll while the dialog is mounted. Await each sample before scheduling
+// the next so a busy native player never builds up a queue of reads.
+final _diagnostics = StreamProvider.autoDispose<PlaybackDiagnostics?>((ref) async* {
+  final player = ref.watch(videoPlayerProvider.select((value) => value.libMpv));
+  if (player == null) return;
+  var stopped = false;
+  ref.onDispose(() => stopped = true);
+  while (!stopped) {
+    final sample = await player.diagnostics();
+    if (stopped) return;
+    yield sample;
+    if (sample == null) return;
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }
+});
 
 Future<void> showVideoPlaybackInformation(BuildContext context) {
   return showAnchoredDialog<void>(
@@ -37,7 +54,8 @@ class _VideoPlaybackInformation extends ConsumerWidget {
     final localized = context.localized;
     final playbackModel = ref.watch(playBackModel);
     final sessionInfo = ref.watch(sessionInfoProvider);
-    final backend = ref.read(videoPlayerProvider.select((value) => value.backend));
+    final backend = ref.watch(videoPlayerProvider.select((value) => value.backend));
+    final stats = ref.watch(_diagnostics).asData?.value;
     final playbackState = ref.watch(videoPlayerProvider.select((value) => value.lastState));
     final transcode = sessionInfo.transCodeInfo;
     final url = playbackModel?.media?.url;
@@ -63,6 +81,20 @@ class _VideoPlaybackInformation extends ConsumerWidget {
                     localized.playerInfoPlayer,
                     rows: [
                       (localized.playerInfoBackend, Text(backend?.label(context) ?? localized.unknown)),
+                      if (stats != null) ...[
+                        if (stats.codec case final codec?) (localized.playerInfoCodec, Text(codec)),
+                        if (stats.hardware case final hw?)
+                          (localized.playerInfoDecoder, Text(hw == 'no' ? localized.playerInfoNo : hw)),
+                        if (stats.fallback case final fallback?) (localized.playerInfoFallback, Text(fallback)),
+                        if (stats.output case final output?) (localized.playerInfoOutput, Text(output)),
+                        if (stats.transfer case final transfer?) (localized.playerInfoTransfer, Text(transfer)),
+                        if (stats.displayHz case final hz? when hz > 0)
+                          (localized.playerInfoDisplay, Text('${hz.toStringAsFixed(2)} Hz')),
+                        if (stats.decoderDrops case final drops?) (localized.playerInfoDecoderDrops, Text('$drops')),
+                        if (stats.outputDrops case final drops?) (localized.playerInfoDropped, Text('$drops')),
+                        if (stats.cacheSeconds case final seconds?)
+                          (localized.playerInfoCache, Text('${seconds.toStringAsFixed(1)} s')),
+                      ],
                       (
                         localized.playerInfoStreamUrl,
                         Row(
@@ -114,7 +146,22 @@ class _VideoPlaybackInformation extends ConsumerWidget {
                       localized.playerInfoTranscoding,
                       rows: [
                         if (transcode.transcodeReasons?.isNotEmpty == true)
-                          (localized.playerInfoReason, Text(transcode.transcodeReasons.toString())),
+                          (
+                            localized.playerInfoReason,
+                            Text(
+                              transcode.transcodeReasons!.map((reason) => reason.value ?? localized.unknown).join(', '),
+                            ),
+                          ),
+                        if (transcode.isVideoDirect case final copied?)
+                          (
+                            localized.playerInfoVideoCopy,
+                            Text(copied ? localized.playerInfoYes : localized.playerInfoNo),
+                          ),
+                        if (transcode.isAudioDirect case final copied?)
+                          (
+                            localized.playerInfoAudioCopy,
+                            Text(copied ? localized.playerInfoYes : localized.playerInfoNo),
+                          ),
                         if (transcode.completionPercentage != null)
                           (
                             localized.playerInfoProgress,

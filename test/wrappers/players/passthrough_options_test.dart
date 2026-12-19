@@ -4,6 +4,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 
 void main() {
+  group('Android output checks', () {
+    const requested = ['ac3', 'truehd'];
+
+    test('disabled passthrough does not query the route', () async {
+      expect(await androidPassthroughFormats([], () => fail('unexpected query'), (e) => fail('$e')), isEmpty);
+    });
+
+    test('an unknown or failed route clears the previous HDMI formats and allows recovery', () async {
+      final errors = <Object>[];
+      for (final (result, expected) in [
+        (requested, 'ac3,truehd'),
+        (null, ''),
+        (<String>[], ''),
+        (StateError('route lost'), ''),
+        (['truehd', 'dts'], 'truehd'),
+      ]) {
+        final formats = await androidPassthroughFormats(requested, () async {
+          if (result is StateError) throw result;
+          return result as List<String>?;
+        }, errors.add);
+        final options = mpvPassthroughOptions(formats, TargetPlatform.android);
+        expect(options['audio-spdif'], expected);
+      }
+      expect(errors.single, isA<StateError>());
+    });
+  });
+
   group('mpvPassthroughOptions', () {
     test(
       'everything decoded keeps one audio output for every track and file',

@@ -1062,17 +1062,7 @@ class SyncPlayController {
   Future<void> _adoptUnmanagedPlayback() async {
     final own = _ref.read(playBackModel);
     if (own != null && _state.participants.length <= 1) {
-      final ids = own.queue.map((item) => item.id).toList();
-      final at = ids.indexOf(own.item.id);
-      final ticks = _commandHandler.getPositionTicks?.call() ?? 0;
-      _adoptedWhilePaused = _commandHandler.isPlaying?.call() != true;
-      log('SyncPlay: group has no queue; making it what plays here: ${own.item.id} at $ticks');
-      final sent = await setNewQueue(
-        itemIds: at >= 0 ? ids : [own.item.id],
-        playingItemPosition: at >= 0 ? at : 0,
-        startPositionTicks: ticks,
-      );
-      if (!sent) _adoptedWhilePaused = false;
+      await _makeGroupQueueOfOwnPlayback(own);
       return;
     }
     final myDeviceId = _ref.read(userProvider)?.credentials.serverDeviceId;
@@ -1086,6 +1076,9 @@ class SyncPlayController {
       if (playing == null) {
         log('SyncPlay: group has no queue and nobody in it is playing; waiting '
             '(here=${own?.item.id}, members=${_state.participants}, sessions=${sessions.length})');
+        // Joining a group of people who play nothing while this device
+        // plays: they are added to what plays here.
+        if (own != null && _state.isInGroup) await _makeGroupQueueOfOwnPlayback(own);
         return;
       }
       final itemId = playing.nowPlayingItem!.id!;
@@ -1097,6 +1090,21 @@ class SyncPlayController {
     } catch (e) {
       log('SyncPlay: could not adopt the group\'s playback: $e');
     }
+  }
+
+  /// The group's queue made of what plays here, at its position.
+  Future<void> _makeGroupQueueOfOwnPlayback(PlaybackModel own) async {
+    final ids = own.queue.map((item) => item.id).toList();
+    final at = ids.indexOf(own.item.id);
+    final ticks = _commandHandler.getPositionTicks?.call() ?? 0;
+    _adoptedWhilePaused = _commandHandler.isPlaying?.call() != true;
+    log('SyncPlay: group has no queue; making it what plays here: ${own.item.id} at $ticks');
+    final sent = await setNewQueue(
+      itemIds: at >= 0 ? ids : [own.item.id],
+      playingItemPosition: at >= 0 ? at : 0,
+      startPositionTicks: ticks,
+    );
+    if (!sent) _adoptedWhilePaused = false;
   }
 
   void _onGroupJoined() {
@@ -1132,8 +1140,8 @@ class SyncPlayController {
       );
     }
 
-    // An idle group sends no queue at all.
-    if (_state.groupState == SyncPlayGroupState.idle && _state.participants.length <= 1) _onNewPlaylist(true);
+    // An idle group sends no queue at all, whoever else is in it.
+    if (_state.groupState == SyncPlayGroupState.idle) _onNewPlaylist(true);
 
     final hasActiveItem = _state.playingItemId != null &&
         (_state.groupState == SyncPlayGroupState.playing ||

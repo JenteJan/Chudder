@@ -16,8 +16,7 @@ import android.os.Build
  * Only what goes out over HDMI (a TV, a soundbar, a receiver over ARC/eARC):
  * a format sent to a Bluetooth headset or the box's own speaker as it is
  * would be silence. Empty when the sound goes anywhere else, null when the
- * system cannot say (mpv then falls back to decoding by itself if a format
- * is refused).
+ * system cannot say. In both cases the player requests local decoding.
  */
 object PassthroughFormats {
     private val hdmiTypes = buildSet {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
@@ -22,6 +23,8 @@ final _log = Logger('PgsSubtitles');
 const _pgsCodecs = {'pgssub', 'pgs', 'hdmv_pgs_subtitle'};
 
 bool isPgsSubtitleCodec(String codec) => _pgsCodecs.contains(codec.toLowerCase());
+
+bool _isDvd(String codec) => const {'dvdsub', 'dvd_subtitle', 'vobsub'}.contains(codec.toLowerCase());
 
 /// Where a PGS track is read from: the .sup itself.
 class PgsSource {
@@ -70,6 +73,9 @@ final pgsSubtitlesProvider = StateNotifierProvider<PgsSubtitlesNotifier, PgsSubt
 /// subtitle" for a PGS track and the app reads the track itself and draws it
 /// over the picture (see SubtitleLayer), the same way everywhere.
 ///
+/// On a direct MediaCodec surface we also draw DVD subpictures, delivered
+/// by Jellyfin as a subtitle-only Matroska stream.
+///
 /// Reading the track can take a while: the first time a track of a video is
 /// asked for, the server extracts every subtitle track from the whole video
 /// (half a minute for a Blu-ray remux). The player draws the track
@@ -108,8 +114,8 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// ([PlaybackModel]'s current subtitle through the player), which hands it
   /// to the app. False for anything that is not a PGS track the app can
   /// read.
-  bool take(PlaybackModel playback, SubStreamModel? sub) {
-    final source = sub == null ? null : sourceFor(playback, sub);
+  bool take(PlaybackModel playback, SubStreamModel? sub, {bool includeDvd = false}) {
+    final source = sub == null ? null : sourceFor(playback, sub, includeDvd: includeDvd);
     if (source == null || _failed.contains(source.key)) {
       _clear();
       return false;
@@ -139,7 +145,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// Whether the app draws [sub] of [playback] at this moment.
   bool drawing(PlaybackModel playback, SubStreamModel sub) {
     if (!state.active) return false;
-    return sourceFor(playback, sub)?.key == state.key;
+    return sourceFor(playback, sub, includeDvd: true)?.key == state.key;
   }
 
   /// Leaves the subtitles to the player again: a cast device, or a player
@@ -171,7 +177,8 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       await _handOver(sub);
     } catch (error) {
       _log.warning('PGS #${sub.index} could not be read, the player draws it: $error');
-      _failed.add(source.key);
+      // A slow first DVD extraction may succeed on the next explicit pick.
+      if (!_isDvd(sub.codec)) _failed.add(source.key);
       if (load != _load || !mounted) return;
       _clear();
     }
@@ -180,8 +187,8 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   static Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
     final watch = Stopwatch()..start();
     final bytes = await source.read();
-    final timeline = await parsePgsInBackground(bytes);
-    // Something that is not a PGS stream reads as nothing at all.
+    final timeline = _isDvd(sub.codec) ? await compute(parseVobSub, bytes) : await parsePgsInBackground(bytes);
+    // Keep the original track selected if no pictures could be read.
     if (timeline.isEmpty) throw const FormatException('no subtitles in the stream');
     _log.info(
       'PGS #${sub.index} read: ${bytes.length} bytes, ${timeline.sets.length} lines, '
@@ -203,25 +210,37 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// app can read: a .sup on this device for a download or a local file,
   /// and the server's copy of the track for anything streamed. Not live TV,
   /// whose subtitles are part of the broadcast.
-  PgsSource? sourceFor(PlaybackModel playback, SubStreamModel sub) {
-    if (sub.index == SubStreamModel.no().index || !isPgsSubtitleCodec(sub.codec)) return null;
+  PgsSource? sourceFor(PlaybackModel playback, SubStreamModel sub, {bool includeDvd = false}) {
+    final dvd = includeDvd && _isDvd(sub.codec);
+    if (sub.index == SubStreamModel.no().index || (!dvd && !isPgsSubtitleCodec(sub.codec))) return null;
     final itemId = playback.item.id;
     final url = sub.url ?? '';
     if (url.isNotEmpty && !url.contains('://')) {
-      if (!url.toLowerCase().endsWith('.sup')) return null;
+      if (dvd || !url.toLowerCase().endsWith('.sup')) return null;
       final file = File(url);
       if (!file.existsSync()) return null;
       return PgsSource('$itemId|file|$url', url, file.readAsBytes);
     }
     if (playback is OfflinePlaybackModel || playback is TvPlaybackModel) return null;
     final mediaSourceId = playback.mediaSourceId;
-    // The server hands a track over untouched when it is asked for in its
-    // own format: the .sup as the disc had it, extracted from the video (or
-    // the file next to it, for one that is not inside).
-    final address =
-        subtitleStreamUrl(ref, itemId: itemId, mediaSourceId: mediaSourceId, index: sub.index, extension: 'pgssub');
+    if (dvd) {
+      final params = Uri.tryParse(playback.media?.url ?? '')?.queryParameters;
+      if (params != null &&
+          params.entries.any((e) => e.key.toLowerCase() == 'subtitlemethod' && e.value.toLowerCase() == 'encode')) {
+        return null;
+      }
+    }
+    // Ask for the original bitmap codec. Jellyfin packages DVD in Matroska.
+    final address = subtitleStreamUrl(
+      ref,
+      itemId: itemId,
+      mediaSourceId: mediaSourceId,
+      index: sub.index,
+      extension: dvd ? 'dvdsub' : 'pgssub',
+    );
     if (address.isEmpty) return null;
-    return PgsSource('$itemId|$mediaSourceId|${sub.index}|${sub.path}', address, () => _download(address));
+    final key = '$itemId|$mediaSourceId|${sub.index}|${sub.path}';
+    return PgsSource(dvd ? 'dvd|$key' : key, address, () => _download(address));
   }
 
   static Future<Uint8List> _download(String address) async {

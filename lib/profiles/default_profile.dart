@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/profiles/browser_video.dart' show BrowserVideo;
 import 'package:chudder/profiles/decoder_capabilities.dart';
 import 'package:chudder/profiles/hardware_codec_profiles.dart';
 import 'package:chudder/profiles/web_profile.dart';
@@ -28,7 +29,8 @@ final videoProfileProvider = Provider.autoDispose<DeviceProfile>((ref) {
 /// starts, so this is normally at once. A platform that does not answer
 /// within a few seconds gets the permissive profile rather than a film that
 /// does not start.
-Future<DeviceProfile> loadVideoProfile(Ref ref) async {
+Future<DeviceProfile> loadVideoProfile(Ref ref, {BrowserVideo? browserVideo}) async {
+  if (kIsWeb && browserVideo != null) return browserPlaybackProfile(browserVideo);
   await DecoderCapabilities.load().timeout(const Duration(seconds: 3), onTimeout: () => null);
   return ref.read(videoProfileProvider);
 }

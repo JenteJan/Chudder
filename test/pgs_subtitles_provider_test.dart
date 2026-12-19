@@ -140,7 +140,7 @@ void main() {
 
   PgsSubtitlesNotifier notifier() => container.read(pgsSubtitlesProvider.notifier);
 
-  test('only PGS is the app\'s to draw', () {
+  test('DVD stays with the player when it can draw its own pictures', () {
     final text = _sub(2, 'subrip');
     final dvd = _sub(3, 'dvdsub');
     final playing = _playing([text, dvd]);
@@ -149,6 +149,17 @@ void main() {
     expect(notifier().sourceFor(playing, SubStreamModel.no()), isNull);
     expect(notifier().take(playing, text), isFalse);
     expect(container.read(pgsSubtitlesProvider).active, isFalse);
+  });
+
+  test('direct TV output requests the selected DVD stream from the current version', () {
+    for (final codec in ['DVDSUB', 'vobsub', 'dvd_subtitle']) {
+      final dvd = _sub(3, codec);
+      final source = notifier().sourceFor(_playing([dvd]), dvd, includeDvd: true)!;
+      final uri = Uri.parse(source.location);
+      expect(uri.path, '/Videos/film/source/Subtitles/3/0/Stream.dvdsub');
+      expect(uri.queryParameters.keys, containsAll(['ApiKey', 'api_key']));
+      expect(notifier().sourceFor(_playing([dvd]), SubStreamModel.no(), includeDvd: true), isNull);
+    }
   });
 
   test('a PGS track in the video is read from the server, untouched, with both token names', () {

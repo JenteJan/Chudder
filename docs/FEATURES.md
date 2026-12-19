@@ -8,7 +8,7 @@
 | Tune playback | [Subtitles](#subtitles) · [Languages](#languages) · [Windows HDR](#hdr-on-windows) |
 | Make the app my own | [Settings sync](#settings-that-follow-you) · [Artwork](#artwork) · [Design choices](#design-choices) |
 | Find something to watch | [Browsing and search](#browsing-and-search) · [Queues and collections](#queues-and-collections) · [Shortcuts](#everyday-shortcuts) |
-| Watch offline or manage resources | [Downloads](#downloads) · [Server connections and storage](#server-connections-and-storage) · [Speed](#speed) |
+| Watch offline or manage resources | [Local files](#local-files) · [Downloads](#downloads) · [Server connections and storage](#server-connections-and-storage) · [Speed](#speed) |
 
 ## Casting
 
@@ -99,6 +99,16 @@ dependable in the case they exist for — a train, a plane, a hotel with bad wif
   the fix beside it. A failed download marks the tab, so you see it without looking.
 * **Downloads keep up with the server.** Ask a downloaded show, album or playlist what
   is new since and fetch just that, or clear out what you have already watched.
+
+## Local files
+
+Open **Local files** from Downloads or Library to add individual videos or a
+whole folder. Chudder looks for matches in your Jellyfin library, then tries
+the filenames. You can correct a match or play a video directly from the
+device without uploading it to your server.
+
+Keep subtitle files beside the video so Chudder can find them. On Android,
+the folder picker may only give Chudder access to the videos.
 
 ## Subtitles
 

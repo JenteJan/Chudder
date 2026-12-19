@@ -1,4 +1,102 @@
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/profiles/browser_video.dart' show BrowserVideo;
+import 'package:chudder/profiles/browser_video.dart'
+    if (dart.library.js_interop) 'package:chudder/profiles/browser_video_web.dart'
+    show browserSupports;
+
+/// Keep the query with the selected version. Jellyfin's playback response
+/// may contain just that version, at a different index from the library item.
+BrowserVideo? browserVideoQuery(MediaSourceInfo source) {
+  final mime = switch (source.container?.toLowerCase()) {
+    'mp4' || 'm4v' => 'video/mp4',
+    'mkv' => 'video/x-matroska',
+    'webm' => 'video/webm',
+    _ => null,
+  };
+  final video = source.mediaStreams?.where((s) => s.type == MediaStreamType.video).singleOrNull;
+  if (mime == null || video == null || video.isInterlaced == true) return null;
+  // Decoder support alone cannot establish HDR rendering. Also, the short
+  // AV1 codec string below implies BT.709, which would misdescribe PQ/HLG.
+  if (video.videoRangeType != VideoRangeType.sdr) return null;
+  final width = video.width ?? 0;
+  final height = video.height ?? 0;
+  final bitrate = video.bitRate ?? 0;
+  final fps = video.realFrameRate ?? video.averageFrameRate ?? 0.0;
+  if (width <= 0 || height <= 0 || bitrate <= 0 || !fps.isFinite || fps <= 0) return null;
+
+  final name = video.codec?.toLowerCase();
+  final level = video.level?.toInt() ?? -1;
+  if (level != video.level) return null;
+  final depth = video.bitDepth;
+  if (name == null || depth == null) return null;
+  final profile = video.profile?.toLowerCase();
+  final tag = video.codecTag?.toLowerCase();
+  final String codec;
+  if (name == 'hevc' && mime != 'video/webm' && const {30, 60, 63, 90, 93, 120, 123, 150, 153, 156}.contains(level)) {
+    final prefix = mime == 'video/mp4' ? tag : 'hvc1';
+    if (prefix != 'hvc1' && prefix != 'hev1') return null;
+    if (profile == 'main 10' && depth == 10 && video.pixelFormat == 'yuv420p10le') {
+      codec = '$prefix.2.4.L$level.B0';
+    } else if (profile == 'main' && depth == 8 && video.pixelFormat == 'yuv420p') {
+      codec = '$prefix.1.6.L$level.B0';
+    } else {
+      return null;
+    }
+  } else if (name == 'av1' && profile == 'main' && level >= 0 && level <= 19 && (depth == 8 || depth == 10)) {
+    codec = 'av01.0.${level.toString().padLeft(2, '0')}M.${depth == 8 ? '08' : '10'}';
+  } else {
+    return null;
+  }
+  return (
+    mime: mime,
+    codec: codec,
+    name: name,
+    bitDepth: depth,
+    level: level,
+    width: width,
+    height: height,
+    bitrate: bitrate,
+    fps: fps,
+  );
+}
+
+Future<DeviceProfile> browserPlaybackProfile(BrowserVideo video) async =>
+    webProfileForSupport(video, await browserSupports(video));
+
+DeviceProfile webProfileForSupport(BrowserVideo video, bool? supported) {
+  if (supported == null) return webProfile;
+  if (!supported) {
+    return webProfile.copyWith(
+      directPlayProfiles: [
+        for (final entry in webProfile.directPlayProfiles!)
+          if (entry.type == DlnaProfileType.video && entry.videoCodec?.split(',').contains(video.name) == true)
+            entry.copyWith(videoCodec: (entry.videoCodec!.split(',')..remove(video.name)).join(','))
+          else
+            entry,
+      ],
+    );
+  }
+  if (video.name != 'hevc') return webProfile;
+  return webProfile.copyWith(
+    codecProfiles: [
+      for (final rule in webProfile.codecProfiles!)
+        if (rule.codec == 'hevc')
+          rule.copyWith(
+            conditions: [
+              for (final condition in rule.conditions!)
+                if (condition.property == ProfileConditionValue.videoprofile && video.bitDepth == 10)
+                  condition.copyWith(value: 'main|main 10')
+                else if (condition.property == ProfileConditionValue.videolevel && video.level > 120)
+                  condition.copyWith(value: video.level.toString())
+                else
+                  condition,
+            ],
+          )
+        else
+          rule,
+    ],
+  );
+}
 
 const DeviceProfile webProfile = DeviceProfile(
   maxStreamingBitrate: 120000000,

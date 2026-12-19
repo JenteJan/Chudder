@@ -245,11 +245,49 @@ class DecodePolicy {
       conditions.add(_condition(ProfileConditionValue.height, ProfileConditionType.lessthanequal, '$height'));
     }
     extra.addAll(_frameRates(codec, support.sizes));
+    if (profiles != null) extra.addAll(_splitDecoderLimits(codec, support, profiles));
 
     return [
       if (conditions.isNotEmpty) CodecProfile(type: CodecType.video, codec: codec, conditions: conditions),
       ...extra,
     ];
+  }
+
+  /// A fast 8-bit decoder cannot supply the size or rate of a separate
+  /// 10-bit decoder. Keep the shared limits and narrow only known variants.
+  Iterable<CodecProfile> _splitDecoderLimits(String codec, CodecSupport all, List<String> profiles) sync* {
+    final decoders = capabilities!.video[codec]!.where((d) => _softwareDecoders || d.hardware).toList();
+    if (decoders.length < 2 || decoders.any((d) => d.profiles.isEmpty)) return;
+
+    // ffprobe calls both AV1 depths Main. Use the actual depth as selector.
+    final av1 = codec == 'av1';
+    for (final name in av1 ? ['main', 'main 10'] : profiles) {
+      final matching = decoders.where((d) {
+        if (av1) return d.profiles.containsKey(name);
+        return _profiles(codec, CodecSupport(profiles: d.profiles))!.contains(name);
+      }).toList();
+      if (matching.isEmpty || matching.length == decoders.length || matching.any((d) => d.sizes.isEmpty)) continue;
+      final variant = CodecSupport.merge(matching);
+      if (listEquals(variant.sizes, all.sizes)) continue;
+      final selector = ProfileCondition(
+        property: av1 ? ProfileConditionValue.videobitdepth : ProfileConditionValue.videoprofile,
+        condition: av1 ? ProfileConditionType.equals : ProfileConditionType.equalsany,
+        value: av1 ? (name == 'main' ? '8' : '10') : name,
+        isRequired: true,
+      );
+      final limits = [
+        if (variant.maxWidth! < all.maxWidth!)
+          _condition(ProfileConditionValue.width, ProfileConditionType.lessthanequal, '${variant.maxWidth}'),
+        if (variant.maxHeight! < all.maxHeight!)
+          _condition(ProfileConditionValue.height, ProfileConditionType.lessthanequal, '${variant.maxHeight}'),
+      ];
+      if (limits.isNotEmpty) {
+        yield CodecProfile(type: CodecType.video, codec: codec, applyConditions: [selector], conditions: limits);
+      }
+      for (final rule in _frameRates(codec, variant.sizes)) {
+        yield rule.copyWith(applyConditions: [selector, ...?rule.applyConditions]);
+      }
+    }
   }
 
   /// For mpv: a stream whose level label is above [level] - the highest the

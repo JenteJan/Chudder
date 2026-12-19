@@ -47,6 +47,7 @@ import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
+import 'package:chudder/wrappers/players/playback_diagnostics.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
@@ -211,6 +212,24 @@ Map<String, String> mpvPassthroughOptions(List<String> formats, TargetPlatform p
       if (passthroughTakesDevice(platform)) 'audio-exclusive': 'no',
     };
 
+/// An unknown Android output cannot confirm the IEC carrier. A rejected
+/// carrier can hang AudioTrack before mpv gets a chance to decode locally.
+@visibleForTesting
+Future<List<String>> androidPassthroughFormats(
+  List<String> requested,
+  Future<List<String>?> Function() probe,
+  void Function(Object) onError,
+) async {
+  if (requested.isEmpty) return const [];
+  try {
+    final supported = await probe();
+    return supported == null ? const [] : requested.where(supported.contains).toList();
+  } catch (error) {
+    onError(error);
+    return const [];
+  }
+}
+
 /// Whether mpv draws the picture with [settings]: not where a television
 /// hands the decoded frames straight to the screen (vo=mediacodec_embed,
 /// below), and there debanding and libass, which work on mpv's drawing,
@@ -338,6 +357,9 @@ class LibMPV extends BasePlayer {
 
   @override
   bool get pictureInLayer => _plan.layer;
+
+  /// The direct MediaCodec output bypasses mpv's subtitle compositor.
+  bool get needsBitmapOverlay => !_plan.mpvDraws;
   String _currentSubtitleCodec = '';
 
   /// With libass on, whether the app draws the current ASS track anyway (see
@@ -980,17 +1002,16 @@ class LibMPV extends BasePlayer {
     final native = platform as dynamic;
     var formats = _settings.audioPassthrough && passthroughSupported ? [..._settings.passthroughFormats] : <String>[];
     if (formats.isNotEmpty && defaultTargetPlatform == TargetPlatform.android) {
-      try {
-        final supported = await _audioOutput.invokeListMethod<String>('passthroughFormats');
-        if (supported != null) formats = formats.where(supported.contains).toList();
-      } catch (error) {
-        _log.warning('passthrough: the output could not be asked: $error');
-      }
+      formats = await androidPassthroughFormats(
+        formats,
+        () => _audioOutput.invokeListMethod<String>('passthroughFormats'),
+        (error) => _log.warning('passthrough: decoding locally after output query failed: $error'),
+      );
     }
-    _passthroughInEffect = formats;
     try {
       for (final MapEntry(:key, :value) in mpvPassthroughOptions(formats, defaultTargetPlatform).entries) {
         await native.setProperty(key, value);
+        if (key == 'audio-spdif') _passthroughInEffect = formats;
       }
     } catch (error) {
       log('LibMPV: passthrough not set: $error');
@@ -1880,6 +1901,16 @@ class LibMPV extends BasePlayer {
         .timeout(const Duration(seconds: 5), onTimeout: () => player.state.tracks);
   }
 
+  Future<PlaybackDiagnostics?> diagnostics() async {
+    final player = _player;
+    if (player?.platform is! mpv.NativePlayer) return null;
+    final sample = await readPlaybackDiagnostics(
+      _property,
+      fallback: _hwdecFellBack ? '${_plan.hwdec} → ${_plan.hwdecFallback}' : null,
+    );
+    return identical(player, _player) ? sample : null;
+  }
+
   /// What mpv says [property] is (`aid` for the selected audio track,
   /// `idle-active`), or null when it cannot be asked: on the web, or with no
   /// player.
@@ -2171,7 +2202,7 @@ class LibMPV extends BasePlayer {
   /// (see [mpvSoundFor]); null for music and anything else they are not for.
   SoundTrack? soundTrack;
 
-  /// The formats passed through for the file playing (see [_applyPassthrough]).
+  /// Last audio-spdif setting accepted by mpv, independent of receiver lock.
   List<String> _passthroughInEffect = const [];
 
   /// What the sound settings last set on mpv.

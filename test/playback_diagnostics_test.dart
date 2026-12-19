@@ -1,0 +1,48 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/wrappers/players/playback_diagnostics.dart';
+
+void main() {
+  test('keeps decoder and output drops separate, including zero', () async {
+    const values = {
+      'current-tracks/video/codec': 'hevc',
+      'hwdec-current': 'd3d11va',
+      'current-vo': 'libmpv',
+      'video-params/gamma': 'pq',
+      'frame-drop-count': '0',
+      'decoder-frame-drop-count': '12',
+      'demuxer-cache-duration': '8.125',
+      'display-fps': '59.94',
+    };
+    final sample = await readPlaybackDiagnostics((key) async => values[key]);
+    expect(sample.codec, 'hevc');
+    expect(sample.hardware, 'd3d11va');
+    expect(sample.transfer, 'pq');
+    expect(sample.output, 'libmpv');
+    expect(sample.outputDrops, 0);
+    expect(sample.decoderDrops, 12);
+    expect(sample.cacheSeconds, 8.125);
+    expect(sample.displayHz, 59.94);
+    expect(sample.fallback, isNull);
+  });
+
+  test('missing measurements stay unknown after a decoder fallback', () async {
+    const values = {
+      'hwdec-current': 'no',
+      'current-vo': ' ',
+      'frame-drop-count': '-1',
+      'decoder-frame-drop-count': 'unavailable',
+      'display-fps': 'NaN',
+      'demuxer-cache-duration': 'Infinity',
+    };
+    final sample = await readPlaybackDiagnostics((key) async => values[key], fallback: 'mediacodec → auto-safe');
+    expect(sample.hardware, 'no');
+    expect(sample.fallback, 'mediacodec → auto-safe');
+    expect(sample.output, isNull);
+    expect(sample.codec, isNull);
+    expect(sample.outputDrops, isNull);
+    expect(sample.decoderDrops, isNull);
+    expect(sample.cacheSeconds, isNull);
+    expect(sample.displayHz, isNull);
+  });
+}
