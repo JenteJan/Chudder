@@ -83,9 +83,9 @@ class FladderTheme {
     ButtonLook? look,
   }) {
     // Unset, the look a test run asks for (--dart-define=CHUDDER_TEST_LOOK=glass),
-    // so the whole suite can be rendered in each look; Classic otherwise. The
+    // so the whole suite can be rendered in each look; Glass otherwise. The
     // app always passes the user's look.
-    look ??= ButtonLook.values.asNameMap()[const String.fromEnvironment('CHUDDER_TEST_LOOK')] ?? ButtonLook.classic;
+    look ??= ButtonLook.values.asNameMap()[const String.fromEnvironment('CHUDDER_TEST_LOOK')] ?? ButtonLook.glass;
     final ColorScheme? generated = generateDynamicColourSchemes(colorScheme, dynamicSchemeVariant);
     final ColorScheme? scheme =
         generated != null && accent != null ? applyAccent(generated, accent, dynamicSchemeVariant) : generated;

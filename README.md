@@ -256,7 +256,7 @@ mobile apps have more playback controls than the browser.
 
 - ✓ [Named settings profiles](docs/FEATURES.md#settings-that-follow-you) with selective sync, change history, undo and file export or import.
 - ✓ Fuzzy search across settings pages.
-- ✓ Colours drawn from artwork, AMOLED black, background blur and different button styles.
+- ✓ Glass buttons by default, with Classic and Spotlight available alongside artwork colours, AMOLED black and background blur.
 - ✓ Adjust poster sizes, pinch to zoom and hide individual backdrops.
 - ✓ Pick a screensaver style and how long it waits before appearing.
 - ✓ [Browse offline](docs/FEATURES.md#downloads) with local artwork, favourites and Continue watching.

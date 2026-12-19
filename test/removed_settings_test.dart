@@ -6,12 +6,23 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/settings/button_look_type.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 
 void main() {
+  test('Glass is the default and saved button looks survive a reload', () {
+    final settings = ClientSettingsModel.defaultModel();
+    expect(settings.buttonLook, ButtonLook.glass);
+    final json = <String, dynamic>{'transcodeDownloadModel': settings.transcodeDownloadModel.toJson()};
+    expect(ClientSettingsModel.fromJson(json).buttonLook, ButtonLook.glass);
+    for (final look in ButtonLook.values) {
+      expect(ClientSettingsModel.fromJson({...json, 'buttonLook': look.name}).buttonLook, look);
+    }
+  });
+
   test('a stored MDK player reads as the platform default, with the rest kept', () {
     final settings = VideoPlayerSettingsModel.fromJson({
       'playerOptions': 'libMDK',

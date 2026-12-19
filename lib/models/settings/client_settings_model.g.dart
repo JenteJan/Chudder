@@ -42,7 +42,7 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   amoledBlack: json['amoledBlack'] as bool? ?? false,
   buttonLook:
       $enumDecodeNullable(_$ButtonLookEnumMap, json['buttonLook']) ??
-      ButtonLook.classic,
+      ButtonLook.glass,
   blurPlaceHolders: json['blurPlaceHolders'] as bool? ?? true,
   imageCacheSize:
       $enumDecodeNullable(_$ImageCacheSizeEnumMap, json['imageCacheSize']) ??

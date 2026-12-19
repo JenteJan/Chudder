@@ -144,7 +144,7 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     @Default(false) bool amoledBlack,
 
     /// How every button in the app looks: classic, glass or spotlight.
-    @Default(ButtonLook.classic) ButtonLook buttonLook,
+    @Default(ButtonLook.glass) ButtonLook buttonLook,
     @Default(true) bool blurPlaceHolders,
 
     /// How much disk and memory artwork is allowed to occupy. A new install
