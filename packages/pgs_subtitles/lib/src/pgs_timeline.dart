@@ -149,6 +149,7 @@ class PgsDisplaySet {
     required this.canvasWidth,
     required this.canvasHeight,
     required this.objects,
+    this.stretchToVideo = false,
   });
 
   final Duration start;
@@ -164,6 +165,12 @@ class PgsDisplaySet {
 
   final List<PgsObjectPlacement> objects;
 
+  /// Whether the canvas covers the whole picture, whatever its shape: a DVD
+  /// counts in the video's own pixels, which are not square (720x480 shown
+  /// at 4:3 or 16:9), so laying the canvas over the picture by its shape
+  /// (see pgsCanvasRect) would put the lines in the wrong place.
+  final bool stretchToVideo;
+
   bool get isEmpty => objects.isEmpty;
 
   /// Whether every picture of the set is a forced one.
@@ -176,8 +183,14 @@ class PgsDisplaySet {
     for (final object in objects) object.decode(premultiplied: premultiplied),
   ];
 
-  PgsDisplaySet _until(Duration? end) =>
-      PgsDisplaySet(start: start, end: end, canvasWidth: canvasWidth, canvasHeight: canvasHeight, objects: objects);
+  PgsDisplaySet _until(Duration? end) => PgsDisplaySet(
+    start: start,
+    end: end,
+    canvasWidth: canvasWidth,
+    canvasHeight: canvasHeight,
+    objects: objects,
+    stretchToVideo: stretchToVideo,
+  );
 
   bool _samePicturesAs(PgsDisplaySet other) {
     if (canvasWidth != other.canvasWidth || canvasHeight != other.canvasHeight) return false;

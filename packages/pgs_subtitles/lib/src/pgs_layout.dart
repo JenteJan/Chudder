@@ -24,7 +24,8 @@ Rect pgsCanvasRect(Size canvas, Rect videoRect) {
 /// Where each of [objects] (rects in canvas pixels) is drawn.
 ///
 /// The pictures go where the disc put them, mapped through
-/// [pgsCanvasRect]. Then, all together so lines keep their places relative
+/// [pgsCanvasRect] - or, with [stretch], onto the whole of [videoRect] (see
+/// PgsDisplaySet.stretchToVideo). Then, all together so lines keep their places relative
 /// to each other:
 /// * [lift] moves them up by that many logical pixels;
 /// * they are kept inside [bounds] - a canvas mapped past the edges of the
@@ -39,9 +40,10 @@ List<Rect> pgsPlaceObjects({
   required Rect bounds,
   double lift = 0,
   double keepClearBottom = 0,
+  bool stretch = false,
 }) {
   if (objects.isEmpty) return const [];
-  final area = pgsCanvasRect(canvas, videoRect);
+  final area = stretch ? videoRect : pgsCanvasRect(canvas, videoRect);
   final scaleX = canvas.isEmpty ? 1.0 : area.width / canvas.width;
   final scaleY = canvas.isEmpty ? 1.0 : area.height / canvas.height;
   final placed = [

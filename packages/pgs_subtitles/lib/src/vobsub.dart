@@ -92,6 +92,7 @@ PgsTimeline parseVobSub(Uint8List bytes) {
               canvasWidth: width,
               canvasHeight: height,
               objects: [picture.object],
+              stretchToVideo: true,
             ),
           );
         }
@@ -207,7 +208,8 @@ Iterable<({int id, Uint8List data})> _elements(Uint8List data) sync* {
     y,
     w,
     h,
-    Uint8List.sublistView(packet, 0, controls),
+    // A copy: a view would carry the whole download into every decode.
+    Uint8List.fromList(Uint8List.sublistView(packet, 0, controls)),
     PgsPalette(0, 0, argb),
     forced,
     even,

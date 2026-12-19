@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pgs_subtitles/pgs_subtitles.dart';
 
@@ -92,6 +93,46 @@ void main() {
       for (var i = 0; i < 4; i++) ...[255, 0, 0, 255],
       for (var i = 0; i < 4; i++) ...[0, 136, 0, 136],
     ]);
+  });
+
+  test('a picture holds its own packet, not the whole download', () {
+    // Each set goes to an isolate to be decoded, and a view takes all of
+    // its buffer along.
+    final bytes = _sample();
+    final rle = parseVobSub(bytes).sets.single.objects.single.rle;
+    expect(rle.buffer.lengthInBytes, lessThan(bytes.length));
+    expect(parseVobSub(bytes).sets.single.decode().single.rgba.length, 4 * 2 * 4);
+  });
+
+  testWidgets('a DVD canvas is stretched over the picture, whatever its pixel shape', (tester) async {
+    // 720x480 stored, shown at 16:9: DVD pixels are not square.
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final position = ValueNotifier(Duration.zero);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PgsSubtitleView(
+          timeline: parseVobSub(_sample()),
+          position: position,
+          decodeInBackground: false,
+          videoRect: (_) => const Rect.fromLTWH(0, 0, 1920, 1080),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      position.value = const Duration(milliseconds: 500);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    final render = tester.renderObject<RenderPgsSubtitles>(find.byType(PgsSubtitleView));
+    final rect = render.placedRects().single;
+    const sx = 1920 / 720, sy = 1080 / 480;
+    expect(rect.left, closeTo(10 * sx, 1e-6));
+    expect(rect.top, closeTo(5 * sy, 1e-6));
+    expect(rect.width, closeTo(4 * sx, 1e-6));
+    expect(rect.height, closeTo(2 * sy, 1e-6));
   });
 
   test('invalid fields never produce a visible cue', () {

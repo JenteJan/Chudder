@@ -99,6 +99,7 @@ class _PgsSubtitleViewState extends State<PgsSubtitleView> {
   int _shown = -1;
   List<PgsPlacedImage> _images = const [];
   Size _canvas = Size.zero;
+  bool _stretch = false;
 
   @override
   void initState() {
@@ -159,7 +160,10 @@ class _PgsSubtitleViewState extends State<PgsSubtitleView> {
     final set = _shown < 0 ? null : widget.timeline.sets[_shown];
     setState(() {
       _images = images ?? const [];
-      if (set != null) _canvas = Size(set.canvasWidth.toDouble(), set.canvasHeight.toDouble());
+      if (set != null) {
+        _canvas = Size(set.canvasWidth.toDouble(), set.canvasHeight.toDouble());
+        _stretch = set.stretchToVideo;
+      }
     });
   }
 
@@ -229,6 +233,7 @@ class _PgsSubtitleViewState extends State<PgsSubtitleView> {
   Widget build(BuildContext context) => _PgsPaint(
     images: _images,
     canvas: _canvas,
+    stretch: _stretch,
     videoRect: widget.videoRect,
     videoRectChanges: widget.videoRectChanges,
     lift: widget.lift,
@@ -242,6 +247,7 @@ class _PgsPaint extends LeafRenderObjectWidget {
   const _PgsPaint({
     required this.images,
     required this.canvas,
+    required this.stretch,
     required this.videoRect,
     required this.videoRectChanges,
     required this.lift,
@@ -252,6 +258,7 @@ class _PgsPaint extends LeafRenderObjectWidget {
 
   final List<PgsPlacedImage> images;
   final Size canvas;
+  final bool stretch;
   final PgsVideoRectResolver? videoRect;
   final Listenable? videoRectChanges;
   final double lift;
@@ -263,6 +270,7 @@ class _PgsPaint extends LeafRenderObjectWidget {
   RenderPgsSubtitles createRenderObject(BuildContext context) => RenderPgsSubtitles(
     images: images,
     canvas: canvas,
+    stretch: stretch,
     videoRect: videoRect,
     videoRectChanges: videoRectChanges,
     lift: lift,
@@ -276,6 +284,7 @@ class _PgsPaint extends LeafRenderObjectWidget {
     renderObject
       ..images = images
       ..canvas = canvas
+      ..stretch = stretch
       ..videoRect = videoRect
       ..videoRectChanges = videoRectChanges
       ..lift = lift
@@ -290,6 +299,7 @@ class RenderPgsSubtitles extends RenderBox {
   RenderPgsSubtitles({
     required List<PgsPlacedImage> images,
     required Size canvas,
+    bool stretch = false,
     PgsVideoRectResolver? videoRect,
     Listenable? videoRectChanges,
     double lift = 0,
@@ -298,6 +308,7 @@ class RenderPgsSubtitles extends RenderBox {
     FilterQuality filterQuality = FilterQuality.medium,
   }) : _images = images,
        _canvas = canvas,
+       _stretch = stretch,
        _videoRect = videoRect,
        _videoRectChanges = videoRectChanges,
        _lift = lift,
@@ -317,6 +328,14 @@ class RenderPgsSubtitles extends RenderBox {
   set canvas(Size value) {
     if (value == _canvas) return;
     _canvas = value;
+    markNeedsPaint();
+  }
+
+  /// See PgsDisplaySet.stretchToVideo.
+  bool _stretch;
+  set stretch(bool value) {
+    if (value == _stretch) return;
+    _stretch = value;
     markNeedsPaint();
   }
 
@@ -398,6 +417,7 @@ class RenderPgsSubtitles extends RenderBox {
       bounds: _padding.deflateRect(box),
       lift: _lift,
       keepClearBottom: _keepClearBottom,
+      stretch: _stretch,
     );
   }
 
