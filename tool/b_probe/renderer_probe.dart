@@ -67,7 +67,10 @@ class _RendererProbeState extends State<RendererProbe> {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
     if (_env['CHUDDER_PROBE_HDR'] == '0') WindowsHdr.enabled.value = false;
-    unawaited(_run());
+    say('mode $mode renderer $rendererName');
+    unawaited(_run().catchError((Object error, StackTrace stack) {
+      say('error $error\n$stack');
+    }));
   }
 
   dynamic get native => player.debugNative;
@@ -96,18 +99,19 @@ class _RendererProbeState extends State<RendererProbe> {
   /// New player (as the app makes one per film), open [file] at [position],
   /// and time it: init, load, first frame.
   Future<Map<String, Object?>> _open(String file, {required bool play, double? position}) async {
+    // As the app does: one LibMPV, init again for every film (it keeps the
+    // mpv context when the settings allow, see LibMPV.init).
     final t0 = _sw.elapsedMicroseconds;
-    if (ready) {
-      await player.dispose();
-    }
     final t1 = _sw.elapsedMicroseconds;
-    player = LibMPV();
+    say('init');
     await player.init(VideoPlayerSettingsModel());
-    generation++;
+    say('init done');
+    if (!ready) generation++;
     setState(() => ready = true);
     final t2 = _sw.elapsedMicroseconds;
     final first = player.debugController?.waitUntilFirstFrameRendered;
     await player.loadVideo(file, play, startPosition: Duration(milliseconds: ((position ?? at) * 1000).round()));
+    say('loaded');
     final t3 = _sw.elapsedMicroseconds;
     var firstFrame = -1.0;
     if (first != null) {
@@ -172,6 +176,7 @@ class _RendererProbeState extends State<RendererProbe> {
     final dir = _env['CHUDDER_PROBE_OUT']!;
     final done = File('$dir/$tag.done');
     say('capture $tag');
+    File('$dir/$tag.req').writeAsStringSync('');
     for (var i = 0; i < 300 && !done.existsSync(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
@@ -195,14 +200,18 @@ class _RendererProbeState extends State<RendererProbe> {
       return;
     }
     // Let the window reach its final size before measuring.
-    await Future<void>.delayed(const Duration(seconds: 3));
+    say('starting');
     if (mode == 'capture') {
       for (index = 0; index < files.length; index++) {
         final file = files[index];
         WindowsHdr.paperWhiteNits.value = steps.first;
         final r = await _open(file, play: false);
         if (file.contains('+sub')) {
+          // mpv draws the text (the libass setting, and every bitmap
+          // subtitle): the path the renderer changes. The app's own text
+          // drawing is Flutter UI and stays at SDR white either way.
           await setProp('sid', '1');
+          await setProp('sub-visibility', 'yes');
         }
         await Future<void>.delayed(const Duration(seconds: 2));
         final st = await _state();
@@ -221,7 +230,7 @@ class _RendererProbeState extends State<RendererProbe> {
       await _timing();
     }
     say('done');
-    await player.dispose();
+    if (mode == 'capture') await player.dispose();
     say('disposed');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     exit(0);
@@ -300,13 +309,10 @@ class _RendererProbeState extends State<RendererProbe> {
           });
         }
       }
-      final t = _sw.elapsedMicroseconds;
-      await player.dispose();
-      ready = false;
-      sayJson({'event': 'teardown', 'n': index, 'ms': (_sw.elapsedMicroseconds - t) / 1000});
-      if (mounted) setState(() {});
-      await Future<void>.delayed(const Duration(milliseconds: 500));
     }
+    final t = _sw.elapsedMicroseconds;
+    await player.dispose();
+    sayJson({'event': 'teardown', 'ms': (_sw.elapsedMicroseconds - t) / 1000});
   }
 
   bool _onKey(KeyEvent event) {
