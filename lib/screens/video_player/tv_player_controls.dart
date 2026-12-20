@@ -654,6 +654,11 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   }
 
   void toggleOverlay({bool? value}) {
+    // Up while the channel is still opening, as the film player's are.
+    if (showOverlay && value != true && ref.read(mediaPlaybackProvider).awaitingFirstFrame) {
+      resetTimer();
+      return;
+    }
     if (showOverlay == (value ?? !showOverlay)) return;
     setState(() => showOverlay = (value ?? !showOverlay));
     resetTimer();

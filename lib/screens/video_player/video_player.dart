@@ -18,6 +18,7 @@ import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/screens/video_player/components/flying_video.dart';
+import 'package:chudder/screens/video_player/components/player_error_view.dart';
 import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
 import 'package:chudder/screens/video_player/components/video_player_guide_wrapper.dart';
 import 'package:chudder/screens/video_player/components/video_player_next_wrapper.dart';
@@ -126,8 +127,6 @@ class VideoPlayer extends ConsumerStatefulWidget {
 
 class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingObserver {
   double lastScale = 0.0;
-
-  bool errorPlaying = false;
 
   late PlaybackModel? currentPlaybackModel = ref.read(playBackModel);
 
@@ -332,6 +331,10 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     final padding = MediaQuery.paddingOf(context);
 
     final playerController = ref.watch(videoPlayerProvider.select((value) => value));
+    // Nothing more will be tried: the error in place of the controls. Not
+    // while casting, where the controls are the remote and the receiver says.
+    final failed = ref.watch(mediaPlaybackProvider.select((value) => value.errorPlaying)) && !playerController.isCasting;
+    final errorView = _WithThePicture(reveal: _controls, settled: _settled, child: const PlayerErrorView());
 
     // The wrapper keeps its identity when the underlying player is swapped for
     // casting, so videoPlayerProvider alone never triggers a rebuild — watch
@@ -351,10 +354,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
           return;
         }
         if (previous.runtimeType != next.runtimeType) {
-          setState(() {
-            currentPlaybackModel = next;
-            errorPlaying = false;
-          });
+          setState(() => currentPlaybackModel = next);
         }
       },
     );
@@ -484,6 +484,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                             ),
                           if (!waiting)
                             switch (currentPlaybackModel) {
+                              TvPlaybackModel _ when failed => Stack(children: [player, errorView]),
                               // Live TV's guide and its dialogs are over the
                               // picture too: nothing opened from them frosts.
                               TvPlaybackModel _ => LookPanelBlur(
@@ -495,19 +496,13 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                                 ),
                               _ => VideoPlayerNextWrapper(
                                   video: player,
-                                  controls: _WithThePicture(
-                                    reveal: _controls,
-                                    settled: _settled,
-                                    child: const PlayerControlsTheme(child: DesktopControls()),
-                                  ),
-                                  overlays: [
-                                    if (errorPlaying)
-                                      _WithThePicture(
-                                        reveal: _controls,
-                                        settled: _settled,
-                                        child: const _VideoErrorWidget(),
-                                      ),
-                                  ],
+                                  controls: failed
+                                      ? errorView
+                                      : _WithThePicture(
+                                          reveal: _controls,
+                                          settled: _settled,
+                                          child: const PlayerControlsTheme(child: DesktopControls()),
+                                        ),
                                 ),
                             }
                         ]),
@@ -590,32 +585,6 @@ class _ForwardFade extends Animation<double> with AnimationWithParentMixin<doubl
         AnimationStatus.forward || AnimationStatus.dismissed => Curves.easeOut.transform(parent.value),
         AnimationStatus.reverse || AnimationStatus.completed => 1,
       };
-}
-
-class _VideoErrorWidget extends StatelessWidget {
-  const _VideoErrorWidget();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.error_rounded,
-            size: 46,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            context.localized.playerErrorPlaying,
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _LoadingBackdrop extends ConsumerWidget {

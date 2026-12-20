@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -16,10 +15,6 @@ import 'package:chudder/util/action_site.dart';
 /// Plays a local file the way a library item plays: the full player, from
 /// where it was left unless [fromStart].
 Future<void> playLocalMedia(BuildContext context, WidgetRef ref, LocalMediaEntry entry, {bool fromStart = false}) async {
-  if (!File(entry.path).existsSync()) {
-    FladderSnack.show(context.localized.localFilesMissing, context: context);
-    return;
-  }
   // A group plays what the server can hand every member, and a cast device
   // cannot reach a file on this one.
   if (ref.read(isSyncPlayActiveProvider)) {
@@ -33,7 +28,14 @@ Future<void> playLocalMedia(BuildContext context, WidgetRef ref, LocalMediaEntry
 
   final site = ActionSite.of(context);
   final helper = site.read(localPlaybackHelper);
+  // Opened before it is looked for: on a sandboxed Mac a file from an
+  // earlier launch is out of sight until its bookmark lets the app back in.
   final model = await helper.build(entry);
+  if (!helper.fileIsThere(model)) {
+    await helper.release(model);
+    site.snack(site.l10n.localFilesMissing);
+    return;
+  }
   final start = fromStart ? Duration.zero : await model.startDuration() ?? Duration.zero;
 
   // On whether or not the list it was started from is still there: what

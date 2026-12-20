@@ -29,6 +29,10 @@ abstract class BasePlayer {
   /// the server (see PlaybackRecovery). None from players that cannot say.
   Stream<PlaybackFailure> get failures => const Stream.empty();
 
+  /// The app shows that the item could not be played: the player stops
+  /// trying to open it again by itself.
+  void giveUpLoading() {}
+
   /// Whether [setSpeed] actually changes the playback rate. Remote players
   /// whose protocol has no rate command override this to false so consumers
   /// (SyncPlay drift correction) don't rely on a silent no-op.

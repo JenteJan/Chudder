@@ -34,7 +34,14 @@ enum PlaybackFailureKind {
 }
 
 class PlaybackFailure {
-  const PlaybackFailure(this.kind, {this.httpStatus, this.detail = '', this.position});
+  const PlaybackFailure(
+    this.kind, {
+    this.httpStatus,
+    this.detail = '',
+    this.position,
+    this.nothingOpen = false,
+    this.gaveUp = false,
+  });
 
   final PlaybackFailureKind kind;
   final int? httpStatus;
@@ -46,8 +53,35 @@ class PlaybackFailure {
   /// file that never opened (it failed at the start it was opened at).
   final Duration? position;
 
+  /// The player has nothing open: the file did not open at all, rather than
+  /// one of its tracks failing while the rest plays.
+  final bool nothingOpen;
+
+  /// The player has stopped trying to open it (see LibMPV's reopening).
+  final bool gaveUp;
+
+  /// Whether playback is over unless something else is tried: the player
+  /// gave up, or has nothing open for a reason another reopen will not mend.
+  /// A network failure is waited out by the player's own reopening, until it
+  /// gives up.
+  bool get endsPlayback => gaveUp || (nothingOpen && kind != PlaybackFailureKind.network);
+
+  PlaybackFailure _with({bool? nothingOpen, bool? gaveUp}) => PlaybackFailure(
+        kind,
+        httpStatus: httpStatus,
+        detail: detail,
+        position: position,
+        nothingOpen: nothingOpen ?? this.nothingOpen,
+        gaveUp: gaveUp ?? this.gaveUp,
+      );
+
+  /// This failure, as the player giving up on the open.
+  PlaybackFailure asGivenUp() => _with(nothingOpen: true, gaveUp: true);
+
   @override
-  String toString() => 'PlaybackFailure(${kind.name}${httpStatus != null ? ' $httpStatus' : ''}: $detail)';
+  String toString() =>
+      'PlaybackFailure(${kind.name}${httpStatus != null ? ' $httpStatus' : ''}: $detail'
+      '${gaveUp ? ', gave up' : nothingOpen ? ', nothing open' : ''})';
 }
 
 final _httpStatus = RegExp(r'HTTP error (\d{3})');
@@ -142,7 +176,7 @@ PlaybackFailure? stalledOpenFailure({
   required String? idleActive,
   required Iterable<({PlaybackFailureKind kind, String text})> lines,
 }) =>
-    idleActive == 'yes' ? classifyStalledOpen(lines) : null;
+    idleActive == 'yes' ? classifyStalledOpen(lines)._with(nothingOpen: true) : null;
 
 /// A step down from playing the file as it is.
 enum RecoveryRung {
@@ -284,6 +318,25 @@ enum RecoveryOutcome {
   /// The person moved on (another item, the player closed) while the server
   /// was asked; nothing was loaded.
   cancelled,
+}
+
+/// Whether [failure] leaves the player with nothing to show but an error,
+/// rather than loading on for ever. [serverCanHelp] says the item is the
+/// server's to step down for (see [PlaybackRecovery]); a file on this
+/// device, a download or live TV has no such step, and its error shows at
+/// once. For the server's items [outcome] is how the recovery went, and
+/// [stepUnderWay] says a step was already loading when the failure came (it
+/// is most likely that step's stream, which the step sees to).
+bool failureShowsError(
+  PlaybackFailure failure, {
+  required bool serverCanHelp,
+  RecoveryOutcome? outcome,
+  bool stepUnderWay = false,
+}) {
+  if (!failure.endsPlayback) return false;
+  if (!serverCanHelp) return true;
+  if (stepUnderWay) return false;
+  return outcome == null || outcome == RecoveryOutcome.unavailable || outcome == RecoveryOutcome.samePlan;
 }
 
 /// One step for [PlaybackRecovery.reload] to carry out.
