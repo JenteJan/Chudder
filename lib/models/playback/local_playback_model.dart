@@ -397,7 +397,7 @@ ItemBaseModel localItemFor(LocalMediaEntry entry, LocalMediaMatch? match, {ItemB
   if (libraryItem != null) return libraryItem;
   final parsed = entry.parsed;
   final isEpisode = match?.isEpisode ?? parsed.isEpisode;
-  final title = parsed.title.isNotEmpty ? parsed.title : p.basenameWithoutExtension(entry.path);
+  final title = parsed.title.isNotEmpty ? parsed.title : p.basenameWithoutExtension(entry.fileName);
   final resume = entry.resume;
   final runTime = resume.duration;
   final season = match?.season ?? parsed.season;
@@ -521,7 +521,10 @@ class LocalPlaybackHelper {
       }
     }
 
-    final siblings = localEpisodeQueue(entry, entries, userId);
+    // A file played without being added (a content address another app
+    // lent) plays on its own: the library's episodes are not its show's.
+    final listed = entries.any((other) => other.id == entry.id);
+    final siblings = listed ? localEpisodeQueue(entry, entries, userId) : [entry];
     final queue = <ItemBaseModel>[];
     final localQueue = <String, String>{};
     for (final sibling in siblings) {
@@ -554,8 +557,13 @@ class LocalPlaybackHelper {
   Future<void> release(LocalPlaybackModel model) async => model.access?.release();
 
   /// Why the file [model] plays cannot be read; null when it can.
-  Future<LocalReadFailure?> readFailure(LocalPlaybackModel model) =>
-      ref.read(localFileAccessProvider).probeFile(model.media?.url ?? model.entry.path);
+  /// A content address is the system's to open, on mpv's side (see
+  /// media_kit's AndroidContentUriProvider): nothing to look at here.
+  Future<LocalReadFailure?> readFailure(LocalPlaybackModel model) async {
+    final location = model.media?.url ?? model.entry.path;
+    if (isContentUriLocation(location)) return null;
+    return ref.read(localFileAccessProvider).probeFile(location);
+  }
 
   /// The model for the queue's [item] after [current]: the next episode
   /// from the same folder, never the server's stream of it.

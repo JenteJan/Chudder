@@ -18,6 +18,11 @@ final _log = Logger('LocalFileAccess');
 /// in the app's own storage.
 bool get securityScopedBookmarksSupported => !kIsWeb && Platform.isMacOS;
 
+/// Whether [location] is an Android content address (`content://`) another
+/// app lent this one, rather than a path: opened by the system, never by
+/// dart:io.
+bool isContentUriLocation(String location) => location.startsWith('content://');
+
 /// The host's side of the bookmarks; a fake in the tests.
 abstract interface class BookmarkHost {
   Future<Uint8List> create(String path);

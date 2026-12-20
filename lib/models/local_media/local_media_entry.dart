@@ -259,6 +259,7 @@ class LocalMediaEntry {
     this.matches = const {},
     this.resume = const LocalResume(),
     this.bookmark,
+    this.displayName,
   });
 
   final String path;
@@ -280,10 +281,15 @@ class LocalMediaEntry {
   /// folder's); null elsewhere. See LocalFileAccess.
   final String? bookmark;
 
-  String get id => localMediaIdFor(path);
-  String get fileName => p.basename(path);
+  /// The file's name where [path] does not carry one: an Android content
+  /// address another app lent for one launch, played without being added
+  /// to the library (see ExternalOpenHost). Never stored.
+  final String? displayName;
 
-  ParsedMediaName get parsed => parseMediaPath(path);
+  String get id => localMediaIdFor(path);
+  String get fileName => displayName ?? p.basename(path);
+
+  ParsedMediaName get parsed => parseMediaPath(displayName ?? path);
 
   LocalMediaMatch? matchFor(String? userId) => userId == null ? null : matches[userId];
 
@@ -304,6 +310,7 @@ class LocalMediaEntry {
         matches: matches ?? this.matches,
         resume: resume ?? this.resume,
         bookmark: bookmark != null ? bookmark() : this.bookmark,
+        displayName: displayName,
       );
 
   LocalMediaEntry withMatch(String userId, LocalMediaMatch? match) {

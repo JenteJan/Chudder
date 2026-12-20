@@ -413,6 +413,49 @@ void main() {
       first.read(localMediaProvider.notifier).removeFolder(folder);
       expect(container().read(localMediaProvider).folderBookmarks, isEmpty);
     });
+
+    // "Open with Chudder" from the Finder: the launch the file is opened in
+    // may read it; a bookmark made then lets every later launch in.
+    group('a file opened with Chudder from outside it', () {
+      test('is added with a bookmark, resumes, and a later launch opens it through it', () async {
+        final film = touch('Downloads/Sintel.2010.mkv');
+        final first = container();
+        final notifier = first.read(localMediaProvider.notifier);
+        final entry = await notifier.entryForOpenedFile(film);
+        expect(entry?.path, film);
+        expect(entry?.bookmark, _encoded(film));
+        notifier.updateResume(entry!.id, const LocalResume(position: Duration(minutes: 12)));
+
+        // Opened again, in a later launch: the same entry, where it was left.
+        final next = container();
+        final again = await next.read(localMediaProvider.notifier).entryForOpenedFile(film);
+        expect(next.read(localMediaProvider).entries, hasLength(1));
+        expect(again?.resume.position, const Duration(minutes: 12));
+        final grant = await next.read(localMediaProvider.notifier).openForReading(again!);
+        expect(grant.path, film);
+        expect(host.opened, [film]);
+        await grant.release();
+      });
+
+      test('a content address another app lent plays as it is, never added', () async {
+        final first = container();
+        final entry = await first
+            .read(localMediaProvider.notifier)
+            .entryForOpenedFile('content://media/external/video/media/42', displayName: 'Holiday.2024.mp4');
+        expect(entry?.path, 'content://media/external/video/media/42');
+        expect(entry?.fileName, 'Holiday.2024.mp4');
+        expect(entry?.parsed.title, 'Holiday');
+        expect(first.read(localMediaProvider).entries, isEmpty);
+        expect(host.created, isEmpty);
+      });
+
+      test('a file that is no video is not added', () async {
+        final notes = touch('Downloads/notes.txt');
+        final first = container();
+        expect(await first.read(localMediaProvider.notifier).entryForOpenedFile(notes), isNull);
+        expect(first.read(localMediaProvider).entries, isEmpty);
+      });
+    });
   });
 
   test('an entry keeps its bookmark through JSON, and one without stays without', () {

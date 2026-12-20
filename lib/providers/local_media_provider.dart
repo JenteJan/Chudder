@@ -224,6 +224,21 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     return added.length;
   }
 
+  /// The entry for a file handed to the app from outside it ("Open with
+  /// Chudder"; see ExternalOpenHost): added like a picked file - on a Mac
+  /// with a bookmark, made while the system's grant for this launch holds -
+  /// so it is listed with the rest and resumes where it was left next time.
+  /// A content address another app lent for this launch only is not added:
+  /// it plays as it is, by [displayName]. Null for a file that is no video.
+  Future<LocalMediaEntry?> entryForOpenedFile(String location, {String? displayName}) async {
+    if (isContentUriLocation(location)) {
+      return LocalMediaEntry(path: location, addedAt: DateTime.now(), displayName: displayName);
+    }
+    await addFiles([location]);
+    final id = localMediaIdFor(location);
+    return state.entries.firstWhereOrNull((entry) => entry.id == id);
+  }
+
   /// Adds a folder and every video under it. Returns how many were new.
   Future<int> addFolder(String folder) async {
     final folders = state.folders.contains(folder) ? state.folders : [...state.folders, folder];
