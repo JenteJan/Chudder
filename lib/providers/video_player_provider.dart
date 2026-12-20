@@ -1407,8 +1407,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   }
 
   /// The segment the on-screen skip button would skip right now, or null when
-  /// no skip button is being offered.
-  MediaSegment? skippableSegment() {
+  /// no skip button is being offered. With [controlsUp] the button shows for
+  /// the whole segment, as the player's controls bring it back.
+  MediaSegment? skippableSegment({bool controlsUp = false}) {
     final segments = ref.read(playBackModel.select((value) => value?.mediaSegments));
     if (segments == null) return null;
     final position = playbackState.position;
@@ -1425,7 +1426,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
     final skipType = ref.read(videoPlayerSettingsProvider.select((value) => value.segmentSkipSettings[segment.type]));
     if (skipType == SegmentSkip.none) return null;
-    if (segment.visibility(position) == SegmentVisibility.hidden) return null;
+    if (segment.visibility(position, force: controlsUp) == SegmentVisibility.hidden) return null;
     return segment;
   }
 }

@@ -49,6 +49,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="vnd.youtube" />
         </intent>
+        <!-- The television's programme provider, which the launcher's
+             Continue watching row reads: without this, Android 11 and up hide
+             it from the app, and the row was never written. -->
+        <provider android:authorities="android.media.tv" />
     </queries>
 
     <application

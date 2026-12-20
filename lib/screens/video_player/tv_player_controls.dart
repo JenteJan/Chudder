@@ -18,6 +18,7 @@ import 'package:chudder/screens/video_player/components/subtitle_timing_notice.d
 import 'package:chudder/screens/video_player/components/syncplay_command_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_playback_information.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
+import 'package:chudder/routes/opened_from_player.dart';
 import 'package:chudder/screens/video_player/components/video_player_quality_controls.dart';
 import 'package:chudder/screens/video_player/components/video_player_scaling_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_player_screenshot_indicator.dart';
@@ -89,7 +90,15 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A page opened from the player leaves it as Back does.
+    bindPlayerExit(this, context, () => leavePlayer(context));
+  }
+
+  @override
   void dispose() {
+    unbindPlayerExit(this);
     _mediaKeys.detach();
     // The fade-out timer outlived the controls and fired on a dead state.
     timer.cancel();
@@ -322,7 +331,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                         MinimizedIconButton(
                           tooltip: context.localized.options,
                           overMedia: true,
-                          onPressed: () => showVideoPlayerOptions(context, () => minimizePlayer(context)),
+                          onPressed: () => showVideoPlayerOptions(context),
                           icon: const Icon(IconsaxPlusLinear.more),
                         ),
                         MinimizedIconButton(

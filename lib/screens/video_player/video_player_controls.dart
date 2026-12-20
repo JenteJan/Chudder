@@ -189,7 +189,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     final digit = event is KeyDownEvent && digitOfKey(event.logicalKey) != null;
     if (showOverlay && inPlayer) return false;
     // The skip button holding the selection with the controls down presses
-    // itself on OK, as every button does; see [_handleRemoteKey].
+    // itself on OK, as every button does; see [_okUnsteered].
     if (_skipFocus.hasPrimaryFocus && _isOkKey(event.logicalKey)) return false;
     if (!digit && !_isRemoteKey(event)) return false;
     if (!inPlayer && _playerFocus.canRequestFocus) _playerFocus.requestFocus();
@@ -282,6 +282,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     });
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A page opened from the player leaves it as Back does.
+    bindPlayerExit(this, context, () => leavePlayer(context));
+  }
+
   /// Held from the start so it can still be cleared once this is going away.
   /// The container itself, held from [initState], for anything that has to
   /// reach a provider from [dispose] or later.
@@ -298,6 +305,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
 
   @override
   void dispose() {
+    unbindPlayerExit(this);
     HardwareKeyboard.instance.removeHandler(_onRawKey);
     _mediaKeys.detach();
     // A way back into a player that is gone is no way back. Deferred like the
@@ -375,6 +383,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
             .withoutPlainArrows(when: inputDevice == InputDevice.dPad),
         keyMapResult: _onKey,
         onKeyEvent: (node, event) {
+          // Already carried out by [_onRawKey]: an Android key reaches both,
+          // and a second go at an OK skipped and then paused, or paused and
+          // played again.
+          if (event is! KeyUpEvent && _rawTaken.contains(event.physicalKey)) return KeyEventResult.handled;
           final remote = _handleRemoteKey(inputDevice, event);
           if (remote != KeyEventResult.ignored) return remote;
           // Ctrl+Z, or Cmd+Z on a Mac: the usual undo, for the last jump.
@@ -621,7 +633,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           icon: const PlayerGlyph.more(),
           label: context.localized.options,
           value: stacked ? context.localized.playerMore : null,
-          onPressed: () => showVideoPlayerOptions(context, () => leavePlayer(context), anchorKey: _moreKey),
+          onPressed: () => showVideoPlayerOptions(context, anchorKey: _moreKey),
         ),
       ],
     );
@@ -1019,7 +1031,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                     label: context.localized.options,
                                     value: context.localized.playerMore,
                                     onPressed: () =>
-                                        showVideoPlayerOptions(context, () => leavePlayer(context), anchorKey: _moreKey),
+                                        showVideoPlayerOptions(context, anchorKey: _moreKey),
                                   ),
                                 ],
                               ),
@@ -1032,12 +1044,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                 PortraitList.episodes => const PlayerEpisodesInline(),
                                 PortraitList.queue => const PlayerQueueInline(),
                                 PortraitList.related => PlayerRelatedInline(
-                                    onOpen: (item) {
-                                      // As "show details" in more options: the film
-                                      // plays on in the floating window over its page.
-                                      minimizePlayer(context);
-                                      item.openFromPlayer(context);
-                                    },
+                                    // As "show details" in more options: the film
+                                    // plays on in the floating window over its page.
+                                    onOpen: (item) => item.openFromPlayer(context),
                                   ),
                               },
                             ),
@@ -1493,7 +1502,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
             tooltip: context.localized.options,
             onPressed: () => showVideoPlayerOptions(
               context,
-              () => leavePlayer(context),
               anchorKey: _moreKey,
               showVolume: (pointer || television) && !handheld && !volumeOn && !volumeFixed,
               shed: [
@@ -1963,7 +1971,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// arrows.
   bool get _steered => _onTelevision || AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
 
-  static bool _isOkKey(LogicalKeyboardKey key) => key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter;
+  /// OK: the remote's centre, Enter, or a game pad's A.
+  static bool _isOkKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.gameButtonA;
 
   /// Whether [event] is a press on a remote's pad.
   bool _isRemoteKey(KeyEvent event) =>
@@ -1972,8 +1982,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           event.logicalKey == LogicalKeyboardKey.arrowDown ||
           event.logicalKey == LogicalKeyboardKey.arrowLeft ||
           event.logicalKey == LogicalKeyboardKey.arrowRight ||
-          event.logicalKey == LogicalKeyboardKey.select ||
-          event.logicalKey == LogicalKeyboardKey.enter);
+          _isOkKey(event.logicalKey));
 
   /// What a remote press means, given where the controls and focus are.
   ///
@@ -2018,32 +2027,21 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
 
     // With nothing on screen, left and right are seeking - which the seek
     // indicator has already done by now, from the raw keyboard. Spent here
-    // only so they do not also wake the controls: up, down and select are
-    // what bring those up, and from then on left and right walk them.
+    // only so they do not also wake the controls: up and down are what
+    // bring those up, and from then on left and right walk them.
     if (!showOverlay &&
         (event.logicalKey == LogicalKeyboardKey.arrowLeft || event.logicalKey == LogicalKeyboardKey.arrowRight)) {
       return KeyEventResult.handled;
     }
 
-    // OK on a playing film pauses it as it brings the controls, the way a
-    // television's own players do - one press, not one to wake them and
-    // another to pause - and the next OK, on play, carries on.
+    // OK before the arrows have put the selection on the controls: see
+    // [_okUnsteered].
+    if ((!showOverlay || !onAControl) && _isOkKey(event.logicalKey)) return _okUnsteered(event);
+
+    // Up and down bring the controls.
     if (!showOverlay) {
-      final okKey = _isOkKey(event.logicalKey);
-      // With a skip button on offer and nothing else on screen, OK is the
-      // skip, as on a television's own players: it carries the selection,
-      // and the button presses itself as OK comes up. Spent here so it does
-      // not pause the film and bring the controls as well. Should the
-      // selection be anywhere else, this press puts it on the button.
-      if (okKey && _skipOnOffer) {
-        if (!_skipFocus.hasPrimaryFocus) _skipFocus.requestFocus();
-        return KeyEventResult.handled;
-      }
-      final ok = event is KeyDownEvent && okKey;
-      final pausing = ok && ref.read(mediaPlaybackProvider).playing;
-      if (pausing) _onKey(VideoHotKeys.playPause);
       toggleOverlay(value: true);
-      _focusControls(onPlayPause: pausing);
+      _focusControls();
       return KeyEventResult.handled;
     }
 
@@ -2061,6 +2059,32 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     // being used.
     timer.reset();
     return KeyEventResult.ignored;
+  }
+
+  /// OK from a remote that has not been steered onto the controls, which is
+  /// how a television's own players take the one button: a skip on screen is
+  /// what it is for, and it skips at once; otherwise it plays or pauses at
+  /// once. Never a press spent waking the controls or landing the selection
+  /// on play/pause first - with the selection resting elsewhere that turned
+  /// the skip button on screen into a press on play.
+  ///
+  /// A pause or play brings the controls up onto play/pause to show it, so
+  /// the next OK toggles back. A skip leaves them down.
+  KeyEventResult _okUnsteered(KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.handled;
+    // The skip button holding the selection presses itself as OK comes up.
+    if (_skipFocus.hasPrimaryFocus) return KeyEventResult.handled;
+    // The same skip the remote's play/pause key presses, judged the same way:
+    // the button on screen, dimmed or not.
+    final segment = ref.read(videoPlayerProvider.notifier).skippableSegment(controlsUp: showOverlay);
+    if (segment != null) {
+      skipToSegmentEnd(segment, null);
+      return KeyEventResult.handled;
+    }
+    _onKey(VideoHotKeys.playPause);
+    toggleOverlay(value: true);
+    _focusControls(onPlayPause: true);
+    return KeyEventResult.handled;
   }
 
   /// Walks the scrubber, and commits once the pressing stops.
@@ -2151,9 +2175,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       if (key == LogicalKeyboardKey.arrowRight) return _scrub(true, event, playback);
       if (key == LogicalKeyboardKey.arrowLeft) return _scrub(false, event, playback);
       // OK on a walked scrubber is what seeks.
-      if ((key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter) &&
-          event is KeyDownEvent &&
-          _scrubTarget != null) {
+      if (_isOkKey(key) && event is KeyDownEvent && _scrubTarget != null) {
         _commitScrub();
         return KeyEventResult.handled;
       }
@@ -2167,7 +2189,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       }
       // The mute button under the ring is out of the pad's reach - see the
       // ExcludeFocus round it - so OK on the control is what presses it.
-      if ((key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter) && event is KeyDownEvent) {
+      if (_isOkKey(key) && event is KeyDownEvent) {
         _onKey(VideoHotKeys.mute);
         timer.reset();
         return KeyEventResult.handled;

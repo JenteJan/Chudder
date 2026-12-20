@@ -101,8 +101,7 @@ import 'package:chudder/routes/opened_from_player.dart';
 /// previous/next, the skips, full screen - each a row
 /// here, so nothing the bar lets go of is out of reach.
 Future<void> showVideoPlayerOptions(
-  BuildContext context,
-  Function() minimizePlayer, {
+  BuildContext context, {
   GlobalKey? anchorKey,
   bool showVolume = false,
   List<PlayerShedAction> shed = const [],
@@ -123,7 +122,6 @@ Future<void> showVideoPlayerOptions(
       null => null,
     },
     builder: (_) => VideoOptions(
-      minimizePlayer: minimizePlayer,
       showVolume: showVolume,
       shed: shed,
       hostContext: context,
@@ -154,7 +152,6 @@ bool _rotatesFreely(Set<DeviceOrientation>? allowed) =>
 class VideoOptions extends ConsumerStatefulWidget {
   /// For the list, when the caller scrolls it itself.
   final ScrollController? controller;
-  final Function() minimizePlayer;
   final bool showVolume;
   final List<PlayerShedAction> shed;
 
@@ -165,7 +162,6 @@ class VideoOptions extends ConsumerStatefulWidget {
   final GlobalKey? anchorKey;
 
   const VideoOptions({
-    required this.minimizePlayer,
     this.controller,
     this.showVolume = false,
     this.shed = const [],
@@ -205,6 +201,12 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
     final synced = ref.read(syncProvider.notifier).getSyncedItem(id);
     _syncLookup = (id: id, synced: synced);
     return synced;
+  }
+
+  /// Closes the menu, and the player behind it, for [item]'s page.
+  void _openPage(ItemBaseModel item) {
+    Navigator.of(context).pop();
+    item.openFromPlayer(context);
   }
 
   /// Closes the menu and opens [open] in its place.
@@ -539,20 +541,12 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
             LookActionRow(
               leading: const PlayerOptionGlyph(PlayerOptionIcon.show),
               title: localized.openShow,
-              onTap: () {
-                Navigator.of(context).pop();
-                widget.minimizePlayer();
-                currentItem.parentBaseModel.openFromPlayer(context);
-              },
+              onTap: () => _openPage(currentItem.parentBaseModel),
             ),
           LookActionRow(
             leading: const PlayerOptionGlyph(PlayerOptionIcon.info),
             title: localized.showDetails,
-            onTap: () async {
-              Navigator.of(context).pop();
-              widget.minimizePlayer();
-              await currentItem.openFromPlayer(context);
-            },
+            onTap: () => _openPage(currentItem),
           ),
           LookActionRow(
             leading: const Icon(IconsaxPlusLinear.document_text),

@@ -8,6 +8,7 @@ import 'package:chudder/routes/zoom_opening.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/opened_from_player.dart';
 import 'package:chudder/routes/tab_stack.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
@@ -36,7 +37,7 @@ class AutoRouter extends RootStackRouter {
   final WidgetRef ref;
 
   @override
-  List<AutoRouteGuard> get guards => [...super.guards, AuthGuard(ref: ref)];
+  List<AutoRouteGuard> get guards => [...super.guards, AuthGuard(ref: ref), LeavePlayerGuard(pages: browsePages)];
 
   @override
   RouteType get defaultRouteType => RouteType.custom(
@@ -212,6 +213,10 @@ List<AutoRoute> _browseRoutes() => [
       AutoRoute(page: SeerrDetailsRoute.page, path: 'seerr/:mediaType/:tmdbId'),
       AutoRoute(page: LocalMediaRoute.page, path: 'local-files'),
     ];
+
+/// The pages browsed to, on a tab or over Home. One opened while the
+/// full-screen player is up takes the player out of its way first.
+final Set<String> browsePages = {for (final route in [..._browseRoutes(), ...detailsRoutes]) route.name};
 
 final List<AutoRoute> detailsRoutes = [
   AutoRoute(page: DetailsRoute.page, path: '/details'),

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -20,20 +19,9 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
-enum EpisodeDetailsViewType {
-  /// The scrolling row the show page opens with.
-  row(icon: IconsaxPlusBold.slider_horizontal),
-  list(icon: IconsaxPlusBold.grid_6);
+import 'package:chudder/models/settings/episode_view_type.dart';
 
-  const EpisodeDetailsViewType({required this.icon});
-
-  String label(BuildContext context) => switch (this) {
-        EpisodeDetailsViewType.row => context.localized.defaultLabel,
-        EpisodeDetailsViewType.list => context.localized.list,
-      };
-
-  final IconData icon;
-}
+export 'package:chudder/models/settings/episode_view_type.dart';
 
 /// Picks which shape the episodes are in. Icon-only: it lives in a row's title,
 /// next to a season picker that already carries the words.

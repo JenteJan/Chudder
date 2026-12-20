@@ -2041,7 +2041,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (player == null) return -1;
     final wanted = model ?? playbackModel.defaultSubStream;
     final pgs = ref.read(pgsSubtitlesProvider.notifier);
-    final appDraws = !isCasting && player.subtitlesInApp
+    final appDraws = _appDrawsPictureSubtitles
         ? pgs.take(
             playbackModel,
             wanted,
@@ -2060,6 +2060,21 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       await player.setSubtitleTrack(SubStreamModel.no(), playbackModel);
     }
     return index;
+  }
+
+  /// Whether a PGS track is the app's to draw rather than the player's.
+  bool get _appDrawsPictureSubtitles => !isCasting && (_player?.subtitlesInApp ?? false);
+
+  /// Gets [next]'s own subtitle ready before it plays, where the app is the
+  /// one to draw it: a PGS track (or a DVD one, where the player needs the
+  /// app to draw those) is read ahead (see
+  /// [PgsSubtitlesNotifier.readAhead]), so the pick that starts it finds it
+  /// read.
+  void readSubtitlesAhead(PlaybackModel next) {
+    if (!_appDrawsPictureSubtitles) return;
+    ref
+        .read(pgsSubtitlesProvider.notifier)
+        .readAhead(next, next.defaultSubStream, includeDvd: _player?.needsBitmapOverlay ?? false);
   }
 
   /// Whether the subtitles' timing can be moved while playing (not while

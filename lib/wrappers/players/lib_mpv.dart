@@ -38,6 +38,7 @@ import 'package:chudder/util/subtitle_track_selection.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/browser_subtitles.dart';
+import 'package:chudder/wrappers/players/frame_rate_request.dart';
 import 'package:chudder/wrappers/players/mpv_properties.dart'
     if (dart.library.html) 'package:chudder/stubs/web/mpv_properties_web.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -574,6 +575,7 @@ class LibMPV extends BasePlayer {
       if (_plan.hwdecFallback != null) {
         await nativePlayer.observeProperty('hwdec-current', (String _) async => _scheduleHwdecCheck());
       }
+      await nativePlayer.observeProperty('audio-out-params', (String _) async => _logAudioOutput());
 
       setupAudioSession();
       _watchOutputs();
@@ -1048,6 +1050,10 @@ class LibMPV extends BasePlayer {
         (error) => _log.warning('passthrough: decoding locally after output query failed: $error'),
       );
     }
+    if (!listEquals(formats, _passthroughInEffect)) {
+      String named(List<String> list) => list.isEmpty ? 'none' : list.join(',');
+      _log.info('passthrough: ${named(formats)} (was ${named(_passthroughInEffect)})');
+    }
     try {
       for (final MapEntry(:key, :value) in mpvPassthroughOptions(formats, defaultTargetPlatform).entries) {
         await native.setProperty(key, value);
@@ -1056,6 +1062,35 @@ class LibMPV extends BasePlayer {
     } catch (error) {
       log('LibMPV: passthrough not set: $error');
     }
+  }
+
+  /// What mpv's audio output was opened for last, for the log.
+  String? _audioOutputLogged;
+
+  /// Every open, reopen and close of the sound output in the log, with the
+  /// format it carries: a passed through track's (spdif-eac3 and the like)
+  /// or decoded sound's. A receiver drops out of Dolby whenever it closes
+  /// or changes; a seek or a pause only pauses it, and is not here.
+  Future<void> _logAudioOutput() async {
+    final platform = _player?.platform;
+    if (platform is! mpv.NativePlayer) return;
+    final native = platform as dynamic;
+    Future<String> property(String name) async {
+      try {
+        return await native.getProperty(name) as String;
+      } catch (_) {
+        return '';
+      }
+    }
+
+    final format = await property('audio-out-params/format');
+    final line = format.isEmpty
+        ? 'closed'
+        : '$format ${await property('audio-out-params/samplerate')} Hz '
+            '${await property('audio-out-params/channel-count')} ch';
+    if (line == _audioOutputLogged) return;
+    _log.info('audio output: $line (was ${_audioOutputLogged ?? 'none'})');
+    _audioOutputLogged = line;
   }
 
   /// On a television, the screen at the film's own refresh rate: a 24 fps
@@ -1074,18 +1109,35 @@ class LibMPV extends BasePlayer {
     try {
       final fps = double.tryParse(await (platform as dynamic).getProperty('container-fps') as String);
       if (fps == null || fps <= 0) return;
-      if (displayMode) await _displayMode.invokeMethod<bool>('match', fps);
-      if (layer) await AndroidVideoSurface.setFrameRate(fps);
+      if (displayMode) await _displayModeRequest.want(fps);
+      if (layer) await _layerRateRequest.want(fps);
     } catch (error) {
       log('LibMPV: no refresh rate match: $error');
     }
   }
 
+  /// Let go of when the player stops or goes, after a grace in which the
+  /// next file can ask for the same rate and keep it (see [FrameRateRequest]).
   void _clearRefreshRate() {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    if (leanBackMode) unawaited(_displayMode.invokeMethod<bool>('clear').catchError((_) => false));
-    if (_plan.layer && !leanBackMode) unawaited(AndroidVideoSurface.setFrameRate(0));
+    _displayModeRequest.release();
+    _layerRateRequest.release();
   }
+
+  /// The television's display mode, held from file to file: one for the
+  /// app, whichever player asked.
+  static final _displayModeRequest = FrameRateRequest(
+    name: 'display mode',
+    apply: (fps) async => await _displayMode.invokeMethod<bool>('match', fps),
+    clear: () async => await _displayMode.invokeMethod<bool>('clear'),
+  );
+
+  /// A phone's layer hint, held the same way.
+  static final _layerRateRequest = FrameRateRequest(
+    name: 'layer frame rate',
+    apply: AndroidVideoSurface.setFrameRate,
+    clear: () => AndroidVideoSurface.setFrameRate(0),
+  );
 
   /// In the video's own layer on Android the picture reaches the TV in HDR
   /// by itself - the layer carries the stream's colour space - when the

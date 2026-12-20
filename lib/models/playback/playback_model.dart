@@ -381,12 +381,19 @@ class PlaybackModelHelper {
         subtitle: current.mediaStreams?.defaultSubStreamIndex,
       );
 
+  /// Opens the next item's stream ahead and reads its subtitle ahead, for the
+  /// step to it to start as it ends.
   Future<void> _preopenNext(NextItemKey key, PlaybackModel? prepared) async {
-    if (prepared is! DirectPlaybackModel || _preparedNext?.key != key) return;
+    if (prepared == null || _preparedNext?.key != key) return;
     final current = ref.read(playBackModel);
     if (current == null || _nextKey(current, prepared.item) != key) return;
     // Without going on by itself, the end of a film is where people stop.
     if (ref.read(videoPlayerSettingsProvider).nextVideoType == AutoNextType.off) return;
+    // A picture subtitle the app draws: read only at the switch, the next
+    // episode played without it for as long as the server took to hand it
+    // over.
+    ref.read(videoPlayerProvider).readSubtitlesAhead(prepared);
+    if (prepared is! DirectPlaybackModel) return;
     final url = prepared.media?.url;
     if (url == null || url.isEmpty) return;
     await ref.read(videoPlayerProvider).preopenNext(url);

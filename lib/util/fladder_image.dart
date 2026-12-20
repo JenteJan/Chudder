@@ -161,6 +161,12 @@ class FladderImage extends ConsumerWidget {
         );
 
     if (resizeTo != null && imageProvider != null) {
+      // Already in memory as it was sent - a card elsewhere on the page drew
+      // it, the episode row this list replaced - it is drawn from that copy:
+      // the smaller one costs a decode of its own and more memory, not less.
+      // A season's list decoded every still again the first time it was
+      // opened, each over a placeholder, the episode row's copies still there.
+      if (_alreadyDecoded(imageProvider)) return stack(imageProvider);
       return stack(_fitHeight(imageProvider, resizeTo));
     }
 

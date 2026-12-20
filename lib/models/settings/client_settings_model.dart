@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:chudder/models/settings/button_look_type.dart';
+import 'package:chudder/models/settings/episode_view_type.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/models/syncing/transcode_download_model.dart';
@@ -176,6 +177,9 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     @Default(true) bool enableMediaKeys,
     @Default(0.7) double posterSize,
     @Default(false) bool pinchPosterZoom,
+
+    /// A show's episodes as a row or a list, as last picked on a show page.
+    @Default(EpisodeDetailsViewType.row) EpisodeDetailsViewType episodeViewType,
     @Default(false) bool mouseDragSupport,
     @Default(true) bool requireWifi,
 

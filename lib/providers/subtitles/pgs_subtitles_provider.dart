@@ -190,6 +190,28 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     return cached != null;
   }
 
+  /// Reads [sub] of [playback] before it is picked, and draws nothing: the
+  /// next episode's track, while the one playing ends (see
+  /// [PlaybackModelHelper.prepareNext]). The pick at the switch then finds it
+  /// read and the app draws it from the first line. Read only at the pick,
+  /// the next episode waited out the server's extraction of its subtitles
+  /// with nothing on screen - for good on a television, whose player cannot
+  /// draw a picture subtitle in the meantime. A read that fails here is not
+  /// held against the track: the pick reads it again.
+  ///
+  /// [includeDvd] as for [take].
+  void readAhead(PlaybackModel playback, SubStreamModel? sub, {bool includeDvd = false}) {
+    final source = sub == null ? null : sourceFor(playback, sub, includeDvd: includeDvd);
+    if (source == null || _failed.contains(source.key)) return;
+    if (_cache.containsKey(source.key) || _reading.containsKey(source.key)) return;
+    _log.info('PGS #${sub!.index} of ${playback.item.id} read ahead of its pick');
+    unawaited(_readShared(source, sub).then((timeline) {
+      _cache[source.key] = timeline;
+    }, onError: (Object error) {
+      _log.warning('PGS #${sub.index} could not be read ahead: $error');
+    }));
+  }
+
   /// Track [index] of [itemId]'s version [mediaSourceId] from the server,
   /// when it is read already or being read - for the timing check, which
   /// then does not download it again. Null when it is neither.
@@ -233,9 +255,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     final watch = Stopwatch()..start();
     _log.info('PGS #${sub.index} picked: the player draws it while the app reads it');
     try {
-      final timeline = await (_reading[source.key] ??= _parse(source, sub).whenComplete(() {
-        _reading.remove(source.key);
-      }));
+      final timeline = await _readShared(source, sub);
       _cache[source.key] = timeline;
       if (load != _load || !mounted) return;
       _log.info('PGS #${sub.index} drawn by the app ${watch.elapsedMilliseconds} ms after the pick');
@@ -299,6 +319,12 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// too busy to answer now), rather than being refused or failing.
   static bool _timedOut(Object error) =>
       error is TimeoutException || (error is _HttpStatus && (error.code == 408 || error.code == 429));
+
+  /// The read of [source], shared with any other under way for it.
+  Future<PgsTimeline> _readShared(PgsSource source, SubStreamModel sub) =>
+      _reading[source.key] ??= _parse(source, sub).whenComplete(() {
+        _reading.remove(source.key);
+      });
 
   static Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
     final watch = Stopwatch()..start();

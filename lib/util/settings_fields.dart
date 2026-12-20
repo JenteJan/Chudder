@@ -263,6 +263,9 @@ abstract final class SettingFields {
     scope: SettingScope.device,
     appliesWhere: _notTelevision,
   );
+  /// Row or list on a show's page: a phone's list is no answer for a
+  /// television's row, and each kind keeps its own.
+  static const episodeView = SettingField(SettingsSection.app, 'episodeViewType', scope: SettingScope.deviceKind);
   static const imageCacheSize = SettingField(SettingsSection.app, 'imageCacheSize', scope: SettingScope.device);
 
   /// How long each kind of picture stays is a question of this device's
@@ -415,6 +418,7 @@ abstract final class SettingFields {
     requireWifi,
     posterSize,
     posterZoom,
+    episodeView,
     imageCacheSize,
     discoverImageCache,
     photoImageCache,

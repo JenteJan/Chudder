@@ -2,7 +2,6 @@ package uk.jentejan.chudder.player
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Point
@@ -22,6 +21,7 @@ import androidx.core.view.OneShotPreDrawListener
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.lang.reflect.Method
+import uk.jentejan.chudder.utility.leanBackEnabled
 
 /**
  * A layer under the (see-through) Flutter view for mpv to draw into.
@@ -84,27 +84,6 @@ class VideoSurfaceHost(
                 // Whether the picture can follow a picture that moves.
                 "followsMoves" -> result.success(followsMoves)
                 "enabled" -> result.success(enabled(activity))
-                // Asked for from the next start on.
-                "setEnabled" -> {
-                    activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                        .putBoolean(KEY, call.arguments as Boolean).apply()
-                    result.success(true)
-                }
-                // The screen made again, so a changed setting is in effect at
-                // once: whether the window is see-through is fixed when it is
-                // made. The app itself runs on - its engine outlives the
-                // screen (audio_service keeps it) - and so does the page.
-                "reopen" -> {
-                    result.success(true)
-                    activity.window.decorView.post {
-                        activity.startActivity(
-                            Intent(activity, activity.javaClass)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                        )
-                        @Suppress("DEPRECATION")
-                        activity.overridePendingTransition(0, 0)
-                    }
-                }
                 "attach" -> {
                     attach()
                     result.success(followsMoves)
@@ -366,9 +345,6 @@ class VideoSurfaceHost(
     }
 
     companion object {
-        private const val PREFS = "video_surface"
-        private const val KEY = "enabled"
-
         /**
          * Whether the picture's layer can be moved and scaled by transactions
          * (Android 10 and up), keeping up with a picture that moves. Before,
@@ -377,8 +353,14 @@ class VideoSurfaceHost(
         @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.Q)
         val followsMoves: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-        fun enabled(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+        /**
+         * Whether the picture goes in its own layer under the app: always,
+         * where it can - a television, and a phone or tablet on Android 10
+         * and up, where the layer follows a picture that moves. It was a
+         * setting while it was new; drawn by the screen itself, the motion
+         * is even and HDR reaches the display, so it is no longer a choice.
+         */
+        fun enabled(context: Context): Boolean = followsMoves || leanBackEnabled(context)
 
         private const val TAG = "VideoSurfaceHost"
         private val helper: Class<*>? = try {

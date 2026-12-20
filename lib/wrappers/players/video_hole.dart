@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show FlutterView;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -27,12 +28,13 @@ import 'package:chudder/wrappers/players/android_video_surface.dart';
 /// picture-in-picture view, a flight starting from the window it leaves -
 /// the layer goes to the one on top. The others show black.
 ///
-/// A hole must not sit under an Opacity, a ShaderMask or a BackdropFilter:
-/// those paint into a layer of their own, and the clear would cut through
-/// that layer only, showing what is behind the app's opacity instead of the
-/// picture. A fade of the picture is handed down with [PictureOpacity]; a
-/// hole that finds itself in a fade all the same goes black, which fades
-/// with the rest.
+/// A hole must not sit under an Opacity, a ColorFiltered, a ShaderMask or a
+/// BackdropFilter: those paint into a layer of their own, and the clear would
+/// cut through that layer only, showing what is behind the app's opacity
+/// instead of the picture. A fade of the picture is handed down with
+/// [PictureOpacity], and the dim of the chrome above a dialog's barrier is
+/// laid over it (ModalDimmed.coveredInside); a hole that finds itself in such
+/// a layer all the same goes black, which fades or dims with the rest.
 class VideoHole extends StatefulWidget {
   const VideoHole({required this.videoSize, required this.fit, super.key});
 
@@ -100,10 +102,22 @@ class _VideoHoleState extends State<VideoHole> {
         turns: _turns,
         flying: flying,
         devicePixelRatio: view.devicePixelRatio,
-        display: view.display.size,
+        display: screenSize(view),
       ),
     );
   }
+}
+
+/// The screen's size in physical pixels, for the size mpv draws at (see
+/// layerBufferSize): the display's, or the window's where the display has
+/// no size. An engine made without an activity - audio_service's - knows
+/// the display only after the first turn of the screen, and until then has
+/// it at -1 by -1: the layer was drawn at 2 by 2 pixels and stretched over
+/// the picture, a few soft blobs of the film's colours.
+@visibleForTesting
+Size screenSize(FlutterView view) {
+  final display = view.display.size;
+  return display.isEmpty ? view.physicalSize : display;
 }
 
 /// How faded the picture under it is, for a [VideoHole]: handed down rather
@@ -389,11 +403,23 @@ class RenderVideoHole extends RenderBox {
     _lastPlaced = physical;
   }
 
-  /// Whether an ancestor fades this hole with an opacity layer of its own.
+  /// Whether an ancestor fades this hole with an opacity layer of its own,
+  /// or draws it apart in some other layer that is laid on the screen
+  /// afterwards: a colour filter - the dim of the floating window over a
+  /// dialog, which made it see-through - a shader mask or an image filter.
   bool _inFade() {
     for (var node = parent; node != null; node = node.parent) {
       if (node is RenderOpacity && node.opacity < 1) return true;
       if (node is RenderAnimatedOpacity && node.opacity.value < 1) return true;
+    }
+    for (Layer? node = layer?.parent; node != null; node = node.parent) {
+      if (node is OpacityLayer && (node.alpha ?? 255) < 255) return true;
+      if (node is ColorFilterLayer ||
+          node is ShaderMaskLayer ||
+          node is ImageFilterLayer ||
+          node is BackdropFilterLayer) {
+        return true;
+      }
     }
     return false;
   }
