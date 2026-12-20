@@ -4,6 +4,13 @@
 //
 // Env:
 //   CHUDDER_PROBE_FILES    ';'-separated local files (inside the app's sandbox)
+//                          or http(s) URLs
+//   CHUDDER_PROBE_START    seconds each file starts at, as a resume (default 2)
+//   CHUDDER_PROBE_STOP     1 = the player stopped between files, as the app
+//                          stops the last item before it loads the next
+//   CHUDDER_PROBE_MPV_LOG  a file for mpv's own log (log-file)
+//   CHUDDER_PROBE_SIZE     WxH: the film's size as the server would give it
+//                          (LibMPV.videoSizeHint), for every file
 //   CHUDDER_PROBE_SECONDS  seconds per file (default 12)
 //   CHUDDER_PROBE_MOTION   1 = fly the picture into a mini player and back,
 //                          and drag it about, while it plays (default 1)
@@ -54,6 +61,8 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
   late final int seconds = int.tryParse(_env['CHUDDER_PROBE_SECONDS'] ?? '') ?? 12;
   late final bool motion = (_env['CHUDDER_PROBE_MOTION'] ?? '1') == '1';
   late final bool windowPhase = _env['CHUDDER_PROBE_WINDOW'] == '1';
+  late final int startSeconds = int.tryParse(_env['CHUDDER_PROBE_START'] ?? '') ?? 2;
+  late final bool stopBetween = _env['CHUDDER_PROBE_STOP'] == '1';
 
   /// 0: the whole area, 1: a mini player in the bottom right corner.
   late final AnimationController shrink = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
@@ -123,7 +132,8 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
     await Future<void>.delayed(const Duration(seconds: 1));
     for (var i = 0; i < files.length; i++) {
       final file = files[i];
-      label = file.split('/').last;
+      label = file.split('/').last.split('?').first;
+      if (stopBetween && i > 0) await player.stop();
       final t0 = _sw.elapsedMilliseconds;
       // The video widget goes up as soon as there is something to show, as
       // the player's page is there while the player starts: media_kit's
@@ -137,9 +147,31 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
       if (!ready) generation++;
       setState(() => ready = true);
       await init;
+      final mpvLog = _env['CHUDDER_PROBE_MPV_LOG'];
+      if (mpvLog != null && mpvLog.isNotEmpty) {
+        await native.setProperty('log-file', mpvLog);
+        await native.setProperty('msg-level', 'all=debug');
+      }
       setState(() {});
-      await player.loadVideo(file, true, startPosition: const Duration(seconds: 2));
-      say('loaded $label in ${_sw.elapsedMilliseconds - t0} ms, pictureInLayer=${player.pictureInLayer}');
+      final initMs = _sw.elapsedMilliseconds - t0;
+      // When mpv has started the file: LibMPV's own timing line.
+      // ignore: invalid_use_of_visible_for_testing_member
+      final timing = player.debugStartTiming..value = null;
+      final started = Completer<String>();
+      void heard() {
+        final line = timing.value;
+        if (line != null && !started.isCompleted) started.complete(line);
+      }
+
+      timing.addListener(heard);
+      final size = (_env['CHUDDER_PROBE_SIZE'] ?? '').split('x').map(int.tryParse).toList();
+      if (size.length == 2 && size[0] != null && size[1] != null) player.videoSizeHint = (size[0]!, size[1]!);
+      final l0 = _sw.elapsedMilliseconds;
+      await player.loadVideo(file, true, startPosition: Duration(seconds: startSeconds));
+      say('loaded $label in ${_sw.elapsedMilliseconds - t0} ms (init $initMs ms), pictureInLayer=${player.pictureInLayer}');
+      final line = await started.future.timeout(const Duration(seconds: 30), onTimeout: () => 'no start in 30 s');
+      timing.removeListener(heard);
+      say('started $label: $line; ${_sw.elapsedMilliseconds - l0} ms after loadVideo was called');
       await Future<void>.delayed(const Duration(seconds: 3));
       sayJson({'event': 'open', 'file': label, 'layer': player.pictureInLayer, ...await _state(_identity), ...await _state(_frames)});
       final rest = seconds - 3;

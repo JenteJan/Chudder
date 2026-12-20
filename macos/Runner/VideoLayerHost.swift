@@ -147,7 +147,7 @@ final class VideoLayerHost: NSObject {
         String(describing: type(of: view)), view.subviews.count,
         host.isGeometryFlipped ? 1 : 0, view.isFlipped ? 1 : 0, scale, buffer.width, buffer.height)
       startReport()
-      watchEdr()
+      watchEdr(made)
     }
     guard let made = layer else { return false }
     let wid = Int64(Int(bitPattern: Unmanaged.passUnretained(made).toOpaque()))
@@ -219,6 +219,7 @@ final class VideoLayerHost: NSObject {
   /// Whether the layer asked for extended dynamic range when last looked at.
   private var edrOn = false
   private var edrWatch: Timer?
+  private var edrObservation: NSKeyValueObservation?
 
   /// Whether Dart has the layer out of sight (hidden, or placed nowhere).
   private var hiddenByDart = true
@@ -227,12 +228,20 @@ final class VideoLayerHost: NSObject {
   /// makes an HDR swapchain, and the screen never hears of it: on the
   /// built-in XDR the headroom stayed at 1.2 and PQ was tone-mapped to SDR
   /// until the window happened to change screens. A change the main thread
-  /// commits is heard: the headroom rises at once (16 on the XDR). Looked at
-  /// four times a second while the layer is there - one property.
-  private func watchEdr() {
+  /// commits is heard: the headroom rises at once (16 on the XDR).
+  ///
+  /// Heard as MoltenVK sets it (key-value observing, on mpv's thread, handed
+  /// to the main thread): the first HDR picture is shown again as HDR at
+  /// once. Looked at only four times a second, it came up to 250 ms late,
+  /// the film's first moments tone-mapped to SDR. The timer stays as a
+  /// fallback for a change made without the setter.
+  private func watchEdr(_ layer: CAMetalLayer) {
     edrWatch?.invalidate()
     edrWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
       self?.followEdr()
+    }
+    edrObservation = layer.observe(\.wantsExtendedDynamicRangeContent) { [weak self] _, _ in
+      DispatchQueue.main.async { self?.followEdr() }
     }
   }
 
@@ -270,6 +279,8 @@ final class VideoLayerHost: NSObject {
   private func detach() {
     edrWatch?.invalidate()
     edrWatch = nil
+    edrObservation?.invalidate()
+    edrObservation = nil
     edrOn = false
     hiddenByDart = true
     report?.invalidate()

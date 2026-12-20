@@ -55,3 +55,40 @@ class MpvFileOpening {
     return _opened.future.timeout(timeout, onTimeout: () {});
   }
 }
+
+/// mpv's `playback-restart`: playback (re)started, after an open or a seek.
+const mpvEventPlaybackRestart = 21;
+
+/// How long a file took from being asked for to mpv having it open
+/// (`file-loaded`) and to playback starting (the first `playback-restart`
+/// after it, which mpv sends once the first picture is out): one line per
+/// file, so a log tells a slow server from a slow start of the output.
+class MpvOpenTiming {
+  Stopwatch? _since;
+  int? _loadedMs;
+
+  /// A file is about to be opened.
+  void begin() {
+    _since = Stopwatch()..start();
+    _loadedMs = null;
+  }
+
+  /// mpv's `file-loaded`.
+  void fileLoaded() {
+    final since = _since;
+    if (since != null) _loadedMs ??= since.elapsedMilliseconds;
+  }
+
+  /// mpv's `playback-restart`. The first after [begin] is the start of the
+  /// file; the line to log then, null for every later one (seeks).
+  String? playbackRestarted({String? output}) {
+    final since = _since;
+    if (since == null) return null;
+    _since = null;
+    final loaded = _loadedMs == null ? '' : 'file in after ${_loadedMs}ms, ';
+    return 'load: mpv started after ${since.elapsedMilliseconds}ms ($loaded${output ?? 'mpv'})';
+  }
+
+  /// The file will not start (the player is gone, or another file comes).
+  void cancel() => _since = null;
+}

@@ -382,7 +382,7 @@ class RenderVideoHole extends RenderBox {
       (rect.right * ratio).roundToDouble(),
       (rect.bottom * ratio).roundToDouble(),
     );
-    VideoSurface.place(physical, layerBufferSize(_videoSize, display), ratio: ratio);
+    VideoSurface.place(physical, layerBufferSize(_videoSize ?? VideoSurface.expectedVideoSize, display), ratio: ratio);
     if (!_settling) {
       _lastPlaced = physical;
       return;

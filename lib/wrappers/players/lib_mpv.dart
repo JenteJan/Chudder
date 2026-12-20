@@ -53,6 +53,7 @@ import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
+import 'package:chudder/wrappers/players/mpv_shader_cache.dart';
 import 'package:chudder/wrappers/players/playback_diagnostics.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
@@ -654,6 +655,18 @@ class LibMPV extends BasePlayer {
     await nativePlayer.setProperty('prefetch-playlist', 'yes');
     // Audio track switches from the cache where the libmpv can (see [mpvOptionalOptions]).
     await setOptionalMpvOptions(mpvOptionalOptions, (name, value) async => await nativePlayer.setProperty(name, value));
+    // The renderer's shaders kept between outputs (see MpvShaderCache), where
+    // it is gpu-next, whose cache stays within a size. Optional: an older
+    // libmpv without the options plays as before.
+    final shaderCache = _plan.vo == 'gpu-next' || mpvRendererOverride == 'gpu-next'
+        ? await MpvShaderCache.directory()
+        : null;
+    if (shaderCache != null) {
+      await setOptionalMpvOptions(
+        MpvShaderCache.options(shaderCache),
+        (name, value) async => await nativePlayer.setProperty(name, value),
+      );
+    }
 
     // The frames' timing steadied against a jumpy audio clock where they go
     // straight to the screen (see VideoOutputPlan.audioClockSmoothing).
@@ -1165,12 +1178,21 @@ class LibMPV extends BasePlayer {
     _retryTimer?.cancel();
     _retryTimer = null;
     _opening.release();
+    _openTiming.cancel();
     _audioReturn.dispose();
   }
 
   /// Whether mpv has opened the file being loaded; the track picks wait for
   /// it (see [MpvFileOpening]).
   final _opening = MpvFileOpening();
+
+  /// How long each file took to open and to start playing (see
+  /// [MpvOpenTiming]), for the log.
+  final _openTiming = MpvOpenTiming();
+
+  /// The last line [_openTiming] wrote, for test probes.
+  @visibleForTesting
+  final ValueNotifier<String?> debugStartTiming = ValueNotifier(null);
 
   /// Marks the players whose `start-file` and `file-loaded` reach
   /// [_opening]. On one that is not marked (the web's) nothing waits.
@@ -1189,7 +1211,17 @@ class LibMPV extends BasePlayer {
         }
       });
       await native.observeEvent(mpvEventFileLoaded, (_) async {
-        if (identical(player, _player)) _opening.fileLoaded();
+        if (identical(player, _player)) {
+          _opening.fileLoaded();
+          _openTiming.fileLoaded();
+        }
+      });
+      await native.observeEvent(mpvEventPlaybackRestart, (_) async {
+        if (!identical(player, _player)) return;
+        final line = _openTiming.playbackRestarted(output: _plan.layer ? 'layer' : _plan.textureVo ?? 'texture');
+        if (line == null) return;
+        _log.info(line);
+        debugStartTiming.value = line;
       });
       _openingWatched[player] = true;
     } catch (error) {
@@ -1490,6 +1522,7 @@ class LibMPV extends BasePlayer {
     // once it is open).
     await setSubtitleTiming(SubtitleTimeMap.identity);
     _firstLoadAttempt = DateTime.now();
+    _openTiming.begin();
     _tracksAfterStep = null;
     _audioPick++;
     _subtitlePick++;
@@ -1518,6 +1551,7 @@ class LibMPV extends BasePlayer {
     // The surface under the app, while the picture goes there: for as long
     // as something plays, let go of at [stop] - it is one layer fewer over
     // every page after.
+    _expectVideoSize();
     await _layer?.attach();
     await _applyPassthrough();
     // Before the file opens: a filter left on for a track that is passed
@@ -2551,6 +2585,21 @@ class LibMPV extends BasePlayer {
     }
   }
 
+  /// The layer's buffer made at the film's shape from the start where mpv
+  /// draws into it itself (macOS), from [videoSizeHint]. Made at the screen's
+  /// shape until mpv knew the film's, its swapchain was made twice before
+  /// the first picture, and that picture went out at the wrong shape.
+  /// Set before the layer is attached: the host keeps the last buffer size it
+  /// was given and makes the layer at it. A frame is asked for so the hole
+  /// sends it even while nothing on the page moves. Cleared at [stop].
+  void _expectVideoSize() {
+    if (!_plan.layer || !_plan.mpvDraws || defaultTargetPlatform != TargetPlatform.macOS) return;
+    final hint = videoSizeHint;
+    VideoSurface.expectedVideoSize =
+        hint == null || hint.$1 <= 0 || hint.$2 <= 0 ? null : Size(hint.$1.toDouble(), hint.$2.toDouble());
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
   /// On Android the video surface is made at the video's size. Made once the
   /// file shows its size, it restarted the decoder - a second seek and decode
   /// on a resume, about a second and a half on a phone before the picture.
@@ -2773,6 +2822,8 @@ class LibMPV extends BasePlayer {
     _seekStallPoll?.cancel();
     await dropPreopenedNext();
     _clearRefreshRate();
+    _openTiming.cancel();
+    if (_layer != null) VideoSurface.expectedVideoSize = null;
     await _layer?.detach();
     _hdr.stop();
     final player = _player;

@@ -60,6 +60,13 @@ class VideoSurface {
   /// [followsMoves] as last heard, for what is decided during a frame.
   static bool get movesWithPicture => _followsMoves ?? false;
 
+  /// The size the film being opened is expected to have (the server's word
+  /// for it), until mpv reports its own: what the layer's buffer is made for
+  /// before then (see layerBufferSize). Null when nothing is known. The
+  /// server gives the stored size: an anamorphic film is made at the wrong
+  /// shape and changed once mpv knows, as before.
+  static Size? expectedVideoSize;
+
   static _Owner? _owner;
 
   /// Whether mpv has a picture in the layer now: a hole over nothing shows
@@ -188,6 +195,7 @@ class VideoSurface {
     _placed = null;
     _confirmed = null;
     _hidden = false;
+    expectedVideoSize = null;
     drawing.value = false;
   }
 }
