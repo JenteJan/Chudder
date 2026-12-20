@@ -1467,6 +1467,12 @@ class PlaybackModelHelper {
 
     final item = playbackModel.item;
     final recovering = recoveryPosition != null;
+    // Answers can come back out of order: only the latest reload asked loads
+    // its answer, and none once another item loads. A recovery step keeps to
+    // its own check - a later switch may load nothing, which would leave the
+    // failed stream playing - but its turn still drops older switches.
+    final latest = ref.read(videoPlayerProvider.notifier).recovery.beginReload();
+    final stillCurrent = isCurrent ?? latest;
 
     final userId = ref.read(userProvider)?.id;
     if (userId?.isEmpty == true) return RecoveryOutcome.unavailable;
@@ -1553,8 +1559,10 @@ class PlaybackModelHelper {
       rethrow;
     }
 
-    if (isCurrent?.call() == false) {
-      giveUpReload();
+    if (!stillCurrent()) {
+      // An overtaken switch leaves the group's state to the reload or load
+      // that overtook it, which settles it in turn.
+      if (isCurrent != null) giveUpReload();
       return RecoveryOutcome.cancelled;
     }
 

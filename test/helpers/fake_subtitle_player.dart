@@ -44,11 +44,12 @@ class _NoReload extends PlaybackModelHelper {
   Future<void> shouldReload(PlaybackModel playbackModel, {bool isLocalTrackSwitch = false}) async {}
 }
 
-/// [video] playing from the fake Jellyfin, the subtitle at [path] on.
-PlaybackModel playingFrom(Ref ref, FakeSubtitleServers servers, FakeVideo video, String path) {
+/// [video] playing from the fake Jellyfin, the subtitle at [path] on (none
+/// when null).
+PlaybackModel playingFrom(Ref ref, FakeSubtitleServers servers, FakeVideo video, String? path) {
   final streams = MediaStreamsModel.fromMediaStreamsList([servers.sourceOf(video)], ref, mediaSourceId: video.sourceId);
-  final on = streams.subStreams.firstWhere((s) => s.path == path).index;
-  final mediaStreams = streams.copyWith(defaultSubStreamIndex: on);
+  final on = path == null ? null : streams.subStreams.firstWhere((s) => s.path == path).index;
+  final mediaStreams = on == null ? streams : streams.copyWith(defaultSubStreamIndex: on);
   return DirectPlaybackModel(
     item: MovieModel(
       originalTitle: video.title,

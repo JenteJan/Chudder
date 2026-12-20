@@ -316,6 +316,7 @@ class PlaybackRecovery {
   PlaybackRecoveryLadder _ladder = PlaybackRecoveryLadder();
   String? _itemId;
   int _generation = 0;
+  int _reloadTurn = 0;
   bool _busy = false;
   Future<RecoveryOutcome?> Function()? _pending;
 
@@ -334,6 +335,16 @@ class PlaybackRecovery {
       _itemId = itemId;
       _ladder = PlaybackRecoveryLadder();
     }
+  }
+
+  /// A reload of the playing item (a track or quality switch, a recovery
+  /// step) is asking the server. The check it gets fails once a later
+  /// reload has asked, a load of anything else has started or the player
+  /// was closed: only the latest answer may be loaded.
+  bool Function() beginReload() {
+    final turn = ++_reloadTurn;
+    final generation = _generation;
+    return () => turn == _reloadTurn && generation == _generation;
   }
 
   /// The player was closed or set up for a new play: nothing under way
