@@ -58,6 +58,7 @@ const _sameInDutch = {
   'playbackTypeTV',
   'playerInfoBackend',
   'playerInfoContainer',
+  'playerInfoRenderer',
   'playerInfoType',
   'playerVolume',
   'queueItemCount',
