@@ -98,6 +98,15 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
 
   @override
   Widget build(BuildContext context) {
+    // The next channel opening brings the controls up; they stay until it
+    // plays (see [toggleOverlay]), then hide as usual.
+    ref.listen(mediaPlaybackProvider.select((value) => value.awaitingFirstFrame), (previous, opening) {
+      if (opening) {
+        toggleOverlay(value: true);
+      } else {
+        timer.reset();
+      }
+    });
     return Listener(
       onPointerSignal: setVolume,
       child: InputHandler(

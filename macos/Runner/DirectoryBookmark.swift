@@ -7,6 +7,7 @@
 
 import Foundation
 import AppKit
+import FlutterMacOS
 
 /// Security-scoped bookmarks: how the sandboxed app gets back into a file or
 /// folder the user picked in an earlier launch. The picker's grant lasts only
@@ -18,7 +19,7 @@ import AppKit
 final class SecurityScopedBookmarks {
     static let shared = SecurityScopedBookmarks()
 
-    private var opened = [String: (url: URL, count: Int)]()
+    private var opened = [String: (url: URL, count: Int, started: Bool)]()
 
     /// A bookmark for [url], which this launch can read.
     func bookmark(for url: URL) throws -> Data {
@@ -42,14 +43,15 @@ final class SecurityScopedBookmarks {
         )
         let path = url.path
         if let current = opened[path] {
-            opened[path] = (current.url, current.count + 1)
+            opened[path] = (current.url, current.count + 1, current.started)
         } else {
-            if !url.startAccessingSecurityScopedResource() {
+            let started = url.startAccessingSecurityScopedResource()
+            if !started {
                 // Still handed back: a path the sandbox lets in anyway (the
                 // app's own container, Movies) needs no scope.
                 print("Failed to start security scope for \(path).")
             }
-            opened[path] = (url, 1)
+            opened[path] = (url, 1, started)
         }
         // Refreshed while it is open: a stale bookmark can only be made again
         // from a URL the app may read.
@@ -60,10 +62,10 @@ final class SecurityScopedBookmarks {
     func close(_ path: String) {
         guard let current = opened[path] else { return }
         if current.count > 1 {
-            opened[path] = (current.url, current.count - 1)
+            opened[path] = (current.url, current.count - 1, current.started)
             return
         }
-        current.url.stopAccessingSecurityScopedResource()
+        if current.started { current.url.stopAccessingSecurityScopedResource() }
         opened.removeValue(forKey: path)
     }
 }
