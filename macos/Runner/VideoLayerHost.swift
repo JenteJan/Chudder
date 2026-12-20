@@ -106,7 +106,7 @@ final class VideoLayerHost: NSObject {
       layer = made
       NSLog(
         "VideoLayerHost: attached, host layer geometryFlipped=%d view flipped=%d scale=%.1f buffer=%.0fx%.0f",
-        host.geometryFlipped ? 1 : 0, view.isFlipped ? 1 : 0, scale, buffer.width, buffer.height)
+        host.isGeometryFlipped ? 1 : 0, view.isFlipped ? 1 : 0, scale, buffer.width, buffer.height)
       startReport()
     }
     guard let made = layer else { return false }
@@ -137,7 +137,7 @@ final class VideoLayerHost: NSObject {
       let points = CGRect(
         x: rect.minX / scale, y: rect.minY / scale,
         width: rect.width / scale, height: rect.height / scale)
-      let flipped = view.layer?.geometryFlipped ?? true
+      let flipped = view.layer?.isGeometryFlipped ?? true
       // In an unflipped host layer the origin is the bottom left.
       let y = flipped ? points.minY : view.bounds.height - points.maxY
       layer.position = CGPoint(x: points.minX, y: y)
