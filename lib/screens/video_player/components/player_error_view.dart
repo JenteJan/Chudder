@@ -10,11 +10,22 @@ import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
+import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/local_file_access.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
 import 'package:chudder/widgets/shared/empty_state.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
+
+/// The hint under the error for a file on this device, by why it did not
+/// play: [failure] is what reading it said, null when it reads fine (so the
+/// file itself would not play).
+String localFileErrorHint(AppLocalizations l10n, LocalReadFailure? failure) => switch (failure) {
+      LocalReadFailure.missing => l10n.playerErrorFileMissing,
+      LocalReadFailure.noAccess => l10n.playerErrorFileNoAccess,
+      LocalReadFailure.failed || null => l10n.playerErrorFileUnplayable,
+    };
 
 /// In place of the player's controls once the item could not be played and
 /// nothing more will be tried (see VideoPlayerNotifier): what went wrong, a
@@ -51,7 +62,12 @@ class PlayerErrorView extends ConsumerWidget {
     ref.watch(isSyncPlayActiveProvider);
     final canRetry = ref.read(videoPlayerProvider.notifier).canRetryAfterError;
     final hint = switch (model) {
-      LocalPlaybackModel _ => context.localized.playerErrorLocalFile,
+      // Why a file on this device did not play: gone, out of reach, or there
+      // but not playable. Asked once more now, as the error shows.
+      LocalPlaybackModel local => localFileErrorHint(
+          context.localized,
+          ref.read(localFileAccessProvider).probeFileSync(local.media?.url ?? local.entry.path),
+        ),
       DirectPlaybackModel _ || TranscodePlaybackModel _ => context.localized.playerErrorStream,
       _ => null,
     };

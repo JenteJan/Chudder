@@ -6,16 +6,22 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_riverpod/misc.dart';
+
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/local_media/local_media_entry.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/local_playback_model.dart';
+import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_error_view.dart';
+import 'package:chudder/util/local_file_access.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -56,19 +62,34 @@ final _film = EpisodeModel(
   canDelete: null,
 );
 
+/// A local file that would not play, read as [failure] when the error shows.
+List<Override> _localFile(LocalReadFailure? failure) => [
+      localFileAccessProvider.overrideWithValue(LocalFileAccess(supported: false, fileProbeSync: (_) => failure)),
+      playBackModel.overrideWith(
+        (ref) => LocalPlaybackModel(
+          entry: LocalMediaEntry(path: '/films/Sintel.2010.mkv', addedAt: DateTime(2026)),
+          item: _film,
+          media: const Media(url: '/films/Sintel.2010.mkv'),
+          syncedItem: SyncedItem(id: 'local-1', userId: 'user'),
+        ),
+      ),
+    ];
+
 /// The error over a page of its own, pushed the way the player is.
-Future<void> _pumpError(WidgetTester tester) async {
+Future<void> _pumpError(WidgetTester tester, {List<Override>? model}) async {
   await pumpDpad(
     tester,
     overrides: [
       userProvider.overrideWith(AdminUser.new),
       videoPlayerProvider.overrideWith(_RetryPlayer.new),
-      playBackModel.overrideWith(
-        (ref) => DirectPlaybackModel(
-          item: _film,
-          media: const Media(url: 'film'),
+      ...?model,
+      if (model == null)
+        playBackModel.overrideWith(
+          (ref) => DirectPlaybackModel(
+            item: _film,
+            media: const Media(url: 'film'),
+          ),
         ),
-      ),
       mediaPlaybackProvider.overrideWith(
         (ref) => MediaPlaybackModel(state: VideoPlayerState.fullScreen, errorPlaying: true),
       ),
@@ -117,6 +138,26 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pump(const Duration(milliseconds: 300));
     expect(_RetryPlayer.retries, 1);
+  });
+
+  group('a local file says why it did not play', () {
+    for (final (failure, text) in [
+      (LocalReadFailure.missing, 'The file is no longer where it was.'),
+      (LocalReadFailure.noAccess, 'Chudder is not allowed to read this file.'),
+      (null, 'The file is there, but it could not be played.'),
+      (LocalReadFailure.failed, 'The file is there, but it could not be played.'),
+    ]) {
+      testWidgets(failure?.name ?? 'reads fine (damaged or unsupported)', (tester) async {
+        await _pumpError(tester, model: _localFile(failure));
+        expect(find.text('Error playing file'), findsOneWidget);
+        expect(find.textContaining(text), findsOneWidget);
+        // A damaged file is not said to be moved, deleted or blocked.
+        if (failure == null || failure == LocalReadFailure.failed) {
+          expect(find.textContaining('moved'), findsNothing);
+          expect(find.textContaining('allowed'), findsNothing);
+        }
+      });
+    }
   });
 
   testWidgets('where another try cannot help, a remote starts on Close; Back leaves the player', (tester) async {

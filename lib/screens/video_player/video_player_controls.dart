@@ -703,6 +703,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       }));
       final item = ref.watchEveryCopy(playBackModel, (value) => value?.item);
       final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+      final loading = ref.watch(mediaPlaybackProvider.select((value) => value.awaitingFirstFrame));
       final hasPrevious = ref.watch(playBackModel.select((value) => value?.previousVideo != null));
       final hasNext = ref.watch(playBackModel.select((value) => value?.nextVideo != null));
       final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
@@ -836,6 +837,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                       if (!phone) seekBackwardButton(ref),
                                       PlayerPlayButton(
                                         playing: playing,
+                                        loading: loading,
                                         focusNode: _playPauseFocus,
                                         onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
                                       ),
@@ -1297,6 +1299,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   Widget _bottomBar(double width, {required bool smallScreen}) {
     return Consumer(builder: (context, ref, child) {
       final playing = ref.watch(mediaPlaybackProvider.select((state) => state.playing));
+      final loading = ref.watch(mediaPlaybackProvider.select((state) => state.awaitingFirstFrame));
       final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
       // The language by name, as the pickers say it; the codec and channels
       // are in the audio picker.
@@ -1410,6 +1413,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
             padding: EdgeInsets.symmetric(horizontal: ButtonLookData.of(context).look == ButtonLook.glass ? 0 : 4),
             child: PlayerPlayButton(
               playing: playing,
+              loading: loading,
               focusNode: _playPauseFocus,
               onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
             ),

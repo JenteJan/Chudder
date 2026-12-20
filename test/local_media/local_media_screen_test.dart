@@ -20,6 +20,8 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/screens/local_media/local_media_match_dialog.dart';
 import 'package:chudder/screens/local_media/local_media_screen.dart';
 import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/src/directory_bookmark.g.dart';
+import 'package:chudder/util/local_file_access.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 
 import '../dpad/dpad_fakes.dart';
@@ -41,6 +43,18 @@ class _FakePicker implements LocalMediaPicker {
     folderPicks++;
     return folder;
   }
+}
+
+/// The Mac's bookmarks: a bookmark is the path's bytes.
+class _Bookmarks implements BookmarkHost {
+  @override
+  Future<Uint8List> create(String path) async => Uint8List.fromList(utf8.encode(path));
+
+  @override
+  Future<OpenedBookmark> open(Uint8List bookmark) async => OpenedBookmark(path: utf8.decode(bookmark));
+
+  @override
+  Future<void> close(String path) async {}
 }
 
 class _FakeApi implements LocalMatchApi {
@@ -79,7 +93,11 @@ void main() {
     return file.path;
   }
 
-  Future<List<Override>> overrides({List<LocalMediaEntry> entries = const [], LocalMediaPicker? picker}) async {
+  Future<List<Override>> overrides({
+    List<LocalMediaEntry> entries = const [],
+    LocalMediaPicker? picker,
+    LocalFileAccess? access,
+  }) async {
     SharedPreferences.setMockInitialValues({
       if (entries.isNotEmpty)
         localMediaLibraryKey: jsonEncode({
@@ -92,6 +110,7 @@ void main() {
       sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
       localMatchApiProvider.overrideWithValue(_FakeApi()),
       localMediaPickerProvider.overrideWithValue(picker ?? _FakePicker(null)),
+      if (access != null) localFileAccessProvider.overrideWithValue(access),
     ];
   }
 
@@ -155,6 +174,63 @@ void main() {
     expect(picker.folderPicks, 1);
     expect(find.byType(LocalMediaRow), findsOneWidget);
     expect(find.textContaining('Sintel'), findsWidgets);
+  });
+
+  testWidgets('a folder added before bookmarks asks for access; picked again, its films and progress stay',
+      (tester) async {
+    final entries = someEntries();
+    var locked = true;
+    final access = LocalFileAccess(
+      host: _Bookmarks(),
+      supported: true,
+      lister: (directory) async {
+        if (locked) {
+          throw FileSystemException('Directory listing failed', directory.path, OSError('denied', Platform.isWindows ? 5 : 1));
+        }
+        return listDirectory(directory);
+      },
+    );
+    final picker = _FakePicker(root.path);
+    await pumpDpad(
+      tester,
+      overrides: await overrides(entries: entries, picker: picker, access: access),
+      child: const Material(child: LocalMediaView()),
+    );
+    await tester.pump();
+    expect(find.text('Give access'), findsOneWidget);
+    expect(find.textContaining('Chudder may not read this folder'), findsOneWidget);
+    expect(find.textContaining('Needs access'), findsNWidgets(3));
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(LocalMediaView));
+
+    // Scan again changes nothing: the films stay.
+    await tester.ensureVisible(find.text('Scan again'));
+    await tester.pump();
+    await tester.tap(find.ancestor(of: find.text('Scan again'), matching: find.byType(LookButton)));
+    final container = ProviderScope.containerOf(tester.element(find.byType(LocalMediaView)));
+    for (var i = 0; i < 100 && (i < 2 || container.read(localMediaProvider).scanning); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(LocalMediaRow), findsNWidgets(3));
+
+    // The picker's grant: the folder is readable now.
+    locked = false;
+    await tester.ensureVisible(find.text('Give access'));
+    await tester.pump();
+    await tester.tap(find.ancestor(of: find.text('Give access'), matching: find.byType(LookButton)));
+    for (var i = 0; i < 100 && find.text('Give access').evaluate().isNotEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pump(const Duration(seconds: 6));
+    expect(picker.folderPicks, 1);
+    expect(find.text('Give access'), findsNothing);
+    expect(find.textContaining('Needs access'), findsNothing);
+    expect(find.byType(LocalMediaRow), findsNWidgets(3));
+    final state = container.read(localMediaProvider);
+    expect(state.folderBookmarks.keys, [root.path]);
+    expect(state.byId(entries.first.id)?.resume.position, const Duration(minutes: 4));
   });
 
   testWidgets('the match dialog starts on the best result and can reach everything', (tester) async {

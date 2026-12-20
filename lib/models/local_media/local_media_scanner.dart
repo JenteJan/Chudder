@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'package:chudder/models/local_media/local_media_entry.dart';
+import 'package:chudder/util/local_file_access.dart';
 
 /// The video formats mpv plays that people keep films in.
 const localVideoExtensions = {
@@ -45,28 +46,63 @@ final _subtitleFolders = RegExp(r'^(subs?|subtitles?)$', caseSensitive: false);
 
 /// A found video and the subtitle files that go with it.
 class ScannedVideo {
-  const ScannedVideo({required this.path, this.size, this.subtitles = const []});
+  const ScannedVideo({required this.path, this.size, this.subtitles = const [], this.listed = true});
   final String path;
   final int? size;
   final List<LocalSubtitle> subtitles;
+
+  /// Whether its folder could be listed: when not, [subtitles] says nothing
+  /// about the subtitles beside it.
+  final bool listed;
+}
+
+/// What a folder scan found, and where it could not look.
+class LocalFolderScan {
+  const LocalFolderScan(this.videos, {this.unread = const {}});
+
+  final List<ScannedVideo> videos;
+
+  /// The folders that could not be listed, and why: the scanned folder itself
+  /// when it could not be read at all, or folders under it. A file in one is
+  /// not known to be gone.
+  final Map<String, LocalReadFailure> unread;
+
+  /// Why [folder] itself could not be read; null when it was.
+  LocalReadFailure? failureOf(String folder) => unread[folder];
+
+  /// Whether [path] lies in a folder that could not be listed, so that its
+  /// absence from [videos] says nothing.
+  bool unseen(String path) => unread.keys.any((folder) => p.equals(folder, path) || p.isWithin(folder, path));
 }
 
 /// Every video under [folder], recursively, with its subtitles. Samples,
-/// trailers and extras folders are left out; folders that cannot be read are
-/// passed over.
-Future<List<ScannedVideo>> scanLocalFolder(String folder) async {
+/// trailers and extras folders are left out. A folder that cannot be listed
+/// - no access, not there, too deep - is noted in [LocalFolderScan.unread],
+/// never taken for an empty one.
+Future<LocalFolderScan> scanLocalFolder(String folder, {DirectoryLister list = listDirectory}) async {
   final videos = <ScannedVideo>[];
-  await _scanDirectory(Directory(folder), videos, depth: 0);
+  final unread = <String, LocalReadFailure>{};
+  await _scanDirectory(Directory(folder), videos, unread, list, depth: 0);
   videos.sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
-  return videos;
+  return LocalFolderScan(videos, unread: unread);
 }
 
-Future<void> _scanDirectory(Directory directory, List<ScannedVideo> into, {required int depth}) async {
-  if (depth > 12) return;
+Future<void> _scanDirectory(
+  Directory directory,
+  List<ScannedVideo> into,
+  Map<String, LocalReadFailure> unread,
+  DirectoryLister list, {
+  required int depth,
+}) async {
+  if (depth > 12) {
+    unread[directory.path] = LocalReadFailure.failed;
+    return;
+  }
   final List<FileSystemEntity> children;
   try {
-    children = await directory.list(followLinks: false).toList();
-  } on FileSystemException {
+    children = await list(directory);
+  } on FileSystemException catch (error) {
+    unread[directory.path] = readFailureOf(error);
     return;
   }
   final files = children.whereType<File>().toList();
@@ -76,7 +112,7 @@ Future<void> _scanDirectory(Directory directory, List<ScannedVideo> into, {requi
   }
   for (final child in children.whereType<Directory>()) {
     if (_skippedFolders.hasMatch(p.basename(child.path))) continue;
-    await _scanDirectory(child, into, depth: depth + 1);
+    await _scanDirectory(child, into, unread, list, depth: depth + 1);
   }
 }
 
@@ -93,13 +129,16 @@ Future<ScannedVideo> describeLocalVideo(String path, {List<File>? siblings, int?
   }
   final directory = Directory(p.dirname(path));
   List<File> files;
+  var listed = true;
   if (siblings != null) {
     files = siblings;
   } else {
     try {
       files = (await directory.list(followLinks: false).toList()).whereType<File>().toList();
     } on FileSystemException {
+      // A file picked on its own may be readable where its folder is not.
       files = const [];
+      listed = false;
     }
   }
   final videosHere = siblingVideos ?? files.where((file) => isLocalVideoFile(file.path)).length;
@@ -122,7 +161,7 @@ Future<ScannedVideo> describeLocalVideo(String path, {List<File>? siblings, int?
     [...files.map((file) => file.path), ...subFolderFiles.map((file) => file.path)],
     onlyVideoInFolder: videosHere <= 1,
   );
-  return ScannedVideo(path: path, size: size, subtitles: subtitles);
+  return ScannedVideo(path: path, size: size, subtitles: subtitles, listed: listed);
 }
 
 /// The subtitle files among [candidates] that belong to [videoPath]: the ones
