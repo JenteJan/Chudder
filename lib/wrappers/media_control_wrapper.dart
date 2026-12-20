@@ -96,6 +96,23 @@ Duration? startReportPosition({required Duration live, Duration? loadedAt, requi
   return loadedAt;
 }
 
+/// Where to ask the server for the stream again from (a track or quality
+/// switch), given the position the app has ([reported]).
+///
+/// A stream just loaded reads 0:00, or a moment past it, until the player
+/// has got to where it was loaded at ([loadedAt], [sinceLoad] ago). A switch
+/// asked for in that moment took that for where the film stood and started
+/// it over: three quick presses of the subtitle key put a film at 0:00. So a
+/// position well short of the load's, soon after it, is the load's. A seek
+/// made since forgets the load (no [loadedAt]).
+@visibleForTesting
+Duration reloadPositionFrom({required Duration reported, Duration? loadedAt, Duration? sinceLoad}) {
+  const settling = Duration(seconds: 15);
+  const seekSlack = Duration(seconds: 2);
+  if (loadedAt == null || sinceLoad == null || sinceLoad > settling) return reported;
+  return reported < loadedAt - seekSlack ? loadedAt : reported;
+}
+
 class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver implements VideoPlayerControlsCallback {
   MediaControlsWrapper({required this.ref});
 
@@ -230,6 +247,26 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// known truth for the session-start report (the model's startDuration() is
   /// a stale userData snapshot after e.g. a cast handback). Cleared on stop.
   Duration? _lastLoadPosition;
+
+  /// When the current playback was loaded, until a seek moves it on; see
+  /// [reloadPosition].
+  DateTime? _loadedAt;
+
+  /// Where the playback stands for asking the server for the stream again,
+  /// or for telling it, from the [reported] position (see
+  /// [reloadPositionFrom]). Once the player has got to where it was loaded,
+  /// the load is forgotten: a later jump back is the film's.
+  Duration reloadPosition(Duration reported) {
+    final loadedAt = _loadedAt;
+    final position = reloadPositionFrom(
+      reported: reported,
+      loadedAt: loadedAt == null ? null : _lastLoadPosition,
+      sinceLoad: loadedAt == null ? null : clock.now().difference(loadedAt),
+    );
+    if (loadedAt != null && position == reported) _loadedAt = null;
+    return position;
+  }
+
   bool _isAudioQueueMode = false;
   bool _audioQueueTransitioning = false;
   bool _wakelockEnabled = false;
@@ -633,6 +670,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play) async {
     _betweenItems = false;
     _lastLoadPosition = startPosition;
+    _loadedAt = clock.now();
     try {
       if (_player is NativePlayer) {
         final context = ref.read(localizationContextProvider);
@@ -1831,6 +1869,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Future<void> _reportStarted(PlaybackModel model, Duration? position) async {
     try {
       await _pendingStopReport;
+      // Replaced while the stop before it went out (two loads in a row): its
+      // own stop is already on its way, and a start after it put a session
+      // back on the server that nothing played - for a transcode whose job
+      // was gone, as a direct play.
+      if (!isSameStream(ref.read(playBackModel), model)) return;
       await model.playbackStarted(position ?? Duration.zero, ref);
     } catch (e) {
       log('Failed to report playback started: $e');
@@ -2157,6 +2200,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (_groupOwnsTransport) {
       return _playerNotifier.userSeek(position);
     }
+    _loadedAt = null;
     _player?.seek(position);
     if (_player?.lastState.playing == false) {
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));

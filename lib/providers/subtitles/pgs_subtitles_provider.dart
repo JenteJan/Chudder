@@ -302,7 +302,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   Future<void> _drawOnServer(SubStreamModel sub, String itemId) async {
     if (ref.read(playBackModel)?.item.id != itemId) return;
     try {
-      await selectSubtitleTrack(ref.read, sub);
+      await selectSubtitleTrack(ref.read, sub, again: true);
     } catch (error) {
       _log.warning('PGS #${sub.index}: the stream with it burned in could not be loaded: $error');
     }

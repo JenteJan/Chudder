@@ -2035,6 +2035,8 @@ class LibMPV extends BasePlayer {
   // mpv parses tracks asynchronously after open(); at playback start the list is still empty, so a
   // positional lookup would miss and leave mpv on its own default pick. Wait (capped) for [index].
   // media_kit's web player never lists a file's tracks, so there it would only ever time out.
+  // Only where the stream lists the server's tracks (see [listsServerTracks]): a transcode never
+  // has the track asked for at its place, and every pick on one sat out the whole cap.
   Future<void> _awaitTrack(int index, int Function(mpv.Tracks) count) async {
     await _tracksAfterStep;
     final player = _player;
@@ -2113,7 +2115,7 @@ class LibMPV extends BasePlayer {
             'is not in the model\'s list; leaving the track alone');
         return wantedAudioStream.index;
       }
-      await _awaitTrack(index, (tracks) => tracks.audio.length);
+      if (listsServerTracks(playbackModel)) await _awaitTrack(index, (tracks) => tracks.audio.length);
       await _opening.untilOpened();
       if (pick != _audioPick) return wantedAudioStream.index;
       final internalTracks = audioTracks.getRange(2, audioTracks.length).toList();
@@ -2310,7 +2312,9 @@ class LibMPV extends BasePlayer {
     final container = containerSubtitleStreams(playbackModel.subStreams);
     final containerIndex = containerIndexOf(container, wantedSubtitle);
     if (containerIndex >= 0) {
-      await _awaitTrack(containerIndex, (tracks) => _containerSubTracks(tracks.subtitle).length + 2);
+      if (listsServerTracks(playbackModel)) {
+        await _awaitTrack(containerIndex, (tracks) => _containerSubTracks(tracks.subtitle).length + 2);
+      }
       // A file next to the film is fetched while mpv opens the film, and
       // waits for it only once it is in (see [_selectExternalSubtitle]).
       await _opening.untilOpened();

@@ -1,5 +1,16 @@
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
+
+/// Whether [model]'s stream has the item's tracks as the server lists them,
+/// each in its place, for a pick to find by position once mpv has read them.
+/// A transcode does not: it carries the one audio track the server was asked
+/// for and none of the film's subtitles (a text one comes as a file, a
+/// picture one is drawn into the video), so the track asked for never turns
+/// up and waiting for it only holds the pick up. Picking another track there
+/// is asking the server for another stream.
+bool listsServerTracks(PlaybackModel model) => model is! TranscodePlaybackModel;
 
 /// The audio and subtitle track mpv opens a file on (its `aid` and `sid`),
 /// worked out from the streams the server listed before the file is opened.
