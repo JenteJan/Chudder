@@ -123,10 +123,11 @@ class LocalPlaybackModel extends OfflinePlaybackModel {
     // A second later than the player stopped reading it, as stops are
     // reported (see MediaControlsWrapper).
     unawaited(access?.release());
-    final duration = totalDuration ?? ref.read(mediaPlaybackProvider).duration;
     // A file that never opened has no length and stood nowhere: closing its
-    // error is no reason to forget where it was left.
-    if (duration <= Duration.zero && position <= Duration.zero) return null;
+    // error is no reason to forget where it was left. The player's own
+    // length only; the provider's can still be the last film's.
+    if ((totalDuration ?? Duration.zero) <= Duration.zero && position <= Duration.zero) return null;
+    final duration = totalDuration ?? ref.read(mediaPlaybackProvider).duration;
     final stopAt = resolvedStopPosition(position, duration);
     _keepLocally(ref, stopAt, duration);
     final itemId = libraryItemId;

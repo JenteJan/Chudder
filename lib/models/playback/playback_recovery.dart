@@ -358,13 +358,17 @@ class RecoveryAttempt {
 /// asked of the server before a classified failure, and nothing loaded once
 /// the person has moved on.
 class PlaybackRecovery {
-  PlaybackRecovery({required this.reload, this.onStep});
+  PlaybackRecovery({required this.reload, this.onStep, this.onSettled});
 
   /// Asks the server for [RecoveryAttempt.request] and loads its stream.
   final Future<RecoveryOutcome> Function(RecoveryAttempt attempt) reload;
 
   /// Told of the first step taken for a failure, for the notice.
   final void Function(RecoveryRequest request)? onStep;
+
+  /// Told how each failure that was seen to ended, a failure that waited for
+  /// a step included, for the error to show once nothing more is tried.
+  final void Function(PlaybackFailure failure, RecoveryOutcome? outcome)? onSettled;
 
   PlaybackRecoveryLadder _ladder = PlaybackRecoveryLadder();
   String? _itemId;
@@ -455,6 +459,7 @@ class PlaybackRecovery {
       }
     } finally {
       _busy = false;
+      onSettled?.call(failure, isCurrent() ? outcome : RecoveryOutcome.cancelled);
       final pending = _pending;
       _pending = null;
       if (pending != null && outcome == RecoveryOutcome.reloaded && isCurrent()) unawaited(pending());

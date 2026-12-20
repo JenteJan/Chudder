@@ -454,6 +454,30 @@ void main() {
       expect(server.attempts, hasLength(1));
     });
 
+    test('a failure that waited for a step is told how it ended, for the error', () async {
+      final settled = <(PlaybackFailure, RecoveryOutcome?)>[];
+      final answer = Completer<RecoveryOutcome>();
+      final answers = <FutureOr<RecoveryOutcome>>[answer.future, RecoveryOutcome.unavailable];
+      final recovery = PlaybackRecovery(
+        reload: (_) async => answers.removeAt(0),
+        onSettled: (failure, outcome) => settled.add((failure, outcome)),
+      )..beginLoad('film');
+      final opening = _failure(PlaybackFailureKind.container);
+      const stepFailed = PlaybackFailure(PlaybackFailureKind.container, nothingOpen: true);
+      unawaited(recovery.onFailure(opening, itemId: 'film', throughServer: false, startedAt: Duration.zero));
+      await Future<void>.delayed(Duration.zero);
+      // The step's stream fails as it opens: nothing is said of it yet.
+      await recovery.onFailure(stepFailed, itemId: 'film', throughServer: true, startedAt: Duration.zero);
+      expect(settled, isEmpty);
+      answer.complete(RecoveryOutcome.reloaded);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(settled.map((e) => e.$2), [RecoveryOutcome.reloaded, RecoveryOutcome.unavailable]);
+      // The last one is the one that ends playback.
+      expect(failureShowsError(settled.last.$1, serverCanHelp: true, outcome: settled.last.$2), isTrue);
+      expect(failureShowsError(settled.first.$1, serverCanHelp: true, outcome: settled.first.$2), isFalse);
+    });
+
     test('one notice per failure, however many rungs it takes', () async {
       final steps = <RecoveryRequest>[];
       final recovery = PlaybackRecovery(reload: (_) async => RecoveryOutcome.samePlan, onStep: steps.add)

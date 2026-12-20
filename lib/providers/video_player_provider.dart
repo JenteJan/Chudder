@@ -16,6 +16,8 @@ import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/local_playback_model.dart';
+import 'package:chudder/models/playback/tv_playback_model.dart';
+import 'package:chudder/providers/local_media_provider.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -158,15 +160,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   late final PlaybackRecovery recovery = PlaybackRecovery(
     reload: (attempt) => ref.read(playbackModelHelper).recoverPlayback(attempt),
     onStep: (_) => _showRecoveryNotice(),
+    onSettled: _onRecoverySettled,
   );
 
   /// Where the item loading now was opened: where a failure that never got
   /// as far as playing stood.
   Duration _loadStart = Duration.zero;
-
-  /// Counts loads, so a failure handled after a wait can tell whether
-  /// another load has come since.
-  int _loadGeneration = 0;
 
   /// Whether the open of the item loading now has been handed to the player,
   /// so what it reports is about this item (see [_noteFirstFrame]), and the
@@ -359,28 +358,25 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   void _onPlaybackFailure(PlaybackFailure failure) {
     final model = ref.read(playBackModel);
     if (model == null || state.isCasting || model.isAudioPlayback) return;
-    final generation = _loadGeneration;
     if (model is! DirectPlaybackModel && model is! TranscodePlaybackModel) {
       if (failureShowsError(failure, serverCanHelp: false)) _showPlaybackError(failure);
       return;
     }
-    // A step under way is loading another stream; this is most likely that
-    // stream failing as it opens, which the step sees to.
-    final stepUnderWay = recovery.busy;
-    unawaited(recovery
-        .onFailure(
+    // How it ends is told to [_onRecoverySettled]: a failure that comes
+    // while a step is loading waits for that step, and is seen to after it.
+    unawaited(recovery.onFailure(
       failure,
       itemId: model.item.id,
       throughServer: model is TranscodePlaybackModel,
       startedAt: _loadStart,
-    )
-        .then((outcome) {
-      _playbackLog.info('recovery after $failure: ${outcome?.name ?? 'no step'}');
-      if (generation == _loadGeneration &&
-          failureShowsError(failure, serverCanHelp: true, outcome: outcome, stepUnderWay: stepUnderWay)) {
-        _showPlaybackError(failure);
-      }
-    }));
+    ));
+  }
+
+  /// A failure of a server item has been seen to: the error, once the
+  /// recovery loaded nothing more and the failure ends playback.
+  void _onRecoverySettled(PlaybackFailure failure, RecoveryOutcome? outcome) {
+    _playbackLog.info('recovery after $failure: ${outcome?.name ?? 'no step'}');
+    if (failureShowsError(failure, serverCanHelp: true, outcome: outcome)) _showPlaybackError(failure);
   }
 
   /// The item could not be played, and nothing more will be tried: the
@@ -396,8 +392,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
   /// Whether [retryAfterError] can be offered: not in a group, whose loads
   /// the group makes, nor while casting.
-  bool get canRetryAfterError =>
-      ref.read(playBackModel) != null && !state.isCasting && !_isSyncPlayActive;
+  /// Nor for live TV, whose stream the stop of the failed one closes on the
+  /// server: it is started again from the guide.
+  bool get canRetryAfterError {
+    final model = ref.read(playBackModel);
+    return model != null && model is! TvPlaybackModel && !state.isCasting && !_isSyncPlayActive;
+  }
 
   /// Plays the item that could not be played once more, from where it was to
   /// start, as a fresh start: the file as it is first, then the server's
@@ -411,7 +411,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     PlaybackModel? next = model;
     try {
       if (model is LocalPlaybackModel) {
-        next = await ref.read(localPlaybackHelper).build(model.entry, oldModel: model);
+        // As kept now: picked again meanwhile, it has a new bookmark.
+        final entry = ref.read(localMediaProvider).byId(model.entry.id) ?? model.entry;
+        next = await ref.read(localPlaybackHelper).build(entry, oldModel: model);
       } else if (model is DirectPlaybackModel || model is TranscodePlaybackModel) {
         next = await ref.read(playbackModelHelper).createPlaybackModel(
               null,
@@ -926,7 +928,6 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
           model.item.type == FladderItemType.audio ||
           model.mediaStreams?.videoStreams.isEmpty == true;
 
-      _loadGeneration++;
       _watchFirstFrame = false;
       _firstFramePosition = null;
       mediaState.update((state) => state.copyWith(
