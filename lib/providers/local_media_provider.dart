@@ -202,11 +202,17 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
         final grant = await _openFile(entry);
         try {
           if (!File(grant.path).existsSync()) {
-            singles.add(entry);
+            final refreshed = grant.refreshedBookmark;
+            singles.add(refreshed == null ? entry : entry.copyWith(bookmark: () => refreshed));
             continue;
           }
           final video = await describeLocalVideo(grant.path);
-          singles.add(entry.copyWith(size: video.size, subtitles: video.subtitles));
+          final refreshed = grant.refreshedBookmark;
+          singles.add(entry.copyWith(
+            size: video.size,
+            subtitles: video.subtitles,
+            bookmark: refreshed == null ? null : () => refreshed,
+          ));
         } finally {
           await grant.release();
         }

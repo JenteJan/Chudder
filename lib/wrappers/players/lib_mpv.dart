@@ -422,6 +422,10 @@ class LibMPV extends BasePlayer {
   /// been told (once per load); see [_reportFailure].
   final OpenErrorLog _openErrors = OpenErrorLog();
   bool _failureReported = false;
+
+  /// The app showed this load's error (see [giveUpLoading]): nothing is
+  /// opened again behind it.
+  bool _loadGivenUp = false;
   final StreamController<PlaybackFailure> _failures = StreamController.broadcast();
 
   @override
@@ -1482,6 +1486,7 @@ class LibMPV extends BasePlayer {
     await _restoreHwdec();
     _openErrors.clear();
     _failureReported = false;
+    _loadGivenUp = false;
     _invalidTimestampWarnings = 0;
     _invalidTimestampWindowStart = null;
     if (_fixedFrameRateTiming) {
@@ -1548,8 +1553,13 @@ class LibMPV extends BasePlayer {
             // whether the server could do better than another try of it.
             final failure = stalledOpenFailure(idleActive: idleActive, lines: _openErrors.lines);
             if (failure != null) _reportFailure(failure);
+            // The report may have put the error up meanwhile: nothing is
+            // opened behind it, nor for a load that has been replaced.
+            bool stillWanted() => !_loadGivenUp && identical(loading, _loadCompleter);
+            if (!stillWanted()) return;
             log("Retrying to load video $url");
             await setStartPosition(startPosition);
+            if (!stillWanted()) return;
             await _player?.open(mpv.Media(url, start: mediaStart), play: play);
             _retryTimer?.reset();
         }
@@ -1672,6 +1682,7 @@ class LibMPV extends BasePlayer {
 
   @override
   void giveUpLoading() {
+    _loadGivenUp = true;
     _retryTimer?.cancel();
     _retryTimer = null;
   }

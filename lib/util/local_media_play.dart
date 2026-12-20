@@ -42,6 +42,8 @@ Future<void> playLocalMedia(BuildContext context, WidgetRef ref, LocalMediaEntry
   // follows goes through the app's container and the root navigator.
   final loaded = await site.read(videoPlayerProvider.notifier).loadPlaybackItem(model, start, openFullScreen: true);
   if (!loaded) {
+    // Never taken up by the player, which would let go of it as it stops.
+    if (site.read(playBackModel) != model) await helper.release(model);
     site.snack(site.l10n.errorOpeningMedia);
     return;
   }
