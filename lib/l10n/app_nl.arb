@@ -2736,6 +2736,8 @@
     "keyboardCursorLeft": "Naar links",
     "keyboardCursorRight": "Naar rechts",
     "playerErrorPlaying": "Fout bij het afspelen van het bestand",
+    "playerErrorLocalFile": "Het bestand kon niet worden geopend. Het is misschien verplaatst of verwijderd, of Chudder mag het niet meer lezen. Voeg het opnieuw toe onder Lokale bestanden, dan kan Chudder het weer lezen.",
+    "playerErrorStream": "De speler kon deze video niet openen.",
     "playerInfoPlayer": "Speler",
     "playerInfoBackend": "Backend",
     "playerInfoDecoder": "Hardwaredecoder",

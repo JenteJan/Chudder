@@ -1,12 +1,12 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 
 import 'package:chudder/src/directory_bookmark.g.dart';
+import 'package:chudder/util/local_file_access.dart';
 
 /// The downloads folder, kept open across launches on macOS: its sandbox
 /// lets the app back into a folder the user picked only through a
-/// security-scoped bookmark, which the pigeon in macos/Runner keeps.
+/// security-scoped bookmark, which the pigeon in macos/Runner keeps (the
+/// files of the local library use the same bookmarks, see LocalFileAccess).
 ///
 /// Only macOS has the other side of that pigeon. Everywhere else each call
 /// is nothing - closing the app on Windows used to call it anyway, and every
@@ -17,7 +17,7 @@ abstract final class SyncFolderBookmark {
   static const key = 'syncPathKey';
 
   /// Whether this platform keeps bookmarks at all.
-  static bool get supported => debugSupported ?? (!kIsWeb && Platform.isMacOS);
+  static bool get supported => debugSupported ?? securityScopedBookmarksSupported;
 
   /// Stands in for the platform in tests.
   @visibleForTesting

@@ -87,7 +87,7 @@ class _CountingPlayer extends VideoPlayerNotifier {
 }
 
 /// The full player on a television, playing the middle of three episodes.
-Future<void> _pumpPlayer(WidgetTester tester, {Override? player}) async {
+Future<void> _pumpPlayer(WidgetTester tester, {Override? player, bool opening = false}) async {
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -113,6 +113,7 @@ Future<void> _pumpPlayer(WidgetTester tester, {Override? player}) async {
             playing: true,
             position: const Duration(minutes: 3),
             duration: const Duration(minutes: 22),
+            awaitingFirstFrame: opening,
           ),
         ),
       ],
@@ -429,6 +430,51 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
       expect(bottom(), up, reason: 'round $round: the new line came in low, under the controls');
     }
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  // The owner's ask: while a film opens the controls stay, or nothing says it
+  // is loading. They go as usual once it plays.
+  testWidgets('opening: the controls outlast their time-out, a remote still walks them, and they go once it plays',
+      (tester) async {
+    await _pumpPlayer(tester, opening: true);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(PlayerPlayButton), findsOneWidget, reason: 'the controls timed out while it was opening');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump(const Duration(milliseconds: 50));
+    final primary = FocusManager.instance.primaryFocus;
+    expect(primary, isNot(isA<FocusScopeNode>()), reason: 'the remote did not reach the controls');
+    expect(primary?.context, isNotNull);
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+    container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(awaitingFirstFrame: false));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(PlayerPlayButton), findsNothing, reason: 'the controls stayed once it played');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('controls down when the next film starts opening: they come up and stay', (tester) async {
+    await _pumpPlayer(tester);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(PlayerPlayButton), findsNothing, reason: 'the controls did not time out');
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+    container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(awaitingFirstFrame: true));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.byType(PlayerPlayButton), findsOneWidget, reason: 'the controls did not come up for the opening');
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));

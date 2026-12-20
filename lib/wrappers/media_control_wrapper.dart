@@ -1267,9 +1267,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // A remote player resolves its stream and talks to a device over the
       // network well after loadVideo returns, so its failures arrive here
       // rather than as an exception — surface them instead of leaving the UI
-      // on an endless casting placeholder.
-      if (value.error != ref.read(mediaPlaybackProvider).errorPlaying) {
-        ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(errorPlaying: value.error));
+      // on an endless casting placeholder. Only as the player's own word
+      // changes: mpv never says, and its every tick used to clear an error
+      // the app had put up for it (see VideoPlayerNotifier).
+      if (value.error != _playerSaidError) {
+        _playerSaidError = value.error;
+        if (value.error != ref.read(mediaPlaybackProvider).errorPlaying) {
+          ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(errorPlaying: value.error));
+        }
       }
       if (value.completed && !_audioQueueTransitioning) {
         if (_isAudioQueueMode) {
@@ -1375,6 +1380,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// When playback last started or resumed, for [startingGrace].
   DateTime? _playingSince;
   bool _wasPlaying = false;
+
+  /// The last error flag the player reported; see the state listener.
+  bool _playerSaidError = false;
+
+  /// The app shows the item could not be played: the player stops trying
+  /// to open it again by itself.
+  void giveUpLoading() => _player?.giveUpLoading();
 
   /// How long after playback starts a pause from outside the app is ignored.
   ///

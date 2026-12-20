@@ -34,6 +34,122 @@ Object? _extractReplyValueOrThrow(
   return replyList.firstOrNull;
 }
 
+bool _deepEquals(Object? a, Object? b) {
+  if (identical(a, b)) {
+    return true;
+  }
+  if (a is double && b is double) {
+    if (a.isNaN && b.isNaN) {
+      return true;
+    }
+    return a == b;
+  }
+  if (a is List && b is List) {
+    return a.length == b.length &&
+        a.indexed
+            .every(((int, dynamic) item) => _deepEquals(item.$2, b[item.$1]));
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (final MapEntry<Object?, Object?> entryA in a.entries) {
+      bool found = false;
+      for (final MapEntry<Object?, Object?> entryB in b.entries) {
+        if (_deepEquals(entryA.key, entryB.key)) {
+          if (_deepEquals(entryA.value, entryB.value)) {
+            found = true;
+            break;
+          } else {
+            return false;
+          }
+        }
+      }
+      if (!found) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return a == b;
+}
+
+int _deepHash(Object? value) {
+  if (value is List) {
+    return Object.hashAll(value.map(_deepHash));
+  }
+  if (value is Map) {
+    int result = 0;
+    for (final MapEntry<Object?, Object?> entry in value.entries) {
+      result += (_deepHash(entry.key) * 31) ^ _deepHash(entry.value);
+    }
+    return result;
+  }
+  if (value is double && value.isNaN) {
+    // Normalize NaN to a consistent hash.
+    return 0x7FF8000000000000.hashCode;
+  }
+  if (value is double && value == 0.0) {
+    // Normalize -0.0 to 0.0 so they have the same hash code.
+    return 0.0.hashCode;
+  }
+  return value.hashCode;
+}
+
+
+/// A kept file or folder, opened for this launch.
+class OpenedBookmark {
+  OpenedBookmark({
+    required this.path,
+    this.refreshed,
+  });
+
+  /// Where it is now: a bookmark follows a file that was moved or renamed.
+  String path;
+
+  /// A fresh bookmark to keep in place of the one opened, when that one had
+  /// gone stale; null when it still holds.
+  Uint8List? refreshed;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      path,
+      refreshed,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static OpenedBookmark decode(Object result) {
+    result as List<Object?>;
+    return OpenedBookmark(
+      path: result[0]! as String,
+      refreshed: result[1] as Uint8List?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! OpenedBookmark || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(path, other.path) && _deepEquals(refreshed, other.refreshed);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'OpenedBookmark(path: $path, refreshed: $refreshed)';
+  }
+}
 
 
 class _PigeonCodec extends StandardMessageCodec {
@@ -43,6 +159,9 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
+    }    else if (value is OpenedBookmark) {
+      buffer.putUint8(129);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -51,12 +170,16 @@ class _PigeonCodec extends StandardMessageCodec {
   @override
   Object? readValueOfType(int type, ReadBuffer buffer) {
     switch (type) {
+      case 129:
+        return OpenedBookmark.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
   }
 }
 
+/// The way a sandboxed macOS app gets back into what the user picked in an
+/// earlier launch: security-scoped bookmarks.
 class DirectoryBookmark {
   /// Constructor for [DirectoryBookmark]. The [binaryMessenger] named argument is
   /// available for dependency injection. If it is left null, the default
@@ -70,6 +193,7 @@ class DirectoryBookmark {
 
   final String pigeonVar_messageChannelSuffix;
 
+  /// The downloads folder, kept under [key] by the host.
   Future<void> saveDirectory(String key, String path) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.uk_jentejan_chudder.directory_bookmark.DirectoryBookmark.saveDirectory$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -115,6 +239,66 @@ class DirectoryBookmark {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[key]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// A bookmark for [path], a file or folder this launch may read (one the
+  /// user just picked), for the app to keep.
+  Future<Uint8List> createBookmark(String path) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.uk_jentejan_chudder.directory_bookmark.DirectoryBookmark.createBookmark$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[path]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as Uint8List;
+  }
+
+  /// Opens a kept [bookmark] for reading until [closeBookmark] of the path
+  /// it hands back. Opens of the same path are counted.
+  Future<OpenedBookmark> openBookmark(Uint8List bookmark) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.uk_jentejan_chudder.directory_bookmark.DirectoryBookmark.openBookmark$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[bookmark]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as OpenedBookmark;
+  }
+
+  Future<void> closeBookmark(String path) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.uk_jentejan_chudder.directory_bookmark.DirectoryBookmark.closeBookmark$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[path]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(
