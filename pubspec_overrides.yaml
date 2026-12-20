@@ -24,11 +24,9 @@ dependency_overrides:
       url: https://github.com/JenteJan/media-kit.git
       ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
       path: ./media_kit
+  # Assignment B: candidate/api27-renderer (6dfb1610), renderer selection + NaN guard.
   media_kit_video:
-    git:
-      url: https://github.com/JenteJan/media-kit.git
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      path: ./media_kit_video
+    path: D:/chudder-libmpv-candidate/src/media-kit/media_kit_video
   media_kit_libs_video:
     git:
       url: https://github.com/JenteJan/media-kit.git

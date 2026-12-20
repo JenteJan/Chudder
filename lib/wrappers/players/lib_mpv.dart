@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -342,7 +343,20 @@ LoadRetry nextLoadRetry({required bool pastCap, required String? idleActive}) {
   return LoadRetry.reopen;
 }
 
+/// Assignment B test build only: the mpv renderer for the D3D11 output,
+/// from CHUDDER_MPV_RENDERER (gpu or gpu-next), gpu when unset.
+String get mpvRendererOverride {
+  if (kIsWeb) return 'gpu';
+  return Platform.environment['CHUDDER_MPV_RENDERER'] ?? 'gpu';
+}
+
 class LibMPV extends BasePlayer {
+  /// Test probes: the native mpv player and the video controller.
+  @visibleForTesting
+  dynamic get debugNative => _player?.platform;
+  @visibleForTesting
+  VideoController? get debugController => _controller;
+
   /// [mayUseLayer]: the film player, whose picture may go to the layer under
   /// the app (see AndroidVideoSurface). There is one layer: the photo
   /// viewer's clips and the music queue keep to the texture.
@@ -539,6 +553,7 @@ class LibMPV extends BasePlayer {
               enableHardwareAcceleration: settings.hardwareAccel,
               vo: _plan.textureVo,
               hwdec: _plan.hwdec,
+              renderer: mpvRendererOverride,
             ),
           )
         : null;
