@@ -46,7 +46,12 @@ final class MouseCursorHost: NSObject {
 
   private func install() -> Bool {
     guard systemChannel == nil else { return true }
-    guard let engine = engine else { return false }
+    // Both are the engine's own, not its public API: should a later engine
+    // lose either, its handler stays, diagonals and all, rather than every
+    // cursor turning into the arrow.
+    guard let engine = engine, engine.responds(to: Self.record),
+      let plugin = Self.enginePlugin, plugin.responds(to: Self.fromKind)
+    else { return false }
     let system = FlutterMethodChannel(
       name: "flutter/mousecursor",
       binaryMessenger: engine.binaryMessenger,
@@ -69,12 +74,13 @@ final class MouseCursorHost: NSObject {
     let cursor = Self.cursor(for: kind)
     // The engine's own record, which it sets again when the pointer comes
     // back over the view (FlutterView cursorUpdate:).
-    let record = NSSelectorFromString("didUpdateMouseCursor:")
-    if let engine = engine, engine.responds(to: record) {
-      engine.perform(record, with: cursor)
-    }
+    engine?.perform(Self.record, with: cursor)
     cursor.set()
   }
+
+  private static let record = NSSelectorFromString("didUpdateMouseCursor:")
+  private static let fromKind = NSSelectorFromString("cursorFromKind:")
+  private static var enginePlugin: AnyObject? { NSClassFromString("FlutterMouseCursorPlugin") }
 
   private static var cache: [String: NSCursor] = [:]
 
@@ -88,10 +94,7 @@ final class MouseCursorHost: NSObject {
   /// The engine's cursor for [kind], from its own plugin: the arrow for a
   /// kind it does not know.
   private static func engineCursor(for kind: String) -> NSCursor? {
-    let fromKind = NSSelectorFromString("cursorFromKind:")
-    guard let plugin = NSClassFromString("FlutterMouseCursorPlugin") as AnyObject?,
-      plugin.responds(to: fromKind)
-    else { return nil }
+    guard let plugin = enginePlugin, plugin.responds(to: fromKind) else { return nil }
     return plugin.perform(fromKind, with: kind)?.takeUnretainedValue() as? NSCursor
   }
 
@@ -108,6 +111,8 @@ final class MouseCursorHost: NSObject {
     "resizeDownLeft": ("bottomLeft", "_windowResizeNorthEastSouthWestCursor"),
   ]
 
+  private static let twoWay: Set = ["resizeLeftRight", "resizeUpDown", "resizeUpLeftDownRight", "resizeUpRightDownLeft"]
+
   /// The system's frame-resize cursors for Flutter's resize kinds, as the
   /// window's own edges and corners show them. The engine has the diagonals
   /// as the arrow, and the edges as the divider cursors (resizeColumn and
@@ -120,7 +125,8 @@ final class MouseCursorHost: NSObject {
         "topLeft": .topLeft, "topRight": .topRight, "bottomLeft": .bottomLeft, "bottomRight": .bottomRight,
       ]
       guard let position = positions[frame.position] else { return nil }
-      return NSCursor.frameResize(position: position, directions: .all)
+      // A one-way kind is an edge at its limit: it can only grow.
+      return NSCursor.frameResize(position: position, directions: twoWay.contains(kind) ? .all : .outward)
     }
     guard let legacyName = frame.legacy else { return nil }
     let legacy = NSSelectorFromString(legacyName)
