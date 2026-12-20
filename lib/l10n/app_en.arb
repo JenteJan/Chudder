@@ -4273,6 +4273,14 @@
   "@hdrVideoDesc": {
     "description": "Settings description of the HDR on/off setting"
   },
+  "compatibilityRendererTitle": "Compatibility renderer (legacy)",
+  "@compatibilityRendererTitle": {
+    "description": "Advanced player setting (Windows): draw video with mpv's older renderer (gpu) instead of gpu-next"
+  },
+  "compatibilityRendererDesc": "Draws video with mpv's older renderer. Only for a graphics card or driver that shows problems with the default one: HDR can then look darker and Dolby Vision colours wrong. Takes effect once the player is closed and opened again.",
+  "@compatibilityRendererDesc": {
+    "description": "Settings description of the compatibility renderer setting"
+  },
   "hdrBrightnessTitle": "HDR brightness",
   "@hdrBrightnessTitle": {
     "description": "Player option: how bright an HDR film is shown"
@@ -4701,6 +4709,8 @@
   "playerInfoVideoCopy": "Video copied",
   "playerInfoAudioCopy": "Audio copied",
   "playerInfoFallback": "Decoder fallback",
+  "playerInfoRenderer": "Renderer",
+  "@playerInfoRenderer": {"description": "Playback information: the mpv renderer that draws the video (gpu-next, gpu)"},
   "@playerInfoBackend": {"description": "Playback information: which player library plays the file (MPV, MDK)"},
   "playerInfoStreamUrl": "Stream address",
   "@playerInfoStreamUrl": {"description": "Playback information: the address the file is streamed from"},

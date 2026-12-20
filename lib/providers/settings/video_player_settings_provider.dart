@@ -114,6 +114,8 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   void setSubtitleDelayStep(int milliseconds) => state = state.copyWith(subtitleDelayStepMs: milliseconds);
   void setMediaTunneling(bool? value) => state = state.copyWith(enableTunneling: value ?? false);
   void setBufferSize(int value) => state = state.copyWith(bufferSize: value);
+  /// Once the player is opened again: the renderer is fixed when mpv's context is made.
+  void setCompatibilityRenderer(bool value) => state = state.copyWith(compatibilityRenderer: value);
   void setFitType(BoxFit? value) => state = state.copyWith(videoFit: value ?? BoxFit.contain);
   void setScreensaver(Screensaver? value) => state = state.copyWith(screensaver: value ?? Screensaver.black);
   void setMinimizedVideoAsWindow(bool? value) => state = state.copyWith(minimizedVideoAsWindow: value ?? true);

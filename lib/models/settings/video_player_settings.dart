@@ -161,6 +161,10 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// How mpv enlarges a video smaller than the window, on Windows (see
     /// mpvScalingOptions). Off is mpv's own default, as before.
     @JsonKey(unknownEnumValue: VideoUpscaling.off) @Default(VideoUpscaling.off) VideoUpscaling upscaling,
+    /// mpv draws with its older renderer, gpu, instead of gpu-next (Windows;
+    /// see [mpvRenderer]). A way back for a graphics card or driver that
+    /// shows a problem with gpu-next.
+    @Default(false) bool compatibilityRenderer,
     @Default(true) bool enableEdgeGestures,
     @Default(true) bool enablePictureInPicture,
 
@@ -275,6 +279,13 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   Map<VideoHotKeys, KeyCombination> get defaultShortCuts => _defaultVideoHotKeys;
 
   bool get canUseCrossfade => crossfadeSupportedOnCurrentPlatform;
+
+  /// The renderer mpv draws with, fixed when its context is made: gpu-next
+  /// on Windows (correct HDR brightness and Dolby Vision colour), unless
+  /// [compatibilityRenderer] asks for gpu; gpu everywhere else. A libmpv
+  /// older than client API 2.7 has gpu only and ignores the choice.
+  String get mpvRenderer =>
+      SettingFields.compatibilityRenderer.appliesHere && !compatibilityRenderer ? 'gpu-next' : 'gpu';
 
   bool playerSame(VideoPlayerSettingsModel other) {
     return other.hardwareAccel == hardwareAccel &&

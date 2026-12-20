@@ -470,7 +470,10 @@ class LibMPV extends BasePlayer {
   /// The settings that decide how the mpv context is built. Anything else
   /// can be applied to a context that already exists.
   static bool _sameContext(VideoPlayerSettingsModel a, VideoPlayerSettingsModel b) =>
-      a.bufferSize == b.bufferSize && a.useLibass == b.useLibass && a.hardwareAccel == b.hardwareAccel;
+      a.bufferSize == b.bufferSize &&
+      a.useLibass == b.useLibass &&
+      a.hardwareAccel == b.hardwareAccel &&
+      a.mpvRenderer == b.mpvRenderer;
 
   /// Whether a context made with [was] and drawing by [wasPlan] can play the
   /// next file, now that the settings are [now] and the screen asks for
@@ -544,6 +547,7 @@ class LibMPV extends BasePlayer {
               enableHardwareAcceleration: settings.hardwareAccel,
               vo: _plan.textureVo,
               hwdec: _plan.hwdec,
+              renderer: settings.mpvRenderer,
             ),
           )
         : null;

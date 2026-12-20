@@ -31,6 +31,7 @@ void main() {
       codec: 'hevc',
       hardware: null,
       output: null,
+      renderer: null,
       transfer: null,
       outputDrops: null,
       decoderDrops: null,
@@ -73,5 +74,16 @@ void main() {
     expect(sample.decoderDrops, isNull);
     expect(sample.cacheSeconds, isNull);
     expect(sample.displayHz, isNull);
+    expect(sample.renderer, isNull);
+  });
+
+  test('the renderer media_kit reports comes without its JSON quotes', () async {
+    final sample = await readPlaybackDiagnostics((key) async => {mpvRendererProperty: '"gpu-next"'}[key]);
+    expect(sample.renderer, 'gpu-next');
+    expect(mpvRendererName('"gpu"'), 'gpu');
+    expect(mpvRendererName('sw'), 'sw');
+    expect(mpvRendererName(' "gpu-next" '), 'gpu-next');
+    expect(mpvRendererName('""'), isNull);
+    expect(mpvRendererName(null), isNull);
   });
 }

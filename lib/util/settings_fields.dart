@@ -170,6 +170,14 @@ abstract final class SettingFields {
     scope: SettingScope.device,
     appliesWhere: _windowsApp,
   );
+  /// Whether this machine's graphics card needs mpv's older renderer, and
+  /// only Windows draws with gpu-next.
+  static const compatibilityRenderer = SettingField(
+    SettingsSection.player,
+    'compatibilityRenderer',
+    scope: SettingScope.device,
+    appliesWhere: _windowsApp,
+  );
   static const tunneling = SettingField(SettingsSection.player, 'enableTunneling', scope: SettingScope.device);
   static const passthrough = SettingField(SettingsSection.player, 'audioPassthrough', scope: SettingScope.device);
   static const passthroughFormats = SettingField(
@@ -395,6 +403,7 @@ abstract final class SettingFields {
     libass,
     debanding,
     upscaling,
+    compatibilityRenderer,
     tunneling,
     passthrough,
     passthroughFormats,

@@ -80,6 +80,7 @@ class _VideoPlaybackInformation extends ConsumerWidget {
                           (localized.playerInfoDecoder, Text(hw == 'no' ? localized.playerInfoNo : hw)),
                         if (stats.fallback case final fallback?) (localized.playerInfoFallback, Text(fallback)),
                         if (stats.output case final output?) (localized.playerInfoOutput, Text(output)),
+                        if (stats.renderer case final renderer?) (localized.playerInfoRenderer, Text(renderer)),
                         if (stats.transfer case final transfer?) (localized.playerInfoTransfer, Text(transfer)),
                         if (stats.displayHz case final hz? when hz > 0)
                           (localized.playerInfoDisplay, Text('${hz.toStringAsFixed(2)} Hz')),
