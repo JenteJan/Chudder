@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,8 +8,11 @@ import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/picture_subtitles.dart';
+import 'package:chudder/screens/video_player/components/player_notice_pill.dart';
 import 'package:chudder/screens/video_player/components/subtitle_clock.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
 
 /// The subtitles over the picture. The player draws them - except while
@@ -32,10 +37,69 @@ class SubtitleLayer extends ConsumerWidget {
     final tapping = ref.watch(subtitleTimingProvider.select((t) => t.match?.picked != null));
     if (tapping) return const SizedBox.shrink();
     final picture = ref.watch(pgsSubtitlesProvider.select((pgs) => pgs.active));
-    if (picture) return PictureSubtitles(showOverlay: showOverlay, controlsKey: controlsKey);
+    if (picture) {
+      final readUntil = ref.watch(pgsSubtitlesProvider.select((pgs) => pgs.readUntil));
+      final lines = PictureSubtitles(showOverlay: showOverlay, controlsKey: controlsKey);
+      if (readUntil == null) return lines;
+      // Only the start of the track is in: past it, nothing is drawn yet.
+      return Stack(children: [Positioned.fill(child: lines), PictureSubtitlesReading(readUntil: readUntil)]);
+    }
+    final waiting = ref.watch(pgsSubtitlesProvider.select((pgs) => pgs.waiting));
+    if (waiting) return const PictureSubtitlesReading();
     final cues = ref.watch(subtitleTimingProvider.select((t) => t.cues != null));
     if (cues) return _AppSubtitles(showOverlay: showOverlay, controlsKey: controlsKey);
     return playerSubtitles ?? const SizedBox.shrink();
+  }
+}
+
+/// Where a picture subtitle track is picked that nothing can show until the
+/// app has read it (see [PgsSubtitles.waiting]): after a moment, a notice
+/// low on the picture that it is being read, rather than nothing at all.
+/// With the start of the track read ([readUntil]), only while the film is
+/// past it - a film resumed in its middle. Not focusable: a remote's keys
+/// go on to the controls.
+class PictureSubtitlesReading extends ConsumerStatefulWidget {
+  const PictureSubtitlesReading({this.readUntil, super.key});
+
+  final Duration? readUntil;
+
+  /// How long a read goes on before the notice shows: one that is quick
+  /// shows its lines instead.
+  @visibleForTesting
+  static Duration delay = const Duration(milliseconds: 1500);
+
+  @override
+  ConsumerState<PictureSubtitlesReading> createState() => _PictureSubtitlesReadingState();
+}
+
+class _PictureSubtitlesReadingState extends ConsumerState<PictureSubtitlesReading> {
+  Timer? _show;
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _show = Timer(PictureSubtitlesReading.delay, () {
+      if (mounted) setState(() => _visible = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _show?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final readUntil = widget.readUntil;
+    final past = readUntil == null || ref.watch(mediaPlaybackProvider.select((value) => value.position > readUntil));
+    return PlayerNoticePill(
+      visible: _visible && past,
+      alignment: const Alignment(0, 0.8),
+      icon: const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      text: context.localized.subtitlesReading,
+    );
   }
 }
 

@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, kIsWeb, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
@@ -21,13 +21,25 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/background_work.dart';
 import 'package:chudder/util/recent_cache.dart';
 
-final _log = Logger('PgsSubtitles');
+// Lands in cast_log.txt (the crash-log filter forwards Playback), where how
+// long a picture track took to read can be read back after a session.
+final _log = Logger('Playback');
 
 /// A PGS track read away from the UI thread: in an isolate, or on the web a
 /// segment at a time with frames let in between (see [runSteppedWork]). A
 /// film's track is tens of megabytes, a second and more of work in one go.
 Future<PgsTimeline> parsePgsTimelineInBackground(Uint8List bytes) =>
     runSteppedWork(() => _PgsRead(bytes), debugName: 'PGS track');
+
+/// What can be drawn of the start of a picture track still being downloaded
+/// ([dvd]: a DVD track's Matroska, otherwise a .sup), read in the
+/// background: only the lines that are whole and have ended.
+Future<PgsTimeline> _parseStartInBackground(Uint8List bytes, {required bool dvd}) async =>
+    dvd ? await compute(parseVobSubPrefix, bytes) : (await parsePgsTimelineInBackground(bytes)).settled;
+
+/// Told how a download is getting on: how many bytes are in, and how to have
+/// a copy of them.
+typedef PgsReadProgress = void Function(int received, Uint8List Function() soFar);
 
 class _PgsRead extends SteppedWork<PgsTimeline> {
   _PgsRead(Uint8List bytes) : _parse = PgsParse(bytes);
@@ -49,7 +61,7 @@ bool _isDvd(String codec) => const {'dvdsub', 'dvd_subtitle', 'vobsub'}.contains
 
 /// Where a PGS track is read from: the .sup itself.
 class PgsSource {
-  const PgsSource(this.key, this.location, this.read, {this.fromServer = false});
+  const PgsSource(this.key, this.location, this.read, {this.fromServer = false, this.touch});
 
   /// Which track of which video this is.
   final String key;
@@ -57,16 +69,23 @@ class PgsSource {
   /// The file's path or the server's address - which carries the access
   /// token, so it is not for the log.
   final String location;
-  final Future<Uint8List> Function() read;
+
+  /// Reads the whole track, telling [PgsReadProgress] of a download as it
+  /// comes in.
+  final Future<Uint8List> Function([PgsReadProgress? progress]) read;
 
   /// The server's copy of a track of what it streams: one it can draw into
   /// the video instead.
   final bool fromServer;
+
+  /// Has the server get the track ready without reading it (see
+  /// [PgsSubtitlesNotifier.warmUp]); null for a file on this device.
+  final Future<void> Function()? touch;
 }
 
 /// The PGS track the app is drawing, if it is drawing one.
 class PgsSubtitles {
-  const PgsSubtitles({this.itemId, this.key, this.timeline});
+  const PgsSubtitles({this.itemId, this.key, this.timeline, this.complete = true, this.unseenMeanwhile = false});
 
   final String? itemId;
 
@@ -74,14 +93,35 @@ class PgsSubtitles {
   /// player draws whatever is on.
   final String? key;
 
-  /// The track's pictures; null while they are read.
+  /// The track's pictures; null while they are read. While [complete] is
+  /// false, only those of the part downloaded so far.
   final PgsTimeline? timeline;
+
+  /// Whether [timeline] is the whole track.
+  final bool complete;
+
+  /// Whether nothing draws the track while the app reads it: a player that
+  /// shows no picture subtitle of its own (a television's direct output, a
+  /// browser), rather than one that draws it until the app takes over. The
+  /// app then draws what it has read so far, and says it is reading it.
+  final bool unseenMeanwhile;
 
   /// The app draws the track: it is read. Until then the player draws it.
   bool get active => key != null && timeline != null;
 
   /// The track is picked and being read; the player draws it meanwhile.
   bool get loading => key != null && timeline == null;
+
+  /// The track is picked and being read, and nothing shows it yet.
+  bool get waiting => loading && unseenMeanwhile;
+
+  /// How far into the film the lines read so far go, while only the start
+  /// of the track is in; null once it is all in, or nothing is.
+  Duration? get readUntil {
+    final sets = timeline?.sets;
+    if (complete || sets == null) return null;
+    return sets.isEmpty ? Duration.zero : sets.last.end ?? sets.last.start;
+  }
 }
 
 final pgsSubtitlesProvider = StateNotifierProvider<PgsSubtitlesNotifier, PgsSubtitles>(
@@ -111,9 +151,15 @@ final pgsSubtitlesProvider = StateNotifierProvider<PgsSubtitlesNotifier, PgsSubt
 /// (half a minute for a Blu-ray remux). The player draws the track
 /// meanwhile, from the video it is playing, and the app takes over once the
 /// track is read; before, the first pick showed nothing for all that time.
+/// Where the player cannot draw it (a television), nothing shows until the
+/// first lines are in: those are drawn as the download goes, a "reading"
+/// notice shows meanwhile, and the server is asked to extract the tracks
+/// early in the film ([warmUp]) so that a pick later finds them ready.
 ///
 /// Should the track not be readable - no server to ask, a download error -
-/// the player keeps drawing it.
+/// the player keeps drawing it. A server that only failed this once (busy,
+/// or a proxy that gave up on a long extraction) is asked again while the
+/// track stays picked.
 class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   PgsSubtitlesNotifier(this.ref) : super(const PgsSubtitles()) {
     // Another video: its tracks are picked again as it loads.
@@ -176,7 +222,17 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// video instead: the track is picked again, which asks for the stream
   /// with it burned in ([serverDraws]) - once per track of an item, or for
   /// that pick only when the read timed out.
-  bool take(PlaybackModel playback, SubStreamModel? sub, {bool includeDvd = false, bool serverFallback = false}) {
+  ///
+  /// [unseenMeanwhile]: the player cannot draw the track while it is read
+  /// (see [PgsSubtitles.unseenMeanwhile]); what is read of it so far is
+  /// drawn then.
+  bool take(
+    PlaybackModel playback,
+    SubStreamModel? sub, {
+    bool includeDvd = false,
+    bool serverFallback = false,
+    bool unseenMeanwhile = false,
+  }) {
     final source = sub == null ? null : sourceFor(playback, sub, includeDvd: includeDvd);
     if (source == null || _failed.contains(source.key)) {
       _clear();
@@ -185,10 +241,22 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     if (state.key == source.key) return state.active;
     final load = ++_load;
     final cached = _cache.get(source.key);
-    state = PgsSubtitles(itemId: playback.item.id, key: source.key, timeline: cached);
+    final start = cached == null && unseenMeanwhile ? _started[source.key] : null;
+    _picked = sub;
+    state = PgsSubtitles(
+      itemId: playback.item.id,
+      key: source.key,
+      timeline: cached ?? start,
+      complete: cached != null,
+      unseenMeanwhile: unseenMeanwhile,
+    );
     if (cached == null) unawaited(_read(source, load, sub!, playback, serverFallback: serverFallback));
-    return cached != null;
+    return state.active;
   }
+
+  /// The track picked last through [take], for the hand-over of its first
+  /// lines (see [_showStart]).
+  SubStreamModel? _picked;
 
   /// Reads [sub] of [playback] before it is picked, and draws nothing: the
   /// next episode's track, while the one playing ends (see
@@ -209,6 +277,45 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       _cache[source.key] = timeline;
     }, onError: (Object error) {
       _log.warning('PGS #${sub.index} could not be read ahead: $error');
+    }));
+  }
+
+  /// Versions whose picture tracks the server was asked to extract (see
+  /// [warmUp]), by item and version.
+  final Set<String> _warmed = {};
+
+  /// Has the server get [playback]'s picture tracks ready while it plays,
+  /// so that one picked later is read at once: for a player that cannot
+  /// draw one while the app reads it ([PgsSubtitles.unseenMeanwhile]).
+  ///
+  /// The first time any track inside a video is asked for, Jellyfin
+  /// extracts every subtitle track of it, reading the whole file, and only
+  /// then answers: half a minute and more for a film on a disc, all of it
+  /// with nothing on screen on a television. One track is asked for here,
+  /// and the answer let go of once it starts to come: the extraction is done
+  /// by then. Never cut short before that - the server may stop extracting
+  /// when the request goes away.
+  ///
+  /// Once per version, and not when a track of it is read or being read
+  /// already. Tracks the server keeps as files of their own (a .sup next to
+  /// the film) need no extracting.
+  void warmUp(PlaybackModel playback, {bool includeDvd = false}) {
+    final sources = [
+      for (final sub in playback.subStreams ?? const <SubStreamModel>[])
+        if (!sub.isExternal) sourceFor(playback, sub, includeDvd: includeDvd),
+    ].nonNulls.where((source) => source.touch != null).toList();
+    if (sources.isEmpty) return;
+    if (sources.any((source) => _cache.containsKey(source.key) || _reading.containsKey(source.key))) return;
+    final version = '${playback.item.id}|${playback.mediaSourceId}';
+    if (!_warmed.add(version)) return;
+    _log.info('Picture subtitles of ${playback.item.id}: the server is asked to extract them ahead of a pick');
+    final watch = Stopwatch()..start();
+    unawaited(sources.first.touch!().then((_) {
+      _log.info('Picture subtitles of ${playback.item.id} extracted after ${watch.elapsedMilliseconds} ms');
+    }, onError: (Object error) {
+      // Asked again on the next play.
+      _warmed.remove(version);
+      _log.warning('Picture subtitles of ${playback.item.id} could not be extracted ahead: $error');
     }));
   }
 
@@ -253,44 +360,95 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     required bool serverFallback,
   }) async {
     final watch = Stopwatch()..start();
-    _log.info('PGS #${sub.index} picked: the player draws it while the app reads it');
-    try {
-      final timeline = await _readShared(source, sub);
-      _cache[source.key] = timeline;
-      if (load != _load || !mounted) return;
-      _log.info('PGS #${sub.index} drawn by the app ${watch.elapsedMilliseconds} ms after the pick');
-      state = PgsSubtitles(itemId: state.itemId, key: state.key, timeline: timeline);
-      // The player still draws it: the pick again, which now finds it read
-      // and tells the player to stop.
-      await _handOver(sub);
-    } catch (error) {
-      if (serverFallback && source.fromServer) {
-        _log.warning('PGS #${sub.index} could not be read, the server draws it into the video: $error');
-        // A read that timed out may go through later: drawn in for this
-        // pick only (not read again while it is picked again for that), and
-        // read again on the next.
-        final thisPickOnly = _timedOut(error);
-        final serverKey = _serverKey(playback.item.id, playback.mediaSourceId, sub.index);
-        _failed.add(source.key);
-        _serverDraws.add(serverKey);
-        try {
-          if (load != _load || !mounted) return;
-          _clear();
-          await _drawOnServer(sub, playback.item.id);
-        } finally {
-          if (thisPickOnly) {
-            _failed.remove(source.key);
-            _serverDraws.remove(serverKey);
-          }
+    _log.info(
+      'PGS #${sub.index} picked: ${state.unseenMeanwhile ? 'nothing draws it' : 'the player draws it'} '
+      'while the app reads it',
+    );
+    for (var attempt = 0;; attempt++) {
+      try {
+        final timeline = await _readShared(source, sub);
+        _cache[source.key] = timeline;
+        if (load != _load || !mounted) return;
+        _log.info('PGS #${sub.index} drawn by the app ${watch.elapsedMilliseconds} ms after the pick');
+        // Its first lines may be the app's already (see [_showStart]).
+        final handedOver = state.active;
+        state = PgsSubtitles(
+          itemId: state.itemId,
+          key: state.key,
+          timeline: timeline,
+          unseenMeanwhile: state.unseenMeanwhile,
+        );
+        // The player still draws it: the pick again, which now finds it read
+        // and tells the player to stop.
+        if (!handedOver) await _handOver(sub);
+        return;
+      } catch (error) {
+        if (serverFallback && source.fromServer) {
+          await _serverDrawsInstead(error, source, load, sub, playback);
+          return;
         }
+        // The server busy, or a proxy in front of it that gave up waiting on
+        // a long extraction: asked again while it is still the pick, rather
+        // than leaving it blank until it is picked again.
+        if (!_permanent(error) && attempt < retryDelays.length && watch.elapsed < _retryWindow) {
+          _log.warning('PGS #${sub.index} not read yet, asked again in ${retryDelays[attempt].inSeconds} s: $error');
+          await Future<void>.delayed(retryDelays[attempt]);
+          if (load != _load || !mounted) return;
+          continue;
+        }
+        _log.warning('PGS #${sub.index} could not be read, the player draws it: $error');
+        // A slow first extraction may succeed on the next pick; a track the
+        // server refused or that cannot be read will not.
+        if (_permanent(error)) _failed.add(source.key);
+        if (load != _load || !mounted) return;
+        _clear();
         return;
       }
-      _log.warning('PGS #${sub.index} could not be read, the player draws it: $error');
-      // A slow first DVD extraction may succeed on the next pick; a track
-      // the server refused or that cannot be read will not.
-      if (!_isDvd(sub.codec) || _permanent(error)) _failed.add(source.key);
+    }
+  }
+
+  /// How long after the pick a read that failed for now is still tried
+  /// again: each try can wait minutes for the server's answer, and each one
+  /// that timed out is still open on the server.
+  static const _retryWindow = Duration(minutes: 5);
+
+  /// How long a read that failed for now waits before it is tried again,
+  /// each time: some two minutes in all, about as long as a slow server
+  /// takes to extract a film's tracks.
+  @visibleForTesting
+  static List<Duration> retryDelays = const [
+    Duration(seconds: 3),
+    Duration(seconds: 10),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
+
+  /// [sub] could not be read in a browser, where nothing else draws it: the
+  /// server draws it into the video.
+  Future<void> _serverDrawsInstead(
+    Object error,
+    PgsSource source,
+    int load,
+    SubStreamModel sub,
+    PlaybackModel playback,
+  ) async {
+    _log.warning('PGS #${sub.index} could not be read, the server draws it into the video: $error');
+    // A read that timed out may go through later: drawn in for this pick
+    // only (not read again while it is picked again for that), and read
+    // again on the next.
+    final thisPickOnly = _timedOut(error);
+    final serverKey = _serverKey(playback.item.id, playback.mediaSourceId, sub.index);
+    _failed.add(source.key);
+    _serverDraws.add(serverKey);
+    try {
       if (load != _load || !mounted) return;
       _clear();
+      await _drawOnServer(sub, playback.item.id);
+    } finally {
+      if (thisPickOnly) {
+        _failed.remove(source.key);
+        _serverDraws.remove(serverKey);
+      }
     }
   }
 
@@ -324,12 +482,40 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   Future<PgsTimeline> _readShared(PgsSource source, SubStreamModel sub) =>
       _reading[source.key] ??= _parse(source, sub).whenComplete(() {
         _reading.remove(source.key);
+        _started.remove(source.key);
       });
 
-  static Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
+  /// The lines of tracks still downloading, as far as they have come (see
+  /// [_readStart]), by track.
+  final Map<String, PgsTimeline> _started = {};
+
+  /// How much of a download is in when its start is first read, if it has
+  /// taken [startAfter] by then; each read after waits for four times as
+  /// much. A track that comes in at once is read once, whole.
+  @visibleForTesting
+  static int startBytes = 256 * 1024;
+  @visibleForTesting
+  static Duration startAfter = const Duration(milliseconds: 400);
+
+  Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
     final watch = Stopwatch()..start();
-    final bytes = await source.read();
-    final timeline = _isDvd(sub.codec) ? await compute(parseVobSub, bytes) : await parsePgsTimelineInBackground(bytes);
+    final dvd = _isDvd(sub.codec);
+    var next = startBytes;
+    var reading = false;
+    void progress(int received, Uint8List Function() soFar) {
+      // Not in a browser: its client hands the body over whole, and a read
+      // of all of it there runs on the page's own thread, beside the full one.
+      if (kIsWeb || reading || received < next || watch.elapsed < startAfter) return;
+      // Only for a pick that nothing draws meanwhile: elsewhere the player
+      // draws the track until it is read whole.
+      if (state.key != source.key || !state.unseenMeanwhile || state.complete && state.timeline != null) return;
+      reading = true;
+      next = received * 4;
+      unawaited(_readStart(source.key, soFar(), dvd: dvd).whenComplete(() => reading = false));
+    }
+
+    final bytes = await source.read(progress);
+    final timeline = dvd ? await compute(parseVobSub, bytes) : await parsePgsTimelineInBackground(bytes);
     // Keep the original track selected if no pictures could be read.
     if (timeline.isEmpty) throw const FormatException('no subtitles in the stream');
     _log.info(
@@ -337,6 +523,40 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       'canvas ${timeline.canvasSize}, ${watch.elapsedMilliseconds} ms',
     );
     return timeline;
+  }
+
+  /// Reads the start of track [key], [bytes] of it so far, and draws its
+  /// lines while it is still the pick and the rest is not in: a long film's
+  /// track takes a while to come over a television's wifi.
+  Future<void> _readStart(String key, Uint8List bytes, {required bool dvd}) async {
+    final PgsTimeline start;
+    try {
+      start = await _parseStartInBackground(bytes, dvd: dvd);
+    } catch (error) {
+      // The whole track's read says what is wrong with it.
+      return;
+    }
+    if (start.isEmpty || !_reading.containsKey(key)) return;
+    _started[key] = start;
+    _showStart(key, start);
+  }
+
+  /// Draws [start], the lines of the track picked that are in so far, until
+  /// the rest is.
+  void _showStart(String key, PgsTimeline start) {
+    if (!mounted || state.key != key || !state.unseenMeanwhile) return;
+    final timeline = state.timeline;
+    if (timeline != null && (state.complete || timeline.sets.length >= start.sets.length)) return;
+    _log.info('PGS: ${start.sets.length} lines drawn while the rest of the track is read');
+    state = PgsSubtitles(
+      itemId: state.itemId,
+      key: key,
+      timeline: start,
+      complete: false,
+      unseenMeanwhile: true,
+    );
+    final sub = _picked;
+    if (timeline == null && sub != null) unawaited(_handOver(sub));
   }
 
   /// Gives the drawing of [sub] to the app. It is still the pick: any other
@@ -361,7 +581,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       if (dvd || !url.toLowerCase().endsWith('.sup')) return null;
       final file = File(url);
       if (!file.existsSync()) return null;
-      return PgsSource('$itemId|file|$url', url, file.readAsBytes);
+      return PgsSource('$itemId|file|$url', url, ([_]) => file.readAsBytes());
     }
     if (playback is OfflinePlaybackModel || playback is TvPlaybackModel) return null;
     final mediaSourceId = playback.mediaSourceId;
@@ -379,7 +599,13 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     );
     if (address.isEmpty) return null;
     final key = '$itemId|$mediaSourceId|${sub.index}|${sub.path}';
-    return PgsSource(dvd ? 'dvd|$key' : key, address, () => _download(address), fromServer: true);
+    return PgsSource(
+      dvd ? 'dvd|$key' : key,
+      address,
+      ([progress]) => _download(address, progress),
+      fromServer: true,
+      touch: () => _touch(address),
+    );
   }
 
   /// Whether the server draws [sub] into the video of [playback]: the
@@ -395,12 +621,59 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     return index == null || index == sub.index;
   }
 
-  static Future<Uint8List> _download(String address) async {
-    // The first time a track is asked for the server extracts it from the
-    // whole video, which for a Blu-ray remux takes a while.
-    final response = await http.get(Uri.parse(address)).timeout(const Duration(minutes: 3));
-    if (response.statusCode != 200) throw _HttpStatus(response.statusCode);
-    return response.bodyBytes;
+  /// How long the server's answer is waited for. The first time a track is
+  /// asked for the server extracts it from the whole video before it
+  /// answers, which for a Blu-ray remux takes a while.
+  static const _answerTimeout = Duration(minutes: 3);
+
+  /// How long a download may go without a byte before it is given up (and
+  /// tried again): a television's wifi can drop a connection without
+  /// closing it, and the track then stayed "being read" for good, a pick
+  /// again joining the same stuck read.
+  @visibleForTesting
+  static Duration stallTimeout = const Duration(seconds: 30);
+
+  /// Asks the server for [address], and waits for its answer to start.
+  /// The request is never dropped before that: a server that sees it go
+  /// may stop the extraction it waits on. One not answered in
+  /// [_answerTimeout] is left to finish by itself, its answer unread.
+  static Future<(http.Client, http.StreamedResponse)> _ask(String address) async {
+    final client = http.Client();
+    final sent = client.send(http.Request('GET', Uri.parse(address)));
+    final http.StreamedResponse response;
+    try {
+      response = await sent.timeout(_answerTimeout);
+    } on TimeoutException {
+      unawaited(sent.then((_) {}, onError: (_) {}).whenComplete(client.close));
+      rethrow;
+    } catch (_) {
+      client.close();
+      rethrow;
+    }
+    if (response.statusCode == 200) return (client, response);
+    client.close();
+    throw _HttpStatus(response.statusCode);
+  }
+
+  static Future<Uint8List> _download(String address, [PgsReadProgress? progress]) async {
+    final (client, response) = await _ask(address);
+    try {
+      final body = BytesBuilder(copy: false);
+      await for (final chunk in response.stream.timeout(stallTimeout)) {
+        body.add(chunk);
+        progress?.call(body.length, body.toBytes);
+      }
+      return body.takeBytes();
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Asks the server for [address] and lets go of the answer as it starts:
+  /// the server has the track ready by then (see [warmUp]).
+  static Future<void> _touch(String address) async {
+    final (client, _) = await _ask(address);
+    client.close();
   }
 }
 

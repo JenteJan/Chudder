@@ -3645,6 +3645,10 @@
   "@subtitleMatchNone": {},
   "subtitleMatchLoading": "Reading the subtitle…",
   "@subtitleMatchLoading": {},
+  "subtitlesReading": "Reading subtitles…",
+  "@subtitlesReading": {
+    "description": "Small notice over the video while a picture subtitle track (Blu-ray or DVD) is downloaded and read, on players that cannot show it meanwhile."
+  },
   "subtitleMatchFailed": "This subtitle's lines couldn't be read.",
   "@subtitleMatchFailed": {},
   "subtitleMatchMinutesLater": "{minutes} min later",

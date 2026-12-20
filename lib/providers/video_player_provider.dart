@@ -964,6 +964,11 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       ref.read(playBackModel.notifier).update((state) => newPlaybackModel);
       // A model built ahead of its full item takes that item in when it lands.
       unawaited(ref.read(playbackModelHelper).completeWithFullItem(model));
+      // A picture subtitle that nothing shows until the app has read it is
+      // asked of the server while the player opens, not once it has: the
+      // pick below finds it under way. Where the player draws it meanwhile
+      // the stream's open goes first.
+      if (state.picturesUnseenMeanwhile) state.readSubtitlesAhead(model);
 
       // Don't auto-play during a SyncPlay-driven load. The server's
       // Unpause command (broadcast after all clients report Ready) is
@@ -994,6 +999,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       final subtitles = state.setSubtitleTrack(null, model);
       final tracks = Future.wait([audio, subtitles]);
       _logTrackSelection(tracks, loadTimer);
+      _prepareSubtitlesLater(model);
       if (!reportingForSyncPlay && state.canSelectTracksAfterLoad) {
         // mpv is already playing the file, so the wait for its track list
         // holds nothing but the loader and the player route. The picks land
@@ -1059,6 +1065,24 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// The longest a load waits for its track picks. Each pick waits up to
   /// five seconds for mpv's track list, and they run side by side.
   static const _trackWaitCap = Duration(seconds: 8);
+
+  /// How far into what plays the server is asked to get its picture
+  /// subtitles ready (see [MediaControlsWrapper.prepareSubtitles]): past the
+  /// start, whose loading the server's reading of the whole file would slow.
+  @visibleForTesting
+  static Duration subtitlePrepareDelay = const Duration(seconds: 10);
+
+  Timer? _prepareSubtitles;
+
+  void _prepareSubtitlesLater(PlaybackModel model) {
+    _prepareSubtitles?.cancel();
+    _prepareSubtitles = Timer(subtitlePrepareDelay, () {
+      if (!mounted) return;
+      final playing = ref.read(playBackModel);
+      if (playing == null || !isSameStream(playing, model)) return;
+      state.prepareSubtitles(playing);
+    });
+  }
 
   /// Puts when [tracks] are all picked in the log, and says so when they
   /// still are not after a while: a pick that never finishes is otherwise

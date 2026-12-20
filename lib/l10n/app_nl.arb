@@ -3076,6 +3076,7 @@
     "subtitleMatchNearbyHint": "Ondertitels in een andere taal? Kies de regel die betekent wat er gezegd werd.",
     "subtitleMatchNone": "Geen regel heeft die woorden - kies er dan een rond dit moment.",
     "subtitleMatchLoading": "Ondertitel lezen…",
+    "subtitlesReading": "Ondertitels lezen…",
     "subtitleMatchFailed": "De regels van deze ondertitel konden niet gelezen worden.",
     "subtitleMatchMinutesLater": "{minutes} min later",
     "subtitleMatchMinutesEarlier": "{minutes} min eerder",
