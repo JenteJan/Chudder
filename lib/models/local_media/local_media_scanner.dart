@@ -42,23 +42,44 @@ final _skippedFolders = RegExp(
     caseSensitive: false);
 
 /// Extensions shared with source code: TypeScript writes `.ts` and `.mts`.
-/// A file with one of these is only a video when it starts like an MPEG
+/// A file with one of these is only a video when it reads like an MPEG
 /// transport stream.
-const _sharedExtensions = {'ts', 'mts', 'm2ts'};
+const _sharedExtensions = {'ts', 'mts'};
 
-/// Whether [file] starts as an MPEG transport stream: the sync byte 0x47 on
-/// two packets running, 188 bytes apart, or 192 for the Blu-ray/AVCHD form
-/// with a four-byte time code before each packet (`.m2ts`, `.mts`).
+/// Smaller than any transport stream worth listing, and larger than nearly
+/// every source file: those are passed over without being opened, which in a
+/// synced folder can mean downloading them.
+const _smallestStream = 64 * 1024;
+
+/// Whether [file] reads like an MPEG transport stream: the sync byte 0x47 on
+/// four packets running, 188 bytes apart, 192 for the Blu-ray/AVCHD form with
+/// a four-byte time code before each packet, or 204 for DVB's, starting
+/// anywhere in its first kilobyte (a cut recording need not start on a
+/// packet). A file that cannot be read is kept: it may be a recording still
+/// being written.
 Future<bool> looksLikeTransportStream(File file) async {
+  const strides = [188, 192, 204];
+  const packets = 4;
   RandomAccessFile? handle;
   try {
+    if (await file.length() < _smallestStream) return false;
     handle = await file.open();
-    final head = await handle.read(200);
-    bool syncAt(int first, int stride) =>
-        head.length > first + stride && head[first] == 0x47 && head[first + stride] == 0x47;
-    return syncAt(0, 188) || syncAt(4, 192);
-  } on FileSystemException {
+    final head = await handle.read(1024 + packets * 204);
+    bool runAt(int first, int stride) {
+      for (var i = 0; i < packets; i++) {
+        final at = first + i * stride;
+        if (at >= head.length || head[at] != 0x47) return false;
+      }
+      return true;
+    }
+
+    for (var first = 0; first < 1024; first++) {
+      if (head.length <= first || head[first] != 0x47) continue;
+      if (strides.any((stride) => runAt(first, stride))) return true;
+    }
     return false;
+  } on FileSystemException {
+    return true;
   } finally {
     await handle?.close();
   }

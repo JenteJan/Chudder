@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -75,11 +76,23 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
 
   @override
   LocalMediaState build() {
+    final prefs = ref.read(sharedPreferencesProvider);
     ref.onDispose(() {
-      if (_pendingSave?.isActive ?? false) _save();
+      // The library as it was last set: state and ref are gone by now.
+      final pending = _pendingSave?.isActive ?? false;
+      _pendingSave?.cancel();
       _pendingSave = null;
+      if (pending && _lastSet != null) _write(prefs, _lastSet!);
     });
-    return _read();
+    return _lastSet = _read();
+  }
+
+  LocalMediaState? _lastSet;
+
+  @override
+  set state(LocalMediaState value) {
+    _lastSet = value;
+    super.state = value;
   }
 
   String? get _userId => ref.read(userProvider)?.id;
@@ -106,14 +119,18 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
   void _save() {
     _pendingSave?.cancel();
     _pendingSave = null;
+    _write(ref.read(sharedPreferencesProvider), state);
+  }
+
+  static void _write(SharedPreferences prefs, LocalMediaState library) {
     try {
-      ref.read(sharedPreferencesProvider).setString(
-            localMediaLibraryKey,
-            jsonEncode({
-              'folders': state.folders,
-              'entries': state.entries.map((entry) => entry.toJson()).toList(),
-            }),
-          );
+      prefs.setString(
+        localMediaLibraryKey,
+        jsonEncode({
+          'folders': library.folders,
+          'entries': library.entries.map((entry) => entry.toJson()).toList(),
+        }),
+      );
     } catch (error) {
       _log.warning('The local library could not be saved: $error');
     }

@@ -45,7 +45,11 @@ class _HeldApi implements LocalMatchApi {
 }
 
 void main() {
-  test('matches are written once matching is done, not one by one', () async {
+  late SharedPreferences prefs;
+  late _HeldApi api;
+  late ProviderContainer container;
+
+  setUp(() async {
     final entries = [
       for (final name in ['Sintel', 'Tears of Steel', 'Cosmos Laundromat'])
         LocalMediaEntry(path: '/films/$name.mkv', addedAt: DateTime(2026), folder: '/films'),
@@ -56,21 +60,23 @@ void main() {
         'entries': entries.map((entry) => entry.toJson()).toList(),
       }),
     });
-    final prefs = await SharedPreferences.getInstance();
-    final api = _HeldApi();
-    final container = ProviderContainer(
+    prefs = await SharedPreferences.getInstance();
+    api = _HeldApi();
+    container = ProviderContainer(
       overrides: [
         ...playerFakes,
         sharedPreferencesProvider.overrideWithValue(prefs),
         localMatchApiProvider.overrideWithValue(api),
       ],
     );
+  });
+
+  int storedMatches() => ((jsonDecode(prefs.getString(localMediaLibraryKey)!) as Map)['entries'] as List)
+      .where((entry) => (entry as Map)['matches'] != null)
+      .length;
+
+  test('matches are written once matching is done, not one by one', () async {
     addTearDown(container.dispose);
-
-    int storedMatches() => ((jsonDecode(prefs.getString(localMediaLibraryKey)!) as Map)['entries'] as List)
-        .where((entry) => (entry as Map)['matches'] != null)
-        .length;
-
     final matching = container.read(localMediaProvider.notifier).matchAll();
     await pumpEventQueue();
     expect(api.asked, 3);
@@ -87,5 +93,16 @@ void main() {
       ..release();
     await matching;
     expect(storedMatches(), 3);
+  });
+
+  test('a match held back is written when the library goes away', () async {
+    unawaited(container.read(localMediaProvider.notifier).matchAll());
+    await pumpEventQueue();
+    api.release();
+    await pumpEventQueue();
+    expect(storedMatches(), 0);
+
+    container.dispose();
+    expect(storedMatches(), 1);
   });
 }
