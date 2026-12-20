@@ -21,6 +21,7 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/items/trick_play_model.dart';
+import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/local_playback_model.dart';
 import 'package:chudder/models/playback/next_item_prepare.dart';
@@ -1559,10 +1560,15 @@ class PlaybackModelHelper {
       rethrow;
     }
 
-    if (!stillCurrent()) {
+    // Closed meanwhile (stop() lets go of the model and marks the player
+    // disposed; a load under way only lets go of the model): nothing to
+    // load into.
+    final closed = ref.read(playBackModel) == null &&
+        ref.read(mediaPlaybackProvider.select((value) => value.state)) == VideoPlayerState.disposed;
+    if (closed || !stillCurrent()) {
       // An overtaken switch leaves the group's state to the reload or load
-      // that overtook it, which settles it in turn.
-      if (isCurrent != null) giveUpReload();
+      // that overtook it, which settles it in turn; nothing follows a close.
+      if (isCurrent != null || (closed && latest())) giveUpReload();
       return RecoveryOutcome.cancelled;
     }
 

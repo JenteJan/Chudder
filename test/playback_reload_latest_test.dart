@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/fake/fake_jellyfin_open_api.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -206,6 +207,21 @@ void main() {
     expect(await step, RecoveryOutcome.reloaded);
     expect(player.loads, hasLength(1));
     expect(player.loads.single, loaded('step'));
+  });
+
+  test('a switch answered after the player was closed loads nothing', () async {
+    final helper = container.read(playbackModelHelper);
+    final reload = helper.shouldReload(container.read(playBackModel)!);
+    await asked(1);
+
+    // What closing the player does (see MediaControlsWrapper.stop()).
+    container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.disposed));
+    container.read(playBackModel.notifier).update((_) => null);
+    await answer('late');
+
+    await reload;
+    expect(player.loads, isEmpty);
+    expect(container.read(playBackModel), isNull);
   });
 
   test('a lone switch still loads', () async {

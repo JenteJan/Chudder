@@ -340,7 +340,8 @@ class PlaybackRecovery {
   /// A reload of the playing item (a track or quality switch, a recovery
   /// step) is asking the server. The check it gets fails once a later
   /// reload has asked, a load of anything else has started or the player
-  /// was closed: only the latest answer may be loaded.
+  /// was set up again ([reset]): only the latest answer may be loaded. A
+  /// close is the reload's own to see (the model is let go of).
   bool Function() beginReload() {
     final turn = ++_reloadTurn;
     final generation = _generation;
