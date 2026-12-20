@@ -863,6 +863,31 @@ void main() {
       expect(notifier().serverDraws('film', 'source', dvd.index), isFalse);
     });
 
+    for (final (name, response) in [
+      ('the read timed out', () => throw TimeoutException('no answer')),
+      ('the server timed out (408)', () => http.Response('', 408)),
+    ]) {
+      test('$name: burned in for this pick, read again on a later one', () async {
+        reply = response;
+        await withServer(() async {
+          await wrapper().setSubtitleTrack(pgs, film());
+          await settle();
+        });
+        expect(reloads.asked, [(pgs.index, true, true)]);
+        expect(notifier().serverDraws('film', 'source', pgs.index), isFalse);
+
+        reply = () => http.Response.bytes(_sup(), 200);
+        await withServer(() async {
+          await wrapper().setSubtitleTrack(srt, film());
+          await wrapper().setSubtitleTrack(pgs, film());
+          await settle();
+        });
+        expect(requested, ['Stream.pgssub', 'Stream.pgssub']);
+        expect(pgsState().active, isTrue);
+        expect(reloads.asked, hasLength(1));
+      });
+    }
+
     test('a new sign-in forgets it: read again on the next pick', () async {
       playing.dispose();
       playing = start();

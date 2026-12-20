@@ -174,7 +174,8 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// [serverFallback]: nothing else can draw the track here (a browser).
   /// Should the server's copy not be readable, the server draws it into the
   /// video instead: the track is picked again, which asks for the stream
-  /// with it burned in ([serverDraws]) - once per track of an item.
+  /// with it burned in ([serverDraws]) - once per track of an item, or for
+  /// that pick only when the read timed out.
   bool take(PlaybackModel playback, SubStreamModel? sub, {bool includeDvd = false, bool serverFallback = false}) {
     final source = sub == null ? null : sourceFor(playback, sub, includeDvd: includeDvd);
     if (source == null || _failed.contains(source.key)) {
@@ -245,11 +246,23 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     } catch (error) {
       if (serverFallback && source.fromServer) {
         _log.warning('PGS #${sub.index} could not be read, the server draws it into the video: $error');
+        // A read that timed out may go through later: drawn in for this
+        // pick only (not read again while it is picked again for that), and
+        // read again on the next.
+        final thisPickOnly = _timedOut(error);
+        final serverKey = _serverKey(playback.item.id, playback.mediaSourceId, sub.index);
         _failed.add(source.key);
-        _serverDraws.add(_serverKey(playback.item.id, playback.mediaSourceId, sub.index));
-        if (load != _load || !mounted) return;
-        _clear();
-        await _drawOnServer(sub, playback.item.id);
+        _serverDraws.add(serverKey);
+        try {
+          if (load != _load || !mounted) return;
+          _clear();
+          await _drawOnServer(sub, playback.item.id);
+        } finally {
+          if (thisPickOnly) {
+            _failed.remove(source.key);
+            _serverDraws.remove(serverKey);
+          }
+        }
         return;
       }
       _log.warning('PGS #${sub.index} could not be read, the player draws it: $error');
@@ -281,6 +294,11 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   static bool _permanent(Object error) =>
       error is FormatException ||
       (error is _HttpStatus && error.code >= 400 && error.code < 500 && error.code != 408 && error.code != 429);
+
+  /// Whether the read ran out of time, here or at the server (408, or 429:
+  /// too busy to answer now), rather than being refused or failing.
+  static bool _timedOut(Object error) =>
+      error is TimeoutException || (error is _HttpStatus && (error.code == 408 || error.code == 429));
 
   static Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
     final watch = Stopwatch()..start();
