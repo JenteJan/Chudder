@@ -23,6 +23,8 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     videoLayerHost = VideoLayerHost(controller: flutterViewController)
+    // Flutter's cursors, with the frame-resize ones the engine leaves out.
+    MouseCursorHost.attach(to: flutterViewController)
     trackpadChannel = FlutterMethodChannel(
       name: "uk.jentejan.chudder/trackpad",
       binaryMessenger: flutterViewController.engine.binaryMessenger)
@@ -30,6 +32,7 @@ class MainFlutterWindow: NSWindow {
       MainFlutterWindowManipulator.start(mainFlutterWindow: controller.view.window)
         // Register the plugin which you want access from other isolate.
         RegisterGeneratedPlugins(registry: controller)
+        MouseCursorHost.attach(to: controller)
     }
       
 
