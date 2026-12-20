@@ -24,7 +24,7 @@ import 'package:chudder/screens/settings/player_settings_page.dart';
 import 'package:chudder/screens/video_player/components/flying_video.dart';
 import 'package:chudder/screens/video_player/components/minimized_video_surfaces.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
-import 'package:chudder/wrappers/players/android_video_surface.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
@@ -67,7 +67,7 @@ Future<(MpvLayerOutput, List<String>)> _mpvInLayer(WidgetTester tester) async {
     vo: 'gpu',
     onRestarted: () async => set.add('seek'),
   );
-  await AndroidVideoSurface.followsMoves();
+  await VideoSurface.followsMoves();
   await output.attach();
   await _fromAndroid(tester, 'surfaceCreated', [7, 2400, 1350]);
   addTearDown(output.detach);
@@ -106,7 +106,7 @@ final _hd = ValueNotifier<Size?>(const Size(1920, 1080));
 
 void main() {
   setUp(() {
-    AndroidVideoSurface.debugReset();
+    VideoSurface.debugReset();
     VideoHoles.debugReset();
     MinimizedVideoSurfaces.clear();
   });
@@ -172,7 +172,36 @@ void main() {
       final (output, set) = await _mpvInLayer(tester);
       expect(set, ['vo=null', 'android-surface-size=2400x1350', 'wid=7', 'vo=gpu', 'vid=auto', 'seek']);
       expect(output.restarts, 1);
-      expect(AndroidVideoSurface.drawing.value, isTrue);
+      expect(VideoSurface.drawing.value, isTrue);
+    });
+
+    testWidgets('a layer that carries its own size: its options before the output, no size property', (tester) async {
+      _fakeSurfaceHost(tester);
+      final set = <String>[];
+      final output = MpvLayerOutput(
+        setProperty: (name, value) async => set.add('$name=$value'),
+        vo: 'gpu-next',
+        options: VideoOutputPlan.macosLayerOptions,
+        sizeProperty: null,
+        onRestarted: () async => set.add('seek'),
+      );
+      await VideoSurface.followsMoves();
+      await output.attach();
+      addTearDown(output.detach);
+      await _fromAndroid(tester, 'surfaceCreated', [7, 3456, 1944]);
+      expect(set, [
+        'vo=null',
+        'gpu-api=vulkan',
+        'gpu-context=moltenvk',
+        'target-colorspace-hint=yes',
+        'wid=7',
+        'vo=gpu-next',
+        'vid=auto',
+        'seek',
+      ]);
+      set.clear();
+      await _fromAndroid(tester, 'surfaceChanged', [7, 3456, 1440]);
+      expect(set, isEmpty, reason: 'the host sizes the layer itself');
     });
 
     testWidgets('a new size for the picture is a resize, not a new output', (tester) async {
@@ -192,7 +221,7 @@ void main() {
       // The track first: off the output first, mpv decoded in software for
       // the moment in between.
       expect(set, ['vid=no', 'vo=null', 'wid=0']);
-      expect(AndroidVideoSurface.drawing.value, isFalse);
+      expect(VideoSurface.drawing.value, isFalse);
       expect(output.hasSurface, isFalse);
 
       // Back from the background: a new surface, the picture as it was asked for.
@@ -206,7 +235,7 @@ void main() {
   group('a hole', () {
     testWidgets('nothing at all until mpv has a picture in the layer', (tester) async {
       _fakeSurfaceHost(tester);
-      await AndroidVideoSurface.followsMoves();
+      await VideoSurface.followsMoves();
       await tester.pumpWidget(_framed(VideoHole(key: const Key('hole'), videoSize: _hd, fit: BoxFit.contain)));
       final hole = _hole(tester, const Key('hole'));
       expect(hole.open, isFalse, reason: 'what the player shows while it opens - artwork, spinner - shows');
@@ -587,10 +616,14 @@ void main() {
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     }
 
-    test('nowhere but Android', () {
+    test('nowhere but Android and macOS', () {
       for (final platform in TargetPlatform.values) {
         debugDefaultTargetPlatformOverride = platform;
-        expect(AndroidVideoSurface.available, platform == TargetPlatform.android, reason: '$platform');
+        expect(
+          VideoSurface.available,
+          platform == TargetPlatform.android || platform == TargetPlatform.macOS,
+          reason: '$platform',
+        );
       }
       debugDefaultTargetPlatformOverride = null;
     });

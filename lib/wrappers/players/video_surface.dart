@@ -8,43 +8,52 @@ import 'package:logging/logging.dart';
 final _log = Logger('VideoSurface');
 
 /// The picture in a layer of its own under the app, rather than in a texture
-/// the app draws (VideoSurfaceHost on the Android side).
+/// the app draws: the platform's host (VideoSurfaceHost on Android,
+/// VideoLayerHost on macOS) owns the layer, Dart says where it goes.
 ///
 /// Through the texture, Flutter picks each frame up on its own next frame:
 /// its timing is lost - a 24 fps film on a Chromecast HD broke its 2-3
 /// pulldown every other frame, where ExoPlayer's SurfaceView did not once -
 /// and so is its colour space, so HDR played as SDR. A layer is composed by
-/// the system straight to the screen.
+/// the system straight to the screen: on Android a SurfaceControl layer, on
+/// macOS a CAMetalLayer that shows HDR as EDR.
 ///
 /// The app is see-through for it, from the start after the setting is
 /// switched on. mpv draws into the layer for the whole session, and wherever
 /// the app shows the picture - full screen, the floating window, the mini
 /// player, picture-in-picture, the flights between them - it draws a hole
 /// (VideoHole) and the layer is moved under it, frame by frame.
-class AndroidVideoSurface {
-  AndroidVideoSurface._();
+///
+/// The same channel contract on every platform: `active`, `followsMoves`,
+/// `attach` (answered with `surfaceCreated` and the handle mpv takes as
+/// `wid`), `layout`, `hide`, `detach`, and from the host `surfaceChanged` and
+/// `surfaceDestroyed`.
+class VideoSurface {
+  VideoSurface._();
 
   static const _channel = MethodChannel('uk.jentejan.chudder/video_surface');
 
-  /// Where the layer can be had at all: Android, a television, a phone or a
-  /// tablet. Its setting is shown nowhere else.
-  static bool get available => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  /// Where the layer can be had at all: Android (a television, a phone or a
+  /// tablet) and macOS.
+  static bool get available =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.macOS);
 
   static bool? _active;
 
   /// Whether the app is see-through now, so a picture can go under it.
   static Future<bool> active() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    if (!available) return false;
     return _active ??= await _channel.invokeMethod<bool>('active').catchError((_) => false) ?? false;
   }
 
   static bool? _followsMoves;
 
   /// Whether the layer can be moved and scaled with the picture as it goes
-  /// (Android 10 and up). Before that only a television, whose picture never
-  /// moves, has one.
+  /// (Android 10 and up, and macOS). Before that only a television, whose
+  /// picture never moves, has one.
   static Future<bool> followsMoves() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    if (!available) return false;
     return _followsMoves ??= await _channel.invokeMethod<bool>('followsMoves').catchError((_) => false) ?? false;
   }
 

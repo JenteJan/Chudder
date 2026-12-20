@@ -11,11 +11,13 @@ VideoOutputPlan _plan({
   bool television = false,
   bool hardwareAccel = true,
   bool layerActive = false,
+  bool macos = false,
 }) => VideoOutputPlan.of(
   android: android,
   television: television,
   hardwareAccel: hardwareAccel,
   layerActive: layerActive,
+  macos: macos,
 );
 
 void main() {
@@ -29,6 +31,34 @@ void main() {
       expect(VideoOutputPlan.plain.layer, isFalse);
       expect(VideoOutputPlan.plain.hwdec, isNull);
       expect(VideoOutputPlan.plain.hwdecFallback, isNull);
+    });
+
+    test('macOS keeps the texture unless its layer is on', () {
+      for (final hardwareAccel in [true, false]) {
+        expect(_plan(android: false, macos: true, hardwareAccel: hardwareAccel), VideoOutputPlan.plain);
+      }
+    });
+
+    test('macOS in its layer: gpu-next through MoltenVK, VideoToolbox, no size property', () {
+      final plan = _plan(android: false, macos: true, layerActive: true);
+      expect(plan.layer, isTrue);
+      expect(plan.vo, 'gpu-next');
+      expect(plan.usesTexture, isFalse);
+      expect(plan.mpvDraws, isTrue);
+      expect(plan.timedRelease, isFalse);
+      expect(plan.hwdec, 'videotoolbox');
+      expect(plan.hwdecFallback, isNull);
+      expect(plan.layerOptions, {'gpu-api': 'vulkan', 'gpu-context': 'moltenvk', 'target-colorspace-hint': 'yes'});
+      expect(plan.layerSizeProperty, isNull);
+      expect(_plan(android: false, macos: true, layerActive: true, hardwareAccel: false).hwdec, isNull);
+      expect(plan, _plan(android: false, macos: true, layerActive: true));
+      expect(plan == _plan(layerActive: true), isFalse);
+    });
+
+    test('Android\'s layer keeps its size property and needs no options', () {
+      final plan = _plan(layerActive: true);
+      expect(plan.layerOptions, isEmpty);
+      expect(plan.layerSizeProperty, 'android-surface-size');
     });
 
     test('a phone decodes without a copy through mpv\'s renderer', () {

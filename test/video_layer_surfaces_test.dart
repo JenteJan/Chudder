@@ -36,7 +36,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/floating_video_wi
 import 'package:chudder/widgets/navigation_scaffold/components/video_player_bar_content.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
-import 'package:chudder/wrappers/players/android_video_surface.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
 import 'dpad/dpad_fakes.dart';
@@ -118,7 +118,7 @@ List<Override> _fakes({required bool layered}) => [
 
 void main() {
   setUp(() async {
-    AndroidVideoSurface.debugReset();
+    VideoSurface.debugReset();
     VideoHoles.debugReset();
     MinimizedVideoSurfaces.clear();
     // Android 10 or later, mpv with a picture in the layer.
@@ -127,8 +127,8 @@ void main() {
           const MethodChannel('uk.jentejan.chudder/video_surface'),
           (call) async => true,
         );
-    await AndroidVideoSurface.followsMoves();
-    AndroidVideoSurface.drawing.value = true;
+    await VideoSurface.followsMoves();
+    VideoSurface.drawing.value = true;
   });
 
   tearDown(
@@ -311,13 +311,13 @@ void main() {
           );
       // mpv has the surface, as it does for the whole film.
       final mpv = Object();
-      await AndroidVideoSurface.attach(
+      await VideoSurface.attach(
         owner: mpv,
         onCreated: (_, _, _) async {},
         onChanged: (_, _) async {},
         onDestroyed: () async {},
       );
-      addTearDown(() => AndroidVideoSurface.detach(mpv));
+      addTearDown(() => VideoSurface.detach(mpv));
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
       final episodes = [for (var e = 1; e <= 3; e++) _episode(e)];

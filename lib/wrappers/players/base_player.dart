@@ -44,7 +44,7 @@ abstract class BasePlayer {
   bool get subtitlesInApp => true;
 
   /// Whether the picture goes to a layer under the app rather than being
-  /// drawn by it (see AndroidVideoSurface), wherever it is shown. There is
+  /// drawn by it (see VideoSurface), wherever it is shown. There is
   /// then no copy of the picture in the app to blur or sample.
   bool get pictureInLayer => false;
 

@@ -31,7 +31,7 @@ import 'package:chudder/util/adaptive_quality.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/system_memory.dart';
-import 'package:chudder/wrappers/players/android_video_surface.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
@@ -358,7 +358,7 @@ class LibMPV extends BasePlayer {
   VideoController? get debugController => _controller;
 
   /// [mayUseLayer]: the film player, whose picture may go to the layer under
-  /// the app (see AndroidVideoSurface). There is one layer: the photo
+  /// the app (see VideoSurface). There is one layer: the photo
   /// viewer's clips and the music queue keep to the texture.
   LibMPV({this.mayUseLayer = false});
 
@@ -511,8 +511,8 @@ class LibMPV extends BasePlayer {
     // its controls - with no texture made for the app to show.
     final plan = VideoOutputPlan.here(
       hardwareAccel: settings.hardwareAccel,
-      layerActive: mayUseLayer && await AndroidVideoSurface.active(),
-      layerFollowsMoves: await AndroidVideoSurface.followsMoves(),
+      layerActive: mayUseLayer && await VideoSurface.active(),
+      layerFollowsMoves: await VideoSurface.followsMoves(),
     );
     if (existing != null && keepsContext(_settings, _plan, settings, plan)) {
       // The same context, cleared. A new mpv context per play - a fresh
@@ -603,6 +603,8 @@ class LibMPV extends BasePlayer {
       _layer = MpvLayerOutput(
         setProperty: (name, value) async => await nativePlayer.setProperty(name, value),
         vo: _plan.layerVo,
+        options: _plan.layerOptions,
+        sizeProperty: _plan.layerSizeProperty,
         onRestarted: () async {
           final position = _player?.state.position;
           if (position != null && _player?.state.duration != Duration.zero) await _player?.seek(position);
@@ -1077,7 +1079,7 @@ class LibMPV extends BasePlayer {
   /// film on a 60 Hz screen broke its 2-3 pulldown on a Chromecast HD - one
   /// frame in ten held a refresh too long, one in ten too short. On a phone
   /// with the picture in its layer, the film's rate goes to the layer as a
-  /// hint instead (AndroidVideoSurface.setFrameRate): a 90 or 120 Hz panel
+  /// hint instead (VideoSurface.setFrameRate): a 90 or 120 Hz panel
   /// then runs at a rate the film divides into, with no black moment.
   Future<void> _matchRefreshRate() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
@@ -1090,7 +1092,7 @@ class LibMPV extends BasePlayer {
       final fps = double.tryParse(await (platform as dynamic).getProperty('container-fps') as String);
       if (fps == null || fps <= 0) return;
       if (displayMode) await _displayMode.invokeMethod<bool>('match', fps);
-      if (layer) await AndroidVideoSurface.setFrameRate(fps);
+      if (layer) await VideoSurface.setFrameRate(fps);
     } catch (error) {
       log('LibMPV: no refresh rate match: $error');
     }
@@ -1099,7 +1101,7 @@ class LibMPV extends BasePlayer {
   void _clearRefreshRate() {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     if (leanBackMode) unawaited(_displayMode.invokeMethod<bool>('clear').catchError((_) => false));
-    if (_plan.layer && !leanBackMode) unawaited(AndroidVideoSurface.setFrameRate(0));
+    if (_plan.layer && !leanBackMode) unawaited(VideoSurface.setFrameRate(0));
   }
 
   /// In the video's own layer on Android the picture reaches the TV in HDR

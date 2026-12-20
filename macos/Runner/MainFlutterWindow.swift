@@ -10,6 +10,8 @@ class MainFlutterWindow: NSWindow {
   private var swipeTracking = false
   private var swipeDeltaX: CGFloat = 0
   private var swipeDeltaY: CGFloat = 0
+  // mpv's picture in a layer under the app (CHUDDER_MAC_VIDEO_LAYER=1).
+  private var videoLayerHost: VideoLayerHost?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -20,6 +22,7 @@ class MainFlutterWindow: NSWindow {
     MainFlutterWindowManipulator.start(mainFlutterWindow: self)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    videoLayerHost = VideoLayerHost(controller: flutterViewController)
     trackpadChannel = FlutterMethodChannel(
       name: "uk.jentejan.chudder/trackpad",
       binaryMessenger: flutterViewController.engine.binaryMessenger)

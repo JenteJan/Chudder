@@ -5,10 +5,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:chudder/wrappers/players/android_video_surface.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
 
 /// Where the picture is, while it is in its own layer under the app (see
-/// AndroidVideoSurface): the app draws nothing there - it clears what was
+/// VideoSurface): the app draws nothing there - it clears what was
 /// drawn under it, the page behind a flight or the black of a window - so
 /// the layer shows through, and the layer is moved to the part of this box
 /// [fit] puts a picture of [videoSize] in.
@@ -45,7 +45,7 @@ class VideoHole extends StatefulWidget {
 
 class _VideoHoleState extends State<VideoHole> {
   /// The animation of the route this is on, followed for its flights where
-  /// the layer cannot keep up with them (see AndroidVideoSurface.followsMoves).
+  /// the layer cannot keep up with them (see VideoSurface.followsMoves).
   Animation<double>? _routeAnimation;
 
   Orientation? _orientation;
@@ -70,7 +70,7 @@ class _VideoHoleState extends State<VideoHole> {
   }
 
   void _onRouteStatus(AnimationStatus status) {
-    if (mounted && !AndroidVideoSurface.movesWithPicture) setState(() {});
+    if (mounted && !VideoSurface.movesWithPicture) setState(() {});
   }
 
   @override
@@ -82,7 +82,7 @@ class _VideoHoleState extends State<VideoHole> {
     _orientation = orientation;
     final animation = _routeAnimation;
     final flying =
-        !AndroidVideoSurface.movesWithPicture &&
+        !VideoSurface.movesWithPicture &&
         animation != null &&
         !animation.isCompleted;
     final view = View.of(context);
@@ -90,13 +90,13 @@ class _VideoHoleState extends State<VideoHole> {
     return ListenableBuilder(
       listenable: Listenable.merge([
         widget.videoSize,
-        AndroidVideoSurface.drawing,
+        VideoSurface.drawing,
       ]),
       builder: (context, _) => _Hole(
         videoSize: widget.videoSize.value,
         fit: widget.fit,
         opacity: opacity,
-        drawing: AndroidVideoSurface.drawing.value,
+        drawing: VideoSurface.drawing.value,
         turns: _turns,
         flying: flying,
         devicePixelRatio: view.devicePixelRatio,
@@ -214,7 +214,7 @@ class RenderVideoHole extends RenderBox {
        _turns = turns,
        _flying = flying,
        // Where the layer cannot follow a move, it has to be seen arriving.
-       _settling = !AndroidVideoSurface.movesWithPicture;
+       _settling = !VideoSurface.movesWithPicture;
 
   Size? _videoSize;
   set videoSize(Size? value) {
@@ -268,7 +268,7 @@ class RenderVideoHole extends RenderBox {
 
   /// Black until the surface has been where the picture is for two frames
   /// running: after a turn of the screen, and wherever the layer only moves
-  /// a frame or two behind (see AndroidVideoSurface.followsMoves).
+  /// a frame or two behind (see VideoSurface.followsMoves).
   bool _settling;
   int _stillFrames = 0;
   Rect? _lastPlaced;
@@ -295,7 +295,7 @@ class RenderVideoHole extends RenderBox {
 
   /// Whether it is waiting to see the surface arrive, and needs frames for
   /// it: not while there is no surface to arrive, or nothing to show.
-  bool get _waiting => _settling && open && AndroidVideoSurface.attached;
+  bool get _waiting => _settling && open && VideoSurface.attached;
 
   @override
   bool get isRepaintBoundary => true;
@@ -375,14 +375,14 @@ class RenderVideoHole extends RenderBox {
       (rect.right * ratio).roundToDouble(),
       (rect.bottom * ratio).roundToDouble(),
     );
-    AndroidVideoSurface.place(physical, layerBufferSize(_videoSize, display));
+    VideoSurface.place(physical, layerBufferSize(_videoSize, display));
     if (!_settling) {
       _lastPlaced = physical;
       return;
     }
     if (physical != _lastPlaced || _flying) {
       _stillFrames = 0;
-    } else if (AndroidVideoSurface.isAt(physical) && ++_stillFrames >= 2) {
+    } else if (VideoSurface.isAt(physical) && ++_stillFrames >= 2) {
       _settling = false;
       markNeedsPaint();
     }
@@ -449,7 +449,7 @@ abstract final class VideoHoles {
     final owner = _topmost();
     _owner = owner;
     if (owner == null) {
-      AndroidVideoSurface.hide();
+      VideoSurface.hide();
     } else {
       owner._place();
     }
