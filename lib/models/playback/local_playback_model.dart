@@ -30,6 +30,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/wrappers/players/lib_mpv.dart';
 
 final _log = Logger('LocalMedia');
 
@@ -543,29 +544,53 @@ class LocalPlaybackHelper {
   }
 
   /// Once mpv has read the file playing for [model], the model takes the
-  /// file's own audio and subtitle tracks, so the pickers list them.
+  /// file's own audio and subtitle tracks, so the pickers list them, and its
+  /// picture's size.
+  ///
+  /// The size goes in the moment mpv knows it: until the model has a video
+  /// stream it reads as something without a picture, which minimizes to the
+  /// bar instead of the floating window. It used to wait for the tracks, and
+  /// a file with no audio or subtitle track of its own waited out the whole
+  /// wait - eight seconds of a film minimizing to the bar.
   Future<void> fillTracks(LocalPlaybackModel model) async {
     final player = ref.read(videoPlayerProvider);
     final deadline = DateTime.now().add(const Duration(seconds: 8));
-    var mpvPlayer = player.libMpv;
+    Size? shownSize() => player.shownVideoSize?.value;
+    var sized = false;
     while (DateTime.now().isBefore(deadline)) {
-      mpvPlayer = player.libMpv;
+      final mpvPlayer = player.libMpv;
+      if (!sized && mpvPlayer != null && shownSize() != null) {
+        if (!_publishStreams(model, mpvPlayer, shownSize())) return;
+        sized = true;
+      }
       final audioCount = mpvPlayer?.audioTracks.length ?? 0;
       final subCount = mpvPlayer?.subTracks.length ?? 0;
       // mpv lists "auto" and "no" first: anything past them is the file's.
       if (audioCount > 2 || subCount > 2) break;
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+    final mpvPlayer = player.libMpv;
     if (mpvPlayer == null) return;
     // A little longer for the subtitle list, which can come after the audio.
     await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!_publishStreams(model, mpvPlayer, shownSize()) || shownSize() != null) return;
+    // Tracks before the first picture: the size still goes in when it comes.
+    while (shownSize() == null && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (shownSize() != null) _publishStreams(model, mpvPlayer, shownSize());
+  }
+
+  /// The file's tracks and picture size into [model], if it is still the
+  /// one playing; false when it is not.
+  bool _publishStreams(LocalPlaybackModel model, LibMPV mpvPlayer, Size? videoSize) {
     final current = ref.read(playBackModel);
-    if (current is! LocalPlaybackModel || current.entry.id != model.entry.id) return;
+    if (current is! LocalPlaybackModel || current.entry.id != model.entry.id) return false;
     final streams = localStreamsFromTracks(
       fileName: model.entry.fileName,
       audio: mpvPlayer.audioTracks,
       subtitles: mpvPlayer.subTracks,
-      videoSize: player.shownVideoSize?.value,
+      videoSize: videoSize,
       selectedAudioId: mpvPlayer.audioTrack.id,
       sidecars: model.entry.subtitles,
       selectedSubtitleIndex: current.mediaStreams?.defaultSubStreamIndex,
@@ -574,5 +599,6 @@ class LocalPlaybackHelper {
       if (state is! LocalPlaybackModel || state.entry.id != model.entry.id) return state;
       return state.copyWith(mediaStreams: () => streams);
     });
+    return true;
   }
 }
