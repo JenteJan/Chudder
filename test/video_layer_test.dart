@@ -299,6 +299,25 @@ void main() {
       expect(logical().left, 200);
     });
 
+    testWidgets('a scaled MediaQuery (lean-back) does not change the ratio sent', (tester) async {
+      final calls = _fakeSurfaceHost(tester);
+      await _mpvInLayer(tester);
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData.fromView(tester.view).copyWith(devicePixelRatio: 2 * 1.3),
+          child: _framed(VideoHole(key: const Key('hole'), videoSize: _hd, fit: BoxFit.contain)),
+        ),
+      );
+      await tester.pump();
+      final layout = calls.lastWhere((call) => call.method == 'layout').arguments as List;
+      expect(layout[6], 2.0);
+      // 400 x 225 at (200, 187.5) logical, in the view's own pixels.
+      expect(layout.take(4), [400, 375, 800, 450]);
+    });
+
     testWidgets('a new ratio alone is sent again', (tester) async {
       final calls = _fakeSurfaceHost(tester);
       await _mpvInLayer(tester);

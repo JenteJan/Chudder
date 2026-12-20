@@ -87,8 +87,12 @@ class _VideoHoleState extends State<VideoHole> {
         !animation.isCompleted;
     final view = View.of(context);
     // Built again when the ratio changes - the window moved to a screen of
-    // another scale - so the layer is placed in the new pixels at once.
-    final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? view.devicePixelRatio;
+    // another scale - so the layer is placed in the new pixels at once. The
+    // view's own ratio, not the MediaQuery's: a scaled MediaQuery (lean-back
+    // mode's MediaQueryScaler) has its ratio multiplied, while the hole's
+    // transform already holds that scale.
+    MediaQuery.maybeDevicePixelRatioOf(context);
+    final ratio = view.devicePixelRatio;
     final opacity = PictureFade.of(context);
     return ListenableBuilder(
       listenable: Listenable.merge([
