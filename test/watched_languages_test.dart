@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
 import 'package:chudder/screens/subtitles/subtitle_finder.dart';
@@ -36,6 +37,49 @@ void main() {
 
     final again = (await _container()).read(watchedLanguagesProvider);
     expect(again.likely(max: 2), ['ja', 'en']);
+  });
+
+  test('a film counts once its streams name a language, not on its picture alone', () async {
+    MediaStreamsModel streams(List<String> languages) => MediaStreamsModel(
+          defaultSubStreamIndex: -1,
+          versionStreams: [
+            VersionStreamModel(
+              name: 'local',
+              index: 0,
+              id: 'local',
+              defaultAudioStreamIndex: null,
+              defaultSubStreamIndex: -1,
+              videoStreams: const [],
+              audioStreams: [
+                for (final (i, language) in languages.indexed)
+                  AudioStreamModel(
+                    displayTitle: language,
+                    name: '',
+                    codec: 'aac',
+                    isDefault: false,
+                    isExternal: false,
+                    index: i + 1,
+                    language: language,
+                    channelLayout: 'stereo',
+                    sampleRate: 48000,
+                    channels: 2,
+                    bitRate: null,
+                    bitDepth: null,
+                    profile: null,
+                    spatialFormat: null,
+                  ),
+              ],
+              subStreams: const [],
+            ),
+          ],
+        );
+    final languages = (await _container()).read(watchedLanguagesProvider);
+
+    // A local file's streams come first with its picture only.
+    languages.noteItem('local-film', streams(const []));
+    languages.noteItem('local-film', streams(const ['jpn']));
+    languages.noteItem('local-film', streams(const ['fre']));
+    expect(languages.likely(), ['ja']);
   });
 
   test('an old favourite fades behind what is played now', () async {
