@@ -85,6 +85,19 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
     bool containsRoute(PageRouteInfo route) =>
         AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual && context.tabsRouter.current.name == route.routeName;
 
+    // The remote starts on the page open beside the list (see the settings
+    // list), the dashboard when none is.
+    final pages = <PageRouteInfo>[
+      const ControlDashboardRoute(),
+      const ControlServerRoute(),
+      const ControlUsersRoute(),
+      const ControlLibrariesRoute(),
+      const ControlLiveTvRoute(),
+      const ControlActiveTasksRoute(),
+    ];
+    final openPage = pages.where(containsRoute).firstOrNull?.routeName ?? ControlDashboardRoute.name;
+    bool startsHere(PageRouteInfo route) => route.routeName == openPage;
+
     return Padding(
       padding: EdgeInsetsDirectional.only(start: AdaptiveLayout.of(context).sideBarWidth),
       child: Container(
@@ -99,8 +112,8 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
             SettingsListTile(
               label: Text(context.localized.dashboard),
               subLabel: Text(context.localized.dashboardDesc),
-              autoFocus: true,
               selected: containsRoute(const ControlDashboardRoute()),
+              autoFocus: startsHere(const ControlDashboardRoute()),
               icon: IconsaxPlusLinear.data_2,
               onTap: () => navigateTo(const ControlDashboardRoute()),
             ),
@@ -108,12 +121,14 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
               label: Text(context.localized.server),
               subLabel: Text(context.localized.controlPanelServerDesc),
               selected: containsRoute(const ControlServerRoute()),
+              autoFocus: startsHere(const ControlServerRoute()),
               icon: IconsaxPlusLinear.barcode,
               onTap: () => navigateTo(const ControlServerRoute()),
             ),
             SettingsListTile(
               label: Text(context.localized.users),
               selected: containsRoute(const ControlUsersRoute()),
+              autoFocus: startsHere(const ControlUsersRoute()),
               icon: IconsaxPlusLinear.user,
               onTap: () => navigateTo(const ControlUsersRoute()),
             ),
@@ -121,6 +136,7 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
             SettingsListTile(
               label: Text(context.localized.library(2)),
               selected: containsRoute(const ControlLibrariesRoute()),
+              autoFocus: startsHere(const ControlLibrariesRoute()),
               icon: IconsaxPlusLinear.book,
               onTap: () => navigateTo(const ControlLibrariesRoute()),
             ),
@@ -128,6 +144,7 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
               label: Text(context.localized.liveTV),
               subLabel: Text(context.localized.liveTvManageTunersEpg),
               selected: containsRoute(const ControlLiveTvRoute()),
+              autoFocus: startsHere(const ControlLiveTvRoute()),
               icon: IconsaxPlusLinear.video_circle,
               onTap: () => navigateTo(const ControlLiveTvRoute()),
             ),
@@ -135,6 +152,7 @@ class _ControlPanelScreenState extends ConsumerState<ControlPanelScreen> {
             SettingsListTile(
               label: Text(context.localized.plannedTasks),
               selected: containsRoute(const ControlActiveTasksRoute()),
+              autoFocus: startsHere(const ControlActiveTasksRoute()),
               icon: IconsaxPlusLinear.timer_1,
               onTap: () => navigateTo(const ControlActiveTasksRoute()),
             ),

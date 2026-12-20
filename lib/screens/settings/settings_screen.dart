@@ -151,6 +151,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         (context.tabsRouter.current.name == route.routeName ||
             (context.tabsRouter.activeIndex == 0 && route.routeName == ClientSettingsRoute.name));
 
+    // The remote starts on the page open beside the list, so its mark and the
+    // list's are on one entry. It always started on Chudder: with the Player
+    // page open, two entries read as chosen.
+    final pages = <PageRouteInfo>[
+      const ClientSettingsRoute(),
+      const ControlPanelSelectionRoute(),
+      const ProfileSettingsRoute(),
+      const PlayerSettingsRoute(),
+      const AboutSettingsRoute(),
+    ];
+    final openPage = pages.where(containsRoute).firstOrNull?.routeName ?? ClientSettingsRoute.name;
+    bool startsHere(PageRouteInfo route) => route.routeName == openPage;
+
     final quickConnectAvailable =
         ref.watch(userProvider.select((value) => value?.serverConfiguration?.quickConnectAvailable ?? false));
 
@@ -207,7 +220,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SettingsListTile(
                 label: Text(context.localized.settingsClientTitle),
                 subLabel: Text(context.localized.settingsClientDesc),
-                autoFocus: true,
+                autoFocus: startsHere(const ClientSettingsRoute()),
                 selected: containsRoute(const ClientSettingsRoute()),
                 icon: deviceIcon,
                 onTap: () => navigateTo(const ClientSettingsRoute()),
@@ -217,6 +230,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   label: Text(context.localized.controlPanel),
                   subLabel: Text(context.localized.controlPanelDesc),
                   selected: containsRoute(const ControlPanelSelectionRoute()),
+                  autoFocus: startsHere(const ControlPanelSelectionRoute()),
                   icon: IconsaxPlusLinear.chart_3,
                   // Onto the Settings tab, over the list, with the bar still
                   // beside it.
@@ -226,6 +240,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 label: Text(context.localized.settingsProfileTitle),
                 subLabel: Text(context.localized.settingsProfileDesc),
                 selected: containsRoute(const ProfileSettingsRoute()),
+                autoFocus: startsHere(const ProfileSettingsRoute()),
                 icon: IconsaxPlusLinear.security_user,
                 onTap: () => navigateTo(const ProfileSettingsRoute()),
               ),
@@ -233,6 +248,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 label: Text(context.localized.settingsPlayerTitle),
                 subLabel: Text(context.localized.settingsPlayerDesc),
                 selected: containsRoute(const PlayerSettingsRoute()),
+                autoFocus: startsHere(const PlayerSettingsRoute()),
                 icon: IconsaxPlusLinear.video_play,
                 onTap: () => navigateTo(const PlayerSettingsRoute()),
               ),
@@ -240,6 +256,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 label: Text(context.localized.about),
                 subLabel: Text("Chudder, ${context.localized.latestReleases}"),
                 selected: containsRoute(const AboutSettingsRoute()),
+                autoFocus: startsHere(const AboutSettingsRoute()),
                 leading: Opacity(
                   opacity: 1,
                   child: ChudderIconOutlined(
