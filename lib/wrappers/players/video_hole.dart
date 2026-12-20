@@ -86,6 +86,9 @@ class _VideoHoleState extends State<VideoHole> {
         animation != null &&
         !animation.isCompleted;
     final view = View.of(context);
+    // Built again when the ratio changes - the window moved to a screen of
+    // another scale - so the layer is placed in the new pixels at once.
+    final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? view.devicePixelRatio;
     final opacity = PictureFade.of(context);
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -99,7 +102,7 @@ class _VideoHoleState extends State<VideoHole> {
         drawing: VideoSurface.drawing.value,
         turns: _turns,
         flying: flying,
-        devicePixelRatio: view.devicePixelRatio,
+        devicePixelRatio: ratio,
         display: view.display.size,
       ),
     );
@@ -375,7 +378,7 @@ class RenderVideoHole extends RenderBox {
       (rect.right * ratio).roundToDouble(),
       (rect.bottom * ratio).roundToDouble(),
     );
-    VideoSurface.place(physical, layerBufferSize(_videoSize, display));
+    VideoSurface.place(physical, layerBufferSize(_videoSize, display), ratio: ratio);
     if (!_settling) {
       _lastPlaced = physical;
       return;

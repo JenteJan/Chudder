@@ -436,7 +436,7 @@ void main() {
           owner.getTransformTo(null),
           owner.pictureRect(),
         );
-        final layout = (calls.lastWhere((call) => call.method == 'layout').arguments as List).cast<int>();
+        final layout = (calls.lastWhere((call) => call.method == 'layout').arguments as List).take(6).cast<int>();
         // Edges rounded to whole pixels, as the hole sends them.
         expect(
           layout.take(4),

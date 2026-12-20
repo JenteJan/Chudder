@@ -76,8 +76,9 @@ Future<(MpvLayerOutput, List<String>)> _mpvInLayer(WidgetTester tester) async {
 
 RenderVideoHole _hole(WidgetTester tester, Key key) => tester.renderObject<RenderVideoHole>(find.byKey(key));
 
+/// The rect and buffer of the last layout (its pixel ratio left out).
 List<int> _lastLayout(List<MethodCall> calls) =>
-    (calls.lastWhere((call) => call.method == 'layout').arguments as List).cast<int>();
+    (calls.lastWhere((call) => call.method == 'layout').arguments as List).take(6).cast<int>().toList();
 
 Rect _physical(Rect rect, double ratio) => Rect.fromLTRB(
   (rect.left * ratio).roundToDouble(),
@@ -255,6 +256,59 @@ void main() {
       expect(hole, paints..rect(rect: const Rect.fromLTWH(0, 37.5, 400, 225)));
       final buffer = layerBufferSize(const Size(1920, 1080), tester.view.display.size);
       expect(_lastLayout(calls), [600, 563, 1200, 675, buffer.width.round(), buffer.height.round()]);
+    });
+
+    testWidgets('the layer\'s place carries the pixel ratio it was measured at', (tester) async {
+      // A window moved to a screen of another scale: the host divides by the
+      // ratio sent along, never by a scale of its own that can differ.
+      final calls = _fakeSurfaceHost(tester);
+      await _mpvInLayer(tester);
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MediaQuery.fromView(
+          view: tester.view,
+          child: _framed(VideoHole(key: const Key('hole'), videoSize: _hd, fit: BoxFit.contain)),
+        ),
+      );
+      await tester.pump();
+      Rect logical() {
+        final layout = calls.lastWhere((call) => call.method == 'layout').arguments as List;
+        final ratio = layout[6] as double;
+        return Rect.fromLTWH(
+          (layout[0] as int) / ratio,
+          (layout[1] as int) / ratio,
+          (layout[2] as int) / ratio,
+          (layout[3] as int) / ratio,
+        );
+      }
+
+      expect((calls.lastWhere((call) => call.method == 'layout').arguments as List)[6], 2.0);
+      // 400 x 225 contained in 400 x 300, centred in the 800 x 600 window.
+      expect(logical(), const Rect.fromLTWH(200, 187.5, 400, 225));
+
+      // The same window on a screen at 1x: half the pixels, the same place.
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1;
+      await tester.pump();
+      await tester.pump();
+      expect((calls.lastWhere((call) => call.method == 'layout').arguments as List)[6], 1.0);
+      expect(_lastLayout(calls).take(4), [200, 188, 400, 225]);
+      expect(logical().size, const Size(400, 225));
+      expect(logical().left, 200);
+    });
+
+    testWidgets('a new ratio alone is sent again', (tester) async {
+      final calls = _fakeSurfaceHost(tester);
+      await _mpvInLayer(tester);
+      const rect = Rect.fromLTWH(0, 0, 800, 450);
+      const buffer = Size(1920, 1080);
+      VideoSurface.place(rect, buffer, ratio: 2);
+      VideoSurface.place(rect, buffer, ratio: 2);
+      VideoSurface.place(rect, buffer, ratio: 1);
+      final layouts = calls.where((call) => call.method == 'layout').map((call) => (call.arguments as List)[6]);
+      expect(layouts, [2.0, 1.0]);
     });
 
     testWidgets('round corners: the clip cuts the hole, the window around it stays', (tester) async {

@@ -23,6 +23,11 @@ import QuartzCore
 /// and shrinking it into the mini player never makes mpv rebuild its
 /// swapchain.
 ///
+/// Opaque black sits under the layer and the whole app, so the desktop never
+/// shows through. The window's scale is followed when it changes screens, and
+/// extended dynamic range is turned on again from the main thread whenever
+/// MoltenVK turns it on, so the screen raises its headroom.
+///
 /// Off unless the app is started with CHUDDER_MAC_VIDEO_LAYER=1.
 final class VideoLayerHost: NSObject {
   static let enabled = ProcessInfo.processInfo.environment["CHUDDER_MAC_VIDEO_LAYER"] == "1"
@@ -34,8 +39,21 @@ final class VideoLayerHost: NSObject {
   private weak var view: NSView?
   private var layer: CAMetalLayer?
 
+  /// Opaque black under the video layer and the whole app: wherever the app
+  /// is see-through and the picture does not reach - its letterbox, a hole
+  /// the layer has not caught up with - black shows, as it did before the
+  /// app was see-through, never the desktop behind the window.
+  private var backing: CALayer?
+
   /// The size mpv draws at, in pixels; zero until Dart has asked for one.
   private var buffer = CGSize.zero
+
+  /// Where Dart last put the picture, in its physical pixels, and the pixel
+  /// ratio it measured them at: placed again when the layer's scale changes.
+  private var placed: (rect: CGRect, ratio: CGFloat)?
+
+  private var observers: [NSObjectProtocol] = []
+  private weak var screen: NSScreen?
   private var report: Timer?
 
   init(controller: FlutterViewController) {
@@ -47,6 +65,8 @@ final class VideoLayerHost: NSObject {
     if Self.enabled {
       // See-through where the app draws nothing: the layer under it shows.
       controller.backgroundColor = .clear
+      installBacking()
+      observeScreen()
     }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else {
@@ -54,6 +74,12 @@ final class VideoLayerHost: NSObject {
         return
       }
       self.handle(call, result)
+    }
+  }
+
+  deinit {
+    for observer in observers {
+      NotificationCenter.default.removeObserver(observer)
     }
   }
 
@@ -73,9 +99,11 @@ final class VideoLayerHost: NSObject {
       let v = values.map { CGFloat($0.doubleValue) }
       layout(
         CGRect(x: v[0], y: v[1], width: v[2], height: v[3]),
-        buffer: CGSize(width: values.count > 4 ? v[4] : 0, height: values.count > 5 ? v[5] : 0))
+        buffer: CGSize(width: values.count > 4 ? v[4] : 0, height: values.count > 5 ? v[5] : 0),
+        ratio: values.count > 6 ? v[6] : 0)
       result(true)
     case "hide":
+      hiddenByDart = true
       withoutAnimation { layer?.isHidden = true }
       result(true)
     case "detach":
@@ -92,9 +120,10 @@ final class VideoLayerHost: NSObject {
   /// Makes the layer, out of sight until placed, and hands it to Dart.
   private func attach() -> Bool {
     guard Self.enabled, let view = view, let host = view.layer else { return false }
+    installBacking()
     if layer == nil {
       let made = Self.probe ? TappedMetalLayer() : CAMetalLayer()
-      let scale = view.window?.backingScaleFactor ?? 2
+      let scale = windowScale
       made.contentsScale = scale
       made.anchorPoint = .zero
       made.zPosition = -1
@@ -106,13 +135,19 @@ final class VideoLayerHost: NSObject {
         buffer = CGSize(width: screen.width * scale, height: screen.height * scale)
       }
       made.bounds = CGRect(x: 0, y: 0, width: buffer.width / scale, height: buffer.height / scale)
-      host.insertSublayer(made, at: 0)
+      if let backing = backing {
+        host.insertSublayer(made, above: backing)
+      } else {
+        host.insertSublayer(made, at: 0)
+      }
       layer = made
+      screen = view.window?.screen
       NSLog(
         "VideoLayerHost: attached to %@ (%d subviews), host layer geometryFlipped=%d view flipped=%d scale=%.1f buffer=%.0fx%.0f",
         String(describing: type(of: view)), view.subviews.count,
         host.isGeometryFlipped ? 1 : 0, view.isFlipped ? 1 : 0, scale, buffer.width, buffer.height)
       startReport()
+      watchEdr()
     }
     guard let made = layer else { return false }
     let wid = Int64(Int(bitPattern: Unmanaged.passUnretained(made).toOpaque()))
@@ -123,39 +158,199 @@ final class VideoLayerHost: NSObject {
     return true
   }
 
+  /// The window's scale now: points to pixels on the screen it is on.
+  private var windowScale: CGFloat {
+    view?.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+  }
+
   /// The picture at [rect] in physical pixels of the view (top left origin),
-  /// drawn at [buffer] pixels.
-  private func layout(_ rect: CGRect, buffer wanted: CGSize) {
+  /// measured by Dart at the pixel ratio [ratio], drawn at [buffer] pixels.
+  ///
+  /// [rect] goes back to points with Dart's own ratio, not the window's
+  /// scale: after a move to a screen of another scale Flutter keeps its old
+  /// ratio until the window is next resized, and the two differ until then.
+  /// Dividing by the other one put the picture at half or double its size.
+  private func layout(_ rect: CGRect, buffer wanted: CGSize, ratio: CGFloat) {
     guard let layer = layer, let view = view else { return }
-    let scale = layer.contentsScale
+    let ratio = ratio > 0 ? ratio : windowScale
+    placed = (rect, ratio)
     withoutAnimation {
+      updateBacking()
+      let scale = windowScale
+      var resized = false
       if wanted.width >= 2, wanted.height >= 2, wanted != buffer {
         // A film of another shape: mpv picks the new size up on its next frame.
         buffer = wanted
-        layer.bounds = CGRect(x: 0, y: 0, width: wanted.width / scale, height: wanted.height / scale)
+        resized = true
+      }
+      if resized || scale != layer.contentsScale {
+        resize(layer, scale: scale)
       }
       let size = layer.bounds.size
       guard size.width > 0, size.height > 0, rect.width > 0, rect.height > 0 else {
+        hiddenByDart = true
         layer.isHidden = true
         return
       }
       let points = CGRect(
-        x: rect.minX / scale, y: rect.minY / scale,
-        width: rect.width / scale, height: rect.height / scale)
+        x: rect.minX / ratio, y: rect.minY / ratio,
+        width: rect.width / ratio, height: rect.height / ratio)
       let flipped = view.layer?.isGeometryFlipped ?? true
       // In an unflipped host layer the origin is the bottom left.
       let y = flipped ? points.minY : view.bounds.height - points.maxY
       layer.position = CGPoint(x: points.minX, y: y)
       layer.transform = CATransform3DMakeScale(points.width / size.width, points.height / size.height, 1)
+      hiddenByDart = false
       layer.isHidden = false
     }
   }
 
+  /// The layer at [scale] (the window's), its bounds kept at [buffer] pixels:
+  /// bounds * contentsScale is the size mpv's swapchain follows, so a change
+  /// of scale alone leaves the swapchain as it is, and a new buffer is a
+  /// resize mpv picks up on its next frame (while paused the system scales
+  /// the last frame to the new bounds until then).
+  private func resize(_ layer: CAMetalLayer, scale: CGFloat) {
+    guard buffer.width > 0, buffer.height > 0, scale > 0 else { return }
+    layer.contentsScale = scale
+    layer.bounds = CGRect(x: 0, y: 0, width: buffer.width / scale, height: buffer.height / scale)
+  }
+
+  /// Whether the layer asked for extended dynamic range when last looked at.
+  private var edrOn = false
+  private var edrWatch: Timer?
+
+  /// Whether Dart has the layer out of sight (hidden, or placed nowhere).
+  private var hiddenByDart = true
+
+  /// MoltenVK turns extended dynamic range on from mpv's thread when it
+  /// makes an HDR swapchain, and the screen never hears of it: on the
+  /// built-in XDR the headroom stayed at 1.2 and PQ was tone-mapped to SDR
+  /// until the window happened to change screens. A change the main thread
+  /// commits is heard: the headroom rises at once (16 on the XDR). Looked at
+  /// four times a second while the layer is there - one property.
+  private func watchEdr() {
+    edrWatch?.invalidate()
+    edrWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+      self?.followEdr()
+    }
+  }
+
+  private func followEdr() {
+    guard let layer = layer else { return }
+    let on = layer.wantsExtendedDynamicRangeContent
+    if on == edrOn { return }
+    edrOn = on
+    NSLog("VideoLayerHost: EDR %@", on ? "on" : "off")
+    if on { showAgain("EDR on") }
+  }
+
+  /// The layer out of sight and back in two commits, as a move to another
+  /// screen does, so the screen hears it wants extended dynamic range.
+  /// Turning wantsExtendedDynamicRangeContent off and on instead raised the
+  /// headroom too, but the system then ignored the HDR10 metadata: no tone
+  /// mapping, PQ clipped at white on an SDR screen. Out of sight now, it is
+  /// heard when it is shown again.
+  private func showAgain(_ reason: String) {
+    guard let layer = layer, edrOn, !layer.isHidden else { return }
+    let window = view?.window
+    NSLog(
+      "VideoLayerHost: shown again (%@), window visible=%d onScreen=%d screen=%@", reason,
+      window?.isVisible ?? false ? 1 : 0, window?.occlusionState.contains(.visible) ?? false ? 1 : 0,
+      window?.screen?.localizedName ?? "nil")
+    withoutAnimation { layer.isHidden = true }
+    CATransaction.flush()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak layer] in
+      // Unless Dart has hidden it meanwhile, or placed it (shown) already.
+      guard let self = self, let layer = layer, layer === self.layer, !self.hiddenByDart else { return }
+      self.withoutAnimation { layer.isHidden = false }
+    }
+  }
+
   private func detach() {
+    edrWatch?.invalidate()
+    edrWatch = nil
+    edrOn = false
+    hiddenByDart = true
     report?.invalidate()
     report = nil
     withoutAnimation { layer?.removeFromSuperlayer() }
     layer = nil
+    placed = nil
+  }
+
+  /// Black under everything, the size of the view, once the app is see-through.
+  private func installBacking() {
+    guard Self.enabled, backing == nil, let host = view?.layer else { return }
+    let black = CALayer()
+    black.backgroundColor = NSColor.black.cgColor
+    black.isOpaque = true
+    black.zPosition = -2
+    black.anchorPoint = .zero
+    black.frame = host.bounds
+    black.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+    // No implicit animation: it has to be where the window is at once.
+    black.actions = ["bounds": NSNull(), "position": NSNull(), "frame": NSNull(), "hidden": NSNull()]
+    host.insertSublayer(black, at: 0)
+    backing = black
+  }
+
+  private func updateBacking() {
+    guard let backing = backing, let host = view?.layer, backing.frame != host.bounds else { return }
+    backing.frame = host.bounds
+  }
+
+  /// The window's screen, its scale and the screens themselves, followed:
+  /// moving to another screen, a screen's scale or arrangement changing.
+  private func observeScreen() {
+    let center = NotificationCenter.default
+    let names: [Notification.Name] = [
+      NSWindow.didChangeBackingPropertiesNotification,
+      NSWindow.didChangeScreenNotification,
+      NSWindow.didResizeNotification,
+      NSWindow.didChangeOcclusionStateNotification,
+      NSApplication.didChangeScreenParametersNotification,
+    ]
+    for name in names {
+      observers.append(
+        center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+          guard let self = self else { return }
+          // Window notifications for other windows (desktop_multi_window) are not ours.
+          if let window = note.object as? NSWindow, window !== self.view?.window { return }
+          self.screenChanged(note.name)
+        })
+    }
+  }
+
+  /// The layer's scale back in step with the window, and the picture placed
+  /// again where Dart last put it (the bounds behind its transform changed).
+  private func screenChanged(_ name: Notification.Name) {
+    if name == NSWindow.didChangeOcclusionStateNotification {
+      // On screen again (or for the first time): heard there too.
+      if view?.window?.occlusionState.contains(.visible) ?? false { showAgain("window visible") }
+      return
+    }
+    withoutAnimation { updateBacking() }
+    guard let layer = layer else { return }
+    let scale = windowScale
+    let now = view?.window?.screen
+    let moved = now !== screen
+    screen = now
+    if scale != layer.contentsScale {
+      withoutAnimation { resize(layer, scale: scale) }
+    }
+    if let placed = placed, !hiddenByDart {
+      layout(placed.rect, buffer: buffer, ratio: placed.ratio)
+    }
+    if moved || name == NSWindow.didChangeBackingPropertiesNotification {
+      NSLog(
+        "VideoLayerHost: screen %@ scale=%.1f maxEDR=%.3f potential=%.3f, layer contentsScale=%.1f bounds=%@ drawable=%.0fx%.0f",
+        now?.localizedName ?? "nil", scale,
+        now?.maximumExtendedDynamicRangeColorComponentValue ?? 0,
+        now?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 0,
+        layer.contentsScale, NSStringFromRect(layer.bounds),
+        layer.drawableSize.width, layer.drawableSize.height)
+    }
   }
 
   private func withoutAnimation(_ change: () -> Void) {

@@ -127,16 +127,23 @@ class VideoSurface {
     return true;
   }
 
-  static ({Rect rect, Size buffer})? _placed;
+  static ({Rect rect, Size buffer, double ratio})? _placed;
   static Rect? _confirmed;
   static bool _hidden = false;
 
   /// Puts the picture at [rect], in physical pixels of the window, drawn at
   /// [buffer] (see layerBufferSize). Sent only when it has changed; nothing
   /// while no one has the surface.
-  static void place(Rect rect, Size buffer) {
+  ///
+  /// [ratio] is the device pixel ratio [rect] was measured at, sent along so
+  /// the host turns it back into its own units with the same one. The host's
+  /// own idea of the screen's scale can differ from the app's for a while: on
+  /// macOS a window moved to a screen of another scale keeps its old ratio in
+  /// Flutter until the next resize, and the picture was put at half or
+  /// double its size.
+  static void place(Rect rect, Size buffer, {double ratio = 1}) {
     if (_owner == null) return;
-    final placement = (rect: rect, buffer: buffer);
+    final placement = (rect: rect, buffer: buffer, ratio: ratio);
     if (placement == _placed && !_hidden) return;
     _placed = placement;
     _hidden = false;
@@ -148,6 +155,7 @@ class VideoSurface {
           rect.height.round(),
           buffer.width.round(),
           buffer.height.round(),
+          ratio,
         ])
         .then((_) {
           if (_placed?.rect == rect) _confirmed = rect;
