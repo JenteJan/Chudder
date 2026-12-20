@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -155,7 +157,16 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
   /// What the stream playing was asked for with.
   _Asked? _streamAsked;
 
+  bool _hasPicks(PlaybackModel model) =>
+      (_lastAudio == null || model.mediaStreams?.defaultAudioStreamIndex == _lastAudio!.track.index) &&
+      (_lastSubtitle == null || (model.mediaStreams?.defaultSubStreamIndex ?? -1) == _lastSubtitle!.track.index);
+
   Completer<void>? _running;
+
+  /// The last picks made in this run, made again where something else wrote
+  /// the model meanwhile.
+  _Wish<AudioStreamModel>? _lastAudio;
+  _Wish<SubStreamModel>? _lastSubtitle;
 
   Future<void> selectAudio(AudioStreamModel audio) {
     final model = ref.read(playBackModel);
@@ -179,6 +190,12 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
     if (state.itemId == null || state.itemId == model.item.id) return;
     _audio = null;
     _subtitle = null;
+    _lastAudio = null;
+    _lastSubtitle = null;
+    // A run going on carries on with this item, from what it plays.
+    _reloadOwed = false;
+    _askAgain = false;
+    _streamAsked = _askedFor(model);
     state = PendingTrackPicks.none;
   }
 
@@ -197,10 +214,20 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
       while (_audio != null || _subtitle != null || _reloadOwed) {
         final model = ref.read(playBackModel);
         if (model == null || model.item.id != state.itemId) break;
-        if (ref.read(isSyncPlayActiveProvider)) {
-          await ref.read(syncPlayProvider.notifier).runLocalOnly(() => _step(model));
-        } else {
-          await _step(model);
+        try {
+          if (ref.read(isSyncPlayActiveProvider)) {
+            await ref.read(syncPlayProvider.notifier).runLocalOnly(() => _step(model));
+          } else {
+            await _step(model);
+          }
+        } catch (error, stackTrace) {
+          // A step that failed (the server not reached) ends that step only:
+          // later picks still go. What the stream was asked with is not
+          // known now, so the next pick asks whatever it is.
+          _log.warning('Track switch failed: $error', error, stackTrace);
+          _reloadOwed = false;
+          _askAgain = false;
+          _streamAsked = null;
         }
       }
     } catch (error, stackTrace) {
@@ -208,6 +235,8 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
     } finally {
       _audio = null;
       _subtitle = null;
+      _lastAudio = null;
+      _lastSubtitle = null;
       _reloadOwed = false;
       _askAgain = false;
       _streamAsked = null;
@@ -230,11 +259,28 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
     // presses, is no pick.
     var picked = model;
     if (audio != null && (audio.firm || audio.track.index != model.defaultAudioStream?.index)) {
-      picked = await picked.setAudio(audio.track, player) ?? picked;
+      _lastAudio = audio;
+      picked = picked is TranscodePlaybackModel
+          // The stream has only the track it was asked for: there is nothing
+          // for the player to pick, the reload brings the new one.
+          ? picked.copyWith(mediaStreams: () => picked.mediaStreams?.copyWith(defaultAudioStreamIndex: audio.track.index))
+          : await picked.setAudio(audio.track, player) ?? picked;
       _reloadOwed = true;
     }
     if (subtitle != null && (subtitle.firm || subtitle.track.index != model.defaultSubStream?.index)) {
-      picked = await picked.setSubtitle(subtitle.track, player) ?? picked;
+      _lastSubtitle = subtitle;
+      if (picked is TranscodePlaybackModel) {
+        // Shown (or hidden) at once where the player can, without the server
+        // waiting on it: the reload brings the stream with it anyway. The
+        // player's own pick count drops a pick that a later one overtook.
+        final current = picked;
+        unawaited(player.setSubtitleTrack(subtitle.track, current).then<void>((_) {},
+            onError: (Object error) => _log.warning('Subtitle pick on the player failed: $error')));
+        picked = current.copyWith(
+            mediaStreams: () => current.mediaStreams?.copyWith(defaultSubStreamIndex: subtitle.track.index));
+      } else {
+        picked = await picked.setSubtitle(subtitle.track, player) ?? picked;
+      }
       if (!subtitle.track.isLocalFile) _reloadOwed = true;
       if (subtitle.again) _askAgain = true;
     }
@@ -252,7 +298,12 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
         _subtitle ??= subtitle == null ? null : _Wish(subtitle.track, firm: true, again: subtitle.again);
         return;
       }
-      ref.read(playBackModel.notifier).update((_) => picked);
+      // Only the tracks: what else came in meanwhile (the full item, a
+      // refreshed subtitle list) stays.
+      final streams = picked.mediaStreams;
+      ref.read(playBackModel.notifier).update((now) => now == null || !isSameStream(now, model)
+          ? now
+          : _withTracks(now, streams?.defaultAudioStreamIndex, streams?.defaultSubStreamIndex) ?? picked);
     }
 
     if (!_reloadOwed) return;
@@ -261,7 +312,17 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
     if (_audio != null || _subtitle != null) return;
     _reloadOwed = false;
     final current = ref.read(playBackModel);
-    if (current == null || !isSameStream(current, picked)) return;
+    if (current == null || current.item.id != model.item.id) return;
+    if (!isSameStream(current, picked) || !_hasPicks(current)) {
+      // Another load or a model written meanwhile (a quality step, a
+      // recovery step) without these picks: made again on what plays now.
+      if (!isSameStream(current, picked)) _streamAsked = _askedFor(current);
+      _audio ??= _lastAudio == null ? null : _Wish(_lastAudio!.track, firm: true);
+      _subtitle ??= _lastSubtitle == null
+          ? null
+          : _Wish(_lastSubtitle!.track, firm: true, again: _lastSubtitle!.again);
+      return;
+    }
     final again = _askAgain;
     _askAgain = false;
     // The picks came back to what the stream has: nothing to ask.
@@ -270,4 +331,16 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
     final loaded = ref.read(playBackModel);
     _streamAsked = loaded == null ? null : _askedFor(loaded);
   }
+}
+
+/// [model] with the audio track [audio] and subtitle [subtitle] picked; null
+/// for a kind of playback that has no such copy.
+PlaybackModel? _withTracks(PlaybackModel model, int? audio, int? subtitle) {
+  MediaStreamsModel? tracks(MediaStreamsModel? streams) =>
+      streams?.copyWith(defaultAudioStreamIndex: audio, defaultSubStreamIndex: subtitle);
+  return switch (model) {
+    TranscodePlaybackModel m => m.copyWith(mediaStreams: () => tracks(m.mediaStreams)),
+    DirectPlaybackModel m => m.copyWith(mediaStreams: () => tracks(m.mediaStreams)),
+    _ => null,
+  };
 }
