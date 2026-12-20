@@ -1895,8 +1895,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// resume point lost.
   Future<void> stopForItemSwitch({bool finished = false, String? nextUrl, Duration? stoppedAt}) async {
     final playbackModel = ref.read(playBackModel);
+    // Not the 0:00 of a stream just loaded (a switch right after a load).
+    final position = stoppedAt ??
+        reloadPosition(_player?.lastState.position ?? ref.read(mediaPlaybackProvider).lastPosition);
     _lastLoadPosition = null;
-    final position = stoppedAt ?? _player?.lastState.position ?? ref.read(mediaPlaybackProvider).lastPosition;
     final totalDuration = _player?.lastState.duration;
     _betweenItems = true;
     await _silence(keepNextOpen: nextUrl);
@@ -2177,6 +2179,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   @override
   Future<void> seek(Duration position) {
+    // A seek moves on from the load; see [reloadPosition].
+    _loadedAt = null;
     // In a group a seek is the group's, whoever makes it: the double tap,
     // the skip keys, a chapter, the notification's scrubber all came
     // straight here and moved this player alone. It stalled on the new
@@ -2185,7 +2189,6 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (_groupOwnsTransport) {
       return _playerNotifier.userSeek(position);
     }
-    _loadedAt = null;
     _player?.seek(position);
     if (_player?.lastState.playing == false) {
       ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
@@ -2201,6 +2204,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// group it is an ordinary, exact seek of the group's: every member has to
   /// land on the same frame.
   Future<void> scrubTo(Duration position) {
+    _loadedAt = null;
     if (_groupOwnsTransport) return _playerNotifier.userSeek(position);
     final player = _player;
     if (player == null) return seek(position);

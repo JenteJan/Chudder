@@ -309,22 +309,54 @@ void main() {
     expect(pickedAudioIndex(playing(), read(trackSwitchProvider)), 2);
   });
 
-  test('a pick made while another stream loads goes to that stream, not back to the old one', () async {
+  test('a pick made while another stream loads goes to that stream', () async {
+    TrackSwitcher.settle = const Duration(milliseconds: 200);
+    final done = selectSubtitleTrack(container.read, subtitle(4));
+    // Ticked on what plays at once: a transcode's pick does not wait on the player.
+    await until(() => playing().mediaStreams?.defaultSubStreamIndex == 4);
+    // A quality switch, from the model it read before the pick, loads another
+    // stream without it while the switch waits to ask the server.
+    await player.loadPlaybackItem(_transcode(container.read(_ref), url: '/videos/film/master.m3u8?tag=quality'), Duration.zero);
+    await done;
+
+    expect(playing().mediaStreams?.defaultSubStreamIndex, 4, reason: 'made again on the new stream');
+    expect(player.loads.last, contains('sub=4'));
+    expect(jellyfin.asked.single.subtitleStreamIndex, 4);
+  });
+
+  test('a model written over the pick on the same stream gets the pick again', () async {
+    TrackSwitcher.settle = const Duration(milliseconds: 200);
+    final done = selectAudioTrack(container.read, audio(2));
+    await until(() => playing().mediaStreams?.defaultAudioStreamIndex == 2);
+    // Something that read the model before the pick writes it back.
+    container.read(playBackModel.notifier).update((_) => _transcode(container.read(_ref)));
+    await done;
+
+    expect(playing().mediaStreams?.defaultAudioStreamIndex, 2);
+    expect(jellyfin.asked.single.audioStreamIndex, 2);
+  });
+
+  test('on direct play, a pick the player finishes after another load is not written back over it', () async {
+    final ref = container.read(_ref);
+    final first = _transcode(ref);
+    container.read(playBackModel.notifier).update(
+        (_) => DirectPlaybackModel(item: first.item, media: const Media(url: 'film-a'), mediaStreams: first.mediaStreams));
     player.picks.hold = Completer<void>();
     final urls = <String?>[];
     container.listen(playBackModel, (_, next) => urls.add(next?.media?.url), fireImmediately: false);
 
     final done = selectSubtitleTrack(container.read, subtitle(4));
     await until(() => player.picks.made.isNotEmpty);
-    // A quality switch loads another stream while the player picks.
-    await player.loadPlaybackItem(_transcode(container.read(_ref), url: '/videos/film/master.m3u8?tag=quality'), Duration.zero);
+    await player.loadPlaybackItem(
+        DirectPlaybackModel(item: first.item, media: const Media(url: 'film-b'), mediaStreams: first.mediaStreams),
+        Duration.zero);
     player.picks.hold!.complete();
+    await settleAll();
     await done;
 
-    expect(urls, isNot(contains(_start)), reason: 'the model the pick began from is not written back');
+    expect(urls, isNot(contains('film-a')), reason: 'the model the pick began from is not written back');
     expect(playing().mediaStreams?.defaultSubStreamIndex, 4);
     expect(player.picks.made, ['subtitle 4', 'subtitle 4'], reason: 'made again on the new stream');
-    expect(player.loads.last, contains('sub=4'));
   });
 
   test('a subtitle picked again is asked for again, even when it is on', () async {
