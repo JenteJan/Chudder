@@ -179,4 +179,103 @@ void main() {
     expect(stack.take(2), ['DashboardRoute:null', 'DetailsRoute:ep-0-2-3']);
     expect(stack, hasLength(3));
   });
+
+  // The common way to the show's page from its episode: Dashboard, the show,
+  // an episode played from it. "Open show" goes back to that page, as Back
+  // does - no second copy pushed and built over it.
+  renderScreen('player_menu_open_show_back_to_its_page', sizes: [ScreenSize.tv, ScreenSize.desktop], (r) async {
+    await _playFrom(r, 'show-0', _episode(r));
+    final pageBefore = find.byType(ShowDetailScreen, skipOffstage: false).evaluate().single;
+    await _fromMenu(r, 'Open show');
+    expect(find.byType(VideoPlayer), findsNothing, reason: 'the player is still up');
+    expect(_tabStack(r), ['DashboardRoute:null', 'DetailsRoute:show-0'], reason: 'a second show page was pushed');
+    expect(find.byType(ShowDetailScreen), findsOneWidget);
+    expect(find.byType(ShowDetailScreen).evaluate().single, same(pageBefore), reason: 'the page was built again');
+    expect(
+      r.container.read(mediaPlaybackProvider).state,
+      r.size.isTv ? VideoPlayerState.disposed : VideoPlayerState.minimized,
+      reason: r.size.isTv ? 'a television stops the film, as Back does' : 'the film goes on in the small player',
+    );
+    expect(r.container.read(isVideoPlayerRouteOpenProvider), isFalse);
+    if (r.size.isTv) {
+      expect(
+        _holds(find.byType(ShowDetailScreen)),
+        isTrue,
+        reason: 'the remote is at ${FocusManager.instance.primaryFocus}',
+      );
+    }
+  });
+
+  // The show's page deeper in the stack: the pages over it go with the
+  // player, without a transition of their own, and nothing is pushed.
+  renderScreen('player_menu_open_show_back_past_pages_over_it', sizes: [ScreenSize.tv], (r) async {
+    await r.open('/', overrides: _episode(r));
+    await r.push(DetailsRoute(id: 'show-0'));
+    await r.push(DetailsRoute(id: 'movie-0'));
+    r.container.read(isVideoPlayerRouteOpenProvider.notifier).state = true;
+    r.router.navigatorKey.currentState!.push(VideoPlayerRoute());
+    await r.settle(rounds: 16);
+    await _fromMenu(r, 'Open show');
+    expect(find.byType(VideoPlayer), findsNothing, reason: 'the player is still up');
+    expect(_tabStack(r), ['DashboardRoute:null', 'DetailsRoute:show-0']);
+    expect(r.container.read(mediaPlaybackProvider).state, VideoPlayerState.disposed);
+    expect(
+      _holds(find.byType(ShowDetailScreen)),
+      isTrue,
+      reason: 'the remote is at ${FocusManager.instance.primaryFocus}',
+    );
+  });
+
+  // The same through an episode's sheet over the episodes panel: its "Open
+  // show" is a plain push, which the router's guard turns back to the page.
+  renderScreen('player_episodes_sheet_open_show_back_to_its_page', sizes: [ScreenSize.tv], (r) async {
+    await _playFrom(r, 'show-0', _episode(r));
+    await r.tester.tap(find.byTooltip('Episodes').last);
+    await r.settle(rounds: 8);
+    await r.tester.longPress(find.textContaining('Fog Bell').last, warnIfMissed: false);
+    await r.settle(rounds: 8);
+    await r.tester.tap(find.text('Open show').last, warnIfMissed: false);
+    await r.settle(rounds: 16);
+    expect(find.byType(VideoPlayer), findsNothing, reason: 'the player is still up');
+    expect(find.byType(PlayerSidePanel), findsNothing, reason: 'the episodes panel stayed up');
+    expect(_tabStack(r), ['DashboardRoute:null', 'DetailsRoute:show-0']);
+    expect(r.container.read(mediaPlaybackProvider).state, VideoPlayerState.disposed);
+    expect(
+      _holds(find.byType(ShowDetailScreen)),
+      isTrue,
+      reason: 'the remote is at ${FocusManager.instance.primaryFocus}',
+    );
+  });
+
+  // How long each way takes to the show's page, in frames: until the page is
+  // on top with the remote on it, and until nothing moves any more. Back is
+  // the yardstick.
+  for (final (way, started) in [('back', 'show-0'), ('open show over its page', 'show-0'), ('open show', 'movie-0')]) {
+    renderScreen('player_to_show_frames_${way.replaceAll(' ', '_')}', sizes: [ScreenSize.tv], (r) async {
+      await _playFrom(r, started, _episode(r));
+      if (way == 'back') {
+        await r.tester.binding.handlePopRoute();
+      } else {
+        await r.tester.tap(find.byTooltip('Options').last);
+        await r.settle(rounds: 8);
+        await r.tester.tap(find.text('Open show').last, warnIfMissed: false);
+      }
+      final clock = Stopwatch()..start();
+      int? focused, playerGone;
+      for (var frame = 0; frame < 120 && (focused == null || playerGone == null); frame++) {
+        if (focused == null && _tabStack(r).last == 'DetailsRoute:show-0' && _holds(find.byType(ShowDetailScreen))) {
+          focused = frame;
+        }
+        if (playerGone == null && find.byType(VideoPlayer).evaluate().isEmpty) playerGone = frame;
+        await r.tester.pump(const Duration(milliseconds: 16));
+      }
+      clock.stop();
+      // ignore: avoid_print
+      print(
+        'FRAMES $way: the show on top with the remote at frame $focused, the player gone at frame $playerGone, '
+        '${clock.elapsedMilliseconds} ms of test time',
+      );
+      expect(focused, isNotNull);
+    });
+  }
 }
