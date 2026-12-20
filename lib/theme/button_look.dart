@@ -135,6 +135,12 @@ class ButtonLookData extends ThemeExtension<ButtonLookData> {
   /// The fill and content of a lit control ([FocusMark.light]).
   final Color focusFill;
   final Color focusContent;
+
+  /// Whether [ink] - the text colour a control is given by what it sits in -
+  /// is a lit control's content: the control is drawn on a lit row, where
+  /// its own light fill and words would vanish, so it turns over.
+  bool isLitInk(Color? ink) => focusMark == FocusMark.light && ink == focusContent;
+
   final Color ringColor;
   final Color ringEdge;
 

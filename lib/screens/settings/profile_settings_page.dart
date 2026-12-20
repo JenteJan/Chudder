@@ -34,9 +34,8 @@ import 'package:chudder/services/notification_service.dart';
 import 'package:chudder/util/jellyfin_extension.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/simple_duration_picker.dart';
-import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/language_picker.dart';
-import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 
 @RoutePage()
@@ -201,26 +200,10 @@ List<Widget> buildProfileSettingsItems(
             label: Text(context.localized.settingsProfileSubtitleLanguage),
             enabled: cultures.isNotEmpty,
             onTap: cultures.isEmpty ? null : pick,
+            // The row is what a remote lands on; the box is for a finger or a
+            // mouse.
             trailing: ExcludeFocus(
-              child: LookButton(
-                role: LookRole.secondary,
-                height: null,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                onTap: cultures.isEmpty ? null : pick,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        current,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    const Icon(Icons.keyboard_arrow_down),
-                  ],
-                ),
-              ),
+              child: EnumBox(current: current, onPick: cultures.isEmpty ? null : pick),
             ),
           );
         }),

@@ -258,6 +258,19 @@ class _LookButtonState extends State<LookButton> {
     final look = ButtonLookData.of(context);
     final radius = _radius(look);
     var (fill, content, border) = _rest(look, theme.colorScheme);
+    // A value box on a lit row (a setting's value in spotlight, the row
+    // focused) turns over: the row's dark ink as its fill, the row's light as
+    // its words. In its own colours it was light on light and the value
+    // vanished.
+    if (widget.role == LookRole.secondary &&
+        widget.fill == null &&
+        widget.content == null &&
+        !_marked &&
+        look.isLitInk(DefaultTextStyle.of(context).style.color)) {
+      fill = look.focusContent;
+      content = look.focusFill;
+      border = null;
+    }
     // A filled action with nothing to do goes quiet - the look's resting pane
     // with faint words - instead of a see-through copy of its accent, which
     // read as half enabled.
