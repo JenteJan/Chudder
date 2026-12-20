@@ -120,6 +120,8 @@ class SettingsListTileEnum extends StatelessWidget {
     final itemList = itemBuilder(context);
     final useBottomSheet = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
     final hasMultipleItems = itemList.length > 1;
+    // Where the box is, for the menu a mouse opens to hang off it.
+    BuildContext? boxContext;
 
     void openSelectionSheet() {
       if (!hasMultipleItems) return;
@@ -145,16 +147,29 @@ class SettingsListTileEnum extends StatelessWidget {
       leading: leading,
       trailingInlineWithLabel: trailingInlineWithLabel,
       contentColor: contentColor,
-      onTap: useBottomSheet ? openSelectionSheet : null,
-      // On a remote the row opens the choices; the value box beside its label
-      // would be a second stop on the same row that the arrows never land on.
-      trailing: ExcludeFocus(
-        excluding: useBottomSheet,
-        child: EnumBox(
-          current: current,
-          currentWidget: currentWidget,
-          autoFocus: autoFocus,
-          itemBuilder: itemBuilder,
+      // The whole row opens the choices, as a switch row switches: a sheet on
+      // a remote, and by mouse or finger what the value box opens, hanging
+      // off the box. The box is a picture of the value inside it - not a
+      // second stop for the arrows, nor a second wash under the mouse.
+      // On a remote a row with one choice stays a stop, as before.
+      onTap: useBottomSheet
+          ? openSelectionSheet
+          : hasMultipleItems
+              ? () => showItemActions(boxContext ?? context, itemList)
+              : null,
+      trailing: IgnorePointer(
+        ignoring: hasMultipleItems,
+        child: ExcludeFocus(
+          excluding: useBottomSheet || hasMultipleItems,
+          child: Builder(builder: (context) {
+            boxContext = context;
+            return EnumBox(
+              current: current,
+              currentWidget: currentWidget,
+              autoFocus: autoFocus,
+              itemBuilder: itemBuilder,
+            );
+          }),
         ),
       ),
     );
@@ -209,77 +224,60 @@ class SettingsListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final rowEnabled = enabled ?? (onTap != null || trailing != null);
     final iconWidget = icon != null ? Icon(icon) : null;
-    final classic = ButtonLookData.of(context).look == ButtonLook.classic;
+    final look = ButtonLookData.of(context);
 
     // A selected entry is the one a press from the page beside it lands on.
     return DpadPaneEntry(
       current: selected,
-      child: Container(
-        // Classic keeps its open-ended highlight, which meets the pane beside
-        // it; the other looks mark the selected row their own way.
-        decoration: BoxDecoration(
-          color: selected && classic ? Theme.of(context).colorScheme.surfaceContainerLow : Colors.transparent,
-          borderRadius: const BorderRadiusDirectional.only(
-            topStart: Radius.circular(12),
-            bottomStart: Radius.circular(12),
-          ),
-        ),
-        margin: EdgeInsets.zero,
-        // The look's row: a wash under the mouse and the remote's mark - a
-        // ring, a glow, or the row lit - in the row's own corners.
-        child: onTap == null && rowEnabled
-            // Nothing to press on the row itself: its words at the look's
-            // resting strength, without the dimming of a disabled button.
-            ? Builder(builder: (context) {
-                final ink = contentColor ?? ButtonLookData.of(context).restContent;
-                return IconTheme.merge(
-                  data: IconThemeData(color: ink),
-                  child: DefaultTextStyle.merge(
-                    style: TextStyle(color: ink),
-                    child: Builder(builder: (context) => _content(context, iconWidget, classic)),
-                  ),
-                );
-              })
-            : LookButton(
-                role: LookRole.row,
-                selected: selected && !classic,
-                toggled: toggled,
-                onTap: onTap,
-                autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && autoFocus,
-                content: contentColor,
-                height: null,
-                padding: EdgeInsets.zero,
-                onFocusChanged: (value) {
-                  if (value) {
-                    context.ensureVisible();
-                  }
-                },
-                child: Builder(builder: (context) => _content(context, iconWidget, classic)),
-              ),
-      ),
+      // The look's row: a wash under the mouse and the remote's mark - a
+      // ring, a glow, or the row lit - in the row's own corners.
+      child: onTap == null && rowEnabled
+          // Nothing to press on the row itself: its words at the look's
+          // resting strength, without the dimming of a disabled button.
+          ? Builder(builder: (context) {
+              final ink = contentColor ?? ButtonLookData.of(context).restContent;
+              return IconTheme.merge(
+                data: IconThemeData(color: ink),
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(color: ink),
+                  child: Builder(builder: (context) => _content(context, iconWidget)),
+                ),
+              );
+            })
+          : LookButton(
+              // The entry of a list of pages open beside it is marked as
+              // the side bar marks its page, in every look.
+              role: selected ? LookRole.nav : LookRole.row,
+              selected: selected,
+              // Glass grows a focused row a little, as its other controls;
+              // the row has its card's inset to grow into.
+              focusScale: look.focusMark == FocusMark.glow ? look.focusScale : null,
+              toggled: toggled,
+              onTap: onTap,
+              autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && autoFocus,
+              content: contentColor,
+              height: null,
+              padding: EdgeInsets.zero,
+              onFocusChanged: (value) {
+                if (value) {
+                  context.ensureVisible();
+                }
+              },
+              child: Builder(builder: (context) => _content(context, iconWidget)),
+            ),
     );
   }
 
-  Widget _content(BuildContext context, Widget? iconWidget, bool classic) {
+  Widget _content(BuildContext context, Widget? iconWidget) {
     // What the look gave the content (dark on a lit row), for the
     // label, the icon and the hint line alike.
     final content = DefaultTextStyle.of(context).style.color ?? Theme.of(context).colorScheme.onSurface;
     final leadingWidget = (leading ?? iconWidget) != null
         ? Padding(
             padding: const EdgeInsetsDirectional.only(end: 12.0),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 125),
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .primaryContainer
-                    .withValues(alpha: selected && classic ? 1 : 0),
-                borderRadius: BorderRadius.circular(selected ? 5 : 20),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.all(12),
-                child: (leading ?? iconWidget),
-              ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.all(12),
+              child: (leading ?? iconWidget),
             ),
           )
         : leading;

@@ -18,6 +18,11 @@ class FlatButton extends StatefulWidget {
   final Color? splashColor;
   final double elevation;
   final bool showFeedback;
+
+  /// Whether the ink well washes the button under the mouse. Off for a
+  /// button that draws its own wash ([LookButton]): both drew it, and every
+  /// row under the mouse took twice the look's wash.
+  final bool hoverFeedback;
   final Clip clipBehavior;
   final List<Widget> overlays;
 
@@ -43,6 +48,7 @@ class FlatButton extends StatefulWidget {
     this.splashColor,
     this.elevation = 0,
     this.showFeedback = true,
+    this.hoverFeedback = true,
     this.clipBehavior = Clip.none,
     this.overlays = const [],
     this.focusRing = true,
@@ -103,7 +109,7 @@ class _FlatButtonState extends State<FlatButton> {
               // button; no ripple, which nothing else in the app has.
               splashColor: widget.splashColor ?? Colors.transparent,
               highlightColor: widget.showFeedback ? look.pressWash : Colors.transparent,
-              hoverColor: widget.showFeedback ? look.hoverWash : Colors.transparent,
+              hoverColor: widget.showFeedback && widget.hoverFeedback ? look.hoverWash : Colors.transparent,
               splashFactory: widget.splashColor != null ? InkSparkle.splashFactory : NoSplash.splashFactory,
             ),
           ),
