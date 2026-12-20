@@ -186,12 +186,14 @@ class _Connectivity extends ConnectivityStatus {
   void set(ConnectionState next) => state = next;
 }
 
-/// Nothing downloaded.
+/// What is downloaded: nothing, unless a test puts something here.
+List<ItemBaseModel> _downloaded = const [];
+
 class _NoDownloads extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
   _NoDownloads() : super(SyncSettingsModel());
 
   @override
-  Future<List<ItemBaseModel>> allDownloadedItems({Set<FladderItemType>? types}) async => const [];
+  Future<List<ItemBaseModel>> allDownloadedItems({Set<FladderItemType>? types}) async => _downloaded;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -217,6 +219,7 @@ void main() {
   late SharedPreferences preferences;
 
   setUp(() async {
+    _downloaded = const [];
     SharedPreferences.setMockInitialValues({});
     preferences = await SharedPreferences.getInstance();
     container = ProviderContainer(overrides: [
@@ -710,6 +713,117 @@ void main() {
         answerRows(nextUp: _emptyItems);
         clock.elapse(const Duration(milliseconds: 10));
         expect(row(), ['film']);
+      });
+    });
+
+    test('a start with no server shows the downloads at once, without waiting out the delay', () {
+      fakeAsync((clock) {
+        _downloaded = [
+          ItemBaseModel.fromBaseDto(
+            const BaseItemDto(
+              id: 'downloaded',
+              name: 'downloaded',
+              type: BaseItemKind.movie,
+              userData: UserItemDataDto(playbackPositionTicks: 1000, playedPercentage: 30),
+            ),
+            null,
+          ),
+        ];
+        container.listen(jellyApiProvider, (_, _) {});
+        final dashboard = container.read(dashboardProvider.notifier);
+        // The first load goes out while the state is still the start's "mobile".
+        dashboard.refresh();
+        clock.elapse(const Duration(milliseconds: 10));
+        (container.read(connectivityStatusProvider.notifier) as _Connectivity).set(ConnectionState.offline);
+        clock.elapse(const Duration(milliseconds: 10));
+        expect(container.read(settledOfflineProvider), isFalse);
+        expect(row(), ['downloaded']);
+        expect(container.read(dashboardProvider).continueLoaded, isTrue);
+      });
+    });
+
+    test('read first while offline, the delay starts then rather than counting as over', () {
+      fakeAsync((clock) {
+        (container.read(connectivityStatusProvider.notifier) as _Connectivity).set(ConnectionState.offline);
+        expect(container.read(settledOfflineProvider), isFalse);
+        clock.elapse(kOfflineLayoutDelay - const Duration(milliseconds: 1));
+        expect(container.read(settledOfflineProvider), isFalse);
+        clock.elapse(const Duration(milliseconds: 2));
+        expect(container.read(settledOfflineProvider), isTrue);
+      });
+    });
+
+    test('a blip in the middle of a library fetch does not write its empty answers', () async {
+      container.listen(jellyApiProvider, (_, _) {});
+      container.listen(settledOfflineProvider, (_, _) {});
+      await load();
+      final before = [
+        for (final view in container.read(viewsProvider).dashboardViews)
+          for (final item in view.recentlyAdded) item.id,
+      ];
+      final connectivity = container.read(connectivityStatusProvider.notifier) as _Connectivity;
+
+      final fetch = container.read(viewsProvider.notifier).fetchViews();
+      await settle();
+      connectivity.set(ConnectionState.offline);
+      // What it asks for during the blip comes back as nothing.
+      api.answer('views', _libraries([('films', CollectionType.movies), ('shows', CollectionType.tvshows)]));
+      api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+      connectivity.set(ConnectionState.wifi);
+      api.answerAll('resume-Video', film);
+      api.answerAll('resume-Audio', _emptyItems);
+      api.answerAll('resume-Book', _emptyItems);
+      api.answerAll('nextup', episode);
+      await fetch;
+      expect([
+        for (final view in container.read(viewsProvider).dashboardViews)
+          for (final item in view.recentlyAdded) item.id,
+      ], before);
+    });
+
+    test('a moment online in the middle of a long time offline puts the rows back, and offline again keeps them for the delay', () {
+      fakeAsync((clock) {
+        container.listen(jellyApiProvider, (_, _) {});
+        container.listen(settledOfflineProvider, (_, _) {});
+        load();
+        clock.elapse(const Duration(milliseconds: 10));
+        final connectivity = container.read(connectivityStatusProvider.notifier) as _Connectivity;
+
+        connectivity.set(ConnectionState.offline);
+        clock.elapse(const Duration(seconds: 15));
+        expect(row(), isEmpty);
+
+        connectivity.set(ConnectionState.wifi);
+        expect(row(), containsAll(['film', 'episode']));
+        clock.elapse(const Duration(seconds: 1));
+        connectivity.set(ConnectionState.offline);
+        clock.elapse(const Duration(seconds: 5));
+        expect(row(), containsAll(['film', 'episode']));
+        clock.elapse(const Duration(seconds: 6));
+        expect(row(), isEmpty);
+
+        connectivity.set(ConnectionState.wifi);
+        expect(row(), containsAll(['film', 'episode']));
+      });
+    });
+
+    test('rows put back on reconnecting stay when the fetch after it is refused', () {
+      fakeAsync((clock) {
+        container.listen(jellyApiProvider, (_, _) {});
+        container.listen(settledOfflineProvider, (_, _) {});
+        load();
+        clock.elapse(const Duration(milliseconds: 10));
+        final connectivity = container.read(connectivityStatusProvider.notifier) as _Connectivity;
+        connectivity.set(ConnectionState.offline);
+        clock.elapse(const Duration(seconds: 15));
+        expect(row(), isEmpty);
+
+        connectivity.set(ConnectionState.wifi);
+        clock.elapse(const Duration(milliseconds: 10));
+        // The server still starting up.
+        answerRows(nextUp: refused<BaseItemDtoQueryResult>(503));
+        clock.elapse(const Duration(milliseconds: 10));
+        expect(row(), containsAll(['film', 'episode']));
       });
     });
 

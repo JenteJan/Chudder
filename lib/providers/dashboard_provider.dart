@@ -67,18 +67,23 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       // answer is no longer wanted, and nobody should have to wait for it.
       _generation++;
       _inFlight = null;
-      if (next == ConnectionState.offline) return;
+      if (next == ConnectionState.offline) {
+        // With nothing of the server's up to keep - a start with no server -
+        // the downloads need not wait.
+        if (!_serverRowsUp) fetchNextUpAndResume().ignore();
+        return;
+      }
       // Back online, the server's last rows go up again at once rather than
       // after the round trip, and are then asked for again.
       _putBackServerRows();
-      fetchNextUpAndResume();
+      fetchNextUpAndResume().ignore();
     });
     ref.listen(settledOfflineProvider, (previous, offline) {
       if (!offline) return;
       _keepServerRows();
       _generation++;
       _inFlight = null;
-      fetchNextUpAndResume();
+      fetchNextUpAndResume().ignore();
     });
 
     // The rows were built for the libraries known when they were fetched, and
@@ -97,7 +102,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       if (builtFor == null || builtFor == _rowKindsOf(next.map((view) => view.collectionType))) return;
       _generation++;
       _inFlight = null;
-      fetchNextUpAndResume();
+      fetchNextUpAndResume().ignore();
     });
 
     ref.listen(userDataUpdatesProvider, (previous, next) => _applyUserData(next));
@@ -109,7 +114,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       if (previous != null && next.containsAll(previous)) {
         state = state;
       } else {
-        refetchContinue();
+        refetchContinue().ignore();
       }
     });
 
@@ -415,7 +420,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     // the same rows out of what is downloaded instead - once offline has
     // lasted; until then what is up stays, and coming back asks again.
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) {
-      if (ref.read(settledOfflineProvider)) await _fetchOfflineDashboard(current);
+      if (ref.read(settledOfflineProvider) || !_serverRowsUp) await _fetchOfflineDashboard(current);
       return;
     }
 
@@ -592,9 +597,12 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// downloads stand in for them; see [_putBackServerRows].
   _ServerRows? _serverRows;
 
+  /// Whether the rows up are the server's answer - this session's or, from
+  /// the snapshot, last one's - even if that answer was "nothing".
+  bool get _serverRowsUp => !_offlineRows && (_continueAnswered || state.fromSnapshot);
+
   void _keepServerRows() {
-    if (_offlineRows) return;
-    if (!state.hasContinueRows && state.resumeAudio.isEmpty && state.resumeBooks.isEmpty) return;
+    if (!_serverRowsUp) return;
     _serverRows = (
       resumeVideo: state.resumeVideo,
       resumeAudio: state.resumeAudio,

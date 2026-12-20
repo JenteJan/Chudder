@@ -70,6 +70,31 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
     );
   }
 
+  /// Offline, every request answers "nothing" at once. A fetch that saw the
+  /// app go offline or come back on its way holds some of those answers, so
+  /// it is not written (see [_fetchViews]); one written while offline is asked
+  /// for again once the server is back. Listened to from the first fetch on,
+  /// which needs the connectivity state anyway.
+  void _followConnectivity() {
+    if (_followingConnectivity) return;
+    _followingConnectivity = true;
+    ref.listen(connectivityStatusProvider.select((value) => value == ConnectionState.offline), (_, offline) {
+      _connectivityChanges++;
+      if (offline || !_writtenOffline) return;
+      // Not the fetch under way: it saw the change, and is not written.
+      final running = _inFlight;
+      (running == null ? fetchViews() : running.then((_) => fetchViews())).ignore();
+    });
+  }
+
+  bool _followingConnectivity = false;
+
+  /// Moves on whenever the app goes offline or comes back.
+  int _connectivityChanges = 0;
+
+  /// Whether the libraries on hand were written while offline.
+  bool _writtenOffline = false;
+
   final Ref ref;
 
   late final JellyService api = ref.read(jellyApiProvider);
@@ -232,7 +257,9 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
     // Offline every request answers "nothing" at once, and for a moment
     // offline that would empty the libraries and their rows; see
     // [kOfflineLayoutDelay].
+    _followConnectivity();
     if (inOfflineBlip(ref)) return state;
+    final changes = _connectivityChanges;
     final listed = _listed = Completer<List<ViewModel>>();
     try {
       final showAllCollections = ref.read(clientSettingsProvider.select((value) => value.showAllCollectionTypes));
@@ -290,9 +317,11 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         await ref.read(userProvider.notifier).informationSettled;
       }
 
-      // Gone offline on the way: some of what came back is that "nothing".
-      if (inOfflineBlip(ref)) {
+      // Gone offline or back on the way: some of what came back is that
+      // "nothing".
+      if (changes != _connectivityChanges) {
         if (!listed.isCompleted) listed.complete(state.dashboardViews);
+        if (mounted && !state.loaded) state = state.copyWith(loaded: true);
         return state;
       }
 
@@ -303,6 +332,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
           loaded: true,
           fromSnapshot: false);
       _answered = true;
+      _writtenOffline = ref.read(connectivityStatusProvider) == ConnectionState.offline;
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
       if (createdViews != null) {
         _rememberDashboardLibraries(state.dashboardViews);

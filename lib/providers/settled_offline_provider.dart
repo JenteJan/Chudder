@@ -31,15 +31,21 @@ class SettledOffline extends Notifier<bool> {
       if (!offline) {
         state = false;
       } else if (!state) {
-        _timer = Timer(kOfflineLayoutDelay, () {
-          _timer = null;
-          state = true;
-        });
+        _settleLater();
       }
     });
-    // Offline from the start: there is nothing of the server's on screen to
-    // keep up through a blip.
-    return ref.read(connectivityStatusProvider) == ConnectionState.offline;
+    // Read for the first time while offline: the clock starts now. Whoever
+    // reads this has nothing to go on about how long it has been, and taking
+    // it for settled would empty the very pages this is here to keep.
+    if (ref.read(connectivityStatusProvider) == ConnectionState.offline) _settleLater();
+    return false;
+  }
+
+  void _settleLater() {
+    _timer = Timer(kOfflineLayoutDelay, () {
+      _timer = null;
+      state = true;
+    });
   }
 }
 
