@@ -286,6 +286,7 @@ class CrashLogNotifier extends StateNotifier<List<ErrorLogModel>> {
             rec.loggerName == 'WebSocket' ||
             rec.loggerName == 'Connectivity' ||
             rec.loggerName == 'Navigation' ||
+            rec.loggerName == 'Home' ||
             rec.loggerName == 'CardPreview' ||
             rec.loggerName == 'Playback')) {
       _castBuffer.add(castLogFileLine(rec, instance: instanceLogTag));

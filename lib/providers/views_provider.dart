@@ -18,6 +18,7 @@ import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/row_limits.dart';
@@ -228,6 +229,10 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
   }
 
   Future<ViewsModel?> _fetchViews() async {
+    // Offline every request answers "nothing" at once, and for a moment
+    // offline that would empty the libraries and their rows; see
+    // [kOfflineLayoutDelay].
+    if (inOfflineBlip(ref)) return state;
     final listed = _listed = Completer<List<ViewModel>>();
     try {
       final showAllCollections = ref.read(clientSettingsProvider.select((value) => value.showAllCollectionTypes));
@@ -244,9 +249,11 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
             if (!_excludedFromLatest(library.id))
               library.id: (library.type, _guarded(_fetchLatest(library, showAllCollections))),
       };
-      final response = await api.usersUserIdViewsGet();
-      _snapshot.remember(response.body?.items);
-      final createdViews = response.body?.items?.map((e) => ViewModel.fromBodyDto(e, ref)).where((element) {
+      // A refusal is not "no libraries": read that way, an error status
+      // emptied every Latest row. It fails the fetch and keeps them instead.
+      final listedItems = (await api.usersUserIdViewsGet()).bodyOrThrow.items;
+      _snapshot.remember(listedItems);
+      final createdViews = listedItems?.map((e) => ViewModel.fromBodyDto(e, ref)).where((element) {
         return showAllCollections ? true : enableCollectionTypes.contains(element.collectionType);
       }).toList();
 
@@ -281,6 +288,12 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         }));
       } else {
         await ref.read(userProvider.notifier).informationSettled;
+      }
+
+      // Gone offline on the way: some of what came back is that "nothing".
+      if (inOfflineBlip(ref)) {
+        if (!listed.isCompleted) listed.complete(state.dashboardViews);
+        return state;
       }
 
       state = state.copyWith(
@@ -343,9 +356,12 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         ItemFields.genres,
       ]),
     );
-    _snapshot.remember(recents.body);
-    var recentModels = recents.body?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();
-    if (e.type == CollectionType.tvshows && recentModels != null) {
+    // A refusal fails like a dropped connection does, rather than standing
+    // for a library with nothing new in it.
+    final recentItems = recents.bodyOrThrow;
+    _snapshot.remember(recentItems);
+    var recentModels = recentItems.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();
+    if (e.type == CollectionType.tvshows) {
       recentModels = await _collapseEpisodesToSeries(recentModels);
     }
     return recentModels;

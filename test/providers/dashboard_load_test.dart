@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:chopper/chopper.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,12 +13,16 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
+import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/syncing/sync_settings_model.dart';
+import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -180,6 +186,17 @@ class _Connectivity extends ConnectivityStatus {
   void set(ConnectionState next) => state = next;
 }
 
+/// Nothing downloaded.
+class _NoDownloads extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
+  _NoDownloads() : super(SyncSettingsModel());
+
+  @override
+  Future<List<ItemBaseModel>> allDownloadedItems({Set<FladderItemType>? types}) async => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _NoUserDataUpdates extends UserDataUpdatesNotifier {
   _NoUserDataUpdates(super.ref);
 }
@@ -208,6 +225,7 @@ void main() {
       userProvider.overrideWith(_SignedIn.new),
       connectivityStatusProvider.overrideWith(_Connectivity.new),
       userDataUpdatesProvider.overrideWith(_NoUserDataUpdates.new),
+      syncProvider.overrideWith((ref) => _NoDownloads()),
     ]);
     container.read(jellyApiProvider);
   });
@@ -493,6 +511,234 @@ void main() {
     await settle();
     expect(container.read(dashboardProvider).nextUp, isEmpty);
     expect(container.read(dashboardProvider).continueWatching, isEmpty);
+  });
+
+  group('a row that was up stays up', () {
+    final film = _FakeService.ok(
+      const BaseItemDtoQueryResult(
+        items: [
+          BaseItemDto(
+            id: 'film',
+            name: 'film',
+            type: BaseItemKind.movie,
+            userData: UserItemDataDto(playbackPositionTicks: 1000, playedPercentage: 20),
+          ),
+        ],
+      ),
+    );
+    final episode = _FakeService.ok(
+      const BaseItemDtoQueryResult(
+        items: [BaseItemDto(id: 'episode', name: 'episode', type: BaseItemKind.episode, seriesId: 'show')],
+      ),
+    );
+    Response<T> refused<T>(int status) => Response<T>(http.Response('', status), null);
+
+    List<String> row() => container.read(dashboardProvider).continueWatching.map((item) => item.id).toList();
+
+    /// Answers one round of the rows to carry on with.
+    void answerRows({Object? video, Object? nextUp}) {
+      api.answer('resume-Video', video ?? film);
+      api.answerAll('resume-Audio', _emptyItems);
+      api.answerAll('resume-Book', _emptyItems);
+      api.answer('nextup', nextUp ?? episode);
+    }
+
+    /// The dashboard as it first loads: a film part-way and a next episode.
+    Future<void> load() async {
+      final done = refresh();
+      await settle();
+      api.answer('views', _libraries([('films', CollectionType.movies), ('shows', CollectionType.tvshows)]));
+      api.answer('me', _FakeService.ok(const UserDto(id: 'user', name: 'someone')));
+      await settle();
+      api.answerAll('latest', _FakeService.ok(const [BaseItemDto(id: 'new', name: 'new', type: BaseItemKind.movie)]));
+      answerRows();
+      await done;
+      expect(row(), containsAll(['film', 'episode']));
+    }
+
+    for (final status in [500, 502, 503, 401]) {
+      test('a refresh answered with $status keeps the row', () async {
+        container.listen(jellyApiProvider, (_, _) {});
+        await load();
+        final fetch = container.read(dashboardProvider.notifier).fetchNextUpAndResume();
+        await settle();
+        answerRows(nextUp: refused<BaseItemDtoQueryResult>(status));
+        await expectLater(fetch, throwsA(isA<ChopperHttpException>()));
+        expect(row(), containsAll(['film', 'episode']));
+
+        // And the next good answer is written as usual.
+        final again = container.read(dashboardProvider.notifier).fetchNextUpAndResume();
+        await settle();
+        answerRows(nextUp: _emptyItems);
+        await again;
+        expect(row(), ['film']);
+      });
+    }
+
+    test('one refused resume list does not empty the row', () async {
+      container.listen(jellyApiProvider, (_, _) {});
+      await load();
+      final fetch = container.read(dashboardProvider.notifier).fetchNextUpAndResume();
+      await settle();
+      answerRows(video: refused<BaseItemDtoQueryResult>(500));
+      await expectLater(fetch, throwsA(isA<ChopperHttpException>()));
+      expect(container.read(dashboardProvider).resumeVideo.map((item) => item.id), ['film']);
+      expect(row(), containsAll(['film', 'episode']));
+    });
+
+    test('an empty answer from the server does empty it', () async {
+      container.listen(jellyApiProvider, (_, _) {});
+      await load();
+      final fetch = container.read(dashboardProvider.notifier).fetchNextUpAndResume();
+      await settle();
+      answerRows(video: _emptyItems, nextUp: _emptyItems);
+      await fetch;
+      expect(row(), isEmpty);
+    });
+
+    test('an older answer landing after a newer one is dropped', () async {
+      container.listen(jellyApiProvider, (_, _) {});
+      await load();
+      final dashboard = container.read(dashboardProvider.notifier);
+      final older = dashboard.fetchNextUpAndResume();
+      await settle();
+      // Something changed what the server will answer: asked again.
+      final newer = dashboard.refetchContinue();
+      await settle();
+      expect(api.count('nextup'), 3);
+
+      // The newer one comes back first and says the film is done...
+      final pendingNextUp = api._pending['nextup']!;
+      final pendingVideo = api._pending['resume-Video']!;
+      pendingVideo.removeAt(1).complete(_emptyItems);
+      pendingNextUp.removeAt(1).complete(episode);
+      api.answerAll('resume-Audio', _emptyItems);
+      api.answerAll('resume-Book', _emptyItems);
+      await newer;
+      expect(row(), ['episode']);
+
+      // ...and the older one, still saying it is not, is not written over it.
+      pendingVideo.removeAt(0).complete(film);
+      pendingNextUp.removeAt(0).complete(episode);
+      await older;
+      expect(row(), ['episode']);
+    });
+
+    test('idle refreshes every two minutes keep the row through a refused one', () {
+      fakeAsync((clock) {
+        container.listen(jellyApiProvider, (_, _) {});
+        load();
+        clock.elapse(const Duration(milliseconds: 10));
+        expect(row(), containsAll(['film', 'episode']));
+
+        // The dashboard's own tick, as on a Home nobody is touching.
+        final dashboard = container.read(dashboardProvider.notifier);
+        final failures = <Object>[];
+        final tick = Timer.periodic(const Duration(seconds: 120), (_) {
+          dashboard.fetchNextUpAndResume().catchError(failures.add);
+        });
+        final answers = [
+          episode,
+          refused<BaseItemDtoQueryResult>(500),
+          episode,
+          refused<BaseItemDtoQueryResult>(503),
+          episode,
+        ];
+        for (final answer in answers) {
+          clock.elapse(const Duration(seconds: 120));
+          answerRows(nextUp: answer);
+          clock.elapse(const Duration(milliseconds: 10));
+          expect(row(), containsAll(['film', 'episode']), reason: 'after a tick answered with ${answer.statusCode}');
+        }
+        tick.cancel();
+        expect(failures, hasLength(2));
+      });
+    });
+
+    test('two seconds offline change nothing on screen, and ask once on the way back', () {
+      fakeAsync((clock) {
+        container.listen(jellyApiProvider, (_, _) {});
+        container.listen(settledOfflineProvider, (_, _) {});
+        load();
+        clock.elapse(const Duration(milliseconds: 10));
+        expect(row(), containsAll(['film', 'episode']));
+        final latest = container.read(viewsProvider).dashboardViews.expand((view) => view.recentlyAdded).length;
+
+        final connectivity = container.read(connectivityStatusProvider.notifier) as _Connectivity;
+        connectivity.set(ConnectionState.offline);
+        clock.elapse(const Duration(seconds: 1));
+        // An idle refresh in the middle of it: nothing to ask, nothing lost.
+        container.read(dashboardProvider.notifier).refresh();
+        clock.elapse(const Duration(seconds: 1));
+        expect(container.read(settledOfflineProvider), isFalse);
+        expect(row(), containsAll(['film', 'episode']));
+        expect(container.read(viewsProvider).dashboardViews.expand((view) => view.recentlyAdded), hasLength(latest));
+        expect(api.count('nextup'), 1);
+
+        connectivity.set(ConnectionState.wifi);
+        clock.elapse(const Duration(milliseconds: 10));
+        expect(row(), containsAll(['film', 'episode']));
+        expect(api.count('nextup'), 2);
+        answerRows();
+        clock.elapse(kOfflineLayoutDelay * 2);
+        expect(container.read(settledOfflineProvider), isFalse);
+        expect(row(), containsAll(['film', 'episode']));
+      });
+    });
+
+    test('fifteen seconds offline show the downloads, and online the server rows are back at once', () {
+      fakeAsync((clock) {
+        container.listen(jellyApiProvider, (_, _) {});
+        container.listen(settledOfflineProvider, (_, _) {});
+        load();
+        clock.elapse(const Duration(milliseconds: 10));
+
+        final connectivity = container.read(connectivityStatusProvider.notifier) as _Connectivity;
+        connectivity.set(ConnectionState.offline);
+        clock.elapse(kOfflineLayoutDelay - const Duration(milliseconds: 1));
+        expect(row(), containsAll(['film', 'episode']));
+        clock.elapse(const Duration(seconds: 5));
+        expect(container.read(settledOfflineProvider), isTrue);
+        // Nothing downloaded here.
+        expect(row(), isEmpty);
+
+        connectivity.set(ConnectionState.wifi);
+        expect(container.read(settledOfflineProvider), isFalse);
+        expect(row(), containsAll(['film', 'episode']), reason: 'before the server has answered');
+        clock.elapse(const Duration(milliseconds: 10));
+        expect(api.count('nextup'), 2);
+        answerRows(nextUp: _emptyItems);
+        clock.elapse(const Duration(milliseconds: 10));
+        expect(row(), ['film']);
+      });
+    });
+
+    test('the library list answered with an error keeps the Latest rows', () async {
+      container.listen(jellyApiProvider, (_, _) {});
+      await load();
+      List<String> latest() => [
+        for (final view in container.read(viewsProvider).dashboardViews)
+          for (final item in view.recentlyAdded) item.id,
+      ];
+      expect(latest(), isNotEmpty);
+      final before = latest();
+
+      final fetch = container.read(viewsProvider.notifier).fetchViews();
+      await settle();
+      api.answerAll('latest', refused<List<BaseItemDto>>(500));
+      api.answer('views', refused<BaseItemDtoQueryResult>(502));
+      await fetch;
+      expect(latest(), before);
+
+      // A Latest row refused on its own keeps the rows as well.
+      final second = container.read(viewsProvider.notifier).fetchViews();
+      await settle();
+      api.answer('views', _libraries([('films', CollectionType.movies), ('shows', CollectionType.tvshows)]));
+      await settle();
+      api.answerAll('latest', refused<List<BaseItemDto>>(500));
+      await second;
+      expect(latest(), before);
+    });
   });
 
   group('the libraries of last time', () {
