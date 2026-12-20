@@ -296,6 +296,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
   Widget bottomButtons(BuildContext context) {
     return Consumer(builder: (context, ref, child) {
       final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
+      final loading = ref.watch(mediaPlaybackProvider.select((value) => value.awaitingFirstFrame));
       final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
       final isTvModel = ref.watch(playBackModel.select((value) => value.runtimeType == TvPlaybackModel));
       return Container(
@@ -360,6 +361,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                   PlayerPlayButton(
                     size: 54,
                     playing: playing,
+                    loading: loading,
                     onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
                   ),
                   if (!isTvModel) ...[

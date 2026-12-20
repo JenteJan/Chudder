@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +29,8 @@ class LocalMediaState {
     this.entries = const [],
     this.folders = const [],
     this.folderBookmarks = const {},
+    this.folderProblems = const {},
+    this.noAccess = const {},
     this.matching = const {},
     this.scanning = false,
   });
@@ -44,16 +45,34 @@ class LocalMediaState {
   /// them (see LocalFileAccess): a later launch reads the folder through it.
   final Map<String, String> folderBookmarks;
 
+  /// Added folders that could not be read when last looked at, and why. Their
+  /// files stay listed as they were: a folder that cannot be read is never
+  /// taken for an empty one.
+  final Map<String, LocalReadFailure> folderProblems;
+
+  /// Files added on their own that the app may not read: picked in an earlier
+  /// launch on a sandboxed Mac with no bookmark kept. Picking them again lets
+  /// the app back in.
+  final Set<String> noAccess;
+
   /// Entries being matched right now, by id.
   final Set<String> matching;
   final bool scanning;
 
   LocalMediaEntry? byId(String id) => entries.firstWhereOrNull((entry) => entry.id == id);
 
+  /// Whether [entry] can only be played once its file, or the folder it came
+  /// with, is picked again.
+  bool needsAccess(LocalMediaEntry entry) =>
+      noAccess.contains(entry.id) ||
+      (entry.folder != null && folderProblems[entry.folder] == LocalReadFailure.noAccess);
+
   LocalMediaState copyWith({
     List<LocalMediaEntry>? entries,
     List<String>? folders,
     Map<String, String>? folderBookmarks,
+    Map<String, LocalReadFailure>? folderProblems,
+    Set<String>? noAccess,
     Set<String>? matching,
     bool? scanning,
   }) =>
@@ -61,6 +80,8 @@ class LocalMediaState {
         entries: entries ?? this.entries,
         folders: folders ?? this.folders,
         folderBookmarks: folderBookmarks ?? this.folderBookmarks,
+        folderProblems: folderProblems ?? this.folderProblems,
+        noAccess: noAccess ?? this.noAccess,
         matching: matching ?? this.matching,
         scanning: scanning ?? this.scanning,
       );
@@ -77,7 +98,14 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
   static const _matchConcurrency = 3;
 
   @override
-  LocalMediaState build() => _read();
+  LocalMediaState build() {
+    final stored = _read();
+    // Only where bookmarks are kept: a library from before them may hold
+    // files and folders this launch cannot read. Nothing is looked at
+    // anywhere else, so a slow or sleeping disk costs no start time.
+    if (_access.supported && stored.entries.isNotEmpty) Future.microtask(checkAccess);
+    return stored;
+  }
 
   String? get _userId => ref.read(userProvider)?.id;
 
@@ -138,8 +166,12 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     for (final path in paths) {
       if (!isLocalVideoFile(path)) continue;
       final bookmark = await _access.bookmark(path);
-      if (known.contains(localMediaIdFor(path))) {
-        if (bookmark != null) _update(localMediaIdFor(path), (entry) => entry.copyWith(bookmark: () => bookmark));
+      final id = localMediaIdFor(path);
+      if (known.contains(id)) {
+        // Picked again, as a file the app could no longer read asks: the
+        // entry, its progress and its match stay, and it is readable again.
+        if (bookmark != null) _update(id, (entry) => entry.copyWith(bookmark: () => bookmark));
+        if (state.noAccess.contains(id)) state = state.copyWith(noAccess: {...state.noAccess}..remove(id));
         continue;
       }
       final video = await describeLocalVideo(path);
@@ -194,6 +226,7 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
         }
       }
       final singles = <LocalMediaEntry>[];
+      final noAccess = <String>{};
       for (final entry in state.entries) {
         if (entry.folder != null) {
           singles.add(entry);
@@ -201,22 +234,26 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
         }
         final grant = await _openFile(entry);
         try {
-          if (!File(grant.path).existsSync()) {
-            final refreshed = grant.refreshedBookmark;
-            singles.add(refreshed == null ? entry : entry.copyWith(bookmark: () => refreshed));
+          final refreshed = grant.refreshedBookmark;
+          final kept = refreshed == null ? entry : entry.copyWith(bookmark: () => refreshed);
+          // Missing or out of reach: kept as it was, shown as such.
+          final failure = await _access.probeFile(grant.path);
+          if (failure != null) {
+            if (_where(failure) == LocalReadFailure.noAccess) noAccess.add(entry.id);
+            singles.add(kept);
             continue;
           }
           final video = await describeLocalVideo(grant.path);
-          final refreshed = grant.refreshedBookmark;
-          singles.add(entry.copyWith(
+          singles.add(kept.copyWith(
             size: video.size,
-            subtitles: video.subtitles,
-            bookmark: refreshed == null ? null : () => refreshed,
+            // A file readable where its folder is not: its subtitles as before.
+            subtitles: video.listed ? video.subtitles : null,
           ));
         } finally {
           await grant.release();
         }
       }
+      state = state.copyWith(noAccess: noAccess);
       _setEntries(singles);
     } finally {
       state = state.copyWith(scanning: false);
@@ -224,9 +261,24 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     unawaited(matchAll(ids: added));
   }
 
-  /// Scans [folder] into the list; returns the ids that are new.
+  /// Scans [folder] into the list; returns the ids that are new. A folder
+  /// that cannot be read leaves the list as it was and is noted in
+  /// [LocalMediaState.folderProblems]: no access is not "empty".
   Future<Set<String>> _scanFolder(String folder) async {
-    final videos = await scanLocalFolder(folder);
+    final scan = await scanLocalFolder(folder, list: _access.list);
+    final failure = _where(scan.failureOf(folder));
+    if (failure != null) {
+      _log.warning('The folder $folder could not be read (${failure.name}); its files are kept');
+      state = state.copyWith(folderProblems: {...state.folderProblems, folder: failure});
+      return const {};
+    }
+    if (state.folderProblems.containsKey(folder)) {
+      state = state.copyWith(folderProblems: {...state.folderProblems}..remove(folder));
+    }
+    if (scan.unread.isNotEmpty) {
+      _log.warning('Folders under $folder could not be read; their files are kept: ${scan.unread.keys.join(', ')}');
+    }
+    final videos = scan.videos;
     final found = {for (final video in videos) localMediaIdFor(video.path): video};
     final existing = {for (final entry in state.entries) entry.id: entry};
     final added = <String>{};
@@ -234,10 +286,10 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     for (final entry in state.entries) {
       if (entry.folder == folder) {
         final video = found[entry.id];
-        // Gone from the folder: gone from the list, unless the folder itself
-        // could not be read (a disk not plugged in).
+        // Gone from the folder: gone from the list, unless it was in a folder
+        // under it that could not be listed.
         if (video == null) {
-          if (videos.isEmpty && !Directory(folder).existsSync()) entries.add(entry);
+          if (scan.unseen(entry.path)) entries.add(entry);
           continue;
         }
         entries.add(entry.copyWith(size: video.size, subtitles: video.subtitles));
@@ -264,7 +316,10 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
       ));
       added.add(id);
     }
-    state = state.copyWith(entries: entries);
+    // Read through the folder now: a file that was out of reach on its own is
+    // not any more.
+    final readable = state.noAccess.difference(found.keys.toSet());
+    state = state.copyWith(entries: entries, noAccess: readable.length == state.noAccess.length ? null : readable);
     return added;
   }
 
@@ -272,10 +327,62 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
 
   /// Takes a folder out with every file that came with it.
   void removeFolder(String folder) {
-    state = state.copyWith(folderBookmarks: {...state.folderBookmarks}..remove(folder));
+    state = state.copyWith(
+      folderBookmarks: {...state.folderBookmarks}..remove(folder),
+      folderProblems: {...state.folderProblems}..remove(folder),
+    );
     _setEntries(
       state.entries.where((entry) => entry.folder != folder).toList(),
       folders: state.folders.where((value) => value != folder).toList(),
+    );
+  }
+
+  /// [failure] as this platform can act on it: "no access" only where
+  /// picking again grants it (bookmarks); elsewhere it is a read error.
+  LocalReadFailure? _where(LocalReadFailure? failure) =>
+      failure == LocalReadFailure.noAccess && !_access.supported ? LocalReadFailure.failed : failure;
+
+  /// Picked again to let the app back in: [picked] is the folder chosen for
+  /// [folder]. The same folder takes a bookmark and is read again; every file
+  /// it had keeps its progress and match. Returns false for another folder,
+  /// which is left alone.
+  Future<bool> regrantFolder(String folder, String picked) async {
+    if (!p.equals(p.normalize(folder), p.normalize(picked))) return false;
+    await addFolder(folder);
+    return true;
+  }
+
+  /// Looks for what this launch cannot read: folders and single files kept
+  /// without a bookmark (added before bookmarks were kept). They are only
+  /// marked; nothing is dropped.
+  Future<void> checkAccess() async {
+    if (!ref.mounted) return;
+    final folders = <String>[];
+    for (final folder in state.folders) {
+      if (state.folderBookmarks.containsKey(folder)) continue;
+      final failure = await _access.probeFolder(folder);
+      if (!ref.mounted) return;
+      if (failure == LocalReadFailure.noAccess) folders.add(folder);
+    }
+    final files = <String>[];
+    for (final entry in state.entries) {
+      if (entry.folder != null || entry.bookmark != null) continue;
+      final failure = await _access.probeFile(entry.path);
+      if (!ref.mounted) return;
+      if (failure == LocalReadFailure.noAccess) files.add(entry.id);
+    }
+    // Picked again or scanned while this looked: what was fixed meanwhile
+    // stays fixed.
+    if (state.scanning) return;
+    final stillFolders = folders.where((folder) => state.folders.contains(folder) && !state.folderBookmarks.containsKey(folder));
+    final stillFiles = files.where((id) {
+      final entry = state.byId(id);
+      return entry != null && entry.bookmark == null && entry.folder == null;
+    });
+    if (stillFolders.isEmpty && stillFiles.isEmpty) return;
+    state = state.copyWith(
+      folderProblems: {...state.folderProblems, for (final folder in stillFolders) folder: LocalReadFailure.noAccess},
+      noAccess: {...state.noAccess, ...stillFiles},
     );
   }
 
