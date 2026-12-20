@@ -3251,5 +3251,11 @@
     "subtitleTimingPicturesHeldHint": "Vergelijken betekent de beeldondertitels in de video downloaden, tientallen MB; gecontroleerd op wifi",
     "subtitleTimingNoticeTitle": "Deze ondertitels lopen niet gelijk",
     "subtitleTimingNoticeCorrectedTitle": "Deze ondertitels worden alleen tijdens afspelen gecorrigeerd",
-    "subtitleTimingNoticeFix": "Bestand repareren"
+    "subtitleTimingNoticeFix": "Bestand repareren",
+    "keyboardLayoutTitle": "Toetsenbordindeling",
+    "keyboardLayoutDesc": "De volgorde van de letters op het schermtoetsenbord",
+    "keyboardLayoutAlphabetical": "Alfabetisch",
+    "keyboardLayoutQwerty": "QWERTY",
+    "keyboardShowPassword": "Tonen",
+    "keyboardHidePassword": "Verbergen"
 }

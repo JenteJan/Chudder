@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/account_model.dart';
+import 'package:chudder/models/settings/keyboard_layout_style.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
@@ -250,6 +251,26 @@ void main() {
   });
 
   group('fitting the device', () {
+    testWidgets('a television picks the on-screen keyboard\'s layout by remote', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced);
+      expect(_ref.read(clientSettingsProvider).keyboardLayout, KeyboardLayoutStyle.alphabetical);
+      await _open(tester, _english.keyboardLayoutTitle);
+      await _pick(tester, _english.keyboardLayoutQwerty);
+      expect(_ref.read(clientSettingsProvider).keyboardLayout, KeyboardLayoutStyle.qwerty);
+      await _saved(tester);
+    });
+
+    testWidgets('no keyboard layout with a mouse, or with the device keyboard', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced, pointer: true);
+      expect(find.text(_english.keyboardLayoutTitle), findsNothing);
+      await _rows(tester, buildClientSettingsAdvanced);
+      expect(find.text(_english.keyboardLayoutTitle), findsOneWidget);
+      _ref.read(clientSettingsProvider.notifier).useSystemIME(true);
+      await tester.pumpAndSettle();
+      expect(find.text(_english.keyboardLayoutTitle), findsNothing);
+      await _saved(tester);
+    });
+
     testWidgets('a computer picks its sound device from mpv\'s list, by remote', (tester) async {
       AudioOutputs.listed.value = audioOutputChoices(const [
         mpv.AudioDevice('wasapi/{speakers}', 'Speakers'),

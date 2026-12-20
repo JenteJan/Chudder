@@ -5232,5 +5232,17 @@
   "@subtitleTimingNoticeTitle": {"description": "Player notice when the background check finds the playing subtitle off"},
   "subtitleTimingNoticeCorrectedTitle": "These subtitles are only corrected while playing",
   "@subtitleTimingNoticeCorrectedTitle": {"description": "Player notice for someone who can fix the file but only corrects it while playing"},
-  "subtitleTimingNoticeFix": "Fix the file"
+  "subtitleTimingNoticeFix": "Fix the file",
+  "keyboardLayoutTitle": "Keyboard layout",
+  "@keyboardLayoutTitle": {"description": "Setting: the order of the letters on the app's on-screen keyboard (TV remote)"},
+  "keyboardLayoutDesc": "The order of the letters on the on-screen keyboard",
+  "@keyboardLayoutDesc": {"description": "Description of the keyboard layout setting"},
+  "keyboardLayoutAlphabetical": "Alphabetical",
+  "@keyboardLayoutAlphabetical": {"description": "Keyboard layout choice: the letters a to z in order"},
+  "keyboardLayoutQwerty": "QWERTY",
+  "@keyboardLayoutQwerty": {"description": "Keyboard layout choice: the rows of a typewriter keyboard"},
+  "keyboardShowPassword": "Show",
+  "@keyboardShowPassword": {"description": "On-screen keyboard key that shows the password being typed"},
+  "keyboardHidePassword": "Hide",
+  "@keyboardHidePassword": {"description": "On-screen keyboard key that hides the password being typed again"}
 }

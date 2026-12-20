@@ -335,6 +335,7 @@ abstract final class SettingFields {
     appliesWhere: _dlnaFromHere,
   );
   static const systemKeyboard = SettingField(SettingsSection.app, 'useSystemIME', scope: SettingScope.device);
+  static const keyboardLayout = SettingField(SettingsSection.app, 'keyboardLayout', scope: SettingScope.device);
 
   /// Whether other apps may play on and control this device: a choice about
   /// this screen (the living-room TV yes, a phone in a pocket maybe not),
@@ -453,6 +454,7 @@ abstract final class SettingFields {
     screensaver,
     castServerUrl,
     systemKeyboard,
+    keyboardLayout,
     remoteControl,
     speedBoost,
     speedBoostRate,
