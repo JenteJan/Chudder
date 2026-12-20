@@ -67,6 +67,115 @@ enum DirectoryBookmarkPigeonInternal {
 
     return innerValue is NSNull
   }
+  static func doubleEquals(_ lhs: Double, _ rhs: Double) -> Bool {
+    return (lhs.isNaN && rhs.isNaN) || lhs == rhs
+  }
+
+  static func doubleHash(_ value: Double, _ hasher: inout Hasher) {
+    if value.isNaN {
+      hasher.combine(0x7FF8000000000000)
+    } else {
+      // Normalize -0.0 to 0.0
+      hasher.combine(value == 0 ? 0 : value)
+    }
+  }
+
+  static func deepEquals(_ lhs: Any?, _ rhs: Any?) -> Bool {
+    let cleanLhs = nilOrValue(lhs) as Any?
+    let cleanRhs = nilOrValue(rhs) as Any?
+    switch (cleanLhs, cleanRhs) {
+    case (nil, nil):
+      return true
+
+    case (nil, _), (_, nil):
+      return false
+
+    case (let lhs as AnyObject, let rhs as AnyObject) where lhs === rhs:
+      return true
+
+    case is (Void, Void):
+      return true
+
+    case (let lhsArray, let rhsArray) as ([Any?], [Any?]):
+      guard lhsArray.count == rhsArray.count else { return false }
+      for (index, element) in lhsArray.enumerated() {
+        if !deepEquals(element, rhsArray[index]) {
+          return false
+        }
+      }
+      return true
+
+    case (let lhsArray, let rhsArray) as ([Double], [Double]):
+      guard lhsArray.count == rhsArray.count else { return false }
+      for (index, element) in lhsArray.enumerated() {
+        if !doubleEquals(element, rhsArray[index]) {
+          return false
+        }
+      }
+      return true
+
+    case (let lhsDictionary, let rhsDictionary) as ([AnyHashable: Any?], [AnyHashable: Any?]):
+      guard lhsDictionary.count == rhsDictionary.count else { return false }
+      for (lhsKey, lhsValue) in lhsDictionary {
+        var found = false
+        for (rhsKey, rhsValue) in rhsDictionary {
+          if deepEquals(lhsKey, rhsKey) {
+            if deepEquals(lhsValue, rhsValue) {
+              found = true
+              break
+            } else {
+              return false
+            }
+          }
+        }
+        if !found { return false }
+      }
+      return true
+
+    case (let lhs as Double, let rhs as Double):
+      return doubleEquals(lhs, rhs)
+
+    case (let lhsHashable, let rhsHashable) as (AnyHashable, AnyHashable):
+      return lhsHashable == rhsHashable
+
+    default:
+      return false
+    }
+  }
+
+  static func deepHash(value: Any?, hasher: inout Hasher) {
+    let cleanValue = nilOrValue(value) as Any?
+    if let cleanValue = cleanValue {
+      if let doubleValue = cleanValue as? Double {
+        doubleHash(doubleValue, &hasher)
+      } else if let valueList = cleanValue as? [Any?] {
+        for item in valueList {
+          deepHash(value: item, hasher: &hasher)
+        }
+      } else if let valueList = cleanValue as? [Double] {
+        for item in valueList {
+          doubleHash(item, &hasher)
+        }
+      } else if let valueDict = cleanValue as? [AnyHashable: Any?] {
+        var result = 0
+        for (key, value) in valueDict {
+          var entryKeyHasher = Hasher()
+          deepHash(value: key, hasher: &entryKeyHasher)
+          var entryValueHasher = Hasher()
+          deepHash(value: value, hasher: &entryValueHasher)
+          result = result &+ ((entryKeyHasher.finalize() &* 31) ^ entryValueHasher.finalize())
+        }
+        hasher.combine(result)
+      } else if let hashableValue = cleanValue as? AnyHashable {
+        hasher.combine(hashableValue)
+      } else {
+        hasher.combine(String(describing: cleanValue))
+      }
+    } else {
+      hasher.combine(0)
+    }
+  }
+
 }
 
 private func nilOrValue<T>(_ value: Any?) -> T? {
@@ -75,10 +184,71 @@ private func nilOrValue<T>(_ value: Any?) -> T? {
 }
 
 
+/// A kept file or folder, opened for this launch.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct OpenedBookmark: Hashable, CustomStringConvertible {
+  /// Where it is now: a bookmark follows a file that was moved or renamed.
+  var path: String
+  /// A fresh bookmark to keep in place of the one opened, when that one had
+  /// gone stale; null when it still holds.
+  var refreshed: FlutterStandardTypedData? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> OpenedBookmark? {
+    let path = pigeonVar_list[0] as! String
+    let refreshed: FlutterStandardTypedData? = nilOrValue(pigeonVar_list[1])
+
+    return OpenedBookmark(
+      path: path,
+      refreshed: refreshed
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      path,
+      refreshed,
+    ]
+  }
+  static func == (lhs: OpenedBookmark, rhs: OpenedBookmark) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return DirectoryBookmarkPigeonInternal.deepEquals(lhs.path, rhs.path) && DirectoryBookmarkPigeonInternal.deepEquals(lhs.refreshed, rhs.refreshed)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("OpenedBookmark")
+    DirectoryBookmarkPigeonInternal.deepHash(value: path, hasher: &hasher)
+    DirectoryBookmarkPigeonInternal.deepHash(value: refreshed, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "OpenedBookmark(path: \(String(describing: path)), refreshed: \(String(describing: refreshed)))"
+  }
+}
+
 private class DirectoryBookmarkPigeonCodecReader: FlutterStandardReader {
+  override func readValue(ofType type: UInt8) -> Any? {
+    switch type {
+    case 129:
+      return OpenedBookmark.fromList(self.readValue() as! [Any?])
+    default:
+      return super.readValue(ofType: type)
+    }
+  }
 }
 
 private class DirectoryBookmarkPigeonCodecWriter: FlutterStandardWriter {
+  override func writeValue(_ value: Any) {
+    if let value = value as? OpenedBookmark {
+      super.writeByte(129)
+      super.writeValue(value.toList())
+    } else {
+      super.writeValue(value)
+    }
+  }
 }
 
 private class DirectoryBookmarkPigeonCodecReaderWriter: FlutterStandardReaderWriter {
@@ -95,11 +265,22 @@ class DirectoryBookmarkPigeonCodec: FlutterStandardMessageCodec, @unchecked Send
   static let shared = DirectoryBookmarkPigeonCodec(readerWriter: DirectoryBookmarkPigeonCodecReaderWriter())
 }
 
+/// The way a sandboxed macOS app gets back into what the user picked in an
+/// earlier launch: security-scoped bookmarks.
+///
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol DirectoryBookmark {
+  /// The downloads folder, kept under [key] by the host.
   func saveDirectory(key: String, path: String) throws
   func resolveDirectory(key: String) throws -> String?
   func closeDirectory(key: String) throws
+  /// A bookmark for [path], a file or folder this launch may read (one the
+  /// user just picked), for the app to keep.
+  func createBookmark(path: String) throws -> FlutterStandardTypedData
+  /// Opens a kept [bookmark] for reading until [closeBookmark] of the path
+  /// it hands back. Opens of the same path are counted.
+  func openBookmark(bookmark: FlutterStandardTypedData) throws -> OpenedBookmark
+  func closeBookmark(path: String) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -108,6 +289,7 @@ class DirectoryBookmarkSetup {
   /// Sets up an instance of `DirectoryBookmark` to handle messages through the `binaryMessenger`.
   static func setUp(binaryMessenger: FlutterBinaryMessenger, api: DirectoryBookmark?, messageChannelSuffix: String = "") {
     let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    /// The downloads folder, kept under [key] by the host.
     let saveDirectoryChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.uk_jentejan_chudder.directory_bookmark.DirectoryBookmark.saveDirectory\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       saveDirectoryChannel.setMessageHandler { message, reply in
@@ -153,6 +335,55 @@ class DirectoryBookmarkSetup {
       }
     } else {
       closeDirectoryChannel.setMessageHandler(nil)
+    }
+    /// A bookmark for [path], a file or folder this launch may read (one the
+    /// user just picked), for the app to keep.
+    let createBookmarkChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.uk_jentejan_chudder.directory_bookmark.DirectoryBookmark.createBookmark\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      createBookmarkChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        do {
+          let result = try api.createBookmark(path: pathArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      createBookmarkChannel.setMessageHandler(nil)
+    }
+    /// Opens a kept [bookmark] for reading until [closeBookmark] of the path
+    /// it hands back. Opens of the same path are counted.
+    let openBookmarkChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.uk_jentejan_chudder.directory_bookmark.DirectoryBookmark.openBookmark\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      openBookmarkChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let bookmarkArg = args[0] as! FlutterStandardTypedData
+        do {
+          let result = try api.openBookmark(bookmark: bookmarkArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      openBookmarkChannel.setMessageHandler(nil)
+    }
+    let closeBookmarkChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.uk_jentejan_chudder.directory_bookmark.DirectoryBookmark.closeBookmark\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      closeBookmarkChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        do {
+          try api.closeBookmark(path: pathArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      closeBookmarkChannel.setMessageHandler(nil)
     }
   }
 }

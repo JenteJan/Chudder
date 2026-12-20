@@ -11,7 +11,14 @@ import 'package:chudder/util/localization_helper.dart';
 /// Something to do about an empty list: clear the filters, open the
 /// downloads, try again.
 class EmptyStateAction {
-  const EmptyStateAction({required this.label, required this.onTap, this.icon, this.primary = false});
+  const EmptyStateAction({
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.primary = false,
+    this.autofocus = false,
+    this.buttonKey,
+  });
 
   final String label;
   final IconData? icon;
@@ -21,6 +28,11 @@ class EmptyStateAction {
 
   /// The one thing the page most wants done, in the look's main colour.
   final bool primary;
+
+  /// Where a remote starts, on a page that is nothing but this state.
+  final bool autofocus;
+
+  final Key? buttonKey;
 }
 
 /// What a list, grid or page shows when there is nothing in it: an icon, a
@@ -97,7 +109,9 @@ class EmptyState extends StatelessWidget {
                   children: [
                     for (final action in actions)
                       LookButton(
+                        key: action.buttonKey,
                         role: action.primary ? LookRole.primary : LookRole.secondary,
+                        autofocus: action.autofocus,
                         onTap: action.onTap,
                         icon: action.icon == null ? null : Icon(action.icon),
                         child: Text(action.label),

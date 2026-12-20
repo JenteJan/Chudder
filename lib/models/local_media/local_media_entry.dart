@@ -258,6 +258,7 @@ class LocalMediaEntry {
     this.subtitles = const [],
     this.matches = const {},
     this.resume = const LocalResume(),
+    this.bookmark,
   });
 
   final String path;
@@ -274,6 +275,11 @@ class LocalMediaEntry {
   final Map<String, LocalMediaMatch> matches;
   final LocalResume resume;
 
+  /// The security-scoped bookmark that lets a later launch of the sandboxed
+  /// macOS app read a file added on its own (a folder's files go through the
+  /// folder's); null elsewhere. See LocalFileAccess.
+  final String? bookmark;
+
   String get id => localMediaIdFor(path);
   String get fileName => p.basename(path);
 
@@ -287,6 +293,7 @@ class LocalMediaEntry {
     Map<String, LocalMediaMatch>? matches,
     LocalResume? resume,
     String? Function()? folder,
+    String? Function()? bookmark,
   }) =>
       LocalMediaEntry(
         path: path,
@@ -296,6 +303,7 @@ class LocalMediaEntry {
         subtitles: subtitles ?? this.subtitles,
         matches: matches ?? this.matches,
         resume: resume ?? this.resume,
+        bookmark: bookmark != null ? bookmark() : this.bookmark,
       );
 
   LocalMediaEntry withMatch(String userId, LocalMediaMatch? match) {
@@ -316,6 +324,7 @@ class LocalMediaEntry {
         if (subtitles.isNotEmpty) 'subtitles': subtitles.map((sub) => sub.toJson()).toList(),
         if (matches.isNotEmpty) 'matches': matches.map((key, value) => MapEntry(key, value.toJson())),
         'resume': resume.toJson(),
+        'bookmark': ?bookmark,
       };
 
   static LocalMediaEntry? fromJson(Object? json) {
@@ -335,6 +344,7 @@ class LocalMediaEntry {
             }
           : const {},
       resume: LocalResume.fromJson(json['resume']),
+      bookmark: json['bookmark'] is String ? json['bookmark'] as String : null,
     );
   }
 }

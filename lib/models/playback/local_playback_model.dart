@@ -28,6 +28,7 @@ import 'package:chudder/providers/local_media_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/duration_extensions.dart';
+import 'package:chudder/util/local_file_access.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
@@ -56,6 +57,7 @@ class LocalPlaybackModel extends OfflinePlaybackModel {
     required super.syncedItem,
     this.libraryItemId,
     this.localQueue = const {},
+    this.access,
     super.mediaStreams,
     super.queue,
     super.playbackQueue,
@@ -70,6 +72,10 @@ class LocalPlaybackModel extends OfflinePlaybackModel {
 
   /// The files the queue's items stand for, by item id.
   final Map<String, String> localQueue;
+
+  /// The file opened for reading for this playback (see LocalFileAccess),
+  /// let go of when it stops. Shared by every copy of the model.
+  final LocalFileGrant? access;
 
   @override
   List<Chapter>? get chapters => const [];
@@ -114,7 +120,13 @@ class LocalPlaybackModel extends OfflinePlaybackModel {
 
   @override
   Future<PlaybackModel?> playbackStopped(Duration position, Duration? totalDuration, Ref ref) async {
+    // A second later than the player stopped reading it, as stops are
+    // reported (see MediaControlsWrapper).
+    unawaited(access?.release());
     final duration = totalDuration ?? ref.read(mediaPlaybackProvider).duration;
+    // A file that never opened has no length and stood nowhere: closing its
+    // error is no reason to forget where it was left.
+    if (duration <= Duration.zero && position <= Duration.zero) return null;
     final stopAt = resolvedStopPosition(position, duration);
     _keepLocally(ref, stopAt, duration);
     final itemId = libraryItemId;
@@ -213,6 +225,7 @@ class LocalPlaybackModel extends OfflinePlaybackModel {
       entry: entry,
       libraryItemId: libraryItemId,
       localQueue: localQueue,
+      access: access,
       item: item ?? this.item,
       media: media != null ? media() : this.media,
       syncedItem: syncedItem ?? this.syncedItem,
@@ -470,7 +483,9 @@ class LocalPlaybackHelper {
 
   /// The model for playing [entry]: the library item fetched afresh when the
   /// file is one (for its artwork and its resume point on the server), the
-  /// files of the same show as the queue.
+  /// files of the same show as the queue. The file is opened for reading
+  /// (see LocalFileAccess) until the model's playback stops, or [release]
+  /// when it is not played after all.
   Future<LocalPlaybackModel> build(LocalMediaEntry entry, {PlaybackModel? oldModel}) async {
     final userId = ref.read(userProvider)?.id;
     final match = entry.matchFor(userId);
@@ -514,23 +529,31 @@ class LocalPlaybackHelper {
       localQueue[siblingItem.id] = sibling.path;
     }
 
+    final access = await ref.read(localMediaProvider.notifier).openForReading(entry);
     return LocalPlaybackModel(
       entry: entry,
       item: item,
       libraryItemId: libraryId,
-      media: Media(url: entry.path),
+      media: Media(url: access.path),
       syncedItem: SyncedItem(
         id: entry.id,
         userId: userId ?? '',
-        path: p.dirname(entry.path),
-        videoFileName: p.basename(entry.path),
+        path: p.dirname(access.path),
+        videoFileName: p.basename(access.path),
         fileSize: entry.size,
       ),
       queue: queue,
       localQueue: localQueue,
+      access: access,
       queueSource: oldModel?.queueSource,
     );
   }
+
+  /// Lets go of a [model] built but not played.
+  Future<void> release(LocalPlaybackModel model) async => model.access?.release();
+
+  /// Whether the file [model] plays is there to be read.
+  bool fileIsThere(LocalPlaybackModel model) => File(model.media?.url ?? model.entry.path).existsSync();
 
   /// The model for the queue's [item] after [current]: the next episode
   /// from the same folder, never the server's stream of it.
@@ -538,8 +561,11 @@ class LocalPlaybackHelper {
     final path = current.localQueue[item.id];
     if (path == null) return null;
     final entry = ref.read(localMediaProvider).entries.firstWhereOrNull((entry) => entry.path == path);
-    if (entry == null || !File(entry.path).existsSync()) return null;
-    return build(entry, oldModel: current);
+    if (entry == null) return null;
+    final model = await build(entry, oldModel: current);
+    if (fileIsThere(model)) return model;
+    await release(model);
+    return null;
   }
 
   /// Once mpv has read the file playing for [model], the model takes the

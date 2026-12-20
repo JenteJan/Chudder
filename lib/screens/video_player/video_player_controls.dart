@@ -371,6 +371,15 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     ref.listen(mediaPlaybackProvider.select((value) => value.playing), (previous, playing) {
       if (playing && previous == false) timer.reset();
     });
+    // Up while an item opens, so the loading is in sight; the count to hide
+    // them starts once it plays. See [toggleOverlay].
+    ref.listen(mediaPlaybackProvider.select((value) => value.awaitingFirstFrame), (previous, opening) {
+      if (opening) {
+        toggleOverlay(value: true);
+      } else {
+        timer.reset();
+      }
+    });
     final split = portraitSplitFor(context, ref);
 
     return Listener(
@@ -2313,6 +2322,12 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     // rests on the volume: held there, the controls never went. They go, the
     // focus goes back to the player, and the panel with it.
     if (value == false && _volumePanelOpen && !(_steered && _volumeFocus.hasFocus)) {
+      resetTimer();
+      return;
+    }
+    // Nor while the item is still opening: with the controls gone nothing
+    // said it was loading. They go once it plays, or the error replaces them.
+    if (showOverlay && value != true && ref.read(mediaPlaybackProvider).awaitingFirstFrame) {
       resetTimer();
       return;
     }

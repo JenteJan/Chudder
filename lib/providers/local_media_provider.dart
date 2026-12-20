@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -15,6 +16,7 @@ import 'package:chudder/models/local_media/local_media_scanner.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/util/local_file_access.dart';
 
 final _log = Logger('LocalMedia');
 
@@ -27,6 +29,7 @@ class LocalMediaState {
   const LocalMediaState({
     this.entries = const [],
     this.folders = const [],
+    this.folderBookmarks = const {},
     this.matching = const {},
     this.scanning = false,
   });
@@ -37,6 +40,10 @@ class LocalMediaState {
   /// Folders added as a whole, scanned again on a refresh.
   final List<String> folders;
 
+  /// The bookmark of each added folder, by folder, where the platform keeps
+  /// them (see LocalFileAccess): a later launch reads the folder through it.
+  final Map<String, String> folderBookmarks;
+
   /// Entries being matched right now, by id.
   final Set<String> matching;
   final bool scanning;
@@ -46,12 +53,14 @@ class LocalMediaState {
   LocalMediaState copyWith({
     List<LocalMediaEntry>? entries,
     List<String>? folders,
+    Map<String, String>? folderBookmarks,
     Set<String>? matching,
     bool? scanning,
   }) =>
       LocalMediaState(
         entries: entries ?? this.entries,
         folders: folders ?? this.folders,
+        folderBookmarks: folderBookmarks ?? this.folderBookmarks,
         matching: matching ?? this.matching,
         scanning: scanning ?? this.scanning,
       );
@@ -80,9 +89,16 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
       if (json is! Map) return const LocalMediaState();
       final entries = json['entries'];
       final folders = json['folders'];
+      final folderBookmarks = json['folderBookmarks'];
       return LocalMediaState(
         entries: entries is List ? entries.map(LocalMediaEntry.fromJson).nonNulls.toList() : const [],
         folders: folders is List ? folders.whereType<String>().toList() : const [],
+        folderBookmarks: folderBookmarks is Map
+            ? {
+                for (final entry in folderBookmarks.entries)
+                  if (entry.value is String) entry.key.toString(): entry.value as String,
+              }
+            : const {},
       );
     } catch (error) {
       _log.warning('The local library could not be read: $error');
@@ -96,6 +112,7 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
             localMediaLibraryKey,
             jsonEncode({
               'folders': state.folders,
+              if (state.folderBookmarks.isNotEmpty) 'folderBookmarks': state.folderBookmarks,
               'entries': state.entries.map((entry) => entry.toJson()).toList(),
             }),
           );
@@ -109,14 +126,30 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     _save();
   }
 
-  /// Adds single files. Returns how many were new.
+  LocalFileAccess get _access => ref.read(localFileAccessProvider);
+
+  /// Adds single files, just picked: each with a bookmark where the platform
+  /// keeps them, made while the picker's grant holds. A file already listed
+  /// takes the new bookmark (picked again to be readable again). Returns how
+  /// many were new.
   Future<int> addFiles(Iterable<String> paths) async {
     final known = {for (final entry in state.entries) entry.id};
     final added = <LocalMediaEntry>[];
     for (final path in paths) {
-      if (!isLocalVideoFile(path) || known.contains(localMediaIdFor(path))) continue;
+      if (!isLocalVideoFile(path)) continue;
+      final bookmark = await _access.bookmark(path);
+      if (known.contains(localMediaIdFor(path))) {
+        if (bookmark != null) _update(localMediaIdFor(path), (entry) => entry.copyWith(bookmark: () => bookmark));
+        continue;
+      }
       final video = await describeLocalVideo(path);
-      added.add(LocalMediaEntry(path: path, addedAt: DateTime.now(), size: video.size, subtitles: video.subtitles));
+      added.add(LocalMediaEntry(
+        path: path,
+        addedAt: DateTime.now(),
+        size: video.size,
+        subtitles: video.subtitles,
+        bookmark: bookmark,
+      ));
       known.add(localMediaIdFor(path));
     }
     if (added.isEmpty) return 0;
@@ -128,7 +161,12 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
   /// Adds a folder and every video under it. Returns how many were new.
   Future<int> addFolder(String folder) async {
     final folders = state.folders.contains(folder) ? state.folders : [...state.folders, folder];
-    state = state.copyWith(folders: folders, scanning: true);
+    final bookmark = await _access.bookmark(folder);
+    state = state.copyWith(
+      folders: folders,
+      folderBookmarks: bookmark == null ? null : {...state.folderBookmarks, folder: bookmark},
+      scanning: true,
+    );
     try {
       final added = await _scanFolder(folder);
       _save();
@@ -148,7 +186,12 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     final added = <String>{};
     try {
       for (final folder in state.folders) {
-        added.addAll(await _scanFolder(folder));
+        final grant = await _openFolder(folder);
+        try {
+          added.addAll(await _scanFolder(folder));
+        } finally {
+          await grant.release();
+        }
       }
       final singles = <LocalMediaEntry>[];
       for (final entry in state.entries) {
@@ -156,12 +199,17 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
           singles.add(entry);
           continue;
         }
-        if (!File(entry.path).existsSync()) {
-          singles.add(entry);
-          continue;
+        final grant = await _openFile(entry);
+        try {
+          if (!File(grant.path).existsSync()) {
+            singles.add(entry);
+            continue;
+          }
+          final video = await describeLocalVideo(grant.path);
+          singles.add(entry.copyWith(size: video.size, subtitles: video.subtitles));
+        } finally {
+          await grant.release();
         }
-        final video = await describeLocalVideo(entry.path);
-        singles.add(entry.copyWith(size: video.size, subtitles: video.subtitles));
       }
       _setEntries(singles);
     } finally {
@@ -217,10 +265,43 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
   void remove(String id) => _setEntries(state.entries.where((entry) => entry.id != id).toList());
 
   /// Takes a folder out with every file that came with it.
-  void removeFolder(String folder) => _setEntries(
-        state.entries.where((entry) => entry.folder != folder).toList(),
-        folders: state.folders.where((value) => value != folder).toList(),
-      );
+  void removeFolder(String folder) {
+    state = state.copyWith(folderBookmarks: {...state.folderBookmarks}..remove(folder));
+    _setEntries(
+      state.entries.where((entry) => entry.folder != folder).toList(),
+      folders: state.folders.where((value) => value != folder).toList(),
+    );
+  }
+
+  /// Opens [entry] for reading - through its own bookmark, or its folder's -
+  /// until the grant is released; a bookmark that had gone stale is kept
+  /// afresh. Where there are no bookmarks the grant is the path itself.
+  Future<LocalFileGrant> openForReading(LocalMediaEntry entry) async {
+    final folder = entry.folder;
+    if (entry.bookmark == null && folder != null && state.folderBookmarks.containsKey(folder)) {
+      final grant = await _openFolder(folder);
+      // Where the folder is now, should it have moved.
+      return grant.at(p.join(grant.path, p.relative(entry.path, from: folder)));
+    }
+    return _openFile(entry);
+  }
+
+  Future<LocalFileGrant> _openFile(LocalMediaEntry entry) async {
+    final grant = await _access.open(entry.path, entry.bookmark);
+    final refreshed = grant.refreshedBookmark;
+    if (refreshed != null) _update(entry.id, (current) => current.copyWith(bookmark: () => refreshed));
+    return grant;
+  }
+
+  Future<LocalFileGrant> _openFolder(String folder) async {
+    final grant = await _access.open(folder, state.folderBookmarks[folder]);
+    final refreshed = grant.refreshedBookmark;
+    if (refreshed != null) {
+      state = state.copyWith(folderBookmarks: {...state.folderBookmarks, folder: refreshed});
+      _save();
+    }
+    return grant;
+  }
 
   /// The match the user picked: kept, and left alone by later matching.
   void setMatch(String id, LocalMediaMatch match) {

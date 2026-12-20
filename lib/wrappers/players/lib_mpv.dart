@@ -1604,6 +1604,11 @@ class LibMPV extends BasePlayer {
             log("Max retry duration reached, stopping retries.");
             _retryTimer?.cancel();
             _retryTimer = null;
+            // Told even when a failure of this load was told before: that
+            // one may have been waited out (the network), and this is the end.
+            final failure = classifyStalledOpen(_openErrors.lines).asGivenUp();
+            _log.warning('playback failed: $failure');
+            if (!_failures.isClosed) _failures.add(failure);
           case LoadRetry.keepWaiting:
             _retryTimer?.reset();
           case LoadRetry.reopen:
@@ -1729,6 +1734,12 @@ class LibMPV extends BasePlayer {
 
   void _finishedLoading() {
     _loadCompleter?.complete();
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
+  @override
+  void giveUpLoading() {
     _retryTimer?.cancel();
     _retryTimer = null;
   }

@@ -15,6 +15,7 @@ import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/local_playback_model.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -27,6 +28,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/src/video_player_helper.g.dart' show PlaybackChangeSource, SyncPlayCommandType;
 import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/screen_rate_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +39,16 @@ import 'package:path/path.dart' as p;
 final mediaPlaybackProvider = StateProvider<MediaPlaybackModel>((ref) => MediaPlaybackModel());
 
 final playBackModel = StateProvider<PlaybackModel?>((ref) => null);
+
+/// Whether an item that is opening has played, by the player's report
+/// [value]: playing, no longer buffering and of a known length - or, should a
+/// report of that be missed, a second of it played since [firstPosition],
+/// the first position reported after the open.
+bool openingHasPlayed(PlayerState value, Duration firstPosition) {
+  if (!value.playing) return false;
+  if (!value.buffering && value.duration > Duration.zero) return true;
+  return value.position - firstPosition >= const Duration(seconds: 1);
+}
 
 final isVideoPlayerRouteOpenProvider = StateProvider<bool>((ref) => false);
 
@@ -151,6 +163,16 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// Where the item loading now was opened: where a failure that never got
   /// as far as playing stood.
   Duration _loadStart = Duration.zero;
+
+  /// Counts loads, so a failure handled after a wait can tell whether
+  /// another load has come since.
+  int _loadGeneration = 0;
+
+  /// Whether the open of the item loading now has been handed to the player,
+  /// so what it reports is about this item (see [_noteFirstFrame]), and the
+  /// first position it reported then.
+  bool _watchFirstFrame = false;
+  Duration? _firstFramePosition;
 
   late final mediaState = ref.read(mediaPlaybackProvider.notifier);
 
@@ -306,6 +328,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       updateBuffering(value.buffering);
       updateBuffer(value.buffer);
       _measureStartLatency(value.playing, value.position);
+      _noteFirstFrame(value);
       updatePlaying(value.playing);
       updatePosition(value.position);
       updateDuration(value.duration);
@@ -317,14 +340,33 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     subscriptions.add(state.failureStream.listen(_onPlaybackFailure));
   }
 
+  /// The item opening has played: its controls may go (see
+  /// [MediaPlaybackModel.awaitingFirstFrame] and [openingHasPlayed]).
+  void _noteFirstFrame(PlayerState value) {
+    if (!_watchFirstFrame || !playbackState.awaitingFirstFrame || !value.playing) return;
+    final from = _firstFramePosition ??= value.position;
+    if (!openingHasPlayed(value, from)) return;
+    _watchFirstFrame = false;
+    mediaState.update((state) => state.copyWith(awaitingFirstFrame: false));
+  }
+
   /// A failure the player put a name to: a step down to the server's stream
   /// when that can help (see PlaybackRecovery), for a film or episode from
-  /// the server played here. Not for music, live TV, a downloaded or local
-  /// file, or while casting.
+  /// the server played here. Not for music, a downloaded or local file, live
+  /// TV, or while casting: when such a failure ends playback, the error
+  /// shows at once (see [_showPlaybackError]), as it does once the server
+  /// has nothing more to offer.
   void _onPlaybackFailure(PlaybackFailure failure) {
     final model = ref.read(playBackModel);
     if (model == null || state.isCasting || model.isAudioPlayback) return;
-    if (model is! DirectPlaybackModel && model is! TranscodePlaybackModel) return;
+    final generation = _loadGeneration;
+    if (model is! DirectPlaybackModel && model is! TranscodePlaybackModel) {
+      if (failureShowsError(failure, serverCanHelp: false)) _showPlaybackError(failure);
+      return;
+    }
+    // A step under way is loading another stream; this is most likely that
+    // stream failing as it opens, which the step sees to.
+    final stepUnderWay = recovery.busy;
     unawaited(recovery
         .onFailure(
       failure,
@@ -334,7 +376,61 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     )
         .then((outcome) {
       _playbackLog.info('recovery after $failure: ${outcome?.name ?? 'no step'}');
+      if (generation == _loadGeneration &&
+          failureShowsError(failure, serverCanHelp: true, outcome: outcome, stepUnderWay: stepUnderWay)) {
+        _showPlaybackError(failure);
+      }
     }));
+  }
+
+  /// The item could not be played, and nothing more will be tried: the
+  /// player says so, with a way back and another try, instead of loading on
+  /// for ever.
+  void _showPlaybackError(PlaybackFailure failure) {
+    if (ref.read(playBackModel) == null) return;
+    _playbackLog.warning('playback error shown: $failure');
+    _watchFirstFrame = false;
+    state.giveUpLoading();
+    mediaState.update((value) => value.copyWith(errorPlaying: true, buffering: false, awaitingFirstFrame: false));
+  }
+
+  /// Whether [retryAfterError] can be offered: not in a group, whose loads
+  /// the group makes, nor while casting.
+  bool get canRetryAfterError =>
+      ref.read(playBackModel) != null && !state.isCasting && !_isSyncPlayActive;
+
+  /// Plays the item that could not be played once more, from where it was to
+  /// start, as a fresh start: the file as it is first, then the server's
+  /// steps again. A local file is opened anew, a server item asked for anew.
+  Future<bool> retryAfterError() async {
+    final model = ref.read(playBackModel);
+    if (model == null || !canRetryAfterError) return false;
+    final start = _loadStart;
+    recovery.reset();
+    mediaState.update((value) => value.copyWith(errorPlaying: false, buffering: true, awaitingFirstFrame: true));
+    PlaybackModel? next = model;
+    try {
+      if (model is LocalPlaybackModel) {
+        next = await ref.read(localPlaybackHelper).build(model.entry, oldModel: model);
+      } else if (model is DirectPlaybackModel || model is TranscodePlaybackModel) {
+        next = await ref.read(playbackModelHelper).createPlaybackModel(
+              null,
+              model.item,
+              oldModel: model,
+              startPosition: start,
+            );
+      }
+    } catch (error) {
+      _playbackLog.warning('try again: the item could not be set up: $error');
+      next = null;
+    }
+    if (next == null) {
+      mediaState.update((value) => value.copyWith(errorPlaying: true, buffering: false, awaitingFirstFrame: false));
+      return false;
+    }
+    final loaded = await loadPlaybackItem(next, start);
+    if (loaded && next is LocalPlaybackModel) unawaited(ref.read(localPlaybackHelper).fillTracks(next));
+    return loaded;
   }
 
   /// Not over Android's own player: its screen is an activity on top of the
@@ -830,10 +926,14 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
           model.item.type == FladderItemType.audio ||
           model.mediaStreams?.videoStreams.isEmpty == true;
 
+      _loadGeneration++;
+      _watchFirstFrame = false;
+      _firstFramePosition = null;
       mediaState.update((state) => state.copyWith(
             state: useMinimizedPlayer ? VideoPlayerState.minimized : VideoPlayerState.fullScreen,
             buffering: true,
             errorPlaying: false,
+            awaitingFirstFrame: true,
             skippedSegments: {},
           ));
 
@@ -848,7 +948,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
       if (media == null) {
         ref.read(syncPlayProvider.notifier).setPlayerBufferingState(false);
-        mediaState.update((state) => state.copyWith(errorPlaying: true));
+        mediaState.update((state) => state.copyWith(errorPlaying: true, awaitingFirstFrame: false));
         if (reportingForSyncPlay) {
           unawaited(ref.read(syncPlayProvider.notifier).reportReady(isPlaying: false));
         }
@@ -870,6 +970,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // the protocol and produces a stale isPlaying:false Ready (see
       // _isLoadingForSyncPlay docstring above).
       await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay);
+      _watchFirstFrame = true;
       _playbackLog.info('load: player opened after ${loadTimer.elapsedMilliseconds}ms');
       onOpened?.call();
       // Opened paused, the player reports no position of its own, and where
@@ -932,7 +1033,15 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       return true;
     } catch (e, stackTrace) {
       ref.read(syncPlayProvider.notifier).setPlayerBufferingState(false);
-      mediaState.update((state) => state.copyWith(errorPlaying: true, buffering: false));
+      // Once the player has the file, a step after it that throws (a track
+      // pick) is no reason to put the error over a film that plays; what
+      // the player itself cannot open it reports as a failure.
+      final opened = _watchFirstFrame;
+      mediaState.update((state) => state.copyWith(
+            errorPlaying: !opened,
+            buffering: false,
+            awaitingFirstFrame: opened ? null : false,
+          ));
       // Tell the group we recovered (with isPlaying:false) so the server
       // doesn't keep everyone else paused waiting on us.
       if (reportingForSyncPlay) {
