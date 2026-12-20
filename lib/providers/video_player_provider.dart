@@ -27,6 +27,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/src/video_player_helper.g.dart' show PlaybackChangeSource, SyncPlayCommandType;
 import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/wrappers/players/screen_rate_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -90,6 +91,8 @@ final videoPlayerProvider = StateNotifierProvider<VideoPlayerNotifier, MediaCont
   ref.read(adaptiveQualityProvider);
   // Notes the presses "Are you still watching?" goes by.
   ref.read(viewerPresenceProvider);
+  // Holds the film's rate on the screen for the session, not per file.
+  ref.read(screenRateSessionProvider);
   return videoPlayer;
 });
 

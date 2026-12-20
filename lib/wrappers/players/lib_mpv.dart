@@ -1116,12 +1116,26 @@ class LibMPV extends BasePlayer {
     }
   }
 
-  /// Let go of when the player stops or goes, after a grace in which the
-  /// next file can ask for the same rate and keep it (see [FrameRateRequest]).
-  void _clearRefreshRate() {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    _displayModeRequest.release();
-    _layerRateRequest.release();
+  /// The end of the player session (see [ScreenRateSession]): the screen
+  /// gets its own rate back at once. Not on a stop or a player set up again
+  /// between items, which keep the rate for what plays next.
+  static Future<void> releaseScreenRate() async {
+    await _displayModeRequest.release();
+    await _layerRateRequest.release();
+  }
+
+  /// The app out of sight (home, another app): the screen gets its own rate
+  /// back now - the launcher must not come up in the film's 24 Hz - and
+  /// [screenRateBack] asks for it again while the session lasts.
+  static Future<void> screenRateAway() async {
+    await _displayModeRequest.leftApp();
+    await _layerRateRequest.leftApp();
+  }
+
+  /// The app back: a player still open asks for its film's rate again.
+  static Future<void> screenRateBack() async {
+    await _displayModeRequest.backInApp();
+    await _layerRateRequest.backInApp();
   }
 
   /// The television's display mode, held from file to file: one for the
@@ -1131,6 +1145,9 @@ class LibMPV extends BasePlayer {
     apply: (fps) async => await _displayMode.invokeMethod<bool>('match', fps),
     clear: () async => await _displayMode.invokeMethod<bool>('clear'),
   );
+
+  @visibleForTesting
+  static FrameRateRequest get displayModeRequest => _displayModeRequest;
 
   /// A phone's layer hint, held the same way.
   static final _layerRateRequest = FrameRateRequest(
@@ -1171,7 +1188,6 @@ class LibMPV extends BasePlayer {
     CurrentAudioOutput.key.value = null;
     _audioDelayApplied = 0;
     if (identical(_outputWatcher, this)) _outputWatcher = null;
-    _clearRefreshRate();
     final layer = _layer;
     _layer = null;
     if (layer != null) unawaited(layer.detach());
@@ -2807,7 +2823,6 @@ class LibMPV extends BasePlayer {
     unawaited(_audioSession?.setActive(false));
     _seekStallPoll?.cancel();
     await dropPreopenedNext();
-    _clearRefreshRate();
     await _layer?.detach();
     _hdr.stop();
     final player = _player;
