@@ -17,7 +17,9 @@ import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/services/default_player.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
+import 'package:chudder/screens/settings/widgets/default_player_setting.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
 import 'package:chudder/screens/settings/widgets/key_listener.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
@@ -295,6 +297,8 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           onTap: () => provider.setAdaptiveQuality(!videoSettings.adaptiveQuality),
           trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.adaptiveQuality),
         ),
+        // Video files on this device opened with Chudder, where the system lets it.
+        if (DefaultPlayer.way != null) const DefaultPlayerSetting(),
       ],
     ),
     const SizedBox(height: 12),
