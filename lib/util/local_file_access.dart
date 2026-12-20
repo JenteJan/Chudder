@@ -40,14 +40,103 @@ class _PigeonBookmarkHost implements BookmarkHost {
   Future<void> close(String path) => _api.closeBookmark(path);
 }
 
+/// Why a file or folder on this device could not be read.
+enum LocalReadFailure {
+  /// Not there: moved, renamed or deleted, or on a disk that is not plugged in.
+  missing,
+
+  /// There, but the app may not read it: on a sandboxed Mac, a file or folder
+  /// picked in an earlier launch with no bookmark kept for it.
+  noAccess,
+
+  /// Any other error while reading.
+  failed,
+}
+
+/// What [error] says about the file it was about. [windows] for the tests.
+LocalReadFailure readFailureOf(FileSystemException error, {bool? windows}) {
+  final code = error.osError?.errorCode;
+  if (windows ?? (!kIsWeb && Platform.isWindows)) {
+    return switch (code) {
+      // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_INVALID_DRIVE,
+      // ERROR_NOT_READY, ERROR_BAD_NETPATH, ERROR_DEV_NOT_EXIST,
+      // ERROR_BAD_NET_NAME: a disk or share that is not there.
+      2 || 3 || 15 || 21 || 53 || 55 || 67 => LocalReadFailure.missing,
+      // ERROR_ACCESS_DENIED.
+      5 => LocalReadFailure.noAccess,
+      _ => LocalReadFailure.failed,
+    };
+  }
+  return switch (code) {
+    // ENOENT, ENOTDIR, ENXIO, ENODEV.
+    2 || 20 || 6 || 19 => LocalReadFailure.missing,
+    // EPERM (what the macOS sandbox answers), EACCES.
+    1 || 13 => LocalReadFailure.noAccess,
+    _ => LocalReadFailure.failed,
+  };
+}
+
+/// Lists a folder's own entries; throws a FileSystemException when it cannot.
+typedef DirectoryLister = Future<List<FileSystemEntity>> Function(Directory directory);
+
+Future<List<FileSystemEntity>> listDirectory(Directory directory) => directory.list(followLinks: false).toList();
+
+/// Whether the file at [path] can be opened for reading: null when it can.
+Future<LocalReadFailure?> probeLocalFile(String path) async {
+  try {
+    await (await File(path).open()).close();
+    return null;
+  } on FileSystemException catch (error) {
+    return readFailureOf(error);
+  }
+}
+
+/// [probeLocalFile] while building a widget: one open and close.
+LocalReadFailure? probeLocalFileSync(String path) {
+  try {
+    File(path).openSync().closeSync();
+    return null;
+  } on FileSystemException catch (error) {
+    return readFailureOf(error);
+  }
+}
+
 /// Files and folders on this device the user picked, kept readable across
 /// launches: a bookmark is made while the picker's grant holds, kept with the
 /// entry as text, and opened again before the file is read.
 class LocalFileAccess {
-  LocalFileAccess({BookmarkHost? host, bool? supported}) : _host = host, _supported = supported;
+  LocalFileAccess({
+    BookmarkHost? host,
+    bool? supported,
+    DirectoryLister? lister,
+    Future<LocalReadFailure?> Function(String path)? fileProbe,
+    LocalReadFailure? Function(String path)? fileProbeSync,
+  }) : _host = host,
+       _supported = supported,
+       list = lister ?? listDirectory,
+       probeFile = fileProbe ?? probeLocalFile,
+       probeFileSync = fileProbeSync ?? probeLocalFileSync;
 
   final BookmarkHost? _host;
   final bool? _supported;
+
+  /// How folders are listed and files tried; the tests stand in for a folder
+  /// or file the app may not read.
+  final DirectoryLister list;
+  final Future<LocalReadFailure?> Function(String path) probeFile;
+
+  /// [probeFile] for a widget's build.
+  final LocalReadFailure? Function(String path) probeFileSync;
+
+  /// Whether the folder at [path] can be listed: null when it can.
+  Future<LocalReadFailure?> probeFolder(String path) async {
+    try {
+      await list(Directory(path));
+      return null;
+    } on FileSystemException catch (error) {
+      return readFailureOf(error);
+    }
+  }
 
   bool get supported => _supported ?? securityScopedBookmarksSupported;
 

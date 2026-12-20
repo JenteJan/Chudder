@@ -236,6 +236,175 @@ void main() {
       expect(host.closed..sort(), [folder, single]..sort());
     });
 
+    group('a folder or file this launch may not read', () {
+      // What the sandbox answers for a path with no grant: EPERM (or, in a
+      // run on Windows, access denied).
+      final denied = OSError('Operation not permitted', Platform.isWindows ? 5 : 1);
+      final locked = <String>{};
+      final lockedFiles = <String>{};
+      setUp(() {
+        locked.clear();
+        lockedFiles.clear();
+      });
+
+      ProviderContainer sandboxed({bool supported = true}) {
+        final container = ProviderContainer(
+          overrides: [
+            userProvider.overrideWith(AdminUser.new),
+            sharedPreferencesProvider.overrideWithValue(preferences),
+            localMatchApiProvider.overrideWithValue(_NoMatches()),
+            localFileAccessProvider.overrideWithValue(LocalFileAccess(
+              host: host,
+              supported: supported,
+              lister: (directory) async {
+                if (locked.any((path) => p.equals(path, directory.path) || p.isWithin(path, directory.path))) {
+                  throw FileSystemException('Directory listing failed', directory.path, denied);
+                }
+                return listDirectory(directory);
+              },
+              fileProbe: (path) async => lockedFiles.contains(path) ? LocalReadFailure.noAccess : probeLocalFile(path),
+              fileProbeSync: (path) => lockedFiles.contains(path) ? LocalReadFailure.noAccess : probeLocalFileSync(path),
+            )),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      /// A folder added by a build from before bookmarks: its films, one
+      /// with progress, and no bookmark.
+      Future<(String folder, String sintelId)> oldFolder() async {
+        touch('Films/Sintel.2010.mkv');
+        touch('Films/Big.Buck.Bunny.2008.mkv');
+        touch('Films/Extras/Tears.of.Steel.2012.mkv');
+        touch('Films/More/Elephants.Dream.2006.mkv');
+        final folder = p.join(root.path, 'Films');
+        host.failCreate = true;
+        final first = sandboxed();
+        expect(await first.read(localMediaProvider.notifier).addFolder(folder), 3);
+        host.failCreate = false;
+        final sintel = first.read(localMediaProvider).entries.firstWhere((e) => e.fileName == 'Sintel.2010.mkv');
+        first.read(localMediaProvider.notifier).updateResume(sintel.id, const LocalResume(position: Duration(minutes: 7)));
+        expect(first.read(localMediaProvider).folderBookmarks, isEmpty);
+        return (folder, sintel.id);
+      }
+
+      test('Scan again keeps every film and its progress, and the folder asks for access', () async {
+        final (folder, sintelId) = await oldFolder();
+        locked.add(folder);
+
+        final next = sandboxed();
+        // The next launch looks, and marks the folder before any scan.
+        await next.read(localMediaProvider.notifier).checkAccess();
+        expect(next.read(localMediaProvider).folderProblems, {folder: LocalReadFailure.noAccess});
+
+        await next.read(localMediaProvider.notifier).rescan();
+        final state = next.read(localMediaProvider);
+        expect(state.entries, hasLength(3));
+        expect(state.byId(sintelId)!.resume.position, const Duration(minutes: 7));
+        expect(state.folderProblems, {folder: LocalReadFailure.noAccess});
+        expect(state.entries.every(state.needsAccess), isTrue);
+        expect(sandboxed().read(localMediaProvider).entries, hasLength(3), reason: 'the kept list was not saved');
+      });
+
+      test('picking the folder again takes a bookmark and keeps the films and their progress', () async {
+        final (folder, sintelId) = await oldFolder();
+        locked.add(folder);
+        final next = sandboxed();
+        await next.read(localMediaProvider.notifier).rescan();
+
+        // Another folder picked: nothing changes.
+        expect(await next.read(localMediaProvider.notifier).regrantFolder(folder, root.path), isFalse);
+        expect(next.read(localMediaProvider).folderProblems, {folder: LocalReadFailure.noAccess});
+
+        // The picker's grant lets the app in for this launch.
+        locked.clear();
+        expect(await next.read(localMediaProvider.notifier).regrantFolder(folder, folder), isTrue);
+        final state = next.read(localMediaProvider);
+        expect(state.folderBookmarks, {folder: _encoded(folder)});
+        expect(state.folderProblems, isEmpty);
+        expect(state.entries, hasLength(3));
+        expect(state.byId(sintelId)!.resume.position, const Duration(minutes: 7));
+        expect(state.entries.any(state.needsAccess), isFalse);
+        final again = sandboxed().read(localMediaProvider);
+        expect(again.folderBookmarks, {folder: _encoded(folder)}, reason: 'the bookmark was not saved');
+        expect(again.byId(sintelId)!.resume.position, const Duration(minutes: 7));
+      });
+
+      test('a folder under it that cannot be listed keeps its films; one really gone goes', () async {
+        final (folder, _) = await oldFolder();
+        File(p.join(folder, 'Big.Buck.Bunny.2008.mkv')).deleteSync();
+        locked.add(p.join(folder, 'More'));
+        final next = sandboxed();
+        await next.read(localMediaProvider.notifier).rescan();
+        expect(
+          next.read(localMediaProvider).entries.map((e) => e.fileName),
+          unorderedEquals(['Sintel.2010.mkv', 'Elephants.Dream.2006.mkv']),
+        );
+        expect(next.read(localMediaProvider).folderProblems, isEmpty);
+      });
+
+      test('where picking again cannot grant anything, a denied folder is a read error, not "needs access"', () async {
+        touch('Films/Sintel.2010.mkv');
+        final folder = p.join(root.path, 'Films');
+        final first = sandboxed(supported: false);
+        await first.read(localMediaProvider.notifier).addFolder(folder);
+        locked.add(folder);
+        await first.read(localMediaProvider.notifier).rescan();
+        final state = first.read(localMediaProvider);
+        expect(state.entries, hasLength(1));
+        expect(state.folderProblems, {folder: LocalReadFailure.failed});
+        expect(state.entries.any(state.needsAccess), isFalse);
+      });
+
+      test('a single file out of reach is readable again once the folder it is in is added', () async {
+        final film = touch('Films/Sintel.2010.mkv');
+        host.failCreate = true;
+        final first = sandboxed();
+        await first.read(localMediaProvider.notifier).addFiles([film]);
+        host.failCreate = false;
+        lockedFiles.add(film);
+        final next = sandboxed();
+        await next.read(localMediaProvider.notifier).checkAccess();
+        expect(next.read(localMediaProvider).noAccess, hasLength(1));
+        await next.read(localMediaProvider.notifier).addFolder(p.join(root.path, 'Films'));
+        final state = next.read(localMediaProvider);
+        expect(state.entries, hasLength(1));
+        expect(state.needsAccess(state.entries.single), isFalse);
+      });
+
+      test('a single file without a bookmark keeps its details, asks for access, and picked again is readable', () async {
+        final film = touch('Sintel.2010.mkv');
+        touch('Sintel.2010.en.srt');
+        host.failCreate = true;
+        final first = sandboxed();
+        await first.read(localMediaProvider.notifier).addFiles([film]);
+        host.failCreate = false;
+        final id = first.read(localMediaProvider).entries.single.id;
+        first.read(localMediaProvider.notifier).updateResume(id, const LocalResume(position: Duration(minutes: 3)));
+        expect(first.read(localMediaProvider).entries.single.subtitles, hasLength(1));
+
+        lockedFiles.add(film);
+        final next = sandboxed();
+        await next.read(localMediaProvider.notifier).checkAccess();
+        expect(next.read(localMediaProvider).noAccess, {id});
+        await next.read(localMediaProvider.notifier).rescan();
+        var state = next.read(localMediaProvider);
+        final entry = state.entries.single;
+        expect(state.needsAccess(entry), isTrue);
+        expect(entry.subtitles, hasLength(1));
+        expect(entry.size, 1);
+        expect(entry.resume.position, const Duration(minutes: 3));
+
+        lockedFiles.clear();
+        expect(await next.read(localMediaProvider.notifier).addFiles([film]), 0);
+        state = next.read(localMediaProvider);
+        expect(state.needsAccess(state.entries.single), isFalse);
+        expect(state.entries.single.bookmark, _encoded(film));
+        expect(state.entries.single.resume.position, const Duration(minutes: 3));
+      });
+    });
+
     test('a removed folder takes its bookmark with it', () async {
       touch('Show/Pioneer.One.S01E01.mp4');
       final folder = p.join(root.path, 'Show');

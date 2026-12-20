@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -554,8 +553,9 @@ class LocalPlaybackHelper {
   /// Lets go of a [model] built but not played.
   Future<void> release(LocalPlaybackModel model) async => model.access?.release();
 
-  /// Whether the file [model] plays is there to be read.
-  bool fileIsThere(LocalPlaybackModel model) => File(model.media?.url ?? model.entry.path).existsSync();
+  /// Why the file [model] plays cannot be read; null when it can.
+  Future<LocalReadFailure?> readFailure(LocalPlaybackModel model) =>
+      ref.read(localFileAccessProvider).probeFile(model.media?.url ?? model.entry.path);
 
   /// The model for the queue's [item] after [current]: the next episode
   /// from the same folder, never the server's stream of it.
@@ -565,7 +565,7 @@ class LocalPlaybackHelper {
     final entry = ref.read(localMediaProvider).entries.firstWhereOrNull((entry) => entry.path == path);
     if (entry == null) return null;
     final model = await build(entry, oldModel: current);
-    if (fileIsThere(model)) return model;
+    if (await readFailure(model) == null) return model;
     await release(model);
     return null;
   }

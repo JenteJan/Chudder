@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
@@ -32,6 +33,7 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
 
 import 'dpad_fakes.dart';
 
@@ -444,6 +446,17 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
     expect(find.byType(PlayerPlayButton), findsOneWidget, reason: 'the controls timed out while it was opening');
+    // Loading, not playing: the play button turns a spinner, never pause.
+    final playButton = find.byType(PlayerPlayButton);
+    expect(find.descendant(of: playButton, matching: find.byType(LookSpinner)), findsOneWidget);
+    expect(find.descendant(of: playButton, matching: find.byIcon(IconsaxPlusBold.pause)), findsNothing);
+    // Also before the player says it plays: loading, not play.
+    final container0 = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+    container0.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(playing: false));
+    await tester.pump();
+    expect(find.descendant(of: playButton, matching: find.byType(LookSpinner)), findsOneWidget);
+    container0.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(playing: true));
+    await tester.pump();
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump(const Duration(milliseconds: 50));

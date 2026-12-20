@@ -9,6 +9,7 @@ import 'package:chudder/models/playback/local_playback_model.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/util/local_file_access.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/action_site.dart';
 
@@ -31,9 +32,10 @@ Future<void> playLocalMedia(BuildContext context, WidgetRef ref, LocalMediaEntry
   // Opened before it is looked for: on a sandboxed Mac a file from an
   // earlier launch is out of sight until its bookmark lets the app back in.
   final model = await helper.build(entry);
-  if (!helper.fileIsThere(model)) {
+  final failure = await helper.readFailure(model);
+  if (failure == LocalReadFailure.missing || failure == LocalReadFailure.noAccess) {
     await helper.release(model);
-    site.snack(site.l10n.localFilesMissing);
+    site.snack(failure == LocalReadFailure.missing ? site.l10n.localFilesMissing : site.l10n.localFilesNoAccess);
     return;
   }
   final start = fromStart ? Duration.zero : await model.startDuration() ?? Duration.zero;

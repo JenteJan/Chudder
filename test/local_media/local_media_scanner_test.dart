@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:chudder/models/local_media/local_media_entry.dart';
 import 'package:chudder/models/local_media/local_media_scanner.dart';
 import 'package:chudder/models/playback/local_playback_model.dart';
+import 'package:chudder/util/local_file_access.dart';
 
 void main() {
   group('scanning a folder', () {
@@ -29,7 +30,7 @@ void main() {
       touch('Shows/Pioneer One/Season 1/Pioneer.One.S01E01.eng.ass');
       touch('Shows/Pioneer One/Season 1/Pioneer.One.S01E02.mp4');
 
-      final videos = await scanLocalFolder(root.path);
+      final videos = (await scanLocalFolder(root.path)).videos;
       expect(videos.map((v) => p.basename(v.path)), [
         'Sintel.2010.1080p.mkv',
         'Pioneer.One.S01E01.mp4',
@@ -51,7 +52,7 @@ void main() {
       touch('Big Buck Bunny/Subs/2_English.srt');
       touch('Big Buck Bunny/Subs/3_Dutch.srt');
 
-      final videos = await scanLocalFolder(root.path);
+      final videos = (await scanLocalFolder(root.path)).videos;
       expect(videos.single.subtitles.map((s) => s.language), containsAll(['eng', 'dut']));
     });
 
@@ -64,7 +65,7 @@ void main() {
       touch('Film/Extras/making-of.mkv');
       touch('.hidden/other.mkv');
 
-      final videos = await scanLocalFolder(root.path);
+      final videos = (await scanLocalFolder(root.path)).videos;
       expect(videos.map((v) => p.basename(v.path)), ['Film.2020.mkv']);
     });
 
@@ -80,7 +81,7 @@ void main() {
       touch('Projects/app/ios/Pods/Thing/clip.mov');
       touch('Projects/app/DerivedData/Build/sample.ts');
 
-      expect(await scanLocalFolder(root.path), isEmpty);
+      expect((await scanLocalFolder(root.path)).videos, isEmpty);
     });
 
     test('a real transport stream is still found: packet forms, a cut start, Blu-ray .m2ts', () async {
@@ -106,7 +107,7 @@ void main() {
       // A .ts under 64 KB is source code, whatever its bytes.
       write('Recordings/tiny.ts', packets(188, 0).take(188 * 40).toList());
 
-      final videos = await scanLocalFolder(root.path);
+      final videos = (await scanLocalFolder(root.path)).videos;
       expect(videos.map((v) => p.basename(v.path)), ['00001.mts', '00000.m2ts', 'broadcast.ts', 'cut.ts', 'dvb.ts']);
     });
 
@@ -119,11 +120,76 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsStringSync(text.toString());
 
-      expect(await scanLocalFolder(root.path), isEmpty);
+      expect((await scanLocalFolder(root.path)).videos, isEmpty);
     });
 
-    test('a folder that is not there is empty, not an error', () async {
-      expect(await scanLocalFolder(p.join(root.path, 'gone')), isEmpty);
+    test('a folder that is not there finds nothing, and says it is missing', () async {
+      final gone = p.join(root.path, 'gone');
+      final scan = await scanLocalFolder(gone);
+      expect(scan.videos, isEmpty);
+      expect(scan.failureOf(gone), LocalReadFailure.missing);
+    });
+
+    test('a folder that may not be read is not an empty one', () async {
+      touch('Films/Sintel.2010.mkv');
+      final scan = await scanLocalFolder(
+        root.path,
+        list: (directory) async =>
+            throw FileSystemException('Directory listing failed', directory.path, const OSError('Operation not permitted', 1)),
+      );
+      expect(scan.videos, isEmpty);
+      expect(scan.failureOf(root.path), Platform.isWindows ? LocalReadFailure.failed : LocalReadFailure.noAccess);
+      expect(scan.unseen(p.join(root.path, 'Films', 'Sintel.2010.mkv')), isTrue);
+    });
+
+    test('a folder under it that cannot be listed: what it held is unseen, not gone', () async {
+      touch('Readable/Big.Buck.Bunny.2008.mkv');
+      touch('Locked/Sintel.2010.mkv');
+      final locked = p.join(root.path, 'Locked');
+      final scan = await scanLocalFolder(root.path, list: (directory) async {
+        if (directory.path == locked) {
+          throw FileSystemException('Directory listing failed', directory.path, const OSError('denied', 13));
+        }
+        return listDirectory(directory);
+      });
+      expect(scan.videos.map((video) => p.basename(video.path)), ['Big.Buck.Bunny.2008.mkv']);
+      expect(scan.failureOf(root.path), isNull);
+      expect(scan.unread.keys, [locked]);
+      expect(scan.unseen(p.join(locked, 'Sintel.2010.mkv')), isTrue);
+      expect(scan.unseen(p.join(root.path, 'Readable', 'Gone.mkv')), isFalse);
+    });
+  });
+
+  group('why a file could not be read', () {
+    FileSystemException error(int code) => FileSystemException('x', '/x', OSError('x', code));
+
+    test('POSIX: not there, no access (what the Mac sandbox answers), or something else', () {
+      expect(readFailureOf(error(2), windows: false), LocalReadFailure.missing);
+      expect(readFailureOf(error(20), windows: false), LocalReadFailure.missing);
+      expect(readFailureOf(error(1), windows: false), LocalReadFailure.noAccess);
+      expect(readFailureOf(error(13), windows: false), LocalReadFailure.noAccess);
+      expect(readFailureOf(error(5), windows: false), LocalReadFailure.failed);
+      expect(readFailureOf(const FileSystemException('x'), windows: false), LocalReadFailure.failed);
+    });
+
+    test('Windows', () {
+      expect(readFailureOf(error(2), windows: true), LocalReadFailure.missing);
+      expect(readFailureOf(error(3), windows: true), LocalReadFailure.missing);
+      expect(readFailureOf(error(5), windows: true), LocalReadFailure.noAccess);
+      expect(readFailureOf(error(32), windows: true), LocalReadFailure.failed);
+      // A drive or network share that is not connected.
+      expect(readFailureOf(error(21), windows: true), LocalReadFailure.missing);
+      expect(readFailureOf(error(53), windows: true), LocalReadFailure.missing);
+    });
+
+    test('a file probe: there, not there', () async {
+      final dir = Directory.systemTemp.createTempSync('local_probe');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File(p.join(dir.path, 'a.mkv'))..writeAsStringSync('x');
+      expect(await probeLocalFile(file.path), isNull);
+      expect(probeLocalFileSync(file.path), isNull);
+      expect(await probeLocalFile(p.join(dir.path, 'gone.mkv')), LocalReadFailure.missing);
+      expect(probeLocalFileSync(p.join(dir.path, 'gone.mkv')), LocalReadFailure.missing);
     });
   });
 

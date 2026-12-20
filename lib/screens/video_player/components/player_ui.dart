@@ -15,6 +15,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 /// The pieces every player surface is built from - the full player held
@@ -283,10 +284,14 @@ class PlayerControlGroup extends StatelessWidget {
 /// wedge to play and the Iconsax pause to pause. It reads on any picture,
 /// bright or dark, and carries no spinner ring: what is in progress is said
 /// elsewhere (the SyncPlay button, the buffering state of the picture).
+/// While an item is [loading] - opened, not yet showing a picture - the
+/// glyph is a spinner: neither play nor pause says what is going on then.
+/// It still takes a press as play/pause.
 class PlayerPlayButton extends StatefulWidget {
   const PlayerPlayButton({
     required this.playing,
     required this.onPressed,
+    this.loading = false,
     this.size = 48,
     this.focusNode,
     this.autofocus = false,
@@ -294,6 +299,9 @@ class PlayerPlayButton extends StatefulWidget {
   });
 
   final bool playing;
+
+  /// The item is still opening (see MediaPlaybackModel.awaitingFirstFrame).
+  final bool loading;
   final VoidCallback? onPressed;
 
   /// The circle's diameter. The glyph is two thirds of it.
@@ -357,6 +365,7 @@ class _PlayerPlayButtonState extends State<PlayerPlayButton> {
   Widget build(BuildContext context) {
     final size = widget.size;
     final glyphSize = size * 2 / 3;
+    final spinner = widget.loading;
     final look = ButtonLookData.of(context);
     // The same light circle in every look - glass's a little see-through, at
     // rest a step below its white, lit to white on focus as glass's main
@@ -391,10 +400,18 @@ class _PlayerPlayButtonState extends State<PlayerPlayButton> {
       focusNode: _node,
       autofocus: widget.autofocus,
       onTap: widget.onPressed,
-      child: widget.playing ? Icon(IconsaxPlusBold.pause, size: glyphSize) : ChudderPlayIcon(size: glyphSize),
+      child: spinner
+          ? LookSpinner(size: glyphSize * 0.75, color: pane ? Colors.white : PlayerPlayButton.glyph)
+          : widget.playing
+          ? Icon(IconsaxPlusBold.pause, size: glyphSize)
+          : ChudderPlayIcon(size: glyphSize),
     );
     return Tooltip(
-      message: widget.playing ? context.localized.playerPause : context.localized.playerPlay,
+      message: spinner
+          ? context.localized.loading
+          : widget.playing
+          ? context.localized.playerPause
+          : context.localized.playerPlay,
       child: Semantics(
         button: true,
         enabled: widget.onPressed != null,

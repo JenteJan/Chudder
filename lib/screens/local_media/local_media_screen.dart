@@ -28,6 +28,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/local_media_play.dart';
+import 'package:chudder/util/local_file_access.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/pick_folder.dart';
 import 'package:chudder/util/size_formatting.dart';
@@ -278,6 +279,34 @@ class LocalMediaView extends ConsumerWidget {
   }
 }
 
+/// Picks [folder] again so the app may read it (see
+/// LocalMediaNotifier.regrantFolder): its files keep their progress.
+Future<void> regrantLocalFolder(BuildContext context, WidgetRef ref, String folder) async {
+  final picked = await ref.read(localMediaPickerProvider).pickFolder(context);
+  if (picked == null || picked.isEmpty || !context.mounted) return;
+  final same = await ref.read(localMediaProvider.notifier).regrantFolder(folder, picked);
+  if (!same && context.mounted) {
+    FladderSnack.show(context.localized.localFilesPickSameFolder(p.basename(folder)), context: context);
+  }
+}
+
+/// Gives the app back a file it may no longer read: its folder picked again
+/// when it came with one, else the file itself.
+Future<void> regrantLocalEntry(BuildContext context, WidgetRef ref, LocalMediaEntry entry) async {
+  final folder = entry.folder;
+  if (folder != null) return regrantLocalFolder(context, ref, folder);
+  final picker = ref.read(localMediaPickerProvider);
+  if (!picker.canPickFiles) return;
+  final paths = await picker.pickFiles(context);
+  if (paths.isEmpty || !context.mounted) return;
+  final same = paths.where((path) => localMediaIdFor(path) == entry.id).toList();
+  if (same.isEmpty) {
+    FladderSnack.show(context.localized.localFilesPickSameFile(entry.fileName), context: context);
+    return;
+  }
+  await ref.read(localMediaProvider.notifier).addFiles(same);
+}
+
 /// A group of rows under one heading: the films, or one show's episodes.
 class LocalMediaGroup {
   const LocalMediaGroup({required this.films, required this.entries, this.label});
@@ -350,7 +379,14 @@ class LocalMediaRow extends ConsumerWidget {
     final userId = ref.read(userProvider)?.id;
     final match = entry.matchFor(userId);
     final localized = context.localized;
+    final needsAccess = ref.read(localMediaProvider).needsAccess(entry);
     await showItemActionsSheet(context, ref, localItemFor(entry, match), actions: [
+      if (needsAccess)
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusLinear.unlock),
+          label: Text(localized.localFilesGiveAccess),
+          action: () => regrantLocalEntry(context, ref, entry),
+        ),
       ItemActionButton(
         icon: const ChudderPlayIcon(),
         label: Text(localized.playLabel),
@@ -384,10 +420,14 @@ class LocalMediaRow extends ConsumerWidget {
     final userId = ref.watch(userProvider.select((user) => user?.id));
     final match = entry.matchFor(userId);
     final matching = ref.watch(localMediaProvider.select((state) => state.matching.contains(entry.id)));
-    final exists = File(entry.path).existsSync();
+    // Out of reach rather than gone: picking it again lets the app back in.
+    final needsAccess = ref.watch(localMediaProvider.select((state) => state.needsAccess(entry)));
+    final exists = needsAccess || File(entry.path).existsSync();
     final image = match?.imageUrl;
 
-    final source = !exists
+    final source = needsAccess
+        ? localized.localFilesNeedsAccess
+        : !exists
         ? localized.localFilesMissing
         : switch (match?.source) {
             LocalMatchSource.library when match?.itemId != null => localized.localFilesInLibrary,
@@ -408,7 +448,11 @@ class LocalMediaRow extends ConsumerWidget {
     // remote reaches it by going right.
     final row = FocusButton(
       autoFocus: FocusProvider.autoFocusOf(context) && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
-      onTap: exists ? () => playLocalMedia(context, ref, entry) : null,
+      onTap: needsAccess
+          ? () => regrantLocalEntry(context, ref, entry)
+          : exists
+          ? () => playLocalMedia(context, ref, entry)
+          : null,
       onLongPress: () => _openMenu(context, ref),
       onSecondaryTapDown: (_) => _openMenu(context, ref),
       borderRadius: FladderTheme.smallShape.borderRadius,
@@ -446,7 +490,7 @@ class LocalMediaRow extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: exists ? null : theme.colorScheme.error,
+                      color: exists && !needsAccess ? null : theme.colorScheme.error,
                     ),
                   ),
                   Text(
@@ -495,24 +539,47 @@ class _FolderRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final count = ref.watch(localMediaProvider.select((state) => state.entries.where((e) => e.folder == folder).length));
+    final problem = ref.watch(localMediaProvider.select((state) => state.folderProblems[folder]));
+    final scanning = ref.watch(localMediaProvider.select((state) => state.scanning));
+    final localized = context.localized;
+    final problemText = switch (problem) {
+      LocalReadFailure.noAccess => localized.localFilesFolderNoAccess,
+      LocalReadFailure.missing => localized.localFilesFolderMissing,
+      LocalReadFailure.failed => localized.localFilesFolderUnreadable,
+      null => null,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         spacing: 12,
         children: [
-          Icon(IconsaxPlusLinear.folder_2, color: theme.colorScheme.onSurfaceVariant),
+          Icon(
+            problem == null ? IconsaxPlusLinear.folder_2 : IconsaxPlusLinear.folder_cross,
+            color: problem == null ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.error,
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(folder, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge),
                 Text(
-                  context.localized.localFilesAdded(count),
+                  localized.localFilesAdded(count),
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
+                if (problemText != null)
+                  Text(problemText, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
               ],
             ),
           ),
+          // Picked again, the folder is read through a bookmark from then on.
+          if (problem == LocalReadFailure.noAccess)
+            LookButton(
+              key: ValueKey('give-access-$folder'),
+              role: LookRole.primary,
+              icon: const Icon(IconsaxPlusLinear.unlock),
+              onTap: scanning ? null : () => regrantLocalFolder(context, ref, folder),
+              child: Text(localized.localFilesGiveAccess),
+            ),
           LookIconButton(
             tooltip: context.localized.localFilesRemoveFolder(p.basename(folder)),
             onTap: () => ref.read(localMediaProvider.notifier).removeFolder(folder),
