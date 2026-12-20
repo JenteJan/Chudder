@@ -33,9 +33,36 @@ bool isLocalSubtitleFile(String path) => localSubtitleExtensions.contains(_exten
 
 String _extension(String path) => p.extension(path).replaceFirst('.', '').toLowerCase();
 
-/// Folders that hold what is not the film: samples, trailers and extras.
-final _skippedFolders = RegExp(r'^(samples?|trailers?|extras?|featurettes?|behind the scenes|\.[^.].*|\$recycle\.bin)$',
+/// Folders that hold what is not the film: samples, trailers and extras, and
+/// the dependency and build folders of code projects, which hold thousands of
+/// TypeScript `.ts`/`.mts` files and never a film.
+final _skippedFolders = RegExp(
+    r'^(samples?|trailers?|extras?|featurettes?|behind the scenes|\.[^.].*|\$recycle\.bin'
+    r'|node_modules|bower_components|Pods|DerivedData|SourcePackages|__pycache__|site-packages)$',
     caseSensitive: false);
+
+/// Extensions shared with source code: TypeScript writes `.ts` and `.mts`.
+/// A file with one of these is only a video when it starts like an MPEG
+/// transport stream.
+const _sharedExtensions = {'ts', 'mts', 'm2ts'};
+
+/// Whether [file] starts as an MPEG transport stream: the sync byte 0x47 on
+/// two packets running, 188 bytes apart, or 192 for the Blu-ray/AVCHD form
+/// with a four-byte time code before each packet (`.m2ts`, `.mts`).
+Future<bool> looksLikeTransportStream(File file) async {
+  RandomAccessFile? handle;
+  try {
+    handle = await file.open();
+    final head = await handle.read(200);
+    bool syncAt(int first, int stride) =>
+        head.length > first + stride && head[first] == 0x47 && head[first + stride] == 0x47;
+    return syncAt(0, 188) || syncAt(4, 192);
+  } on FileSystemException {
+    return false;
+  } finally {
+    await handle?.close();
+  }
+}
 
 /// "film-sample.mkv", "Sample.mkv", "film.trailer.mp4".
 final _skippedFiles = RegExp(r'(^|[ ._\-\[(])(sample|trailer)([ ._\-\])]|$)', caseSensitive: false);
@@ -70,7 +97,12 @@ Future<void> _scanDirectory(Directory directory, List<ScannedVideo> into, {requi
     return;
   }
   final files = children.whereType<File>().toList();
-  final videoFiles = files.where((file) => isLocalVideoFile(file.path) && !_isSkippedFile(file.path)).toList();
+  final videoFiles = <File>[];
+  for (final file in files) {
+    if (!isLocalVideoFile(file.path) || _isSkippedFile(file.path)) continue;
+    if (_sharedExtensions.contains(_extension(file.path)) && !await looksLikeTransportStream(file)) continue;
+    videoFiles.add(file);
+  }
   for (final file in videoFiles) {
     into.add(await describeLocalVideo(file.path, siblings: files, siblingVideos: videoFiles.length));
   }

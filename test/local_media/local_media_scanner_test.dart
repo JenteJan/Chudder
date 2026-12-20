@@ -68,6 +68,41 @@ void main() {
       expect(videos.map((v) => p.basename(v.path)), ['Film.2020.mkv']);
     });
 
+    test('a home folder of code projects gives no videos: TypeScript is not MPEG-TS', () async {
+      touch('Projects/web/src/index.ts');
+      touch('Projects/web/src/util.mts');
+      File(p.join(root.path, 'Projects/web/src/types.d.ts')).writeAsStringSync('export type Video = { id: string };');
+      // "G" is MPEG-TS's sync byte: a source file that starts with one is still text.
+      File(p.join(root.path, 'Projects/web/src/Game.ts')).writeAsStringSync('Game logic ${'x' * 400}');
+      touch('Projects/web/node_modules/typescript/lib/lib.d.ts');
+      touch('Projects/web/node_modules/some-player/demo.mp4');
+      touch('Projects/app/build/ios/SourcePackages/firebase/Sources/Messaging.ts');
+      touch('Projects/app/ios/Pods/Thing/clip.mov');
+      touch('Projects/app/DerivedData/Build/sample.ts');
+
+      expect(await scanLocalFolder(root.path), isEmpty);
+    });
+
+    test('a real transport stream is still found, both packet forms', () async {
+      List<int> packets(int size, int offset) {
+        final bytes = List<int>.filled(size * 3, 0);
+        for (var i = 0; i < 3; i++) {
+          bytes[i * size + offset] = 0x47;
+        }
+        return bytes;
+      }
+
+      File(p.join(root.path, 'Recordings/broadcast.ts'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(packets(188, 0));
+      File(p.join(root.path, 'AVCHD/00001.mts'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(packets(192, 4));
+
+      final videos = await scanLocalFolder(root.path);
+      expect(videos.map((v) => p.basename(v.path)), ['00001.mts', 'broadcast.ts']);
+    });
+
     test('a folder that is not there is empty, not an error', () async {
       expect(await scanLocalFolder(p.join(root.path, 'gone')), isEmpty);
     });

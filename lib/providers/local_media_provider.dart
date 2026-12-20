@@ -67,8 +67,20 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
   /// Files matched at once; each match is two or three small requests.
   static const _matchConcurrency = 3;
 
+  /// How often matching writes its progress: the library is stored whole,
+  /// and written after every match a big one made the app crawl.
+  static const _matchSaveInterval = Duration(seconds: 5);
+
+  Timer? _pendingSave;
+
   @override
-  LocalMediaState build() => _read();
+  LocalMediaState build() {
+    ref.onDispose(() {
+      if (_pendingSave?.isActive ?? false) _save();
+      _pendingSave = null;
+    });
+    return _read();
+  }
 
   String? get _userId => ref.read(userProvider)?.id;
 
@@ -90,7 +102,10 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     }
   }
 
+  /// Writes the library now; a save matching held back is written with it.
   void _save() {
+    _pendingSave?.cancel();
+    _pendingSave = null;
     try {
       ref.read(sharedPreferencesProvider).setString(
             localMediaLibraryKey,
@@ -104,9 +119,13 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     }
   }
 
-  void _setEntries(List<LocalMediaEntry> entries, {List<String>? folders}) {
+  /// Writes the library within [_matchSaveInterval], once for every change
+  /// made until then.
+  void _saveSoon() => _pendingSave ??= Timer(_matchSaveInterval, _save);
+
+  void _setEntries(List<LocalMediaEntry> entries, {List<String>? folders, bool soon = false}) {
     state = state.copyWith(entries: entries, folders: folders);
-    _save();
+    soon ? _saveSoon() : _save();
   }
 
   /// Adds single files. Returns how many were new.
@@ -231,12 +250,12 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
 
   void updateResume(String id, LocalResume resume) => _update(id, (entry) => entry.copyWith(resume: resume));
 
-  void _update(String id, LocalMediaEntry Function(LocalMediaEntry entry) change) {
+  void _update(String id, LocalMediaEntry Function(LocalMediaEntry entry) change, {bool soon = false}) {
     final index = state.entries.indexWhere((entry) => entry.id == id);
     if (index < 0) return;
     final entries = [...state.entries];
     entries[index] = change(entries[index]);
-    _setEntries(entries);
+    _setEntries(entries, soon: soon);
   }
 
   /// Matches the files that have no match for the signed-in account yet -
@@ -272,12 +291,13 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
             // Picked by hand while this was on its way: that stands.
             if (current.matchFor(userId)?.pinned == true) return current;
             return current.withMatch(userId, match);
-          });
+          }, soon: true);
         }
       }
     }
 
     await Future.wait(List.generate(_matchConcurrency, (_) => worker()));
+    if (ref.mounted && _pendingSave != null) _save();
   }
 }
 
