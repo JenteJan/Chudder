@@ -38,10 +38,12 @@ import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/models/video_stream_model.dart';
 import 'package:chudder/profiles/default_profile.dart';
+import 'package:chudder/profiles/web_profile.dart' show withPictureSubtitlesDrawnIn;
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -992,7 +994,14 @@ class PlaybackModelHelper {
           enableTranscoding: true,
           autoOpenLiveStream: true,
           deviceProfile: type != PlaybackType.tv
-              ? await loadVideoProfile(ref, browserVideo: newStreamModel?.currentVersionStream?.browserVideo)
+              ? withPictureSubtitlesDrawnIn(
+                  await loadVideoProfile(ref, browserVideo: newStreamModel?.currentVersionStream?.browserVideo),
+                  serverDraws: ref.read(pgsSubtitlesProvider.notifier).serverDraws(
+                        item.id,
+                        newStreamModel?.currentVersionStream?.id ?? item.id,
+                        subStreamIndex,
+                      ),
+                )
               : null,
           userId: userId,
           enableDirectPlay: type != PlaybackType.transcode,
@@ -1520,9 +1529,17 @@ class PlaybackModelHelper {
           position: currentPosition,
           audioIndex: audioIndex,
           subIndex: subIndex,
-          deviceProfile: await loadVideoProfile(
-            ref,
-            browserVideo: playbackModel.mediaStreams?.currentVersionStream?.browserVideo,
+          // A picture track a browser could not read: drawn in by the server.
+          deviceProfile: withPictureSubtitlesDrawnIn(
+            await loadVideoProfile(
+              ref,
+              browserVideo: playbackModel.mediaStreams?.currentVersionStream?.browserVideo,
+            ),
+            serverDraws: ref.read(pgsSubtitlesProvider.notifier).serverDraws(
+                  item.id,
+                  playbackModel.mediaSourceId,
+                  subIndex,
+                ),
           ),
           userId: userId,
           quality: quality,

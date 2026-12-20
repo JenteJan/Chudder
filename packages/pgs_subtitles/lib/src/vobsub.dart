@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'pgs_palette.dart';
 import 'pgs_timeline.dart';
-import 'vobsub_inflate_stub.dart' if (dart.library.io) 'vobsub_inflate_io.dart';
+import 'vobsub_inflate_web.dart' if (dart.library.io) 'vobsub_inflate_io.dart';
 
 /// Reads DVD subpictures (VobSub) out of Matroska: what Jellyfin delivers
 /// as Stream.dvdsub, a subtitle-only file with the S_VOBSUB track. Only the
@@ -17,7 +17,15 @@ import 'vobsub_inflate_stub.dart' if (dart.library.io) 'vobsub_inflate_io.dart';
 /// The first S_VOBSUB track is read; any others are left alone. Throws a
 /// [FormatException] for a file it cannot read at all; a picture it cannot
 /// read is left out.
-PgsTimeline parseVobSub(Uint8List bytes) => _VobSubReader().read(bytes);
+PgsTimeline parseVobSub(Uint8List bytes) => _VobSubReader(inflateZlib).read(bytes);
+
+/// How Matroska's zlib is undone: up to a limit of bytes, a [FormatException]
+/// past it or for data that is not zlib.
+typedef ZlibInflater = Uint8List Function(Uint8List data, int limit);
+
+/// [parseVobSub] with [inflate] for zlib: for tests of the web's inflater,
+/// where dart:io has one of its own.
+PgsTimeline parseVobSubWith(Uint8List bytes, ZlibInflater inflate) => _VobSubReader(inflate).read(bytes);
 
 /// How many lines a track may have: some fifty times a long film's.
 const _maxCues = 50000;
@@ -43,8 +51,8 @@ class _Encoding {
   final int algo;
   final Uint8List settings;
 
-  Uint8List undo(Uint8List data, int limit) =>
-      algo == 0 ? inflateZlib(data, limit) : Uint8List.fromList([...settings, ...data]);
+  Uint8List undo(Uint8List data, int limit, ZlibInflater inflate) =>
+      algo == 0 ? inflate(data, limit) : Uint8List.fromList([...settings, ...data]);
 }
 
 /// What one compressed frame or header may inflate to: an SPU is at most
@@ -91,6 +99,10 @@ class _Cue {
 }
 
 class _VobSubReader {
+  _VobSubReader(this._inflate);
+
+  final ZlibInflater _inflate;
+
   int? _track;
 
   /// Nanoseconds per Matroska tick.
@@ -214,10 +226,10 @@ class _VobSubReader {
     for (final encoding in _encodings) {
       if (encoding.scope & scope == 0) continue;
       if (encoding.algo == 0) {
-        data = encoding.undo(data, math.min(_maxInflated, _maxInflatedTrack - _inflated));
+        data = encoding.undo(data, math.min(_maxInflated, _maxInflatedTrack - _inflated), _inflate);
         _inflated += data.length;
       } else {
-        data = encoding.undo(data, 0);
+        data = encoding.undo(data, 0, _inflate);
       }
     }
     return data;

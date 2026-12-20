@@ -15,6 +15,7 @@ import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -100,12 +101,15 @@ Uint8List _sup() {
 
 /// A player that only notes which subtitle it was told to show (-1: none).
 class _RecordingPlayer extends BasePlayer {
-  _RecordingPlayer({this.needsBitmapOverlay = false});
+  _RecordingPlayer({this.needsBitmapOverlay = false, this.serverDrawsUnreadablePictures = false});
 
   final List<int> picks = [];
 
   @override
   final bool needsBitmapOverlay;
+
+  @override
+  final bool serverDrawsUnreadablePictures;
 
   @override
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
@@ -115,6 +119,25 @@ class _RecordingPlayer extends BasePlayer {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Notes each stream asked for again, with the subtitle it was for, and
+/// which of them the server was to draw in.
+class _Reloads extends PlaybackModelHelper {
+  _Reloads(Ref ref) : super(ref: ref);
+
+  final List<(int?, bool, bool)> asked = [];
+
+  @override
+  Future<void> shouldReload(PlaybackModel playbackModel, {bool isLocalTrackSwitch = false}) async {
+    final sub = playbackModel.mediaStreams?.currentSubStream?.index;
+    final serverDraws = ref.read(pgsSubtitlesProvider.notifier).serverDraws(
+          playbackModel.item.id,
+          playbackModel.mediaSourceId,
+          sub,
+        );
+    asked.add((sub, isLocalTrackSwitch, serverDraws));
+  }
 }
 
 class _Player extends VideoPlayerNotifier {
@@ -674,6 +697,181 @@ void main() {
         playing.read(playBackModel.notifier).state = _playing([pgs, dvd, dvb], mediaUrl: direct, id: 'next');
         expect(pgsState().key, isNull);
         expect(pgsState().timeline, isNull);
+      });
+    });
+  });
+
+  // Before the browser was handed picture tracks as files, the server drew
+  // every one into the video. A track the app cannot read there goes back to
+  // that: the stream is asked for again with the track burned in.
+  group('in a browser, a picture track that cannot be read', () {
+    late _RecordingPlayer player;
+    late _Reloads reloads;
+    late ProviderContainer playing;
+    final requested = <String>[];
+    late http.Response Function() reply;
+    // Holds the server's answer back while set.
+    Completer<void>? answer;
+    const direct = 'http://media.invalid:8096/Videos/film/stream?Static=true&mediaSourceId=source&ApiKey=k';
+    const base = 'http://media.invalid:8096/Videos/film/source/Subtitles';
+    final pgs = _sub(2, 'PGSSUB', url: '$base/2/0/Stream.pgssub?ApiKey=k').copyWith(isExternal: false);
+    final dvd = _sub(3, 'DVDSUB', url: '$base/3/0/Stream.dvdsub?ApiKey=k').copyWith(isExternal: false);
+    final srt = _sub(5, 'subrip', url: '$base/5/0/Stream.vtt?ApiKey=k');
+
+    ProviderContainer start({bool browser = true, PlaybackModel? film}) {
+      player = _RecordingPlayer(needsBitmapOverlay: true, serverDrawsUnreadablePictures: browser);
+      requested.clear();
+      final container = ProviderContainer(
+        overrides: [
+          userProvider.overrideWith(AdminUser.new),
+          serverUrlProvider.overrideWith((ref) => 'http://media.invalid:8096'),
+          videoPlayerProvider.overrideWith((ref) => _Player(ref, player)),
+          playbackModelHelper.overrideWith((ref) => reloads = _Reloads(ref)),
+          isSyncPlayActiveProvider.overrideWithValue(false),
+        ],
+      );
+      container.read(playBackModel.notifier).state = film ?? _playing([pgs, dvd, srt], mediaUrl: direct);
+      container.read(playbackModelHelper);
+      return container;
+    }
+
+    setUp(() {
+      reply = () => http.Response('', 404);
+      answer = null;
+      playing = start();
+    });
+
+    tearDown(() => playing.dispose());
+
+    Future<T> withServer<T>(Future<T> Function() body) => http.runWithClient(
+          body,
+          () => MockClient((request) async {
+            requested.add(request.url.pathSegments.last);
+            await answer?.future;
+            return reply();
+          }),
+        );
+
+    MediaControlsWrapper wrapper() => playing.read(videoPlayerProvider);
+    PlaybackModel film() => playing.read(playBackModel)!;
+    PgsSubtitlesNotifier notifier() => playing.read(pgsSubtitlesProvider.notifier);
+    PgsSubtitles pgsState() => playing.read(pgsSubtitlesProvider);
+
+    Future<void> settle() async {
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    for (final (name, response) in [
+      ('a refusal (404)', () => http.Response('', 404)),
+      ('a server error (500)', () => http.Response('', 500)),
+      ('a file that is not a track', () => http.Response.bytes(List.generate(500, (i) => i * 31 & 255), 200)),
+    ]) {
+      for (final (kind, sub) in [('PGS', pgs), ('DVD', dvd)]) {
+        test('$kind, $name: asked for once more, burned in by the server, from where it plays', () async {
+          reply = response;
+          await withServer(() async {
+            await wrapper().setSubtitleTrack(sub, film());
+            expect(reloads.asked, isEmpty, reason: 'nothing extra while it is read');
+            await settle();
+          });
+          expect(requested, hasLength(1));
+          expect(pgsState().key, isNull);
+          expect(notifier().serverDraws('film', 'source', sub.index), isTrue);
+          // Picked again, as a track switch: the stream is asked for with
+          // this track drawn in.
+          expect(reloads.asked, [(sub.index, true, true)]);
+        });
+      }
+    }
+
+    test('once per track: picked away and back, it is not read again and stays drawn in', () async {
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(pgs, film());
+        await settle();
+        await wrapper().setSubtitleTrack(srt, film());
+        await wrapper().setSubtitleTrack(pgs, film());
+        await settle();
+      });
+      expect(requested, ['Stream.pgssub']);
+      expect(reloads.asked, hasLength(1));
+      expect(notifier().serverDraws('film', 'source', pgs.index), isTrue);
+      // Another track is not drawn in for it.
+      expect(notifier().serverDraws('film', 'source', dvd.index), isFalse);
+      expect(notifier().serverDraws('another', 'source', pgs.index), isFalse);
+    });
+
+    test('a track the server burns in already is not read, nor asked for again', () async {
+      const burned = 'http://media.invalid:8096/videos/film/master.m3u8?SubtitleMethod=Encode&SubtitleStreamIndex=2';
+      playing.read(playBackModel.notifier).state = _playing([pgs, dvd, srt], mediaUrl: burned);
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(pgs, film());
+        await settle();
+      });
+      expect(requested, isEmpty);
+      expect(reloads.asked, isEmpty);
+      expect(player.picks, [2]);
+    });
+
+    test('read fine: drawn by the app, the stream left as it is', () async {
+      reply = () => http.Response.bytes(_sup(), 200);
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(pgs, film());
+        await settle();
+      });
+      expect(pgsState().active, isTrue);
+      expect(reloads.asked, isEmpty);
+      expect(notifier().serverDraws('film', 'source', pgs.index), isFalse);
+    });
+
+    test('another track picked while it was read: that one stays, nothing is asked for', () async {
+      final held = answer = Completer<void>();
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(pgs, film());
+        await wrapper().setSubtitleTrack(srt, film());
+        playing.read(playBackModel.notifier).state = (film() as DirectPlaybackModel)
+            .copyWith(mediaStreams: () => film().mediaStreams!.copyWith(defaultSubStreamIndex: srt.index));
+        held.complete();
+        await settle();
+      });
+      expect(reloads.asked, isEmpty);
+      // Picked again later, it is asked for drawn in by itself (see _reload).
+      expect(notifier().serverDraws('film', 'source', pgs.index), isTrue);
+    });
+
+    test('the next film playing by then: nothing is asked for', () async {
+      final held = answer = Completer<void>();
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(pgs, film());
+        playing.read(playBackModel.notifier).state = _playing([pgs, dvd, srt], mediaUrl: direct, id: 'next');
+        held.complete();
+        await settle();
+      });
+      expect(reloads.asked, isEmpty);
+    });
+
+    test('a player that draws pictures of its own: never asked for burned in', () async {
+      playing.dispose();
+      playing = start(browser: false);
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film());
+        await settle();
+      });
+      expect(requested, hasLength(1));
+      expect(reloads.asked, isEmpty);
+      expect(notifier().serverDraws('film', 'source', dvd.index), isFalse);
+    });
+
+    test('a new sign-in forgets it: read again on the next pick', () async {
+      playing.dispose();
+      playing = start();
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(pgs, film());
+        await settle();
+        expect(notifier().serverDraws('film', 'source', pgs.index), isTrue);
+        playing.read(serverUrlProvider.notifier).state = 'http://other.invalid:8096';
+        expect(notifier().serverDraws('film', 'source', pgs.index), isFalse);
       });
     });
   });

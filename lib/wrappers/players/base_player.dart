@@ -52,6 +52,11 @@ abstract class BasePlayer {
   /// picture, so the app has to (see PgsSubtitlesNotifier).
   bool get needsBitmapOverlay => false;
 
+  /// Whether nothing here can draw a Blu-ray or DVD picture track the app
+  /// failed to read, so the server has to draw it into the video instead
+  /// (see PgsSubtitlesNotifier): a browser's video shows none of its own.
+  bool get serverDrawsUnreadablePictures => false;
+
   /// Shows the subtitles of the video that is playing retimed by [map]: a
   /// file's speed corrected, the viewer's delay - everything on top of what
   /// the file says.

@@ -385,6 +385,12 @@ class LibMPV extends BasePlayer {
   /// browser draws no picture subtitle at all (see [appDrawsPictureSubtitles]).
   @override
   bool get needsBitmapOverlay => appDrawsPictureSubtitles(browser: kIsWeb, plan: _plan);
+
+  /// In a browser only: everywhere else mpv has the track in the video it
+  /// plays, which is left as it was.
+  @override
+  bool get serverDrawsUnreadablePictures => kIsWeb;
+
   String _currentSubtitleCodec = '';
 
   /// With libass on, whether the app draws the current ASS track anyway (see

@@ -149,6 +149,19 @@ void main() {
       expect(webProfileForSupport(browserVideoQuery(source(sdr))!, true).subtitleProfiles, profiles);
     });
 
+    test('a picture track the app could not read: drawn in by the server, as before', () {
+      for (final profile in [webProfile, webProfileForSupport(browserVideoQuery(source(sdr))!, false)]) {
+        final drawnIn = withPictureSubtitlesDrawnIn(profile, serverDraws: true);
+        expect(drawnIn.subtitleProfiles!.map((p) => p.format), ['vtt', 'ass', 'ssa']);
+        // Only the subtitles change: the film is still played as before.
+        expect(drawnIn.copyWith(subtitleProfiles: profile.subtitleProfiles), profile);
+        expect(withPictureSubtitlesDrawnIn(profile, serverDraws: false), same(profile));
+      }
+      // A profile without them is left alone.
+      final text = webProfile.copyWith(subtitleProfiles: webProfile.subtitleProfiles!.take(3).toList());
+      expect(withPictureSubtitlesDrawnIn(text, serverDraws: true), same(text));
+    });
+
     test('the other platforms keep their own subtitle profile', () {
       for (final player in PlayerOptions.values) {
         for (final platform in [TargetPlatform.android, TargetPlatform.windows, TargetPlatform.iOS]) {

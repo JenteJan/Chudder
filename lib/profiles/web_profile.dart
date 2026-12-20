@@ -378,3 +378,20 @@ const DeviceProfile webProfile = DeviceProfile(
     SubtitleProfile(format: 'dvdsub', method: SubtitleDeliveryMethod.$external),
   ],
 );
+
+/// The picture subtitle formats a browser has handed over as files
+/// (see [webProfile]), for the app to draw.
+const _pictureFiles = {'pgssub', 'dvdsub'};
+
+/// [profile] with Blu-ray and DVD pictures drawn into the video by the
+/// server, as before they came as files: for a track the app could not read
+/// (see PgsSubtitlesNotifier.serverDraws). Unchanged when [serverDraws] is
+/// false, or for a profile that has them drawn in already.
+DeviceProfile withPictureSubtitlesDrawnIn(DeviceProfile profile, {required bool serverDraws}) {
+  final subtitles = profile.subtitleProfiles;
+  if (!serverDraws || subtitles == null) return profile;
+  bool handedOver(SubtitleProfile entry) =>
+      entry.method == SubtitleDeliveryMethod.$external && _pictureFiles.contains(entry.format?.toLowerCase());
+  if (!subtitles.any(handedOver)) return profile;
+  return profile.copyWith(subtitleProfiles: [for (final entry in subtitles) if (!handedOver(entry)) entry]);
+}

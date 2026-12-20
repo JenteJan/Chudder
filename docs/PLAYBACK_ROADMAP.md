@@ -59,8 +59,9 @@ Text subtitles in the browser come as separate WebVTT files, read by the app
 and timed by the browser, instead of forcing a transcode to draw them into
 the picture. ASS and SSA show their text without styling. Blu-ray (PGS) and
 DVD picture subtitles also come as separate files, drawn over the video by the
-app's picture-subtitle renderer, so the film can still play directly. DVB is
-still drawn by the server. Styled ASS would need a WebAssembly libass loaded
+app's picture-subtitle renderer, so the film can still play directly. A
+track the app cannot read is drawn by the server after all. DVB is still
+drawn by the server. Styled ASS would need a WebAssembly libass loaded
 only when such a track is picked.
 
 **Test** H.264, HEVC, VP9 and AV1 in representative MP4, WebM and MKV files
