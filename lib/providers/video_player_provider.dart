@@ -652,7 +652,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (!state.remoteReportsProgress) {
       // `currentState` was captured before the mediaState update above, so
       // report `event` — its `playing` still holds the superseded value.
-      ref.read(playBackModel)?.updatePlaybackPosition(currentState.position, event, ref);
+      // Not the 0:00 of a stream just loaded; see [MediaControlsWrapper.reloadPosition].
+      ref.read(playBackModel)?.updatePlaybackPosition(state.reloadPosition(currentState.position), event, ref);
     }
   }
 
@@ -676,7 +677,14 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final lastPosition = currentState.lastPosition;
     final diff = (position.inMilliseconds - lastPosition.inMilliseconds).abs();
 
-    if (diff > const Duration(seconds: 10).inMilliseconds) {
+    final justLoaded = state.reloadPosition(position) != position;
+    if (diff > const Duration(seconds: 10).inMilliseconds && justLoaded) {
+      // The 0:00 a stream reads right after a load, before the player is at
+      // where it was loaded: shown, not reported. Reported, it put the
+      // session at 0:00 - for a transcode whose job had not started yet, as
+      // a direct play - and the way back was another jump to report.
+      mediaState.update((value) => value.copyWith(position: event));
+    } else if (diff > const Duration(seconds: 10).inMilliseconds) {
       mediaState.update((value) => value.copyWith(
             position: event,
             lastPosition: position,

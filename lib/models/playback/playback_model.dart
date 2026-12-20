@@ -1505,7 +1505,8 @@ class PlaybackModelHelper {
         await ref.read(syncPlayProvider.notifier).reportBuffering();
       }
     } else {
-      currentPosition = recoveryPosition ?? ref.read(mediaPlaybackProvider.select((value) => value.position));
+      currentPosition = recoveryPosition ??
+          ref.read(videoPlayerProvider).reloadPosition(ref.read(mediaPlaybackProvider.select((value) => value.position)));
     }
 
     final audioIndex = selectAudioStream(

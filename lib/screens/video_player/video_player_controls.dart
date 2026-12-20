@@ -8,7 +8,6 @@ import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
-import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
@@ -2639,43 +2638,18 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   }
 
   void _toggleSubtitles() {
-    final playbackModel = ref.read(playBackModel);
-    final subStreams = playbackModel?.subStreams;
-
-    if (subStreams == null || subStreams.isEmpty) return;
-
-    // Filter out the "off" track (index == -1)
-    final availableSubtitles = subStreams.where((s) => s.index != -1).toList();
-    if (availableSubtitles.isEmpty) return;
-
-    final currentIndex = playbackModel?.mediaStreams?.defaultSubStreamIndex ?? -1;
-    if (currentIndex != -1) {
-      // Subtitles are ON -> Turn OFF and remember this index
-      _lastSelectedSubtitleIndex = currentIndex;
-      selectSubtitleTrack(ref.read, SubStreamModel.no());
-    } else {
-      // Subtitles are OFF -> Turn ON
-      if (_lastSelectedSubtitleIndex != null) {
-        // Use the last selected index
-        final lastSub = subStreams.firstWhere(
-          (s) => s.index == _lastSelectedSubtitleIndex,
-          orElse: () => availableSubtitles.first,
-        );
-        selectSubtitleTrack(ref.read, lastSub);
-      } else if (availableSubtitles.length == 1) {
-        // If only one subtitle is available, just use it
-        selectSubtitleTrack(ref.read, availableSubtitles.first);
-      } else {
-        // Multiple subtitles and no last selection -> Show selection dialog
-        showSubSelection(context).then((_) {
-          final newModel = ref.read(playBackModel);
-          final selectedIndex = newModel?.mediaStreams?.defaultSubStreamIndex;
-          if (selectedIndex != null && selectedIndex != -1) {
-            _lastSelectedSubtitleIndex = selectedIndex;
-          }
-        });
+    final toggle = toggleSubtitles(ref.read, lastOn: _lastSelectedSubtitleIndex);
+    if (toggle == null) return;
+    _lastSelectedSubtitleIndex = toggle.lastOn;
+    if (!toggle.ask) return;
+    // Multiple subtitles and no last selection -> Show selection dialog
+    showSubSelection(context).then((_) {
+      if (!mounted) return;
+      final selectedIndex = pickedSubtitleIndex(ref.read(playBackModel), ref.read(trackSwitchProvider));
+      if (selectedIndex != -1) {
+        _lastSelectedSubtitleIndex = selectedIndex;
       }
-    }
+    });
   }
 
 

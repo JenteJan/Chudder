@@ -1116,6 +1116,7 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
     builder: (context) => Consumer(
       builder: (context, ref, child) {
         final playbackModel = ref.watch(playBackModel);
+        final pending = ref.watch(trackSwitchProvider);
         final player = ref.watch(videoPlayerProvider);
         final cultures = ref.watch(culturesProvider);
         final canFind = canFindSubtitles(ref.watch(userProvider));
@@ -1141,7 +1142,7 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
               ...streams.indexed.map((entry) {
                 final (position, subModel) = entry;
                 final suffix = suffixes.elementAtOrNull(position) ?? subModel.fileName;
-                final selected = playbackModel.mediaStreams?.defaultSubStreamIndex == subModel.index;
+                final selected = pickedSubtitleIndex(playbackModel, pending) == subModel.index;
                 final off = subModel.index == -1;
                 final file = subtitleFileRefOf(playbackModel, subModel);
                 // A file played corrected says so first - on its line, which
@@ -1216,9 +1217,10 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                     subModel: subModel,
                     available: available,
                   ),
-                  onTap: () async {
-                    await _selectSubtitle(ref.read, subModel);
-                    if (context.mounted) _closeChoice(context, picker);
+                  onTap: () {
+                    // As for audio: ticked at once, and carried on without the picker.
+                    unawaited(_selectSubtitle(ref.read, subModel));
+                    _closeChoice(context, picker);
                   },
                 );
               }),
@@ -1553,6 +1555,7 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
     builder: (context) => Consumer(
       builder: (context, ref, child) {
         final playbackModel = ref.watch(playBackModel);
+        final pending = ref.watch(trackSwitchProvider);
         final player = ref.watch(videoPlayerProvider);
         final cultures = ref.watch(culturesProvider);
         final picker = ModalRoute.of(context);
@@ -1564,7 +1567,7 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
             ...?playbackModel?.audioStreams?.map((audioStream) {
-              final selected = playbackModel.mediaStreams?.defaultAudioStreamIndex == audioStream.index;
+              final selected = pickedAudioIndex(playbackModel, pending) == audioStream.index;
               // The language on top; the track's own name (a commentary),
               // codec and channels tell two of one language apart.
               final meta = [
@@ -1577,9 +1580,11 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
                 subtitle: meta,
                 tags: [if (audioStream.isDefault) context.localized.defaultLabel.toUpperCase()],
                 selected: selected,
-                onTap: () async {
-                  await selectAudioTrack(ref.read, audioStream);
-                  if (context.mounted) _closeChoice(context, picker);
+                onTap: () {
+                  // Ticked at once and closed: the switch carries on without
+                  // the picker, which on a transcode waits for the server.
+                  unawaited(selectAudioTrack(ref.read, audioStream));
+                  _closeChoice(context, picker);
                 },
               );
             }),
