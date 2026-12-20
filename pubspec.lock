@@ -1121,8 +1121,8 @@ packages:
     dependency: "direct main"
     description:
       path: media_kit
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      resolved-ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
+      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      resolved-ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
       url: "https://github.com/JenteJan/media-kit.git"
     source: git
     version: "1.2.7"
@@ -1130,8 +1130,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: "libs/android/media_kit_libs_android_video"
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      resolved-ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
+      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      resolved-ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
       url: "https://github.com/JenteJan/media-kit.git"
     source: git
     version: "1.3.9"
@@ -1139,8 +1139,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: "libs/ios/media_kit_libs_ios_video"
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      resolved-ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
+      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      resolved-ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
       url: "https://github.com/JenteJan/media-kit.git"
     source: git
     version: "1.1.6"
@@ -1148,8 +1148,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: "libs/linux/media_kit_libs_linux"
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      resolved-ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
+      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      resolved-ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
       url: "https://github.com/JenteJan/media-kit.git"
     source: git
     version: "1.2.1"
@@ -1157,8 +1157,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: "libs/macos/media_kit_libs_macos_video"
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      resolved-ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
+      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      resolved-ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
       url: "https://github.com/JenteJan/media-kit.git"
     source: git
     version: "1.1.6"
@@ -1166,8 +1166,8 @@ packages:
     dependency: "direct main"
     description:
       path: "libs/universal/media_kit_libs_video"
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      resolved-ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
+      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      resolved-ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
       url: "https://github.com/JenteJan/media-kit.git"
     source: git
     version: "2.0.0"
@@ -1175,8 +1175,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: "libs/windows/media_kit_libs_windows_video"
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      resolved-ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
+      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      resolved-ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
       url: "https://github.com/JenteJan/media-kit.git"
     source: git
     version: "2.0.0"
@@ -1184,8 +1184,8 @@ packages:
     dependency: "direct main"
     description:
       path: media_kit_video
-      ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
-      resolved-ref: b6fa3b6a1e7829b4f3abb987461c38111fe14d6d
+      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      resolved-ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
       url: "https://github.com/JenteJan/media-kit.git"
     source: git
     version: "2.0.2"
