@@ -755,6 +755,77 @@ class Catalogue {
         ..sort(
           (a, b) => (b.userData?.lastPlayedDate ?? DateTime(0)).compareTo(a.userData?.lastPlayedDate ?? DateTime(0)),
         );
+
+  /// Two shows with a Specials season, for the renders about missing
+  /// specials; added on demand, so every other render keeps its catalogue.
+  ///
+  /// `show-specials-missing`: a season of three episodes, the third missing,
+  /// and specials the library has none of. `show-specials-some`: a season of
+  /// three, and one special present beside one missing.
+  void addSpecialsShows() {
+    BaseItemDto episode(String show, int season, int index, String name, {bool missing = false}) => BaseItemDto(
+          id: 'ep-$show-$season-$index',
+          name: name,
+          serverId: serverId,
+          type: BaseItemKind.episode,
+          mediaType: MediaType.video,
+          parentId: 'season-$show-$season',
+          seasonId: 'season-$show-$season',
+          seasonName: season == 0 ? 'Specials' : 'Season $season',
+          seriesId: show,
+          seriesName: show,
+          indexNumber: index,
+          parentIndexNumber: season,
+          premiereDate: DateTime(2020, 1, index),
+          runTimeTicks: _ticks(const Duration(minutes: 30)),
+          locationType: missing ? LocationType.virtual : LocationType.filesystem,
+          imageTags: _images,
+          userData: UserItemDataDto(played: false, key: 'ep-$show-$season-$index'),
+          mediaSources: missing ? null : [_source('ep-$show-$season-$index', _ticks(const Duration(minutes: 30)))],
+        );
+    BaseItemDto season(String show, int number) => BaseItemDto(
+          id: 'season-$show-$number',
+          name: number == 0 ? 'Specials' : 'Season $number',
+          serverId: serverId,
+          type: BaseItemKind.season,
+          isFolder: true,
+          parentId: show,
+          seriesId: show,
+          indexNumber: number,
+          imageTags: _images,
+          userData: UserItemDataDto(key: 'season-$show-$number'),
+        );
+    for (final (show, title) in const [
+      ('show-specials-missing', 'Harbour Lights'),
+      ('show-specials-some', 'Tidewater'),
+    ]) {
+      _add(
+        BaseItemDto(
+          id: show,
+          name: title,
+          sortName: title,
+          serverId: serverId,
+          type: BaseItemKind.series,
+          parentId: 'lib-shows',
+          isFolder: true,
+          productionYear: 2020,
+          status: 'Ended',
+          imageTags: _images,
+          childCount: 2,
+          userData: UserItemDataDto(key: show),
+        ),
+      );
+      _add(season(show, 0));
+      _add(season(show, 1));
+      _add(episode(show, 1, 1, 'Pilot Light'));
+      _add(episode(show, 1, 2, 'Slack Tide'));
+      _add(episode(show, 1, 3, 'Lost Reel', missing: true));
+    }
+    _add(episode('show-specials-missing', 0, 1, 'Behind the Breakwater', missing: true));
+    _add(episode('show-specials-missing', 0, 2, 'Christmas at the Quay', missing: true));
+    _add(episode('show-specials-some', 0, 1, 'Making Tidewater'));
+    _add(episode('show-specials-some', 0, 2, 'The Lost Pilot', missing: true));
+  }
 }
 
 // ---------------------------------------------------------------- the API

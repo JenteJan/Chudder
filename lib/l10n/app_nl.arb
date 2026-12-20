@@ -514,6 +514,8 @@
     "settings": "Instellingen",
     "settingsBlurEpisodesDesc": "Vervaag alle komende afleveringen",
     "settingsBlurEpisodesTitle": "Vervagen volgende afleveringen",
+    "settingsShowMissingSpecialsTitle": "Ontbrekende specials tonen",
+    "settingsShowMissingSpecialsDesc": "Toon specials die je server kent maar die niet in je bibliotheek staan. Ontbrekende afleveringen van gewone seizoenen worden altijd getoond.",
     "settingsBlurredPlaceholderDesc": "Toon vervaagde achtergrond bij het laden van posters",
     "settingsBlurredPlaceholderTitle": "Vervaagde placeholder",
     "settingsClientDesc": "Algemeen, Time-out, Lay-out, Thema",

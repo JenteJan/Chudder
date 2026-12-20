@@ -78,6 +78,7 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
       ) ??
       ImageCachePolicy.keep,
   blurUpcomingEpisodes: json['blurUpcomingEpisodes'] as bool? ?? false,
+  showMissingSpecials: json['showMissingSpecials'] as bool? ?? false,
   selectedLocale: const LocaleConvert().fromJson(
     json['selectedLocale'] as String?,
   ),
@@ -162,6 +163,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'photoImageCache': _$ImageCachePolicyEnumMap[instance.photoImageCache]!,
   'chapterImageCache': _$ImageCachePolicyEnumMap[instance.chapterImageCache]!,
   'blurUpcomingEpisodes': instance.blurUpcomingEpisodes,
+  'showMissingSpecials': instance.showMissingSpecials,
   'selectedLocale': const LocaleConvert().toJson(instance.selectedLocale),
   'enableMediaKeys': instance.enableMediaKeys,
   'posterSize': instance.posterSize,

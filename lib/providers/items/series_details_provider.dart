@@ -19,6 +19,7 @@ import 'package:chudder/providers/items/series_next_up_provider.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -35,6 +36,12 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
     // Watched somewhere else, or finished here and the player closed: what the
     // server says about this show and its episodes arrives on its own.
     ref.listen(userDataUpdatesProvider, (previous, next) => _applyUserData(next));
+    // Missing specials shown or hidden in Settings while this page stays open
+    // underneath: the page lists them, or stops listing them, on its return.
+    ref.listen(clientSettingsProvider.select((settings) => settings.showMissingSpecials), (previous, next) {
+      final id = state?.id;
+      if (_fetchedBefore && id != null) fetchDetails(id);
+    });
   }
 
   final Ref ref;
@@ -232,7 +239,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
       final early = state?.selectedEpisode;
       if (early != null) carried.putIfAbsent(early.id, () => early);
 
-      final newEpisodes = EpisodeModel.episodesFromDto(
+      final fetchedEpisodes = EpisodeModel.episodesFromDto(
         episodes?.body?.items,
         ref,
       ).map((episode) {
@@ -259,6 +266,14 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
         return filled;
       }).toList();
 
+      // Specials the server knows of but the library lacks, left out unless
+      // asked for. Here, once, so everything the page says about the show -
+      // "All", the Specials season, the counts - agrees. Missing episodes of
+      // the show's own seasons are not touched.
+      final newEpisodes = ref.read(clientSettingsProvider).showMissingSpecials
+          ? fetchedEpisodes
+          : fetchedEpisodes.where((episode) => !episode.isMissingSpecial).toList();
+
       final episodesCanDownload = newEpisodes.any((episode) => episode.canDownload == true);
 
       newState = newState.copyWith(
@@ -281,7 +296,12 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
               ),
             );
           },
-        ).toList(),
+        )
+            // A Specials season that had nothing but missing specials is left
+            // out with them, rather than offered as a season with nothing in it.
+            .where((season) =>
+                season.episodes.isNotEmpty || !fetchedEpisodes.any((episode) => episode.season == season.season))
+            .toList(),
       );
 
       // The whole page in one go, so nothing below the header moves twice.
