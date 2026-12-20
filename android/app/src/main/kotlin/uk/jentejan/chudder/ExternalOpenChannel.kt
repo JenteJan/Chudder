@@ -31,16 +31,19 @@ import java.io.File
  * Host to Dart:
  *   open(List)          strings (paths) or maps {location, name}
  */
-class ExternalOpenChannel(private val activity: Activity, messenger: BinaryMessenger) {
+class ExternalOpenChannel(private val activity: Activity, private val messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "uk.jentejan.chudder/external_open")
-    private val pending = mutableListOf<Any>()
-    private var ready = false
+
+    // Whether Dart listens belongs to the engine, not this activity: the
+    // engine is cached and outlives a recreated MainActivity, and Dart says
+    // `ready` once per isolate.
+    private val ready get() = readyMessenger === messenger
 
     init {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "ready" -> {
-                    ready = true
+                    readyMessenger = messenger
                     result.success(pending.toList())
                     pending.clear()
                 }
@@ -123,6 +126,10 @@ class ExternalOpenChannel(private val activity: Activity, messenger: BinaryMesse
     }
 
     companion object {
+        /** The engine whose Dart side has said `ready`, and what waits for one. */
+        private var readyMessenger: BinaryMessenger? = null
+        private val pending = mutableListOf<Any>()
+
         private const val TAG = "ExternalOpen"
         private const val TAKEN = "uk.jentejan.chudder.externalOpenTaken"
     }
