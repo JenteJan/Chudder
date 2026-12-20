@@ -82,6 +82,21 @@ const _bitmapSubtitleCodecs = {
 
 bool isBitmapSubtitleCodec(String codec) => _bitmapSubtitleCodecs.contains(codec.toLowerCase());
 
+/// Whether the app has to draw a DVD's picture subtitles itself (see
+/// PgsSubtitlesNotifier): where mpv does not draw the picture ([plan]), and
+/// in a browser, whose video element shows no picture subtitle - the server
+/// hands PGS and DVD tracks to a browser as files of their own, and nothing
+/// else would draw them.
+bool appDrawsPictureSubtitles({required bool browser, required VideoOutputPlan plan}) =>
+    browser || !plan.mpvDraws;
+
+/// Whether a browser reads [stream] as a text file of its own (see
+/// BrowserSubtitles): not a picture track, which the app draws instead.
+bool browserReadsSubtitleFile(SubStreamModel stream) {
+  final url = stream.url;
+  return url != null && url.isNotEmpty && !isBitmapSubtitleCodec(stream.codec);
+}
+
 /// The picture subtitles that were drawn for a television: a few hundred
 /// pixels wide, blocky once a window stretches them. A Blu-ray's PGS is not
 /// one of them - it is sharp at full size and blurring it only softens it.
@@ -366,9 +381,10 @@ class LibMPV extends BasePlayer {
   /// A television's direct MediaCodec output (vo=mediacodec_embed) hands
   /// the decoded frames straight to the screen, past mpv's drawing and its
   /// subtitles. The plan holds for the whole session: there is no fallback
-  /// to another output mid-file there, and everywhere else mpv draws.
+  /// to another output mid-file there, and everywhere else mpv draws. A
+  /// browser draws no picture subtitle at all (see [appDrawsPictureSubtitles]).
   @override
-  bool get needsBitmapOverlay => !_plan.mpvDraws;
+  bool get needsBitmapOverlay => appDrawsPictureSubtitles(browser: kIsWeb, plan: _plan);
   String _currentSubtitleCodec = '';
 
   /// With libass on, whether the app draws the current ASS track anyway (see
@@ -1203,7 +1219,18 @@ class LibMPV extends BasePlayer {
       player.stream.log.listen(_onMpvLog),
       player.stream.audioDevices.listen(_onAudioDevices),
       player.stream.videoParams.listen(_onVideoParams),
+      // A browser reports no video parameters, only the picture's size: the
+      // subtitles the app draws as pictures are placed on it.
+      if (player.platform is! mpv.NativePlayer) ...[
+        player.stream.width.listen((_) => _onBrowserVideoSize(player)),
+        player.stream.height.listen((_) => _onBrowserVideoSize(player)),
+      ],
     ]);
+  }
+
+  void _onBrowserVideoSize(mpv.Player player) {
+    final width = player.state.width ?? 0, height = player.state.height ?? 0;
+    if (width > 0 && height > 0) _videoSize.value = Size(width.toDouble(), height.toDouble());
   }
 
   Future<void> crossfadeToUrl(String url, Duration startPosition, {double? replayGainDb}) async {
@@ -2118,8 +2145,9 @@ class LibMPV extends BasePlayer {
   Future<void> _selectBrowserSubtitle(mpv.Player player, SubStreamModel stream, int pick) async {
     // Not the last pick's lines while this one is read, nor after it failed.
     _browserSubtitles.clear(player.platform);
-    final url = stream.url;
-    if (url == null || url.isEmpty) return;
+    // A picture track the app draws (PgsSubtitlesNotifier), from its own read.
+    if (!browserReadsSubtitleFile(stream)) return;
+    final url = stream.url!;
     var cues = _browserSubtitle?.$1 == url ? _browserSubtitle!.$2 : null;
     if (cues == null) {
       try {

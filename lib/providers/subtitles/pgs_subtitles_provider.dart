@@ -76,7 +76,10 @@ final pgsSubtitlesProvider = StateNotifierProvider<PgsSubtitlesNotifier, PgsSubt
 /// over the picture (see SubtitleLayer), the same way everywhere.
 ///
 /// On a direct MediaCodec surface we also draw DVD subpictures, delivered
-/// by Jellyfin as a subtitle-only Matroska stream.
+/// by Jellyfin as a subtitle-only Matroska stream - and in a browser, whose
+/// video shows no picture subtitle: there the server hands both kinds over
+/// as files rather than drawing them into a transcode (see webProfile), and
+/// nothing shows while the track is read, or if it cannot be.
 ///
 /// Reading the track can take a while: the first time a track of a video is
 /// asked for, the server extracts every subtitle track from the whole video
@@ -241,9 +244,9 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     }
     if (playback is OfflinePlaybackModel || playback is TvPlaybackModel) return null;
     final mediaSourceId = playback.mediaSourceId;
-    // Drawn into the picture by the server already (a browser, which has no
-    // picture subtitle of its own, gets every one that way): drawn again on
-    // top, it would show twice.
+    // Drawn into the picture by the server already (a transcode the server
+    // was told to draw it into, or one a browser started on such a track):
+    // drawn again on top, it would show twice.
     if (_burnedIn(playback, sub)) return null;
     // Ask for the original bitmap codec. Jellyfin packages DVD in Matroska.
     final address = subtitleStreamUrl(

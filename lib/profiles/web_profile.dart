@@ -366,10 +366,15 @@ const DeviceProfile webProfile = DeviceProfile(
   // reads and shows (see BrowserSubtitles). The server will not plan to
   // convert ASS or SSA, and drew them into a transcode instead, so they are
   // asked for as they are and shown as plain text, as elsewhere with libass
-  // off. Picture subtitles are still drawn in by the server.
+  // off. Blu-ray (PGS) and DVD pictures come as files too, which the app
+  // reads and draws over the video (PgsSubtitlesNotifier), so the film is
+  // not transcoded to have them drawn in. DVB is still drawn in by the
+  // server: the app cannot read it.
   subtitleProfiles: [
     SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.$external),
     SubtitleProfile(format: 'ass', method: SubtitleDeliveryMethod.$external),
     SubtitleProfile(format: 'ssa', method: SubtitleDeliveryMethod.$external),
+    SubtitleProfile(format: 'pgssub', method: SubtitleDeliveryMethod.$external),
+    SubtitleProfile(format: 'dvdsub', method: SubtitleDeliveryMethod.$external),
   ],
 );

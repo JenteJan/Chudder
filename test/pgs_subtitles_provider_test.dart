@@ -37,7 +37,7 @@ SubStreamModel _sub(int index, String codec, {String? url}) => SubStreamModel(
   url: url,
 );
 
-PlaybackModel _playing(List<SubStreamModel> subs, {String mediaUrl = 'film'}) {
+PlaybackModel _playing(List<SubStreamModel> subs, {String mediaUrl = 'film', String id = 'film'}) {
   final streams = MediaStreamsModel(
     defaultAudioStreamIndex: -1,
     defaultSubStreamIndex: subs.first.index,
@@ -61,7 +61,7 @@ PlaybackModel _playing(List<SubStreamModel> subs, {String mediaUrl = 'film'}) {
       sortName: 'Film',
       status: '',
       name: 'Film',
-      id: 'film',
+      id: id,
       overview: const OverviewModel(),
       userData: const UserData(),
       parentId: null,
@@ -571,6 +571,111 @@ void main() {
         });
       }
     }
+  });
+
+  // A browser's video shows no picture subtitle at all. The web profile asks
+  // for PGS and DVD as files, so the film plays directly, and the app draws
+  // both; the player is never handed one to show.
+  group('in a browser', () {
+    late _RecordingPlayer player;
+    late ProviderContainer playing;
+    final requested = <String>[];
+    // What the server hands a browser now: the file itself, no transcode.
+    const direct = 'http://media.invalid:8096/Videos/film/stream?Static=true&mediaSourceId=source&ApiKey=k';
+    const base = 'http://media.invalid:8096/Videos/film/source/Subtitles';
+    final pgs = _sub(2, 'PGSSUB', url: '$base/2/0/Stream.pgssub?ApiKey=k').copyWith(isExternal: false);
+    final dvd = _sub(3, 'DVDSUB', url: '$base/3/0/Stream.dvdsub?ApiKey=k').copyWith(isExternal: false);
+    final dvb = _sub(4, 'DVBSUB');
+    final film = _playing([pgs, dvd, dvb], mediaUrl: direct);
+    final track = matroska(
+      clusters: [
+        (1000, blockGroup(1, 0, spu([1, 1, 2, 2], 2), duration: 1000)),
+      ],
+    );
+
+    setUp(() {
+      // LibMPV.needsBitmapOverlay in a browser (see appDrawsPictureSubtitles).
+      player = _RecordingPlayer(needsBitmapOverlay: true);
+      requested.clear();
+      playing = ProviderContainer(
+        overrides: [
+          userProvider.overrideWith(AdminUser.new),
+          serverUrlProvider.overrideWith((ref) => 'http://media.invalid:8096'),
+          videoPlayerProvider.overrideWith((ref) => _Player(ref, player)),
+        ],
+      );
+      playing.read(playBackModel.notifier).state = film;
+    });
+
+    tearDown(() => playing.dispose());
+
+    Future<T> withServer<T>(Future<T> Function() body) => http.runWithClient(
+          body,
+          () => MockClient((request) async {
+            requested.add(request.url.pathSegments.last);
+            return switch (request.url.pathSegments.last) {
+              'Stream.pgssub' => http.Response.bytes(_sup(), 200),
+              'Stream.dvdsub' => http.Response.bytes(track, 200),
+              _ => http.Response('', 404),
+            };
+          }),
+        );
+
+    MediaControlsWrapper wrapper() => playing.read(videoPlayerProvider);
+    PgsSubtitles pgsState() => playing.read(pgsSubtitlesProvider);
+
+    Future<void> settle() async {
+      for (var i = 0; i < 50; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    test('PGS and DVD are drawn by the app, switched between and turned off', () async {
+      await withServer(() async {
+        // The pick does not wait for the read: the film plays on meanwhile.
+        await wrapper().setSubtitleTrack(pgs, film);
+        expect(pgsState().loading, isTrue);
+        await settle();
+        expect(pgsState().active, isTrue);
+        expect(pgsState().timeline!.sets.single.stretchToVideo, isFalse);
+
+        await wrapper().setSubtitleTrack(dvd, film);
+        await settle();
+        expect(pgsState().active, isTrue);
+        expect(pgsState().key, contains('|3|'));
+        expect(pgsState().timeline!.sets.single.stretchToVideo, isTrue);
+
+        await wrapper().setSubtitleTrack(SubStreamModel.no(), film);
+        expect(pgsState().key, isNull);
+
+        // Back to a track read before: drawn at once, not read again.
+        await wrapper().setSubtitleTrack(pgs, film);
+        expect(pgsState().active, isTrue);
+        expect(requested, ['Stream.pgssub', 'Stream.dvdsub']);
+        expect(player.picks, [2, -1, 3, -1, -1, -1]);
+      });
+    });
+
+    test('DVB stays with the server, which draws it into a transcode', () async {
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvb, film);
+        await settle();
+      });
+      expect(pgsState().key, isNull);
+      expect(requested, isEmpty);
+      expect(player.picks, [4]);
+    });
+
+    test('the next film starts with nothing drawn', () async {
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(pgs, film);
+        await settle();
+        expect(pgsState().active, isTrue);
+        playing.read(playBackModel.notifier).state = _playing([pgs, dvd, dvb], mediaUrl: direct, id: 'next');
+        expect(pgsState().key, isNull);
+        expect(pgsState().timeline, isNull);
+      });
+    });
   });
 }
 

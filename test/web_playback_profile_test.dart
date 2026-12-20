@@ -1,13 +1,18 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/profiles/browser_video.dart';
+import 'package:chudder/profiles/default_profile.dart';
 import 'package:chudder/profiles/web_profile.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
+import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/video_output_plan.dart';
 
 const sdr = MediaStream(
   type: MediaStreamType.video,
@@ -132,12 +137,46 @@ void main() {
           'vtt': SubtitleDeliveryMethod.$external,
           'ass': SubtitleDeliveryMethod.$external,
           'ssa': SubtitleDeliveryMethod.$external,
+          // Pictures the app reads and draws itself: the film is not
+          // transcoded to have them drawn in.
+          'pgssub': SubtitleDeliveryMethod.$external,
+          'dvdsub': SubtitleDeliveryMethod.$external,
         },
       );
-      // Picture subtitles stay burned in until the browser can draw them.
-      expect(profiles.map((p) => p.format), isNot(contains('pgssub')));
+      // DVB the app cannot read: it stays drawn in by the server.
+      expect(profiles.map((p) => p.format), isNot(contains('dvbsub')));
       expect(webProfileForSupport(browserVideoQuery(source(sdr))!, false).subtitleProfiles, profiles);
       expect(webProfileForSupport(browserVideoQuery(source(sdr))!, true).subtitleProfiles, profiles);
+    });
+
+    test('the other platforms keep their own subtitle profile', () {
+      for (final player in PlayerOptions.values) {
+        for (final platform in [TargetPlatform.android, TargetPlatform.windows, TargetPlatform.iOS]) {
+          expect(
+            [
+              for (final p in defaultProfile(player, platform: platform).subtitleProfiles!) '${p.format}:${p.method}',
+            ],
+            [
+              'vtt:${SubtitleDeliveryMethod.$external}',
+              'ass:${SubtitleDeliveryMethod.$external}',
+              'ssa:${SubtitleDeliveryMethod.$external}',
+              'pgssub:${SubtitleDeliveryMethod.$external}',
+              'dvdsub:${SubtitleDeliveryMethod.embed}',
+              'dvbsub:${SubtitleDeliveryMethod.embed}',
+            ],
+            reason: '$player on $platform',
+          );
+        }
+      }
+    });
+
+    test('a browser draws no picture subtitle: the app draws DVD as well as PGS there', () {
+      const tv = VideoOutputPlan(textureVo: 'mediacodec_embed');
+      expect(appDrawsPictureSubtitles(browser: true, plan: VideoOutputPlan.plain), isTrue);
+      expect(appDrawsPictureSubtitles(browser: false, plan: tv), isTrue);
+      // A computer or a phone: mpv draws them, as before.
+      expect(appDrawsPictureSubtitles(browser: false, plan: VideoOutputPlan.plain), isFalse);
+      expect(appDrawsPictureSubtitles(browser: false, plan: const VideoOutputPlan(hwdec: 'mediacodec')), isFalse);
     });
 
     const base = '/Videos/item/source/Subtitles/3/0/Stream';
@@ -160,13 +199,13 @@ void main() {
       expect(subtitleDeliveryPath('', browser: false), '');
     });
 
-    SubStreamModel sub(int index, {String? url, bool external = false}) => SubStreamModel(
+    SubStreamModel sub(int index, {String? url, bool external = false, String codec = 'subrip'}) => SubStreamModel(
       name: '',
       id: '$index',
       title: '',
       displayTitle: '',
       language: 'eng',
-      codec: 'subrip',
+      codec: codec,
       isDefault: false,
       isExternal: external,
       index: index,
@@ -185,6 +224,18 @@ void main() {
         resolveSubtitlePick(streams: [SubStreamModel.no(), burned], wanted: burned, playerTrackCount: 0),
         const SubtitlePick.none(),
       );
+    });
+
+    test('a picture track handed out as a file is not read as text by the browser', () {
+      expect(browserReadsSubtitleFile(sub(2, url: 'https://server$base.srt')), isTrue);
+      for (final codec in ['PGSSUB', 'dvdsub', 'dvbsub']) {
+        final picture = sub(2, url: 'https://server$base.$codec', codec: codec);
+        // Still a file to the pick; the app draws it (PgsSubtitlesNotifier).
+        expect(resolveSubtitlePick(streams: [picture], wanted: picture, playerTrackCount: 0), const SubtitlePick.file());
+        expect(browserReadsSubtitleFile(picture), isFalse, reason: codec);
+      }
+      expect(browserReadsSubtitleFile(sub(2)), isFalse);
+      expect(browserReadsSubtitleFile(sub(2, url: '')), isFalse);
     });
   });
 }
