@@ -9,6 +9,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/theme/button_look.dart';
 
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/keyboard/alpha_numeric_keyboard.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -168,9 +169,16 @@ class __SlideInKeyboardState extends State<_SlideInKeyboard> {
     final padding = MediaQuery.paddingOf(context);
     final factor = keyboardWidthFactor(MediaQuery.sizeOf(context).width);
     final width = MediaQuery.sizeOf(context).width * factor;
-    return FractionallySizedBox(
-      widthFactor: factor,
-      heightFactor: 1.0,
+    // Beside the side bar, which floats over every page and dialog: under
+    // it, the bar covered the keys down the keyboard's left edge and the line
+    // being typed into. The page the keyboard pushes over (see
+    // [CustomKeyboardWrapper]) keeps the bar's width clear at its own start,
+    // so the keys moved over by it still end where the page begins.
+    final sideBar = AdaptiveLayout.maybeOf(context)?.data.sideBarWidth ?? 0;
+    return Container(
+      width: width,
+      height: double.infinity,
+      margin: EdgeInsets.only(left: sideBar),
       child: Padding(
         padding: padding.copyWith(left: (padding.left - width).clamp(0, padding.left)),
         child: Container(

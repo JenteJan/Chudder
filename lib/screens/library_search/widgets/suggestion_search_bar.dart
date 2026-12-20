@@ -405,6 +405,25 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
               }
               return KeyEventResult.handled;
             }
+            // Up and down from the field's box - a remote's stop, with no
+            // caret in the text - are the page's while the list is shut. The
+            // type-ahead takes them for its list until its controller first
+            // changes, and every type-ahead here is a new one once the last
+            // has shut (see [_retireShutSuggestions]): the first press on
+            // opening the tab, and again after the app's keyboard closed,
+            // highlighted a line in a list nobody could see and moved nothing.
+            if (vertical && !suggestionsBoxController.isOpen && !focusNode.hasFocus) {
+              final box = FocusManager.instance.primaryFocus?.context;
+              if (event is! KeyUpEvent && box != null) {
+                Actions.maybeInvoke(
+                  box,
+                  DirectionalFocusIntent(
+                    event.logicalKey == LogicalKeyboardKey.arrowDown ? TraversalDirection.down : TraversalDirection.up,
+                  ),
+                );
+              }
+              return KeyEventResult.handled;
+            }
             final enter =
                 event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter;
             if (!enter || AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) return KeyEventResult.ignored;
