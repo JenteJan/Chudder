@@ -50,6 +50,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine(), GetHandle());
   gpu_memory_channel_ =
       std::make_unique<GpuMemoryChannel>(flutter_controller_->engine());
+  external_open_channel_ = std::make_unique<ExternalOpenChannel>(
+      flutter_controller_->engine(), GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -68,6 +70,7 @@ void FlutterWindow::OnDestroy() {
   hdr_channel_ = nullptr;
   decoder_channel_ = nullptr;
   gpu_memory_channel_ = nullptr;
+  external_open_channel_ = nullptr;
   // Assigning nullptr empties flutter_controller_ before the controller is
   // deleted, so the messages its teardown sends skip Flutter in
   // MessageHandler.
@@ -87,6 +90,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
   if (decoder_channel_) {
     decoder_channel_->OnWindowMessage(hwnd, message);
+  }
+  if (external_open_channel_) {
+    LRESULT handled = 0;
+    if (external_open_channel_->OnWindowMessage(hwnd, message, wparam, lparam,
+                                                &handled)) {
+      return handled;
+    }
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.
