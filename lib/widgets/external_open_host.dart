@@ -93,8 +93,9 @@ class _ExternalOpenHostState extends ConsumerState<ExternalOpenHost> {
     if (files.isEmpty) return;
     final site = ActionSite.of(context);
     final unplayable = files.where((file) => !file.playable).toList();
-    if (unplayable.isNotEmpty)
+    if (unplayable.isNotEmpty) {
       site.snack(site.l10n.openWithUnsupported(unplayable.map((file) => file.name).join(', ')));
+    }
     final playable = files.where((file) => file.playable).toList();
     if (playable.isEmpty) return;
     _loading = _loading.then((_) => _open(site, playable));
