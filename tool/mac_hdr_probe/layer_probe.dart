@@ -125,9 +125,19 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
       final file = files[i];
       label = file.split('/').last;
       final t0 = _sw.elapsedMilliseconds;
-      await player.init(VideoPlayerSettingsModel());
+      // The video widget goes up as soon as there is something to show, as
+      // the player's page is there while the player starts: media_kit's
+      // texture waits for it before mpv takes any property.
+      var initDone = false;
+      final init = player.init(VideoPlayerSettingsModel()).whenComplete(() => initDone = true);
+      // ignore: invalid_use_of_visible_for_testing_member
+      while (!initDone && !player.pictureInLayer && player.debugController == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       if (!ready) generation++;
       setState(() => ready = true);
+      await init;
+      setState(() {});
       await player.loadVideo(file, true, startPosition: const Duration(seconds: 2));
       say('loaded $label in ${_sw.elapsedMilliseconds - t0} ms, pictureInLayer=${player.pictureInLayer}');
       await Future<void>.delayed(const Duration(seconds: 3));
