@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import Metal
 import QuartzCore
 
 /// A CAMetalLayer under the (see-through) Flutter view for mpv to draw into:
@@ -25,6 +26,9 @@ import QuartzCore
 /// Off unless the app is started with CHUDDER_MAC_VIDEO_LAYER=1.
 final class VideoLayerHost: NSObject {
   static let enabled = ProcessInfo.processInfo.environment["CHUDDER_MAC_VIDEO_LAYER"] == "1"
+
+  /// Prototype measurement: read the last frame back (CHUDDER_MAC_VIDEO_LAYER_PROBE=1).
+  static let probe = ProcessInfo.processInfo.environment["CHUDDER_MAC_VIDEO_LAYER_PROBE"] == "1"
 
   private let channel: FlutterMethodChannel
   private weak var view: NSView?
@@ -89,7 +93,7 @@ final class VideoLayerHost: NSObject {
   private func attach() -> Bool {
     guard Self.enabled, let view = view, let host = view.layer else { return false }
     if layer == nil {
-      let made = CAMetalLayer()
+      let made = Self.probe ? TappedMetalLayer() : CAMetalLayer()
       let scale = view.window?.backingScaleFactor ?? 2
       made.contentsScale = scale
       made.anchorPoint = .zero
@@ -105,7 +109,8 @@ final class VideoLayerHost: NSObject {
       host.insertSublayer(made, at: 0)
       layer = made
       NSLog(
-        "VideoLayerHost: attached, host layer geometryFlipped=%d view flipped=%d scale=%.1f buffer=%.0fx%.0f",
+        "VideoLayerHost: attached to %@ (%d subviews), host layer geometryFlipped=%d view flipped=%d scale=%.1f buffer=%.0fx%.0f",
+        String(describing: type(of: view)), view.subviews.count,
         host.isGeometryFlipped ? 1 : 0, view.isFlipped ? 1 : 0, scale, buffer.width, buffer.height)
       startReport()
     }
@@ -176,6 +181,74 @@ final class VideoLayerHost: NSObject {
         screen?.maximumExtendedDynamicRangeColorComponentValue ?? 0,
         screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 0,
         screen?.maximumReferenceExtendedDynamicRangeColorComponentValue ?? 0)
+      if let tapped = layer as? TappedMetalLayer, let line = tapped.readBack() {
+        NSLog("VideoLayerHost: %@", line)
+      }
     }
+  }
+}
+
+/// A CAMetalLayer that keeps the texture of the last drawable taken from it,
+/// for reading the picture back (prototype measurement only).
+final class TappedMetalLayer: CAMetalLayer {
+  private let lock = NSLock()
+  private var last: MTLTexture?
+
+  override init() { super.init() }
+  override init(layer: Any) { super.init(layer: layer) }
+  required init?(coder: NSCoder) { super.init(coder: coder) }
+
+  override func nextDrawable() -> CAMetalDrawable? {
+    let drawable = super.nextDrawable()
+    lock.lock()
+    last = drawable?.texture
+    lock.unlock()
+    return drawable
+  }
+
+  /// The last frame's brightest 10-bit code and how much of it is above SDR
+  /// reference white (203 nits, EDR 1.0), for a PQ layer.
+  func readBack() -> String? {
+    lock.lock()
+    let texture = last
+    lock.unlock()
+    guard let texture = texture, texture.pixelFormat == .bgr10a2Unorm || texture.pixelFormat == .rgb10a2Unorm,
+      let queue = texture.device.makeCommandQueue()
+    else { return nil }
+    let width = texture.width, height = texture.height, row = width * 4
+    guard let buffer = texture.device.makeBuffer(length: row * height, options: .storageModeShared),
+      let commands = queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder()
+    else { return nil }
+    blit.copy(
+      from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+      sourceSize: MTLSize(width: width, height: height, depth: 1), to: buffer, destinationOffset: 0,
+      destinationBytesPerRow: row, destinationBytesPerImage: row * height)
+    blit.endEncoding()
+    commands.commit()
+    commands.waitUntilCompleted()
+    let pixels = buffer.contents().bindMemory(to: UInt32.self, capacity: width * height)
+    var maxCode: UInt32 = 0
+    var above = 0, count = 0
+    // The last PQ code at or below 203 nits.
+    let reference: UInt32 = 594
+    var i = 0
+    while i < width * height {
+      let v = pixels[i]
+      let m = max(v & 1023, (v >> 10) & 1023, (v >> 20) & 1023)
+      maxCode = max(maxCode, m)
+      if m > reference { above += 1 }
+      count += 1
+      i += 7
+    }
+    let nits = pqNits(Double(maxCode) / 1023)
+    return String(
+      format: "readback %dx%d max-code=%u (%.0f nits = EDR %.2f) above-203-nits=%.2f%%",
+      width, height, maxCode, nits, nits / 203, 100 * Double(above) / Double(max(count, 1)))
+  }
+
+  private func pqNits(_ e: Double) -> Double {
+    let m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875
+    let p = pow(e, 1 / m2)
+    return 10000 * pow(max(p - c1, 0) / (c2 - c3 * p), 1 / m1)
   }
 }

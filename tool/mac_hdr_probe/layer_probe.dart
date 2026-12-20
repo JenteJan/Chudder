@@ -7,7 +7,10 @@
 //   CHUDDER_PROBE_SECONDS  seconds per file (default 12)
 //   CHUDDER_PROBE_MOTION   1 = fly the picture into a mini player and back,
 //                          and drag it about, while it plays (default 1)
+//   CHUDDER_PROBE_WINDOW   1 = resize, move and full-screen the window during
+//                          the first file (default 0)
 //   CHUDDER_MAC_VIDEO_LAYER 1 = the layer (read by the host and VideoSurface)
+//   CHUDDER_MAC_VIDEO_LAYER_PROBE 1 = the host reads the layer's frames back
 //   CHUDDER_MPV_RENDERER   gpu | gpu-next for the texture (read by LibMPV)
 //
 // Every result is a stdout line starting with "probe:"; JSON results start
@@ -21,6 +24,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'package:media_kit/media_kit.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
@@ -49,6 +53,7 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
   late final List<String> files = (_env['CHUDDER_PROBE_FILES'] ?? '').split(';').where((f) => f.isNotEmpty).toList();
   late final int seconds = int.tryParse(_env['CHUDDER_PROBE_SECONDS'] ?? '') ?? 12;
   late final bool motion = (_env['CHUDDER_PROBE_MOTION'] ?? '1') == '1';
+  late final bool windowPhase = _env['CHUDDER_PROBE_WINDOW'] == '1';
 
   /// 0: the whole area, 1: a mini player in the bottom right corner.
   late final AnimationController shrink = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
@@ -144,6 +149,7 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
         }
         sayJson({'event': 'motion', 'file': label, ...await _state(_frames)});
       }
+      if (windowPhase && i == 0) await _window();
       await Future<void>.delayed(Duration(seconds: rest > 0 ? rest : 1));
       sayJson({'event': 'played', 'file': label, ...await _state(_frames)});
     }
@@ -151,6 +157,33 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
     say('done');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     exit(0);
+  }
+
+  /// The window resized and moved a step a frame, then full screen and back:
+  /// the layer has to stay under the hole throughout.
+  Future<void> _window() async {
+    await windowManager.ensureInitialized();
+    final start = await windowManager.getBounds();
+    say('window from $start');
+    for (var step = 1; step <= 30; step++) {
+      await windowManager.setBounds(Rect.fromLTWH(
+        start.left + 6.0 * step,
+        start.top + 3.0 * step,
+        start.width + 12.0 * step,
+        start.height + 6.0 * step,
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    sayJson({'event': 'resized', 'bounds': '${await windowManager.getBounds()}', ...await _state(_frames)});
+    await windowManager.setBounds(start);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await windowManager.setFullScreen(true);
+    await Future<void>.delayed(const Duration(seconds: 6));
+    sayJson({'event': 'fullscreen', 'bounds': '${await windowManager.getBounds()}', ...await _state(_frames)});
+    await windowManager.setFullScreen(false);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    sayJson({'event': 'windowed', 'bounds': '${await windowManager.getBounds()}', ...await _state(_frames)});
   }
 
   @override
