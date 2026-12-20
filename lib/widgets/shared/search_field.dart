@@ -7,7 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/back_clears_search.dart';
-import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
+import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
 /// The app's search field, one for every page that searches: the
@@ -34,7 +34,7 @@ class SearchField extends StatelessWidget {
     this.searchQuery,
     this.keyboardSuggestions,
     this.onKeyboardPick,
-    this.onKeyboardLeftToPage,
+    this.onKeyboardUpToPage,
     this.typeDirectly = false,
     this.dense = false,
     this.fillColor,
@@ -61,7 +61,7 @@ class SearchField extends StatelessWidget {
   final FutureOr<List<KeyboardSuggestion>> Function(String query)?
   keyboardSuggestions;
   final void Function(KeyboardSuggestion suggestion)? onKeyboardPick;
-  final bool Function()? onKeyboardLeftToPage;
+  final bool Function()? onKeyboardUpToPage;
 
   /// See [OutlinedTextField.typeDirectly]: a remote types into it without
   /// opening the app's keyboard first (a filter list's own search).
@@ -93,7 +93,7 @@ class SearchField extends StatelessWidget {
           searchQuery: searchQuery,
           keyboardSuggestions: keyboardSuggestions,
           onKeyboardPick: onKeyboardPick,
-          onKeyboardLeftToPage: onKeyboardLeftToPage,
+          onKeyboardUpToPage: onKeyboardUpToPage,
           typeDirectly: typeDirectly,
           fillColor: fillColor,
           placeHolder: hintText,

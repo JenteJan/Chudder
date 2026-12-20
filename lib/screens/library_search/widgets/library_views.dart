@@ -244,6 +244,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
           final slotArtRatio = items.getMostCommonType.posterArtRatio;
           return GridFocusTraveler(
             itemCount: items.length,
+            itemKey: (index) => ValueKey(items[index].id),
             crossAxisCount: crossAxisCount,
             // The picture whole at the column's width, and two lines under it.
             gridDelegate: PosterGridDelegate(
@@ -347,10 +348,15 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
             (element) {
               final name = element.key;
               final group = element.value;
-              return stickyHeaderBuilder(
-                context,
-                header: name,
-                sliver: listBuilder(group),
+              // By its name: a search typed further drops a group, and the
+              // groups after it kept their places' cards, not their own.
+              return KeyedSubtree(
+                key: ValueKey(name),
+                child: stickyHeaderBuilder(
+                  context,
+                  header: name,
+                  sliver: listBuilder(group),
+                ),
               );
             },
           ).toList());
@@ -366,7 +372,9 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
             (element) {
               final name = element.key;
               final group = element.value;
-              return stickyHeaderBuilder(
+              return KeyedSubtree(
+                key: ValueKey(name),
+                child: stickyHeaderBuilder(
                 context,
                 header: name,
                 // A sliver, so a group builds only the covers near the screen.
@@ -386,6 +394,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
                     itemBuilder: (context, index) => masonryCell(group[index]),
                   ),
                 ),
+              ),
               );
             },
           ).toList());

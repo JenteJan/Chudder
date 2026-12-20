@@ -128,7 +128,6 @@ void main() {
             onCharacter: typed.add,
             onBackspace: () {},
             onCursor: (_) {},
-            onClear: () {},
             onDone: () {},
           ),
         ),
@@ -137,8 +136,8 @@ void main() {
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(AlphaNumericKeyboard));
     await tester.tap(find.widgetWithText(LookButton, 'q'));
-    await tester.tap(find.widgetWithText(LookButton, '.com'));
-    expect(typed, ['q', '.com']);
+    await tester.tap(find.widgetWithText(LookButton, 'Space'));
+    expect(typed, ['q', ' ']);
   });
 
   testWidgets('the PIN pad: the code cells as wide as the keys, every key by remote', (tester) async {

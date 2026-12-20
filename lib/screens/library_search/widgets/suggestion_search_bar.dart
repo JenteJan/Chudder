@@ -16,7 +16,7 @@ import 'package:chudder/providers/items/remote_item_image_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/debouncer.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -24,7 +24,7 @@ import 'package:chudder/theme/modal_scrim.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
-import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
+import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
@@ -51,9 +51,9 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
   /// whatever opens the item can be the far end of that flight.
   final Function(ItemBaseModel value, Object heroTag)? onItem;
 
-  /// Takes the selection when a remote presses right off the app's
-  /// keyboard: the results beside it. False when there are none.
-  final bool Function()? onKeyboardLeftToPage;
+  /// Takes the selection on to the results: up past the app's keyboard's
+  /// suggestions, and when it closes. False when there are none.
+  final bool Function()? onKeyboardUpToPage;
 
   /// The field's fill, for a field over artwork (see [SearchField.fillColor]).
   final Color? fillColor;
@@ -66,7 +66,7 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
     this.onSubmited,
     this.onChanged,
     this.onItem,
-    this.onKeyboardLeftToPage,
+    this.onKeyboardUpToPage,
     this.fillColor,
     super.key,
   });
@@ -81,11 +81,6 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   final TextEditingController textEditingController = TextEditingController();
   bool isEmpty = true;
   final FocusNode focusNode = FocusNode();
-
-  /// Typing on a remote searches as the keys stop, so the results beside the
-  /// keyboard are the search so far: there is no dropdown over them to show
-  /// what would be found, and done was the only way to see anything.
-  final Debouncer _liveSearch = Debouncer(const Duration(milliseconds: 450));
 
   /// Whether the suggestions controller is ours to dispose, or the caller's.
   late final bool _ownsSuggestions = widget.suggestionsBoxController == null;
@@ -146,8 +141,15 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   void _onRouteMoved(AnimationStatus status) {
     if (status == AnimationStatus.forward || status == AnimationStatus.reverse) {
       suggestionsBoxController.close();
+      _notifier.cancelLiveSearch();
     }
   }
+
+  LibrarySearchNotifier get _notifier => ref.read(librarySearchProvider(widget.key!).notifier);
+
+  /// Whether the page is the one on screen: a search typed live is not run
+  /// for a page out of sight, under another or behind another tab.
+  bool _shown() => mounted && ModalRoute.isCurrentOf(context) != false && TickerMode.valuesOf(context).enabled;
 
   /// Swaps the type-ahead for a new one once its suggestions are shut and
   /// the field has let go of the selection.
@@ -210,7 +212,6 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
     focusNode.removeListener(_retireShutSuggestions);
     _routeAnimation?.removeStatusListener(_onRouteMoved);
     _coveredAnimation?.removeStatusListener(_onRouteMoved);
-    _liveSearch.cancel();
     textEditingController.dispose();
     focusNode.dispose();
     // Only the one we made; a caller that handed us theirs still holds it.
@@ -260,11 +261,16 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
     };
   }
 
-  /// The lines over the app's keyboard: what the search would open, each
-  /// with its picture, picked to open it - typing its title in only to then
-  /// pick it out of the results was two steps for one.
+  /// The pills over the app's keyboard. Before anything is typed, the recent
+  /// searches, picked to search again; then what the search would open,
+  /// picked to open it - typing its title in only to then pick it out of
+  /// the results was two steps for one.
   Future<List<KeyboardSuggestion>> _keyboardSuggestions(String query) async {
-    if (query.isEmpty || widget.key == null) return const [];
+    if (widget.key == null) return const [];
+    if (query.trim().isEmpty) {
+      final recent = ref.read(userProvider)?.searchQueryHistory ?? const <String>[];
+      return [for (final text in recent.reversed.take(5)) KeyboardSuggestion(text)];
+    }
     // Only once the keys stop: a word spelled out on a remote was a full
     // search per letter. An answer overtaken like this is dropped by the
     // keyboard, which only shows one for the text it still has.
@@ -456,11 +462,8 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
               setState(() {
                 isEmpty = value.isEmpty;
               });
-              if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad) {
-                _liveSearch.run(() {
-                  if (mounted && textEditingController.text == value) widget.onSubmited?.call(value);
-                });
-              }
+              // The results follow the typing, from any keyboard.
+              _notifier.searchAsTyped(value, stillShown: _shown);
             },
             onCleared: () {
               widget.onSubmited?.call('');
@@ -471,7 +474,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
             onKeyboardPick: (picked) {
               if (picked.value case final ItemBaseModel item) item.navigateTo(context);
             },
-            onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
+            onKeyboardUpToPage: widget.onKeyboardUpToPage,
             fillColor: widget.fillColor,
           ),
           ),

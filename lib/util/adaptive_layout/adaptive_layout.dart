@@ -18,7 +18,6 @@ import 'package:chudder/util/input_detector.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/poster_defaults.dart';
 import 'package:chudder/util/resolution_checker.dart';
-import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
 
 enum InputDevice {
   touch,
@@ -288,52 +287,47 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
             ? 12.0 + bannerHeight
             : defaultTitleBarHeight;
 
-    return ValueListenableBuilder(
-      valueListenable: isKeyboardOpen,
-      builder: (context, value, child) {
-        return InputDetector(
-          isDesktop: isDesktop,
-          htpcMode: htpcMode,
-          child: (input) => MediaQuery(
-            data: mediaQuery.copyWith(
-              navigationMode: input == InputDevice.dPad ? NavigationMode.directional : NavigationMode.traditional,
-              padding: (useAdditionalPadding
-                  ? EdgeInsets.only(top: topPadding, bottom: 16)
-                  : mediaQuery.padding.copyWith(
-                      top: defaultTargetPlatform == TargetPlatform.iOS
-                          ? math.max(24, bannerHeight + statusBarHeight)
-                          : bannerHeight + statusBarHeight,
-                    )),
-              viewPadding: useAdditionalPadding
-                  ? EdgeInsets.only(top: topPadding, bottom: 16)
-                  : mediaQuery.viewPadding.copyWith(top: mediaQuery.viewPadding.top + bannerHeight),
-            ),
-            child: AdaptiveLayout(
-              data: currentLayout.copyWith(
-                viewSize: selectedViewSize,
-                layoutMode: selectedLayoutMode,
-                inputDevice: input,
-                television: television,
-                platform: currentPlatform,
-                isDesktop: isDesktop,
-                controller: scrollControllers,
-                posterDefaults: posterDefaults,
-              ),
-              child: Builder(
-                builder: (context) => isDesktop
-                    ? ResolutionChecker(
-                        child: widget.adaptiveLayout == null
-                            ? DebugBanner(child: widget.child(context))
-                            : widget.child(context),
-                      )
-                    : widget.adaptiveLayout == null
+    return InputDetector(
+      isDesktop: isDesktop,
+      htpcMode: htpcMode,
+      child: (input) => MediaQuery(
+        data: mediaQuery.copyWith(
+          navigationMode: input == InputDevice.dPad ? NavigationMode.directional : NavigationMode.traditional,
+          padding: (useAdditionalPadding
+              ? EdgeInsets.only(top: topPadding, bottom: 16)
+              : mediaQuery.padding.copyWith(
+                  top: defaultTargetPlatform == TargetPlatform.iOS
+                      ? math.max(24, bannerHeight + statusBarHeight)
+                      : bannerHeight + statusBarHeight,
+                )),
+          viewPadding: useAdditionalPadding
+              ? EdgeInsets.only(top: topPadding, bottom: 16)
+              : mediaQuery.viewPadding.copyWith(top: mediaQuery.viewPadding.top + bannerHeight),
+        ),
+        child: AdaptiveLayout(
+          data: currentLayout.copyWith(
+            viewSize: selectedViewSize,
+            layoutMode: selectedLayoutMode,
+            inputDevice: input,
+            television: television,
+            platform: currentPlatform,
+            isDesktop: isDesktop,
+            controller: scrollControllers,
+            posterDefaults: posterDefaults,
+          ),
+          child: Builder(
+            builder: (context) => isDesktop
+                ? ResolutionChecker(
+                    child: widget.adaptiveLayout == null
                         ? DebugBanner(child: widget.child(context))
                         : widget.child(context),
-              ),
-            ),
+                  )
+                : widget.adaptiveLayout == null
+                    ? DebugBanner(child: widget.child(context))
+                    : widget.child(context),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

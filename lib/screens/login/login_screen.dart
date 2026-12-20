@@ -19,7 +19,6 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/deep_link_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/fladder_app_bar.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 
@@ -121,8 +120,7 @@ class _LoginPageState extends ConsumerState<LoginScreen> {
 
   Widget _page(BuildContext context, LoginScreenType screen, List<AccountModel> accounts) {
     return RouteWrapper(
-      child: CustomKeyboardWrapper(
-        child: Scaffold(
+      child: Scaffold(
           appBar: FladderAppBar(
             isDesktop: AdaptiveLayout.of(context).isDesktop,
           ),
@@ -154,7 +152,6 @@ class _LoginPageState extends ConsumerState<LoginScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 

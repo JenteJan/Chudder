@@ -230,7 +230,6 @@ void main() {
             onCharacter: (_) {},
             onBackspace: () {},
             onCursor: (_) {},
-            onClear: () {},
             onDone: () {},
           ),
         ),
@@ -238,9 +237,7 @@ void main() {
     );
     await lookCaptureAfter(tester, 'wave5x');
     expect(find.text('Space'), findsOneWidget);
-    expect(find.text('Clear'), findsOneWidget);
     expect(find.text('SPACE'), findsNothing);
-    expect(find.text('CLEAR'), findsNothing);
   });
 
   testWidgets('a side sheet names itself in the panels\' title and closes with the one close', (tester) async {
