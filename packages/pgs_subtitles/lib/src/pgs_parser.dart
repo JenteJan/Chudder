@@ -44,31 +44,18 @@ class PgsParser {
   /// and most players) ignore the windows, and a disc authored with a
   /// picture outside its window shows it everywhere else.
   static PgsTimeline parse(Uint8List bytes, {bool mergeRepeats = true, bool clipToWindows = false}) {
-    final state = _ParserState(PgsTimelineBuilder(mergeRepeats: mergeRepeats), clipToWindows: clipToWindows);
-    final data = ByteData.sublistView(bytes);
-    var offset = 0;
-    while (offset + 13 <= bytes.length) {
-      if (bytes[offset] != 0x50 || bytes[offset + 1] != 0x47) {
-        offset = _resync(bytes, offset + 1);
-        continue;
-      }
-      final pts = data.getUint32(offset + 2);
-      final type = bytes[offset + 10];
-      final size = data.getUint16(offset + 11);
-      final start = offset + 13;
-      if (start + size > bytes.length) break;
-      state.segment(type, pts, Uint8List.sublistView(bytes, start, start + size));
-      offset = start + size;
-    }
-    return state.builder.build();
+    final parse = PgsParse(bytes, mergeRepeats: mergeRepeats, clipToWindows: clipToWindows);
+    for (final _ in parse.steps()) {}
+    return parse.result;
   }
 
-  /// The next place a segment header could start at or after [from].
-  static int _resync(Uint8List bytes, int from) {
-    for (var i = from; i + 13 <= bytes.length; i++) {
+  /// The first place at or after [from], and before [until], where a
+  /// segment header could start; null when there is none.
+  static int? _resync(Uint8List bytes, int from, int until) {
+    for (var i = from; i < until && i + 13 <= bytes.length; i++) {
       if (bytes[i] == 0x50 && bytes[i + 1] == 0x47 && _isSegmentType(bytes[i + 10])) return i;
     }
-    return bytes.length;
+    return null;
   }
 
   static bool _isSegmentType(int type) =>
@@ -80,6 +67,56 @@ class PgsParser {
 
   /// A presentation timestamp (90 kHz) as a duration.
   static Duration ptsToDuration(int pts) => Duration(microseconds: pts * 100 ~/ 9);
+}
+
+/// [PgsParser.parse] a step at a time, for a caller with no isolate to run
+/// it in (the web): each step reads one segment, or looks through at most
+/// [_scanChunk] damaged bytes, so frames can be let in between. The
+/// timeline is the same as [PgsParser.parse]'s.
+class PgsParse {
+  PgsParse(this._bytes, {bool mergeRepeats = true, bool clipToWindows = false})
+    : _state = _ParserState(PgsTimelineBuilder(mergeRepeats: mergeRepeats), clipToWindows: clipToWindows);
+
+  static const _scanChunk = 64 * 1024;
+
+  final Uint8List _bytes;
+  final _ParserState _state;
+
+  /// Reads the stream, one segment per element; [result] is ready once the
+  /// iteration ends.
+  Iterable<void> steps() sync* {
+    final bytes = _bytes;
+    final data = ByteData.sublistView(bytes);
+    var offset = 0;
+    while (offset + 13 <= bytes.length) {
+      if (bytes[offset] != 0x50 || bytes[offset + 1] != 0x47) {
+        // Damage: look for the next segment further on.
+        var from = offset + 1;
+        while (true) {
+          final until = from + _scanChunk < bytes.length ? from + _scanChunk : bytes.length;
+          final found = PgsParser._resync(bytes, from, until);
+          if (found != null || until >= bytes.length) {
+            offset = found ?? bytes.length;
+            break;
+          }
+          from = until;
+          yield null;
+        }
+        continue;
+      }
+      final pts = data.getUint32(offset + 2);
+      final type = bytes[offset + 10];
+      final size = data.getUint16(offset + 11);
+      final start = offset + 13;
+      if (start + size > bytes.length) break;
+      _state.segment(type, pts, Uint8List.sublistView(bytes, start, start + size));
+      offset = start + size;
+      yield null;
+    }
+  }
+
+  /// The timeline read so far: all of it once [steps] has run to its end.
+  PgsTimeline get result => _state.builder.build();
 }
 
 class _Object {

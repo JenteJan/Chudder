@@ -18,9 +18,27 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/background_work.dart';
 import 'package:chudder/util/recent_cache.dart';
 
 final _log = Logger('PgsSubtitles');
+
+/// A PGS track read away from the UI thread: in an isolate, or on the web a
+/// segment at a time with frames let in between (see [runSteppedWork]). A
+/// film's track is tens of megabytes, a second and more of work in one go.
+Future<PgsTimeline> parsePgsTimelineInBackground(Uint8List bytes) =>
+    runSteppedWork(() => _PgsRead(bytes), debugName: 'PGS track');
+
+class _PgsRead extends SteppedWork<PgsTimeline> {
+  _PgsRead(Uint8List bytes) : _parse = PgsParse(bytes);
+  final PgsParse _parse;
+
+  @override
+  Iterable<void> steps() => _parse.steps();
+
+  @override
+  PgsTimeline get result => _parse.result;
+}
 
 /// The names a Blu-ray PGS track goes by: the server's and FFmpeg's.
 const _pgsCodecs = {'pgssub', 'pgs', 'hdmv_pgs_subtitle'};
@@ -267,7 +285,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   static Future<PgsTimeline> _parse(PgsSource source, SubStreamModel sub) async {
     final watch = Stopwatch()..start();
     final bytes = await source.read();
-    final timeline = _isDvd(sub.codec) ? await compute(parseVobSub, bytes) : await parsePgsInBackground(bytes);
+    final timeline = _isDvd(sub.codec) ? await compute(parseVobSub, bytes) : await parsePgsTimelineInBackground(bytes);
     // Keep the original track selected if no pictures could be read.
     if (timeline.isEmpty) throw const FormatException('no subtitles in the stream');
     _log.info(

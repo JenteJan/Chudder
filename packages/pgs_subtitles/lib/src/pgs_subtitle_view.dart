@@ -11,7 +11,7 @@ import 'pgs_timeline.dart';
 
 /// Reads a PGS stream off the UI thread (see [PgsParser.parse]): a film's
 /// subtitles are tens of megabytes. On the web, where there are no
-/// isolates, it runs in place.
+/// isolates, it runs in place: step a [PgsParse] there instead.
 Future<PgsTimeline> parsePgsInBackground(Uint8List bytes) => compute(_parse, bytes);
 
 PgsTimeline _parse(Uint8List bytes) => PgsParser.parse(bytes);
