@@ -65,6 +65,7 @@ object WatchNextPublisher {
 
         var added = 0
         var updated = 0
+        var described = false
         for (item in items) {
             val dismissedAt = dismissed[item.id]
             if (dismissedAt != null) {
@@ -75,7 +76,12 @@ object WatchNextPublisher {
             val engagement = item.lastPlayedMillis
                 ?: existing?.lastEngagementTimeUtcMillis?.takeIf { it > 0 }
                 ?: System.currentTimeMillis()
-            val values = program(context, item, engagement).toContentValues()
+            val program = program(context, item, engagement)
+            if (!described) {
+                describe(program)
+                described = true
+            }
+            val values = program.toContentValues()
             try {
                 if (existing != null) {
                     resolver.update(TvContractCompat.buildWatchNextProgramUri(existing.id), values, null, null)
@@ -92,7 +98,11 @@ object WatchNextPublisher {
 
         WatchNextConfig.setDismissed(context, dismissed)
         WatchNextImageProvider.trimCache(context)
-        Log.i(TAG, "Row: $added added, $updated updated, ${current.size - kept.size} removed, ${dismissed.size} kept off")
+        Log.i(
+            TAG,
+            "Row: $added added, $updated updated, ${current.size - kept.size} removed, ${dismissed.size} kept off" +
+                " (installed by ${installer(context)})",
+        )
     }
 
     /** Takes every card of this app off the row, and forgets their pictures. */
@@ -140,7 +150,9 @@ object WatchNextPublisher {
             setLastEngagementTimeUtcMillis(engagement)
             if (item.durationMillis > 0) setDurationMillis(item.durationMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             if (item.kind == WatchNextItem.Kind.CONTINUE) {
-                setLastPlaybackPositionMillis(item.positionMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                // Never past the end: Google TV checks the position against the length.
+                val end = if (item.durationMillis > 0) item.durationMillis else Long.MAX_VALUE
+                setLastPlaybackPositionMillis(item.positionMillis.coerceAtMost(end).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             }
             item.image?.let { image ->
                 setPosterArtUri(WatchNextImageProvider.uri(context, image))
@@ -150,6 +162,33 @@ object WatchNextPublisher {
             }
             setIntent(openIntent(context, item.id))
         }.build()
+
+    /**
+     * What the launcher goes by on a card, for the TV log: whether Google TV
+     * drops a card for its content or for the app it comes from can only be
+     * told from the television.
+     */
+    private fun describe(program: WatchNextProgram) {
+        Log.i(
+            TAG,
+            "First card: ${program.internalProviderId} type=${program.type} watchNextType=${program.watchNextType}" +
+                " engaged=${program.lastEngagementTimeUtcMillis} position=${program.lastPlaybackPositionMillis}/${program.durationMillis}" +
+                " poster=${program.posterArtUri} aspect=${program.posterArtAspectRatio}" +
+                " intent=${program.intentUri}",
+        )
+    }
+
+    /** Who installed the app: Google TV may only show the cards of apps from the Play Store. */
+    private fun installer(context: Context): String? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getInstallerPackageName(context.packageName)
+        }
+    } catch (_: Exception) {
+        null
+    }
 
     /**
      * Opens the item's page through the app's own deep link (the one

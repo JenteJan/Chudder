@@ -9,6 +9,8 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The pictures on the launcher's Continue watching cards. The launcher gets a
@@ -48,6 +50,9 @@ class WatchNextImageProvider : ContentProvider() {
             .appendQueryParameter("w", width(image).toString())
             .build()
 
+        /** Pictures already asked for since the app started: each is logged once. */
+        private val asked = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
         private fun cacheDir(context: Context) = File(context.cacheDir, DIR)
 
         private fun fileName(key: String) = key.replace(Regex("[^A-Za-z0-9]"), "_")
@@ -77,6 +82,9 @@ class WatchNextImageProvider : ContentProvider() {
         val width = uri.getQueryParameter("w")?.toIntOrNull() ?: throw FileNotFoundException("No width")
         // Exactly a picture on the row, at the version and width it was published with.
         val key = key(itemId, imageType, tag, width.toString())
+        // Whether the launcher asks at all tells a card it dropped for what is
+        // on it from an app whose cards it never looks at.
+        if (asked.add(key)) Log.i(TAG, "Picture $key asked for by $callingPackage")
         if (key !in WatchNextConfig.publishedImages(context)) throw FileNotFoundException("Not on the row")
 
         val file = cacheFile(context, key)
