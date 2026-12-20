@@ -66,51 +66,83 @@ Root: HKA; Subkey: "Software\Chudder\Capabilities"; ValueType: string; ValueName
 Root: HKA; Subkey: "Software\Chudder\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: """{app}\chudder.exe"",0"
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Chudder"; ValueData: "Software\Chudder\Capabilities"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mkv"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mkv"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mp4"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp4"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.m4v"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4v"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.avi"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".avi"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mov"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mov"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".wmv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.wmv"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wmv"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.webm"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".webm"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".ts"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.ts"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.ts\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.ts\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ts"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".m2ts"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.m2ts"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.m2ts\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.m2ts\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m2ts"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".mts"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mts"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.mts\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.mts\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mts"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".mpg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mpg"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.mpg\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.mpg\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mpg"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".mpeg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.mpeg"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mpeg"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".flv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.flv"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.flv\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.flv\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flv"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".ogv"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.ogv"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.ogv\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.ogv\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogv"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".3gp"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.3gp"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.3gp\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.3gp\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".3gp"; ValueData: "Chudder.Video"
 Root: HKA; Subkey: "Software\Classes\Applications\chudder.exe\SupportedTypes"; ValueType: string; ValueName: ".divx"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\.divx"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.divx\OpenWithProgids"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.divx\OpenWithProgids"; ValueType: string; ValueName: "Chudder.Video"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Chudder\Capabilities\FileAssociations"; ValueType: string; ValueName: ".divx"; ValueData: "Chudder.Video"
 

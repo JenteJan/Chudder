@@ -16,6 +16,9 @@ namespace {
 // Marks the main window of every running copy, so a new start can find one.
 constexpr wchar_t kTargetProperty[] = L"ChudderExternalOpenTarget";
 
+// Held by every running copy (see ForwardToRunningCopy).
+constexpr wchar_t kStartMutex[] = L"Local\\ChudderExternalOpenStart";
+
 // WM_COPYDATA's tag for a list of files: the paths in UTF-16, each ended by
 // a null.
 constexpr ULONG_PTR kFilesTag = 0x43484446;  // "CHDF"
@@ -82,14 +85,46 @@ bool ListingIsThisCopy() {
                                 TRUE) == CSTR_EQUAL;
 }
 
-// Installed with the installer, whose uninstaller takes its listing away.
+// Installed with the installer, whose uninstaller takes its listing away
+// (Inno names it unins000.exe, or a later number).
 bool Installed() {
   std::wstring exe = ExePath();
   const auto slash = exe.find_last_of(L"\\/");
-  const std::wstring uninstaller =
+  const std::wstring pattern =
       exe.substr(0, slash == std::wstring::npos ? 0 : slash + 1) +
-      L"unins000.exe";
-  return ::GetFileAttributesW(uninstaller.c_str()) != INVALID_FILE_ATTRIBUTES;
+      L"unins*.exe";
+  WIN32_FIND_DATAW found;
+  const HANDLE search = ::FindFirstFileW(pattern.c_str(), &found);
+  if (search == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  ::FindClose(search);
+  return true;
+}
+
+// An existing file (not a folder) at [path].
+bool IsFile(const wchar_t* path) {
+  const DWORD attributes = ::GetFileAttributesW(path);
+  return attributes != INVALID_FILE_ATTRIBUTES &&
+         (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+// Deletes [key] when nothing is left in it.
+void DeleteIfEmpty(const std::wstring& key) {
+  HKEY handle;
+  if (::RegOpenKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, KEY_READ, &handle) !=
+      ERROR_SUCCESS) {
+    return;
+  }
+  DWORD subkeys = 0;
+  DWORD values = 0;
+  const LSTATUS status =
+      ::RegQueryInfoKeyW(handle, nullptr, nullptr, nullptr, &subkeys, nullptr,
+                         nullptr, &values, nullptr, nullptr, nullptr, nullptr);
+  ::RegCloseKey(handle);
+  if (status == ERROR_SUCCESS && subkeys == 0 && values == 0) {
+    ::RegDeleteKeyW(HKEY_CURRENT_USER, key.c_str());
+  }
 }
 
 // For the user's account (HKCU): what the installer writes for a per-user
@@ -144,9 +179,12 @@ bool UnlistForVideo() {
   ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kRegisteredApplications, kAppName);
   ::RegDeleteTreeW(HKEY_CURRENT_USER, kCapabilities);
   for (const wchar_t* extension : kExtensions) {
+    const std::wstring type = classes + extension;
     ::RegDeleteKeyValueW(HKEY_CURRENT_USER,
-                         (classes + extension + L"\\OpenWithProgids").c_str(),
-                         kProgId);
+                         (type + L"\\OpenWithProgids").c_str(), kProgId);
+    // Keys only Chudder's listing made go too; a type's own stay.
+    DeleteIfEmpty(type + L"\\OpenWithProgids");
+    DeleteIfEmpty(type);
   }
   ::RegDeleteTreeW(HKEY_CURRENT_USER,
                    (classes + L"Applications\\" + kExeName).c_str());
@@ -190,10 +228,13 @@ ExternalOpenChannel::ExternalOpenChannel(flutter::FlutterEngine* engine,
       pending_.clear();
       result->Success(flutter::EncodableValue(std::move(files)));
     } else if (method == "defaultPlayerStatus") {
-      const bool listed =
-          Listed(HKEY_CURRENT_USER) || Listed(HKEY_LOCAL_MACHINE);
-      const bool user_listing_here =
-          Listed(HKEY_CURRENT_USER) && ListingIsThisCopy();
+      const bool user_listed = Listed(HKEY_CURRENT_USER);
+      const bool user_listing_here = user_listed && ListingIsThisCopy();
+      // Listed for this copy, or for the machine's installed one. An account
+      // listing that opens another copy (a zip moved or replaced since) is
+      // not: listing again points it here.
+      const bool listed = user_listing_here ||
+                          (!user_listed && Listed(HKEY_LOCAL_MACHINE));
       result->Success(flutter::EncodableValue(flutter::EncodableMap{
           {flutter::EncodableValue("listed"), flutter::EncodableValue(listed)},
           {flutter::EncodableValue("canList"),
@@ -229,6 +270,14 @@ bool ExternalOpenChannel::OnWindowMessage(HWND hwnd, UINT message,
   if (data == nullptr || data->dwData != kFilesTag) {
     return false;
   }
+  // Any program on the desktop can send this: a sane size, and only files
+  // that are there.
+  constexpr DWORD kMaxBytes = 1 << 20;
+  if (data->lpData == nullptr || data->cbData == 0 ||
+      data->cbData > kMaxBytes) {
+    *result = FALSE;
+    return true;
+  }
   std::vector<std::string> files;
   const auto* text = static_cast<const wchar_t*>(data->lpData);
   const size_t count = data->cbData / sizeof(wchar_t);
@@ -238,8 +287,10 @@ bool ExternalOpenChannel::OnWindowMessage(HWND hwnd, UINT message,
       continue;
     }
     if (i > start) {
-      files.push_back(
-          Utf8FromUtf16(std::wstring(text + start, i - start).c_str()));
+      const std::wstring path(text + start, i - start);
+      if (IsFile(path.c_str())) {
+        files.push_back(Utf8FromUtf16(path.c_str()));
+      }
     }
     start = i + 1;
   }
@@ -280,12 +331,7 @@ std::vector<std::wstring> ExternalOpenChannel::FilesInArguments() {
   }
   for (int i = 1; i < argc; i++) {
     const wchar_t* argument = argv[i];
-    if (argument[0] == L'-') {
-      continue;
-    }
-    const DWORD attributes = ::GetFileAttributesW(argument);
-    if (attributes == INVALID_FILE_ATTRIBUTES ||
-        (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    if (argument[0] == L'-' || !IsFile(argument)) {
       continue;
     }
     wchar_t full[MAX_PATH * 4];
@@ -300,20 +346,35 @@ std::vector<std::wstring> ExternalOpenChannel::FilesInArguments() {
 
 bool ExternalOpenChannel::ForwardToRunningCopy(
     const std::vector<std::wstring>& files) {
-  if (files.empty()) {
+  // Every copy holds the start mutex for its life, so a copy started with
+  // files can tell one that is still starting (Explorer starts one process
+  // per selected file, at once) from none at all.
+  static HANDLE start_mutex = nullptr;
+  static bool another_copy = false;
+  if (start_mutex == nullptr) {
+    start_mutex = ::CreateMutexW(nullptr, FALSE, kStartMutex);
+    another_copy = ::GetLastError() == ERROR_ALREADY_EXISTS;
+  }
+  if (files.empty() || !another_copy) {
     return false;
   }
-  // The front-most copy: the one the user was last in.
+  // The front-most copy: the one the user was last in. One that is still
+  // starting gets its window in a few seconds.
   HWND target = nullptr;
-  ::EnumWindows(
-      [](HWND hwnd, LPARAM found) -> BOOL {
-        if (::GetPropW(hwnd, kTargetProperty) == nullptr) {
-          return TRUE;
-        }
-        *reinterpret_cast<HWND*>(found) = hwnd;
-        return FALSE;
-      },
-      reinterpret_cast<LPARAM>(&target));
+  for (int wait = 0; wait < 150 && target == nullptr; wait++) {
+    if (wait > 0) {
+      ::Sleep(100);
+    }
+    ::EnumWindows(
+        [](HWND hwnd, LPARAM found) -> BOOL {
+          if (::GetPropW(hwnd, kTargetProperty) == nullptr) {
+            return TRUE;
+          }
+          *reinterpret_cast<HWND*>(found) = hwnd;
+          return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&target));
+  }
   if (target == nullptr) {
     return false;
   }

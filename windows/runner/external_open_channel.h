@@ -40,8 +40,10 @@ class ExternalOpenChannel {
   // The files among this start's arguments: those that are files on disk.
   static std::vector<std::wstring> FilesInArguments();
 
-  // Hands |files| to a copy that is already running. False when none runs or
-  // it does not answer: this start then opens them itself.
+  // Hands |files| to a copy that is already running, waiting a few seconds
+  // for one that is still starting. False when none runs or it does not
+  // answer: this start then opens them itself. Call once, at every start:
+  // it also marks this copy as running for later starts.
   static bool ForwardToRunningCopy(const std::vector<std::wstring>& files);
 
  private:
