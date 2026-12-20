@@ -68,6 +68,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     private var castChannel: MethodChannel? = null
     private var localNetworkPermissionResult: MethodChannel.Result? = null
     private var videoSurfaceHost: VideoSurfaceHost? = null
+    private var externalOpen: ExternalOpenChannel? = null
 
     /**
      * See-through, so a video surface under it can show (VideoSurfaceHost):
@@ -283,6 +284,11 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
         // the default media receiver). Uses the same CastContext singleton that
         // flutter_chrome_cast manages, so `currentCastSession` is the live session.
         WatchNextChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+
+        // A video another app opened with Chudder, at start and from then on.
+        externalOpen = ExternalOpenChannel(this, flutterEngine.dartExecutor.binaryMessenger).also {
+            it.take(intent)
+        }
 
         castChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/cast")
         castChannel!!.setMethodCallHandler { call, result ->
@@ -580,9 +586,25 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     }
 
     override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
+        // A video to open is no deep link: Flutter would push its address as
+        // a route. It gets the intent without it.
+        val forFlutter = if (externalOpen?.take(intent) == true) Intent(intent).setData(null) else intent
+        super.onNewIntent(forFlutter)
         // Ensure the Activity's intent is updated so Flutter (and plugins / AutoRoute) receive runtime deep-links.
-        setIntent(intent)
+        setIntent(forFlutter)
+    }
+
+    /**
+     * Started for a video another app opened with Chudder: the home page, not
+     * the video's address as a deep link (Flutter reads the start intent's
+     * data as the first route).
+     */
+    override fun getInitialRoute(): String? {
+        val start = intent
+        if (start != null && start.action == Intent.ACTION_VIEW &&
+            (start.data?.scheme == "content" || start.data?.scheme == "file")
+        ) return "/"
+        return super.getInitialRoute()
     }
 
     private val wallpaperLauncher = registerForActivityResult(
