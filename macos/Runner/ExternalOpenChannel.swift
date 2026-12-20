@@ -65,8 +65,10 @@ final class ExternalOpenChannel {
 
     private static var videoTypes: [UTType] {
         var seen = Set<String>()
-        return videoExtensions.compactMap { UTType(filenameExtension: $0) }.filter {
-            !$0.isDynamic && seen.insert($0.identifier).inserted
+        // Video types only: "ts" or "mts" can also name TypeScript, which an
+        // editor may declare.
+        return videoExtensions.compactMap { UTType(filenameExtension: $0, conformingTo: .audiovisualContent) }.filter {
+            !$0.isDynamic && $0.conforms(to: .audiovisualContent) && seen.insert($0.identifier).inserted
         }
     }
 
