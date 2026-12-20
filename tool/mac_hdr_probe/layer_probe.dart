@@ -1,0 +1,200 @@
+// macOS HDR prototype probe: Chudder's own LibMPV (the film player, which may
+// use the layer under the app) over local files, with the real VideoHole, for
+// the layer (CHUDDER_MAC_VIDEO_LAYER=1) against the texture.
+//
+// Env:
+//   CHUDDER_PROBE_FILES    ';'-separated local files (inside the app's sandbox)
+//   CHUDDER_PROBE_SECONDS  seconds per file (default 12)
+//   CHUDDER_PROBE_MOTION   1 = fly the picture into a mini player and back,
+//                          and drag it about, while it plays (default 1)
+//   CHUDDER_MAC_VIDEO_LAYER 1 = the layer (read by the host and VideoSurface)
+//   CHUDDER_MPV_RENDERER   gpu | gpu-next for the texture (read by LibMPV)
+//
+// Every result is a stdout line starting with "probe:"; JSON results start
+// with "probe: json ".
+//
+// Build: flutter build macos --release --flavor production -t tool/mac_hdr_probe/layer_probe.dart
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import 'package:media_kit/media_kit.dart';
+
+import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/wrappers/players/lib_mpv.dart';
+
+final _env = Platform.environment;
+final _sw = Stopwatch()..start();
+
+void say(String line) => stdout.writeln('probe: [${_sw.elapsedMilliseconds}] $line');
+void sayJson(Map<String, Object?> data) => stdout.writeln('probe: json ${jsonEncode(data)}');
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
+  runApp(const LayerProbe());
+}
+
+class LayerProbe extends StatefulWidget {
+  const LayerProbe({super.key});
+
+  @override
+  State<LayerProbe> createState() => _LayerProbeState();
+}
+
+class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateMixin {
+  final LibMPV player = LibMPV(mayUseLayer: true);
+  late final List<String> files = (_env['CHUDDER_PROBE_FILES'] ?? '').split(';').where((f) => f.isNotEmpty).toList();
+  late final int seconds = int.tryParse(_env['CHUDDER_PROBE_SECONDS'] ?? '') ?? 12;
+  late final bool motion = (_env['CHUDDER_PROBE_MOTION'] ?? '1') == '1';
+
+  /// 0: the whole area, 1: a mini player in the bottom right corner.
+  late final AnimationController shrink = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+  Offset drag = Offset.zero;
+  bool ready = false;
+  int generation = 0;
+  String label = '';
+
+  @override
+  void initState() {
+    super.initState();
+    shrink.addListener(() => setState(() {}));
+    unawaited(_run().catchError((Object error, StackTrace stack) {
+      say('error $error\n$stack');
+      exit(2);
+    }));
+  }
+
+  // ignore: invalid_use_of_visible_for_testing_member
+  dynamic get native => player.debugNative;
+
+  Future<String?> prop(String name) async {
+    try {
+      return await native.getProperty(name) as String;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, Object?>> _state(List<String> names) async => {for (final n in names) n: await prop(n)};
+
+  static const _identity = [
+    'current-vo',
+    'current-gpu-context',
+    'gpu-api',
+    'hwdec-current',
+    'video-params/hw-pixelformat',
+    'video-params/colormatrix',
+    'video-params/primaries',
+    'video-params/gamma',
+    'video-params/max-luma',
+    'video-target-params/primaries',
+    'video-target-params/gamma',
+    'video-target-params/max-luma',
+    'user-data/media-kit/renderer',
+    'width',
+    'height',
+  ];
+
+  static const _frames = [
+    'frame-drop-count',
+    'decoder-frame-drop-count',
+    'vo-delayed-frame-count',
+    'mistimed-frame-count',
+    'estimated-vf-fps',
+    'estimated-display-fps',
+    'time-pos',
+  ];
+
+  Future<void> _run() async {
+    say('start layer=${_env['CHUDDER_MAC_VIDEO_LAYER'] ?? '0'} renderer=${_env['CHUDDER_MPV_RENDERER'] ?? 'gpu'} files=${files.length}');
+    if (files.isEmpty) {
+      say('no files');
+      exit(0);
+    }
+    // The window to its final size first.
+    await Future<void>.delayed(const Duration(seconds: 1));
+    for (var i = 0; i < files.length; i++) {
+      final file = files[i];
+      label = file.split('/').last;
+      final t0 = _sw.elapsedMilliseconds;
+      await player.init(VideoPlayerSettingsModel());
+      if (!ready) generation++;
+      setState(() => ready = true);
+      await player.loadVideo(file, true, startPosition: const Duration(seconds: 2));
+      say('loaded $label in ${_sw.elapsedMilliseconds - t0} ms, pictureInLayer=${player.pictureInLayer}');
+      await Future<void>.delayed(const Duration(seconds: 3));
+      sayJson({'event': 'open', 'file': label, 'layer': player.pictureInLayer, ...await _state(_identity), ...await _state(_frames)});
+      final rest = seconds - 3;
+      if (motion) {
+        // Into the mini player and back, twice, then dragged about: the
+        // layer follows the hole every frame.
+        for (var round = 0; round < 2; round++) {
+          await shrink.forward();
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+          for (var step = 0; step < 30; step++) {
+            setState(() => drag = Offset(-8.0 * step, -4.0 * step));
+            await Future<void>.delayed(const Duration(milliseconds: 16));
+          }
+          setState(() => drag = Offset.zero);
+          await shrink.reverse();
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        sayJson({'event': 'motion', 'file': label, ...await _state(_frames)});
+      }
+      await Future<void>.delayed(Duration(seconds: rest > 0 ? rest : 1));
+      sayJson({'event': 'played', 'file': label, ...await _state(_frames)});
+    }
+    await player.dispose();
+    say('done');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    exit(0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(color: Colors.white, fontSize: 16);
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: const Color(0xFF1E1E2A),
+        body: LayoutBuilder(builder: (context, constraints) {
+          final full = Offset.zero & constraints.biggest;
+          final mini = Rect.fromLTWH(
+            full.width * 0.62,
+            full.height * 0.62,
+            full.width * 0.34,
+            full.height * 0.34,
+          );
+          final box = Rect.lerp(full, mini, Curves.easeInOut.transform(shrink.value))!.shift(drag);
+          return Stack(children: [
+            Positioned.fromRect(
+              rect: box,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12 * shrink.value),
+                child: ColoredBox(
+                  color: Colors.black,
+                  child: ready
+                      ? (player.videoWidget(ValueKey('probe$generation'), BoxFit.contain) ?? const SizedBox.shrink())
+                      : const SizedBox.shrink(),
+                ),
+              ),
+            ),
+            // App UI over the picture, as the player's controls are.
+            Positioned(
+              left: 16,
+              top: 16,
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                color: const Color(0xAA000000),
+                child: Text('${player.pictureInLayer ? 'layer' : 'texture'} | $label', style: style),
+              ),
+            ),
+          ]);
+        }),
+      ),
+    );
+  }
+}
