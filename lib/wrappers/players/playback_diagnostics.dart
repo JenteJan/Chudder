@@ -3,6 +3,7 @@ typedef PlaybackDiagnostics = ({
   String? codec,
   String? hardware,
   String? output,
+  String? renderer,
   String? transfer,
   int? outputDrops,
   int? decoderDrops,
@@ -29,6 +30,19 @@ Stream<PlaybackDiagnostics?> pollPlaybackDiagnostics(
   }
 }
 
+/// Where media_kit puts the renderer its video output drew with: gpu,
+/// gpu-next or sw.
+const mpvRendererProperty = 'user-data/media-kit/renderer';
+
+/// [value] of [mpvRendererProperty] as a name. mpv returns user-data as a
+/// node, so a string comes back in JSON quotes ("gpu-next").
+String? mpvRendererName(String? value) {
+  if (value == null) return null;
+  var name = value.trim();
+  if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) name = name.substring(1, name.length - 1).trim();
+  return name.isEmpty ? null : name;
+}
+
 Future<PlaybackDiagnostics> readPlaybackDiagnostics(Future<String?> Function(String) read, {String? fallback}) async {
   Future<String?> property(String name) async {
     final value = (await read(name))?.trim();
@@ -49,6 +63,7 @@ Future<PlaybackDiagnostics> readPlaybackDiagnostics(Future<String?> Function(Str
     codec: await property('current-tracks/video/codec'),
     hardware: await property('hwdec-current'),
     output: await property('current-vo'),
+    renderer: mpvRendererName(await property(mpvRendererProperty)),
     transfer: await property('video-params/gamma'),
     outputDrops: await count('frame-drop-count'),
     decoderDrops: await count('decoder-frame-drop-count'),

@@ -506,6 +506,13 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 onTap: () => provider.setHdrVideo(!videoSettings.hdrVideo),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.hdrVideo),
               ),
+            if (!kIsWeb && mpvDrawsPicture(videoSettings) && SettingFields.compatibilityRenderer.appliesHere)
+              SettingsListTile(
+                label: Text(context.localized.compatibilityRendererTitle),
+                subLabel: Text(context.localized.compatibilityRendererDesc),
+                onTap: () => provider.setCompatibilityRenderer(!videoSettings.compatibilityRenderer),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.compatibilityRenderer),
+              ),
           ],
           // Both players: mpv falls back to the processor, the native player
           // to the system's software decoders.

@@ -75,6 +75,7 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
         unknownValue: VideoUpscaling.off,
       ) ??
       VideoUpscaling.off,
+  compatibilityRenderer: json['compatibilityRenderer'] as bool? ?? false,
   enableEdgeGestures: json['enableEdgeGestures'] as bool? ?? true,
   enablePictureInPicture: json['enablePictureInPicture'] as bool? ?? true,
   playVideoInBackground: json['playVideoInBackground'] as bool? ?? false,
@@ -153,6 +154,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'hdrBrightness': _$HdrBrightnessEnumMap[instance.hdrBrightness]!,
   'debanding': instance.debanding,
   'upscaling': _$VideoUpscalingEnumMap[instance.upscaling]!,
+  'compatibilityRenderer': instance.compatibilityRenderer,
   'enableEdgeGestures': instance.enableEdgeGestures,
   'enablePictureInPicture': instance.enablePictureInPicture,
   'playVideoInBackground': instance.playVideoInBackground,
