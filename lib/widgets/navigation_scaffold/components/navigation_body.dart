@@ -398,10 +398,14 @@ RenderBox? _liveBox(FocusNode node) {
   return ro;
 }
 
+/// Where [node]'s control is on screen, at the size it is drawn. A television
+/// draws the whole app smaller than it is laid out (MediaQueryScaler): with
+/// the laid-out size every control reached into the lines around it, and right
+/// from a button went to the search field above.
 Rect? _rectOf(FocusNode node) {
   final ro = _liveBox(node);
   if (ro == null) return null;
-  return ro.localToGlobal(Offset.zero) & ro.size;
+  return MatrixUtils.transformRect(ro.getTransformTo(null), Offset.zero & ro.size);
 }
 
 /// Whether [node]'s widget is in the tree right now and laid out: the only

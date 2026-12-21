@@ -60,6 +60,7 @@ import 'package:chudder/util/poster_defaults.dart';
 import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
+import 'package:chudder/widgets/media_query_scaler.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/minimized_player_overlay.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/window_chrome_overlay.dart';
 import 'package:chudder/widgets/navigation_scaffold/persistent_navigation_chrome.dart';
@@ -91,7 +92,9 @@ enum ScreenSize {
   deskKeys(Size(1600, 900), TargetPlatform.windows, InputDevice.dPad),
 
   /// A television as the app sees one: 960 x 540, a 1080p screen at twice
-  /// the density. Only when asked for, as [wide].
+  /// the density, drawn through the app's scaler as in main.dart - so a
+  /// control's size on screen is not the size it lays out at. Only when asked
+  /// for, as [wide].
   tvSmall(Size(960, 540), TargetPlatform.android, InputDevice.dPad),
 
   /// A laptop's window steered with a pad - a keyboard's arrows or a
@@ -405,7 +408,7 @@ class ScreenRender {
     // One instance for the life of the render, as the app's own const Main
     // below its AdaptiveLayoutBuilder: a window resize then reaches only what
     // reads the size, not the whole app through a new _App every step.
-    final page = _App(theme: theme, darkTheme: darkTheme, lightTheme: lightTheme, path: path, onRouter: (r) => router = r);
+    final page = _App(theme: theme, darkTheme: darkTheme, lightTheme: lightTheme, path: path, scaled: size == ScreenSize.tvSmall, onRouter: (r) => router = r);
     // With [layoutFollowsWindow] the view size and layout mode follow the
     // window as it is resized, at the app's own breakpoints (600 and 960):
     // a window dragged narrow switches layouts the way the app's does.
@@ -531,12 +534,15 @@ class ScreenRender {
 }
 
 class _App extends ConsumerStatefulWidget {
-  const _App({required this.theme, required this.darkTheme, required this.lightTheme, required this.path, required this.onRouter});
+  const _App({required this.theme, required this.darkTheme, required this.lightTheme, required this.path, required this.scaled, required this.onRouter});
 
   final ThemeData theme;
   final ThemeData darkTheme;
   final ThemeData lightTheme;
   final String path;
+
+  /// Drawn through the television's scaler; see [ScreenSize.tvSmall].
+  final bool scaled;
   final void Function(AutoRouter router) onRouter;
 
   @override
@@ -587,15 +593,18 @@ class _AppState extends ConsumerState<_App> {
         locale: const Locale('en'),
         // As the app's own builder: the screensaver over everything.
         builder: (context, child) => ScreensaverHost(
-          child: KeyboardHost(
-            child: Stack(
-              children: [
-                PersistentNavigationChrome(router: autoRouter, child: child ?? const SizedBox()),
-                Overlay(
-                  initialEntries: [OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter))],
-                ),
-                WindowChromeOverlay(router: autoRouter),
-              ],
+          child: MediaQueryScaler(
+            enable: widget.scaled,
+            child: KeyboardHost(
+              child: Stack(
+                children: [
+                  PersistentNavigationChrome(router: autoRouter, child: child ?? const SizedBox()),
+                  Overlay(
+                    initialEntries: [OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter))],
+                  ),
+                  WindowChromeOverlay(router: autoRouter),
+                ],
+              ),
             ),
           ),
         ),
