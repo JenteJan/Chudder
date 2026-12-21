@@ -122,7 +122,7 @@ void main() {
   });
 
   // The same query again, or only a space more, asks nothing; an emptied
-  // field asks nothing either.
+  // field goes back to the page without a search, as the clear button does.
   renderScreen('live_search_unchanged', sizes: const [ScreenSize.desktop], (r) async {
     await r.open('/search');
     final requests = _Requests();
@@ -138,10 +138,16 @@ void main() {
     await r.settle(rounds: 8);
     expect(requests.searches, ['the'], reason: 'the same search once trimmed asks nothing');
 
+    final matches = find.byType(PosterWidget).evaluate().length;
     await r.tester.enterText(find.byType(TextField).first, '');
     await r.tester.pump(LibrarySearchNotifier.liveSearchDelay);
     await r.settle(rounds: 8);
-    expect(requests.searches, ['the'], reason: 'an emptied field asks nothing');
+    expect(requests.searches, ['the'], reason: 'an emptied field asks no search');
+    expect(
+      find.byType(PosterWidget).evaluate().length,
+      greaterThan(matches),
+      reason: 'an emptied field shows the page without a search, as the clear button does',
+    );
   });
 
   // A slow answer for "the" comes back after the answer for "the n": it is

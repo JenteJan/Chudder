@@ -123,9 +123,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// Follows a search field as it is typed into - on every platform, with
   /// any keyboard - once typing pauses for [liveSearchDelay].
   ///
-  /// Text that is empty, or the search already shown, once trimmed, asks
-  /// nothing: an emptied field keeps its results until it is cleared or
-  /// submitted. The results on screen stay until the new ones are in, and an
+  /// The search already shown, once trimmed, asks nothing. A field emptied by
+  /// typing goes back to the page without a search, as the clear button
+  /// does. The results on screen stay until the new ones are in, and an
   /// answer a newer search has overtaken is dropped (see [_generation]).
   /// Typed live, a search is not remembered as a recent one; [submitSearch]
   /// remembers it. [stillShown] is asked as the pause ends: a page out of
@@ -134,7 +134,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   void searchAsTyped(String text, {bool Function()? stillShown}) {
     _liveSearch?.cancel();
     final query = text.trim();
-    if (query.isEmpty || query == state.filters.searchQuery.trim()) return;
+    if (query == state.filters.searchQuery.trim()) return;
     _liveSearch = Timer(liveSearchDelay, () {
       if (!mounted || !(stillShown?.call() ?? true)) return;
       if (query == state.filters.searchQuery.trim()) return;
