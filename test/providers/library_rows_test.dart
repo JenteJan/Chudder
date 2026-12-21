@@ -108,7 +108,8 @@ StoreRows _rows(
   List<LibraryEntry> entries, {
   Set<String> kinds = const {'Movie'},
   List<String> playedShows = const [],
-}) => buildStoreRows(entries, kinds: kinds, playedShows: playedShows, seed: 1, now: _now);
+  List<LibraryEntry>? shown,
+}) => buildStoreRows(entries, kinds: kinds, shown: shown, playedShows: playedShows, seed: 1, now: _now);
 
 void main() {
   test('recently played: the latest first, each once', () {
@@ -131,6 +132,17 @@ void main() {
       playedShows: const ['item-3', 'item-0', 'item-4', 'item-1', 'item-2', 'item-5'],
     );
     expect(rows.recentlyPlayed, ['item-3', 'item-0', 'item-4', 'item-1', 'item-2']);
+  });
+
+  test('what is new shows collections in place of their films where the server does', () {
+    final entries = _entries([for (var i = 0; i < 8; i++) _film(i)]);
+    // The two newest are in a collection added in between.
+    final collection = _entries([
+      {..._film(100, type: 'BoxSet'), 'DateCreated': _film(5)['DateCreated'], 'Name': 'Z', 'SortName': 'z'},
+    ]);
+    final rows = _rows(entries, shown: [...entries.take(6), ...collection]);
+    expect(rows.latest, ['item-100', 'item-5', 'item-4', 'item-3', 'item-2', 'item-1', 'item-0']);
+    expect(_rows(entries, shown: const []).latest, isEmpty, reason: 'not known yet: left to the server');
   });
 
   test('a row with too few things is not made', () {

@@ -22,6 +22,7 @@ class LibraryMeta {
     this.complete = false,
     this.tooBig,
     this.folds,
+    this.behind,
     this.types = const {},
     this.bytes = 0,
     this.played = const [],
@@ -46,6 +47,10 @@ class LibraryMeta {
   /// while not known.
   final bool? folds;
 
+  /// Where it [folds]: the library's own things the server leaves out for the
+  /// collections they are in. Null until that has been asked.
+  final Set<String>? behind;
+
   /// The server's kinds of thing it was fetched with.
   final Set<String> types;
   final int bytes;
@@ -55,18 +60,20 @@ class LibraryMeta {
   /// played after them. Empty for any other library, or before it is known.
   final List<String> played;
 
-  LibraryMeta withPlayed(List<String> played) => LibraryMeta(
-    key: key,
-    serverId: serverId,
-    synced: synced,
-    checked: checked,
-    complete: complete,
-    tooBig: tooBig,
-    folds: folds,
-    types: types,
-    bytes: bytes,
-    played: played,
-  );
+  LibraryMeta copyWith({DateTime? Function()? synced, DateTime? Function()? checked, List<String>? played}) =>
+      LibraryMeta(
+        key: key,
+        serverId: serverId,
+        synced: synced == null ? this.synced : synced(),
+        checked: checked == null ? this.checked : checked(),
+        complete: complete,
+        tooBig: tooBig,
+        folds: folds,
+        behind: behind,
+        types: types,
+        bytes: bytes,
+        played: played ?? this.played,
+      );
 
   static LibraryMeta read(QueryRow row) {
     DateTime? time(String column) {
@@ -77,6 +84,7 @@ class LibraryMeta {
     final folds = row.readNullable<int>('folds');
     final types = row.readNullable<String>('types');
     final played = row.readNullable<String>('played');
+    final behind = row.readNullable<String>('behind');
     return LibraryMeta(
       key: row.read<int>('lib_key'),
       serverId: row.readNullable<String>('server_id'),
@@ -85,6 +93,7 @@ class LibraryMeta {
       complete: row.read<int>('complete') == 1,
       tooBig: time('too_big'),
       folds: folds == null ? null : folds == 1,
+      behind: behind == null ? null : (jsonDecode(behind) as List).whereType<String>().toSet(),
       types: types == null ? const {} : (jsonDecode(types) as List).whereType<String>().toSet(),
       bytes: row.read<int>('bytes'),
       played: played == null ? const [] : (jsonDecode(played) as List).whereType<String>().toList(),
@@ -95,11 +104,16 @@ class LibraryMeta {
 /// A library read off the disk: its row, the names its things share, and
 /// its own things.
 class LoadedLibrary {
-  const LoadedLibrary(this.meta, this.terms, this.entries);
+  const LoadedLibrary(this.meta, this.terms, this.entries, [this.collections = const []]);
 
   final LibraryMeta meta;
   final LibraryTerms terms;
+
+  /// By name: see [LibraryEntry.compareNames].
   final List<LibraryEntry> entries;
+
+  /// The collections the server shows in place of their films, by name.
+  final List<LibraryEntry> collections;
 }
 
 /// The Library tab's rows of a library, read off the disk: their layout and
@@ -113,7 +127,7 @@ class LoadedRows {
   final Map<String, LibraryEntry> entries;
 }
 
-const _metaColumns = 'lib_key, server_id, synced, checked, complete, too_big, folds, types, bytes, played';
+const _metaColumns = 'lib_key, server_id, synced, checked, complete, too_big, folds, behind, types, bytes, played';
 
 Future<LibraryMeta?> _meta(LibraryCacheDatabase db, String owner, String library) async {
   final row = await db
@@ -141,28 +155,31 @@ Future<LibraryTerms> _terms(LibraryCacheDatabase db, int key) async {
 }
 
 /// [library]'s own things and where its sync has got, or null when nothing
-/// of it is kept. Opening it counts as using it.
+/// of it is kept.
 Future<LoadedLibrary?> loadLibraryJob(LibraryCacheDatabase db, String owner, String library) async {
   final meta = await _meta(db, owner, library);
   if (meta == null) return null;
-  await db.customUpdate(
-    'UPDATE library SET used = ? WHERE lib_key = ?',
-    variables: [Variable<int>(DateTime.now().millisecondsSinceEpoch), Variable<int>(meta.key)],
-  );
   final terms = await _terms(db, meta.key);
   final rows = await db
       .customSelect(
-        'SELECT id, data FROM library_item WHERE lib_key = ? AND member = 1',
+        'SELECT id, data, member FROM library_item WHERE lib_key = ? AND member != ${LibraryMember.row}',
         variables: [Variable<int>(meta.key)],
       )
       .get();
-  final entries = [for (final row in rows) ?LibraryEntry.read(row.read<String>('id'), row.read<String>('data'), terms)];
-  // Cleaned here, off the screen's thread, rather than on the first letter
-  // typed: they go back with the entries.
-  for (final entry in entries) {
-    entry.cleanName;
+  final entries = <LibraryEntry>[];
+  final collections = <LibraryEntry>[];
+  for (final row in rows) {
+    final entry = LibraryEntry.read(row.read<String>('id'), row.read<String>('data'), terms);
+    if (entry == null) continue;
+    (row.read<int>('member') == LibraryMember.collection ? collections : entries).add(entry..prepare());
   }
-  return LoadedLibrary(meta, terms, entries);
+  // Sorted here, off the screen's thread: by name is how a library opens.
+  return LoadedLibrary(
+    meta,
+    terms,
+    entries..sort(LibraryEntry.compareNames),
+    collections..sort(LibraryEntry.compareNames),
+  );
 }
 
 /// The Library tab's rows of [library], with every thing they name that is
@@ -223,7 +240,7 @@ class LibraryWrite {
     this.serverId,
     this.body,
     this.items = const [],
-    this.member = true,
+    this.member = LibraryMember.own,
     this.remove = const [],
     this.keepOnly,
     this.listing,
@@ -235,6 +252,7 @@ class LibraryWrite {
     this.checked,
     this.tooBig,
     this.folds,
+    this.fold,
     this.types,
     this.played,
   });
@@ -249,10 +267,10 @@ class LibraryWrite {
   /// Things as the server sent them, in its own field names.
   final List<Map<String, dynamic>> items;
 
-  /// Whether [body] and [items] are the library's own things, or only kept
-  /// for its rows - which never overwrite one of its own, as a row's answer
-  /// carries fewer fields than the library's.
-  final bool member;
+  /// What [body] and [items] are kept as: see [LibraryMember]. Those only
+  /// kept for the rows never overwrite another, as a row's answer carries
+  /// fewer fields than the library's.
+  final int member;
 
   /// The library's own things that are gone.
   final List<String> remove;
@@ -279,11 +297,63 @@ class LibraryWrite {
   final int? syncedBelow;
   final DateTime? checked;
   final DateTime? tooBig;
+
+  /// Whether the server folds here, where which films it leaves out is not
+  /// known: see [fold], which says both.
   final bool? folds;
+
+  /// What the server's collections leave out: takes the place of what was
+  /// kept of it, and any collection it does not name goes.
+  final LibraryFold? fold;
   final Set<String>? types;
 
   /// See [LibraryMeta.played].
   final List<String>? played;
+}
+
+/// A library as the server shows it with collections in place of the films
+/// they hold: those [collections], and the library's own things left out for
+/// them. Both empty where it folds nothing.
+class LibraryFold {
+  const LibraryFold({required this.collections, required this.behind});
+
+  final List<String> collections;
+  final List<String> behind;
+}
+
+/// Reads [listing] - every id the server shows of [library] with its
+/// collections folded, and what kind each is - against the library's own
+/// things. Null when nothing of the library is kept.
+Future<LibraryFold?> readFoldJob(
+  LibraryCacheDatabase db,
+  String owner,
+  String library, {
+  Uint8List? listing,
+  List<Map<String, dynamic>> listingItems = const [],
+}) async {
+  final meta = await _meta(db, owner, library);
+  if (meta == null) return null;
+  final shown = <String>{};
+  final collections = <String>[];
+  for (final item in [...listingItems, ..._itemsOf(listing)]) {
+    final id = item['Id'] as String;
+    shown.add(id);
+    if (item['Type'] == 'BoxSet') collections.add(id);
+  }
+  if (collections.isEmpty) return const LibraryFold(collections: [], behind: []);
+  final own = await db
+      .customSelect(
+        'SELECT id FROM library_item WHERE lib_key = ? AND member = ${LibraryMember.own}',
+        variables: [Variable<int>(meta.key)],
+      )
+      .get();
+  return LibraryFold(
+    collections: collections,
+    behind: [
+      for (final row in own)
+        if (!shown.contains(row.read<String>('id'))) row.read<String>('id'),
+    ],
+  );
 }
 
 /// What a write did: the library's own things it changed and took away, the
@@ -293,6 +363,8 @@ class LibraryWriteResult {
     required this.meta,
     required this.terms,
     this.changed = const [],
+    this.collections = const [],
+    this.writtenBytes = 0,
     this.removed = const [],
     this.missing = const [],
     this.total,
@@ -301,6 +373,12 @@ class LibraryWriteResult {
   final LibraryMeta meta;
   final LibraryTerms terms;
   final List<LibraryEntry> changed;
+
+  /// The collections it wrote: see [LibraryMember.collection].
+  final List<LibraryEntry> collections;
+
+  /// What the things in it take, leaving out all that was kept before.
+  final int writtenBytes;
   final List<String> removed;
   final List<String> missing;
 
@@ -335,6 +413,8 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
   // A listing of nothing counts too: the library was emptied.
   final listed = write.listing != null || write.listingItems != null;
   final changed = <LibraryEntry>[];
+  final collections = <LibraryEntry>[];
+  var writtenBytes = 0;
   final removed = <String>[];
   final missing = <String>[];
   late LibraryTerms terms;
@@ -345,32 +425,32 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
 
     // The things, a few hundred to a statement.
     final rows = [for (final item in items) LibraryEntry.fromServer(item, terms, libraryId: write.library)];
-    final upsert = write.member
-        ? 'ON CONFLICT (lib_key, id) DO UPDATE SET data = excluded.data, member = 1'
-        : 'ON CONFLICT (lib_key, id) DO UPDATE SET data = excluded.data WHERE library_item.member = 0';
+    for (final row in rows) {
+      row.prepare();
+      writtenBytes += row.data.length + row.id.length + kLibraryRowOverhead;
+    }
+    final upsert = write.member == LibraryMember.row
+        ? 'ON CONFLICT (lib_key, id) DO UPDATE SET data = excluded.data WHERE library_item.member = ${LibraryMember.row}'
+        : 'ON CONFLICT (lib_key, id) DO UPDATE SET data = excluded.data, member = excluded.member';
     for (var start = 0; start < rows.length; start += 200) {
       final chunk = rows.skip(start).take(200).toList();
       await db.customStatement(
         'INSERT INTO library_item (lib_key, id, member, data) VALUES '
         '${List.filled(chunk.length, '(?, ?, ?, ?)').join(', ')} $upsert',
         [
-          for (final row in chunk) ...[key, row.id, write.member ? 1 : 0, row.data],
+          for (final row in chunk) ...[key, row.id, write.member, row.data],
         ],
       );
     }
-    if (write.member) {
-      for (final row in rows) {
-        row.cleanName;
-      }
-      changed.addAll(rows);
-    }
+    if (write.member == LibraryMember.own) changed.addAll(rows);
+    if (write.member == LibraryMember.collection) collections.addAll(rows);
 
     final gone = {...write.remove};
     if (write.keepOnly != null || listed) {
       final keep = write.keepOnly ?? {for (final item in listing) item['Id'] as String};
       final stored = await db
           .customSelect(
-            'SELECT id, data FROM library_item WHERE lib_key = ? AND member = 1',
+            'SELECT id, data FROM library_item WHERE lib_key = ? AND member = ${LibraryMember.own}',
             variables: [Variable<int>(key)],
           )
           .get();
@@ -401,7 +481,7 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
           final text = jsonEncode(fields);
           updates.add((id, text));
           final entry = LibraryEntry.read(id, text, terms);
-          if (entry != null) changed.add(entry);
+          if (entry != null) changed.add(entry..prepare());
         }
         for (final (id, text) in updates) {
           await db.customStatement('UPDATE library_item SET data = ? WHERE lib_key = ? AND id = ?', [text, key, id]);
@@ -410,17 +490,41 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
     }
     for (final chunk in _chunks(gone.toList(), 500)) {
       await db.customStatement(
-        'DELETE FROM library_item WHERE lib_key = ? AND member = 1 AND id IN (${List.filled(chunk.length, '?').join(',')})',
+        'DELETE FROM library_item WHERE lib_key = ? AND member != ${LibraryMember.row} AND id IN (${List.filled(chunk.length, '?').join(',')})',
         [key, ...chunk],
       );
     }
     removed.addAll(gone);
 
+    if (write.fold case final fold?) {
+      final shown = fold.collections.toSet();
+      final stored = await db
+          .customSelect(
+            'SELECT id FROM library_item WHERE lib_key = ? AND member = ${LibraryMember.collection}',
+            variables: [Variable<int>(key)],
+          )
+          .get();
+      final unshown = [
+        for (final row in stored)
+          if (!shown.contains(row.read<String>('id'))) row.read<String>('id'),
+      ];
+      for (final chunk in _chunks(unshown, 500)) {
+        await db.customStatement(
+          'DELETE FROM library_item WHERE lib_key = ? AND id IN (${List.filled(chunk.length, '?').join(',')})',
+          [key, ...chunk],
+        );
+      }
+      removed.addAll(unshown);
+    }
+
     final rowsLayout = write.rows;
     if (rowsLayout != null) {
       final named = _layoutIds(rowsLayout).toSet();
       final others = await db
-          .customSelect('SELECT id FROM library_item WHERE lib_key = ? AND member = 0', variables: [Variable<int>(key)])
+          .customSelect(
+            'SELECT id FROM library_item WHERE lib_key = ? AND member = ${LibraryMember.row}',
+            variables: [Variable<int>(key)],
+          )
           .get();
       final unnamed = [
         for (final row in others)
@@ -428,7 +532,7 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
       ];
       for (final chunk in _chunks(unnamed, 500)) {
         await db.customStatement(
-          'DELETE FROM library_item WHERE lib_key = ? AND member = 0 AND id IN (${List.filled(chunk.length, '?').join(',')})',
+          'DELETE FROM library_item WHERE lib_key = ? AND member = ${LibraryMember.row} AND id IN (${List.filled(chunk.length, '?').join(',')})',
           [key, ...chunk],
         );
       }
@@ -451,7 +555,20 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
     }
     if (write.checked != null) set('checked', write.checked!.millisecondsSinceEpoch);
     if (write.tooBig != null) set('too_big', write.tooBig!.millisecondsSinceEpoch);
-    if (write.folds != null) set('folds', write.folds! ? 1 : 0);
+    if (write.folds != null) {
+      set('folds', write.folds! ? 1 : 0);
+      // Only that it does or does not: which films is not known any more.
+      set('behind', null);
+    }
+    if (write.fold case final fold?) {
+      set('folds', fold.collections.isEmpty ? 0 : 1);
+      set('behind', jsonEncode(fold.behind));
+    }
+    // Written behind a visit - a sync of it, or the rows it showed: it is in
+    // use, where one only read (Home reads several for its genre rows) is not.
+    if (write.synced != null || write.checked != null || write.rows != null) {
+      set('used', DateTime.now().millisecondsSinceEpoch);
+    }
     if (write.types != null) set('types', jsonEncode(write.types!.toList()..sort()));
     if (write.played != null) set('played', jsonEncode(write.played));
     sets.add(
@@ -466,6 +583,8 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
     meta: meta,
     terms: terms,
     changed: changed,
+    collections: collections,
+    writtenBytes: writtenBytes,
     removed: removed,
     missing: missing,
     total: total,
@@ -551,9 +670,9 @@ Future<void> _deleteLibrary(LibraryCacheDatabase db, int key) async {
 Future<void> dropTooBigJob(LibraryCacheDatabase db, String owner, String library, DateTime when) async {
   await db.transaction(() async {
     final key = await _keyFor(db, owner, library);
-    await db.customStatement('DELETE FROM library_item WHERE lib_key = ? AND member = 1', [key]);
+    await db.customStatement('DELETE FROM library_item WHERE lib_key = ? AND member != ${LibraryMember.row}', [key]);
     await db.customStatement(
-      'UPDATE library SET too_big = ?, complete = 0, synced = NULL, checked = NULL, bytes = '
+      'UPDATE library SET too_big = ?, complete = 0, synced = NULL, checked = NULL, folds = NULL, behind = NULL, bytes = '
       '(SELECT COALESCE(SUM(length(data) + length(id) + $kLibraryRowOverhead), 0) FROM library_item WHERE lib_key = ?) '
       'WHERE lib_key = ?',
       [when.millisecondsSinceEpoch, key, key],
@@ -575,17 +694,27 @@ Future<void> deleteOwnerJob(LibraryCacheDatabase db, String? owner) async {
     );
     await db.customStatement('DELETE FROM library WHERE owner = ?', [owner]);
   });
+  await _shrink(db);
 }
+
+/// What was deleted out of the file too: SQLite only marks its pages free,
+/// with an account's titles still in them.
+Future<void> _shrink(LibraryCacheDatabase db) => db.customStatement('VACUUM');
 
 /// Takes every account's libraries off the disk but [server]'s: the app has
 /// moved to it, and nothing of another server stays behind.
 Future<void> keepOnlyServerJob(LibraryCacheDatabase db, String server) async {
   final prefix = '$server.';
+  const others = 'SELECT lib_key FROM library WHERE substr(owner, 1, ?) != ?';
+  final found = await db
+      .customSelect('$others LIMIT 1', variables: [Variable<int>(prefix.length), Variable<String>(prefix)])
+      .get();
+  if (found.isEmpty) return;
   await db.transaction(() async {
-    const others = 'SELECT lib_key FROM library WHERE substr(owner, 1, ?) != ?';
     await db.customStatement('DELETE FROM library_item WHERE lib_key IN ($others)', [prefix.length, prefix]);
     await db.customStatement('DELETE FROM library WHERE lib_key IN ($others)', [prefix.length, prefix]);
   });
+  await _shrink(db);
 }
 
 /// A job for `computeWithDatabase`.
@@ -602,6 +731,14 @@ LibraryCacheTask<LoadedRows?> loadRowsTask(String owner, String library) =>
 
 LibraryCacheTask<LibraryWriteResult> writeTask(LibraryWrite write) =>
     (db) => writeJob(db, write);
+
+LibraryCacheTask<LibraryFold?> readFoldTask(
+  String owner,
+  String library, {
+  Uint8List? listing,
+  List<Map<String, dynamic>> listingItems = const [],
+}) =>
+    (db) => readFoldJob(db, owner, library, listing: listing, listingItems: listingItems);
 
 LibraryCacheTask<void> userDataTask(String owner, Map<String, Map<String, Object?>> userData) =>
     (db) => userDataJob(db, owner, userData);

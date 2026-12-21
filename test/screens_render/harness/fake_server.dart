@@ -50,6 +50,14 @@ class Catalogue {
   /// what was asked.
   final List<(String, Map<Symbol, dynamic>)> requests = [];
 
+  /// Whether the server is set to show the collection in place of the films it
+  /// holds, in a list asked for with collections among its kinds.
+  bool foldsCollections = false;
+
+  /// Which requests for things fail, as with a server that cannot answer.
+  /// Null for none.
+  bool Function(String endpoint, Map<Symbol, dynamic> args)? fails;
+
   /// Saves [item] as the server would after a change: replaced, and saved now.
   void save(BaseItemDto item) {
     byId[item.id!] = item;
@@ -650,6 +658,7 @@ class Catalogue {
       BaseItemDto(
         id: 'boxset-0',
         name: 'The Northlight Collection',
+        sortName: 'The Northlight Collection',
         serverId: serverId,
         type: BaseItemKind.boxset,
         parentId: 'lib-collections',
@@ -863,6 +872,27 @@ class ScreenFakeApi implements JellyfinOpenApi {
 
   final Catalogue cat;
 
+  /// Folder.CollapseBoxSetItems, as far as the app's requests go.
+  static bool _mayFold(Map<Symbol, dynamic> a) {
+    final types = a[#includeItemTypes] as List<BaseItemKind>? ?? const [];
+    final sorts = a[#sortBy] as List<ItemSortBy>? ?? const [];
+    bool given(Symbol name) => switch (a[name]) {
+      null => false,
+      final List<Object?> list => list.isNotEmpty,
+      final String text => text.isNotEmpty,
+      _ => true,
+    };
+    return a[#collapseBoxSetItems] != false &&
+        a[#recursive] == true &&
+        types.contains(BaseItemKind.movie) &&
+        !sorts.contains(ItemSortBy.communityrating) &&
+        !sorts.contains(ItemSortBy.runtime) &&
+        ![
+          #ids, #searchTerm, #isFavorite, #isPlayed, #filters, #genres, #genreIds, #studioIds, #years, #tags, //
+          #officialRatings, #personIds,
+        ].any(given);
+  }
+
   BaseItemDtoQueryResult _page(List<BaseItemDto> items, Map<Symbol, dynamic> a) {
     final start = (a[#startIndex] as int?) ?? 0;
     final limit = a[#limit] as int?;
@@ -923,6 +953,17 @@ class ScreenFakeApi implements JellyfinOpenApi {
     final genres = a[#genres] as List<String>?;
     if (genres != null && genres.isNotEmpty) {
       items = items.where((i) => i.genres?.any(genres.contains) ?? false).toList();
+    }
+    if (cat.foldsCollections && _mayFold(a)) {
+      // As the server does it: the films it found, then the collections that
+      // hold one of them in their place, then the names.
+      final behind = cat.collectionMembers.toSet();
+      final holds = items.any((i) => behind.contains(i.id));
+      items = [
+        for (final item in items)
+          if (!behind.contains(item.id)) item,
+        if (holds) cat.get('boxset-0'),
+      ];
     }
     final startsWith = a[#nameStartsWith] as String?;
     if (startsWith != null && startsWith.isNotEmpty) {
@@ -1001,6 +1042,9 @@ class ScreenFakeApi implements JellyfinOpenApi {
         return _f(BaseItemDtoQueryResult(items: cat.views, totalRecordCount: cat.views.length));
       case 'usersUserIdItemsGet':
       case 'itemsGet':
+        if (cat.fails?.call(name, a) ?? false) {
+          return Future.value(chopper.Response<BaseItemDtoQueryResult>(http.Response('', 503), null));
+        }
         return _f(_page(_query(a), a));
       case 'usersUserIdItemsLatestGet':
         final parentId = a[#parentId] as String?;

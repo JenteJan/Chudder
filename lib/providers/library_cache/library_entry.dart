@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/library_search/library_sort.dart';
 
 /// The names a library's things share - genres, studios, tags - each stored
 /// once per library and referred to by its place in the list: a film's
@@ -193,19 +194,30 @@ Map<String, Object?> compactItem(Map<String, dynamic> item, LibraryTerms terms, 
   out['tg'] = names(item['Tags'], null);
   out.removeWhere((_, value) => value == null);
 
-  final data = item['UserData'];
-  if (data is Map) {
-    final user = <String, Object?>{};
-    _userData.forEach((short, field) {
-      final value = data[field];
-      if (value == null || value == false || value == 0) return;
-      user[short] = value == true ? 1 : value;
-    });
-    final last = _seconds(data['LastPlayedDate']);
-    if (last != null) user['l'] = last;
+  if (item['UserData'] case final Map<dynamic, dynamic> data) {
+    final user = _compactUser(data);
     if (user.isNotEmpty) out['u'] = user;
   }
   return out;
+}
+
+/// What the account has done with a thing, from the server's field names.
+Map<String, Object?> _compactUser(Map<dynamic, dynamic> data) {
+  final user = <String, Object?>{};
+  _userData.forEach((short, field) {
+    final value = data[field];
+    if (value == null || value == false || value == 0) return;
+    // 50 and 50.0 are one percentage, whichever way it came: kept as two, an
+    // unchanged thing would pass for a changed one at every sync.
+    user[short] = switch (value) {
+      true => 1,
+      final double number when number == number.roundToDouble() => number.toInt(),
+      _ => value,
+    };
+  });
+  final last = _seconds(data['LastPlayedDate']);
+  if (last != null) user['l'] = last;
+  return user;
 }
 
 /// The kinds that sit in a folder of their own on the server, one per film
@@ -350,18 +362,7 @@ class LibraryUserData {
 }
 
 /// [UserItemDataDto] in [compactItem]'s short form.
-Map<String, Object?> compactUserData(UserItemDataDto data) {
-  final json = data.toJson();
-  final user = <String, Object?>{};
-  _userData.forEach((short, field) {
-    final value = json[field];
-    if (value == null || value == false || value == 0) return;
-    user[short] = value == true ? 1 : value;
-  });
-  final last = data.lastPlayedDate;
-  if (last != null) user['l'] = last.millisecondsSinceEpoch ~/ 1000;
-  return user;
-}
+Map<String, Object?> compactUserData(UserItemDataDto data) => _compactUser(data.toJson());
 
 /// One thing of a library as it is kept on the device: its stored form,
 /// [data], and what the filters, the sorts and the search read of it, read
@@ -451,6 +452,25 @@ class LibraryEntry {
   /// The name as the server's search compares it: see [cleanSearchText].
   late final String cleanName = cleanSearchText(name);
 
+  /// The name it sorts under and its name, both in lower case: every order's
+  /// tie-breakers, and the whole of the order by name.
+  late final LibrarySortKey nameKey = LibrarySortKey(
+    null,
+    null,
+    sortNameFrom(serverSortName, name),
+    name.toLowerCase(),
+  );
+
+  /// Works out what the search and the sorts read of the name, on the isolate
+  /// the thing was read on rather than on the first letter typed.
+  void prepare() {
+    cleanName;
+    nameKey;
+  }
+
+  /// The order by name, as a library opens.
+  static int compareNames(LibraryEntry a, LibraryEntry b) => LibrarySorter.compareKeys(a.nameKey, b.nameKey);
+
   /// The server's answer as far as a card goes, on [serverId].
   BaseItemDto toDto(LibraryTerms terms, {String? serverId, String? libraryId}) => BaseItemDto.fromJson(
     expandItem(id, jsonDecode(data) as Map<String, dynamic>, terms, serverId: serverId, libraryId: libraryId),
@@ -465,26 +485,20 @@ class LibraryEntry {
   }
 }
 
-/// [text] as Jellyfin's search compares names: lower case, without accents
-/// and without punctuation. The server also writes other scripts in Latin
-/// letters, which this does not.
+/// [text] as Jellyfin compares names (StringExtensions.GetCleanValue): lower
+/// case, without accents, and everything but letters and digits a space - so
+/// "Spider-Man" is found by "spider man", and not by "spiderman".
 String cleanSearchText(String text) {
-  final out = StringBuffer();
-  for (final rune in text.toLowerCase().runes) {
-    final char = String.fromCharCode(rune);
-    final plain = _accents[char];
-    if (plain != null) {
-      out.write(plain);
-    } else if (_punctuation.hasMatch(char)) {
-      continue;
-    } else {
-      out.write(char);
-    }
-  }
-  return out.toString();
+  final lower = text.toLowerCase();
+  final plain = _notAscii.hasMatch(lower)
+      ? lower.split('').map((char) => _accents[char] ?? char).join().replaceAll(_combining, '')
+      : lower;
+  return plain.replaceAll(_notText, ' ').trim();
 }
 
-final _punctuation = RegExp(r"[!-/:-@\[-`{-~¡-¿‐-‧‰-⁞、-〿]");
+final _notAscii = RegExp(r'[^\x00-\x7f]');
+final _combining = RegExp('[\u0300-\u036f]');
+final _notText = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
 const _accentGroups = {
   'a': 'àáâãäåāăą',

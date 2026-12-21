@@ -37,6 +37,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_filters_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
+import 'package:chudder/providers/library_cache/library_entry.dart';
 import 'package:chudder/providers/library_cache/library_query.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -439,15 +440,43 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// The library kept on the device and the query, when [filters] can be
   /// answered from it exactly. Null for everything else, which the server
   /// alone answers: see [LocalLibraryQuery.answerable].
-  ({ViewModel view, LibraryList list, LocalLibraryQuery query})? _localFor(LibraryFilterModel filters) {
+  ({ViewModel view, LibraryList list, List<LibraryEntry> entries, LocalLibraryQuery query})? _localFor(
+    LibraryFilterModel filters,
+  ) {
     final view = _singleLibrary;
     if (view == null) return null;
     final list = _cache.peekList(view.id);
-    if (list == null || !list.complete) return null;
     final query = LocalLibraryQuery(filters);
-    if (!query.answerable(keptTypes: list.types, folds: list.folds)) return null;
-    return (view: view, list: list, query: query);
+    final entries = list?.answering(query);
+    if (list == null || entries == null) return null;
+    return (view: view, list: list, entries: entries, query: query);
   }
+
+  /// How many titles each of [letters] narrows the page to under its other
+  /// filters, from the library kept on the device; null where only the server
+  /// can say.
+  Map<String, int>? letterCounts(List<String> letters) {
+    final filters = state.filters.copyWith(nameStartsWith: null, sortingOption: SortingOptions.sortName);
+    final local = _localFor(filters);
+    if (local == null) return null;
+    final kept = _letterCounts;
+    if (kept != null &&
+        identical(kept.list, local.list) &&
+        kept.version == local.list.version &&
+        kept.filters == filters) {
+      return kept.counts;
+    }
+    // Those the page leaves out of its posters: see [hideEmptyChildren].
+    final shown = filters.hideEmptyShows
+        ? local.entries.where((entry) => entry.childCount == null || entry.childCount! > 0)
+        : local.entries;
+    final counts = local.query.letterCounts(shown, letters);
+    _letterCounts = (list: local.list, version: local.list.version, filters: filters, counts: counts);
+    return counts;
+  }
+
+  /// The letters last counted, and for what: the page asks on every build.
+  ({LibraryList list, int version, LibraryFilterModel filters, Map<String, int> counts})? _letterCounts;
 
   /// Whether a refresh for the filters as they are now shows its answer at
   /// once, from the device: the page then refreshes without the pull
@@ -464,7 +493,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   bool _showLocal({required bool live}) {
     final local = _localFor(state.filters);
     if (local == null) return false;
-    final matches = local.query.run(local.list.entries);
+    final matches = local.query.run(local.entries);
     final size = live ? _livePageSize : pageSize;
     final page = matches.take(size > 0 ? size : _localUnpagedLimit);
     final posters = [for (final entry in page) local.list.modelOf(entry, ref)];
@@ -493,9 +522,15 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   /// The server's first page of [view] is in: what it said of the things on
   /// it is kept, and what is kept of the library brought up to date behind
-  /// it.
-  void _confirmLocal(ViewModel view, Iterable<BaseItemDto> served, {required bool firstPage, int? total}) {
-    _cache.confirm(view.id, served);
+  /// it. [asked]: what the library cache had heard as the server was asked.
+  void _confirmLocal(
+    ViewModel view,
+    Iterable<BaseItemDto> served, {
+    required bool firstPage,
+    required int asked,
+    int? total,
+  }) {
+    _cache.confirm(view.id, served, asked: asked);
     if (!firstPage) return;
     if (LocalLibraryQuery(state.filters).mayFoldCollections && served.any((item) => item.type == BaseItemKind.boxset)) {
       _cache.noteFolding(view.id, true);
@@ -631,6 +666,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       final limit = pageSizeNow ~/ sources.length;
       final merging = !_rankingSearch && sources.length > 1;
       if (!merging) {
+        final asked = _cache.heard;
         final results =
             await Future.wait(sources.map((source) => loadPage(source.$1, limit, viewModel: source.$2)));
         final newPosters = _rankedForSearch(results.nonNulls.expand((element) => element.items).toList());
@@ -647,6 +683,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
             view,
             results.nonNulls.expand((result) => result.sources),
             firstPage: isEmpty,
+            asked: asked,
             total: newLibraryItemCounts[view.id],
           );
         }

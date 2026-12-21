@@ -1,5 +1,17 @@
 import 'package:drift/drift.dart';
 
+/// What a row of `library_item` is kept as.
+abstract final class LibraryMember {
+  /// Only kept for the Library tab's rows (an episode in Continue).
+  static const row = 0;
+
+  /// One of the library's own things.
+  static const own = 1;
+
+  /// A collection the server shows in place of the films it holds.
+  static const collection = 2;
+}
+
 /// The libraries kept on the device, in SQLite through drift - the same setup
 /// as the artwork caches' indexes (see `openCacheDatabase`), in a file of its
 /// own beside them.
@@ -19,15 +31,17 @@ import 'package:drift/drift.dart';
 ///   shows the ones played most recently first (`played`).
 /// - `library_item`: one row per thing, keyed by the library's row and the
 ///   thing's id, holding what its card, the filters and the sorts read (see
-///   `compactItem`). `member` is 1 for the library's own things and 0 for
-///   those only kept for the Library tab's rows (an episode in Continue).
+///   `compactItem`). `member` says what it is there as: see [LibraryMember].
+///
+/// Where the server shows collections in place of their films, `behind` names
+/// the films it leaves out for them.
 ///
 /// A cache: a file of another version is emptied and started again, whatever
 /// the version, rather than carried over.
 class LibraryCacheDatabase extends GeneratedDatabase {
   LibraryCacheDatabase(super.executor);
 
-  static const version = 2;
+  static const version = 3;
 
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
@@ -62,6 +76,7 @@ class LibraryCacheDatabase extends GeneratedDatabase {
         complete INTEGER NOT NULL DEFAULT 0,
         too_big INTEGER,
         folds INTEGER,
+        behind TEXT,
         types TEXT,
         terms TEXT NOT NULL DEFAULT '[]',
         rows TEXT,

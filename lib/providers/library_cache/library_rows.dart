@@ -94,15 +94,17 @@ List<String> _ids(Iterable<LibraryEntry> entries, int limit) => [for (final entr
 
 List<String> _enough(List<String> ids) => ids.length < kStoreRowMinItems ? const [] : ids;
 
-int _byName(LibraryEntry a, LibraryEntry b) => (a.serverSortName ?? a.name).compareTo(b.serverSortName ?? b.name);
-
 /// [entries]' rows. [kinds]: the kinds of thing the library's rows show.
 /// [playedShows]: a library of shows' shows by when they were last played
-/// (see `LibraryMeta.played`). [withSimilar]: whether to make the row of
+/// (see `LibraryMeta.played`). [shown]: the library with its collections in
+/// place of their films, where the server lists what is new that way - empty
+/// where it does but which is not known, and Latest is left to it.
+/// [withSimilar]: whether to make the row of
 /// things like the one finished last, where the server has none of its own.
 StoreRows buildStoreRows(
   List<LibraryEntry> entries, {
   required Set<String> kinds,
+  List<LibraryEntry>? shown,
   List<String> playedShows = const [],
   required int seed,
   required DateTime now,
@@ -116,12 +118,19 @@ StoreRows buildStoreRows(
   final shows = kinds.contains('Series');
   final byId = shows ? {for (final entry in own) entry.id: entry} : const <String, LibraryEntry>{};
 
-  DateTime added(LibraryEntry entry) =>
-      (entry.type == 'Series' ? entry.dateLastMediaAdded ?? entry.dateAdded : entry.dateAdded) ??
-      DateTime.fromMillisecondsSinceEpoch(0);
-  final latest = _top(own, (a, b) {
-    final order = added(b).compareTo(added(a));
-    return order != 0 ? order : _byName(a, b);
+  // As the server is asked for it: by when something was last added to each,
+  // which a film has none of, then by when it was added itself.
+  final never = DateTime(0);
+  final listed = shown == null
+      ? own
+      : [
+          for (final entry in shown)
+            if (_ofKinds(entry, {...kinds, 'BoxSet'})) entry,
+        ];
+  final latest = _top(listed, (a, b) {
+    var order = (b.dateLastMediaAdded ?? never).compareTo(a.dateLastMediaAdded ?? never);
+    if (order == 0) order = (b.dateAdded ?? never).compareTo(a.dateAdded ?? never);
+    return order != 0 ? order : LibraryEntry.compareNames(b, a);
   });
 
   final resume = _top(
@@ -129,7 +138,7 @@ StoreRows buildStoreRows(
     (a, b) => (b.userData.lastPlayed ?? DateTime(0)).compareTo(a.userData.lastPlayed ?? DateTime(0)),
   );
 
-  final favourites = _top(own.where((entry) => entry.userData.favourite), _byName);
+  final favourites = _top(own.where((entry) => entry.userData.favourite), LibraryEntry.compareNames);
 
   final played = _recentlyPlayed(own, byId, playedShows: shows ? playedShows : null);
 
@@ -138,7 +147,7 @@ StoreRows buildStoreRows(
 
   final highlyRated = _top(own.where((entry) => !storeStarted(entry) && _rating(entry) >= 7.0), (a, b) {
     final order = _rating(b).compareTo(_rating(a));
-    return order != 0 ? order : _byName(a, b);
+    return order != 0 ? order : LibraryEntry.compareNames(a, b);
   });
 
   return StoreRows(
@@ -340,7 +349,7 @@ List<String> similarIds(LibraryEntry source, Iterable<LibraryEntry> candidates, 
   }
   final best = _top(scored, (a, b) {
     final order = b.$1.compareTo(a.$1);
-    return order != 0 ? order : _byName(a.$2, b.$2);
+    return order != 0 ? order : LibraryEntry.compareNames(a.$2, b.$2);
   }, count: limit);
   return [for (final (_, entry) in best) entry.id];
 }

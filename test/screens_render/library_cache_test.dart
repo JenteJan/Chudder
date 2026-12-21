@@ -43,11 +43,11 @@ bool get _spinnerShown =>
     find.byType(RefreshProgressIndicator).evaluate().isNotEmpty ||
     find.byWidgetPredicate((w) => w is LookSpinnerOverlay && w.loading).evaluate().isNotEmpty;
 
-/// Frames, with the disk and the isolates given their turn between them.
 /// A request for every id of a library, rather than for a page of it.
 bool _isListing((String, Map<Symbol, dynamic>) request) =>
     request.$1 == 'usersUserIdItemsGet' && request.$2[#enableImages] == false && request.$2[#limit] == null;
 
+/// Frames, with the disk and the isolates given their turn between them.
 Future<void> _frames(ScreenRender r, int count) async {
   for (var i = 0; i < count; i++) {
     await r.tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
@@ -188,6 +188,90 @@ void main() {
       await _close(r, db);
     }
     expect(r.problems, isEmpty);
+  });
+
+  testWidgets('a library the server folds into its collections answers folded, at once', (tester) async {
+    final file = await _databaseFile(tester);
+    var r = _render(tester, ScreenSize.desktop);
+    r.cat.foldsCollections = true;
+    var db = await _open(r, file);
+    try {
+      await _openFilmsKept(r);
+      for (var i = 0; i < 100 && _cache(r).peekList('lib-movies')?.foldedEntries == null; i++) {
+        await _frames(r, 2);
+      }
+      expect(_cache(r).peekList('lib-movies')!.folds, isTrue);
+    } finally {
+      await _close(r, db);
+    }
+
+    // Another session, and a server that takes its time.
+    r = _render(tester, ScreenSize.desktop);
+    r.cat.foldsCollections = true;
+    db = await _open(r, file);
+    try {
+      final behind = r.cat.collectionMembers;
+      final shown = _films(r, (film) => !behind.contains(film.id));
+      // The genres to pick from come at once, the films late.
+      r.cat.responseDelay = (name, _) => name.toLowerCase().contains('itemsget') ? const Duration(seconds: 5) : null;
+      r.router.push(LibrarySearchRoute(parentId: const ['lib-movies'])).ignore();
+      await _frames(r, 20);
+      expect(_spinnerShown, isFalse);
+      expect(_gridIds().toSet(), {...shown, 'boxset-0'}, reason: 'the collection in place of its films');
+      final page = _page(r);
+      expect(page.answersLocally, isTrue);
+      expect(page.letterCounts(const ['L', 'T']), {
+        'L': 0,
+        'T': _films(r, (film) => shown.contains(film.id) && film.name!.startsWith('T')).length + 1,
+      });
+
+      page.setNameStartsWith('T');
+      await _frames(r, 3);
+      expect(_gridIds(), contains('boxset-0'), reason: 'by the collection\'s own name');
+      expect(_gridIds(), isNot(contains('movie-0')), reason: 'a film in it is behind it');
+
+      // A genre stops the server folding: the films themselves.
+      page.setNameStartsWith(null);
+      page.toggleGenre('Drama');
+      await _frames(r, 3);
+      expect(_gridIds(), _films(r, (film) => film.genres!.contains('Drama')));
+      page.toggleGenre('Drama');
+
+      // And the server agrees with all of it.
+      final before = [..._gridIds()];
+      await _frames(r, 3);
+      final local = [..._gridIds()];
+      expect(local, isNot(before));
+      await r.settle(rounds: 80);
+      expect(_gridIds().toSet(), local.toSet());
+    } finally {
+      await _close(r, db);
+    }
+    expect(r.problems, isEmpty);
+  });
+
+  testWidgets('a server that fails a sync is not asked again without a pause', (tester) async {
+    final file = await _databaseFile(tester);
+    final r = _render(tester, ScreenSize.desktop);
+    final db = await _open(r, file);
+    try {
+      await _openFilmsKept(r);
+      final view = _page(r).state.views.keys.firstWhere((view) => view.id == 'lib-movies');
+      r.cat.fails = (_, args) => args[#enableImages] == false;
+      r.cat.requests.clear();
+      _cache(r).opened(view, differs: true);
+      await _frames(r, 60);
+      expect(r.cat.requests.where(_isListing), hasLength(1));
+
+      // It is listed after all once the server is back and the page opened.
+      r.cat.fails = null;
+      r.cat.requests.clear();
+      _cache(r).opened(view);
+      await _frames(r, 60);
+      expect(r.cat.requests.where(_isListing), hasLength(1), reason: 'what differed is still to be found');
+    } finally {
+      await _close(r, db);
+    }
   });
 
   testWidgets('a film marked while the library is listed keeps its mark', (tester) async {
