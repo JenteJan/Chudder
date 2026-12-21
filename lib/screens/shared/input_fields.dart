@@ -75,7 +75,17 @@ class _IntInputFieldState extends ConsumerState<IntInputField> {
       fontWeight: FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    final unitStyle = style?.copyWith(fontWeight: FontWeight.w500, color: theme.colorScheme.onSurfaceVariant);
+    // The unit's colour is the field's for what follows the value (its
+    // suffix style): the quieter ink, or the light one on a lit row's box.
+    final unitStyle = TextStyle(
+      fontSize: style?.fontSize,
+      height: style?.height,
+      letterSpacing: style?.letterSpacing,
+      fontFamily: style?.fontFamily,
+      fontFamilyFallback: style?.fontFamilyFallback,
+      fontWeight: FontWeight.w500,
+      fontFeatures: style?.fontFeatures,
+    );
     double widthOf(String text, TextStyle? style) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),

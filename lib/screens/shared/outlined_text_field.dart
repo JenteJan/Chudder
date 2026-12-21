@@ -14,6 +14,7 @@ import 'package:chudder/util/on_screen_keyboard_policy.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_field_row.dart';
 
 /// Asks a field to take the selection again, some time after it was built.
 ///
@@ -143,6 +144,25 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   bool hasFocus = false;
   bool keyboardFocus = false;
 
+  /// The settings row this field is the control of: it marks the whole row
+  /// while the field has the selection, so the field draws no ring of its
+  /// own, and a press on the row puts the selection here.
+  LookFieldRowHandle? _row;
+
+  void _setKeyboardFocus(bool value) {
+    setState(() => keyboardFocus = value);
+    _row?.typing = value;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final row = LookFieldRow.of(context);
+    if (row == _row) return;
+    _row?.detach(focus);
+    _row = row?..attach(focus);
+  }
+
   @override
   void didUpdateWidget(covariant OutlinedTextField oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -155,6 +175,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   @override
   void dispose() {
     closeKeyboardFor(controller);
+    _row?.detach(focus);
     _obscured.dispose();
     widget.focusTrigger?.removeListener(focus);
     _textFocus.removeListener(_textFocusChanged);
@@ -215,7 +236,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   /// selection where the way it was closed says.
   Future<void> _openKeyboard() async {
     if (showKeyboardAgainFor(controller)) return;
-    setState(() => keyboardFocus = true);
+    _setKeyboardFocus(true);
     final outcome = await openKeyboard(
       context,
       controller,
@@ -228,7 +249,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
       onChanged: () => widget.onChanged?.call(controller.text),
     );
     if (!mounted) return;
-    setState(() => keyboardFocus = false);
+    _setKeyboardFocus(false);
     switch (outcome) {
       case KeyboardUseDevice():
         setState(() => _deviceKeyboard = true);
@@ -254,7 +275,15 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     }
   }
 
-  InputDecoration _bare(InputDecoration decoration) => decoration.copyWith(
+  /// [ink], when given, for the hint and the unit after the value too: the
+  /// field's words on its box turned over (see [build]).
+  InputDecoration _bare(Color? ink, InputDecoration decoration) => decoration.copyWith(
+    hintStyle: ink == null
+        ? null
+        : (decoration.hintStyle ?? const TextStyle()).copyWith(color: ink.withValues(alpha: 0.6)),
+    suffixStyle: ink == null
+        ? null
+        : (decoration.suffixStyle ?? const TextStyle()).copyWith(color: ink.withValues(alpha: 0.8)),
     filled: false,
     border: InputBorder.none,
     enabledBorder: InputBorder.none,
@@ -296,6 +325,13 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     // again as that changes. See the ExcludeFocus below.
     final covered = ModalRoute.isCurrentOf(context) == false;
     final useCustomKeyboard = _useCustomKeyboard(watch: true);
+    final theme = Theme.of(context);
+    final look = ButtonLookData.of(context);
+    // On a lit row (its field has the selection, in spotlight) the box turns
+    // over as a value box does: the row's dark ink as its fill, the row's
+    // light as its words. In its own colours it was light on light.
+    final turned = look.isLitInk(DefaultTextStyle.of(context).style.color);
+    final ink = turned ? look.focusFill : theme.colorScheme.onSurface;
 
     final textField = TextField(
       controller: controller,
@@ -318,7 +354,8 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
           : null,
       textInputAction: widget.textInputAction,
       obscureText: isPasswordField ? _obscured.value : false,
-      style: widget.style,
+      style: turned ? (widget.style ?? const TextStyle()).copyWith(color: ink) : widget.style,
+      cursorColor: turned ? ink : null,
       maxLines: widget.maxLines,
       inputFormatters: widget.inputFormatters,
       textAlign: widget.textAlign,
@@ -327,7 +364,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
       // button look's way; the text field inside is always bare - no fill, no
       // border - whatever decoration a caller brings (hints, icons) and
       // whatever the theme's input decoration says, or there were two boxes.
-      decoration: _bare(widget.decoration ??
+      decoration: _bare(turned ? ink : null, widget.decoration ??
           InputDecoration(
             labelText: widget.label,
             suffix: widget.suffix != null
@@ -340,7 +377,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
             hintText: widget.placeHolder,
             floatingLabelBehavior: widget.showPlaceHolderUnfocused ? FloatingLabelBehavior.always : null,
             hintStyle: widget.showPlaceHolderUnfocused
-                ? TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.35))
+                ? TextStyle(color: ink.withValues(alpha: 0.35))
                 : null,
             // errorText: widget.errorText,
             suffixIcon: isPasswordField
@@ -369,7 +406,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     final typedField = KeyboardCaret(
       controller: controller,
       visible: keyboardFocus,
-      color: Theme.of(context).colorScheme.onSurface,
+      color: ink,
       child: textField,
     );
     final lineField = widget.maxLines != 1 || widget.typeDirectly
@@ -385,7 +422,6 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
 
     final given = widget.decoration;
     final hasLabel = given != null ? (given.labelText != null || given.label != null) : widget.label != null;
-    final look = ButtonLookData.of(context);
     // A bare one-line field (a search) is a pill in the pill looks, like the
     // round buttons beside it; it was a 14 px box there, the one square thing
     // in glass's search row. A labelled form field keeps the row's corners.
@@ -398,7 +434,8 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     return Column(
       children: [
         FocusRing(
-          visible: hasFocus || keyboardFocus || (widget.typeDirectly && _textFocus.hasFocus),
+          // In a row that marks itself for it, the row's mark is the field's.
+          visible: _row == null && (hasFocus || keyboardFocus || (widget.typeDirectly && _textFocus.hasFocus)),
           borderRadius: borderRadius,
           duration: const Duration(milliseconds: 175),
           child: AnimatedContainer(
@@ -407,13 +444,13 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
               // Always the box: a caller's decoration only brings hints and
               // icons. It used to drop the fill, so search fields that set a
               // hint looked unlike every other field.
-              color: widget.fillColor ?? getColor(),
+              color: turned ? look.focusContent : widget.fillColor ?? getColor(),
               borderRadius: borderRadius,
             ),
             // Glass's hairline, painted over the box so it adds no size.
             foregroundDecoration: BoxDecoration(
               borderRadius: borderRadius,
-              border: Border.all(color: look.secondaryBorder ?? Colors.transparent),
+              border: Border.all(color: (turned ? null : look.secondaryBorder) ?? Colors.transparent),
             ),
             // The text stands as far in from the box's edge as a button's
             // label does; 8 put it nearly on the edge beside everything else.

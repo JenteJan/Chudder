@@ -37,6 +37,9 @@ import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/shared/file_picker.dart';
 import 'package:chudder/screens/shared/media/external_links_row.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/focus_ring.dart';
+import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
@@ -440,6 +443,80 @@ void main() {
         );
       }, variant: TargetPlatformVariant.only(platform));
     }
+  });
+
+  group('a field\'s row: one stop, the field, the whole row marked', () {
+    /// The row [label] has one stop, its field's, and wears the mark while
+    /// the field has the selection, the field no ring of its own.
+    Future<void> expectFieldRow(WidgetTester tester, String label) async {
+      final row = find.widgetWithText(SettingsListTile, label).first;
+      final field = find.descendant(of: row, matching: find.byType(OutlinedTextField));
+      final stops = [
+        for (final node in FocusManager.instance.rootScope.descendants)
+          if (node.canRequestFocus &&
+              !node.skipTraversal &&
+              node.context != null &&
+              find.descendant(of: row, matching: find.byWidget(node.context!.widget)).evaluate().isNotEmpty)
+            node,
+      ];
+      expect(stops, hasLength(1), reason: '$label: one stop, not the row and the field');
+      expect(find.descendant(of: field, matching: find.byWidget(stops.single.context!.widget)), findsOneWidget,
+          reason: '$label: the stop is the field');
+      stops.single.requestFocus();
+      await tester.pumpAndSettle();
+      final frame = tester.widget<LookButton>(
+        find.ancestor(of: field, matching: find.byWidgetPredicate((w) => w is LookButton && w.frame)).first,
+      );
+      expect(frame.forceFocused, isTrue, reason: '$label: the row wears the mark');
+      final ring = tester.widgetList<FocusRing>(find.descendant(of: field, matching: find.byType(FocusRing)));
+      expect(ring.any((ring) => ring.visible), isFalse, reason: "$label: no ring of the field's own");
+    }
+
+    testWidgets('the skip lengths in the player settings', (tester) async {
+      final container = await _playerSettings(tester, mpv: false);
+      // The account's own settings, which the skip lengths are.
+      container.read(userProvider.notifier).userState = container.read(userProvider)!.copyWith(
+        userSettings: UserSettings(),
+      );
+      await tester.pumpAndSettle();
+      Finder rowOf(String label) => find.widgetWithText(SettingsListTile, label).first;
+      Finder fieldOf(String label) => find.descendant(of: rowOf(label), matching: find.byType(OutlinedTextField));
+      await tester.scrollUntilVisible(rowOf(_english.skipBackLength), 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await expectFieldRow(tester, _english.skipBackLength);
+      await expectFieldRow(tester, _english.skipForwardLength);
+      // Down from one field lands in the next, and up comes back: no stop on
+      // a row between them.
+      await expectPress(
+        tester,
+        from: fieldOf(_english.skipBackLength),
+        key: LogicalKeyboardKey.arrowDown,
+        to: fieldOf(_english.skipForwardLength),
+      );
+      await expectPress(
+        tester,
+        from: fieldOf(_english.skipForwardLength),
+        key: LogicalKeyboardKey.arrowUp,
+        to: fieldOf(_english.skipBackLength),
+      );
+    });
+
+    testWidgets('the cast address and the OMDb key on a computer, by remote', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced);
+      final cast = find.widgetWithText(SettingsListTile, _english.castServerUrlTitle).first;
+      final omdb = find.widgetWithText(SettingsListTile, _english.settingsOmdbApiKeyTitle).first;
+      await tester.scrollUntilVisible(omdb, 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await expectFieldRow(tester, _english.castServerUrlTitle);
+      await expectFieldRow(tester, _english.settingsOmdbApiKeyTitle);
+      // Walked from the cast address: both fields reached, nothing else in
+      // their rows to reach.
+      focusNodeIn(cast).requestFocus();
+      await tester.pumpAndSettle();
+      final walk = await walkDpad(tester);
+      walk.expectAllReachable(within: cast);
+      walk.expectAllReachable(within: omdb);
+    }, variant: _windows);
   });
 
   group('a television leaves out what it cannot use', () {

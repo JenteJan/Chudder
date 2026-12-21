@@ -14,6 +14,7 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_field_row.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
@@ -225,6 +226,9 @@ class SettingsListTile extends StatelessWidget {
     final rowEnabled = enabled ?? (onTap != null || trailing != null);
     final iconWidget = icon != null ? Icon(icon) : null;
     final look = ButtonLookData.of(context);
+    // Glass grows a focused row a little, as its other controls; the row has
+    // its card's inset to grow into.
+    final focusScale = look.focusMark == FocusMark.glow ? look.focusScale : null;
 
     // A selected entry is the one a press from the page beside it lands on.
     return DpadPaneEntry(
@@ -233,25 +237,22 @@ class SettingsListTile extends StatelessWidget {
       // ring, a glow, or the row lit - in the row's own corners.
       child: onTap == null && rowEnabled
           // Nothing to press on the row itself: its words at the look's
-          // resting strength, without the dimming of a disabled button.
-          ? Builder(builder: (context) {
-              final ink = contentColor ?? ButtonLookData.of(context).restContent;
-              return IconTheme.merge(
-                data: IconThemeData(color: ink),
-                child: DefaultTextStyle.merge(
-                  style: TextStyle(color: ink),
-                  child: Builder(builder: (context) => _content(context, iconWidget)),
-                ),
-              );
-            })
+          // resting strength, without the dimming of a disabled button. A
+          // field in it (a number, an address) marks the whole row while it
+          // has the selection, as a picker's row is marked, and a press on
+          // the row puts the selection in the field.
+          ? LookFieldRow(
+              role: selected ? LookRole.nav : LookRole.row,
+              focusScale: focusScale,
+              content: contentColor,
+              child: Builder(builder: (context) => _content(context, iconWidget)),
+            )
           : LookButton(
               // The entry of a list of pages open beside it is marked as
               // the side bar marks its page, in every look.
               role: selected ? LookRole.nav : LookRole.row,
               selected: selected,
-              // Glass grows a focused row a little, as its other controls;
-              // the row has its card's inset to grow into.
-              focusScale: look.focusMark == FocusMark.glow ? look.focusScale : null,
+              focusScale: focusScale,
               toggled: toggled,
               onTap: onTap,
               autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && autoFocus,

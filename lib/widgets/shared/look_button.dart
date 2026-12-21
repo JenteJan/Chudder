@@ -44,6 +44,8 @@ class LookButton extends StatefulWidget {
     this.forceFocused = false,
     this.ownFocusLook = false,
     this.focusScale,
+    this.frame = false,
+    this.hovered = false,
     this.toggled,
     this.checked,
     this.inMutuallyExclusiveGroup = false,
@@ -73,6 +75,15 @@ class LookButton extends StatefulWidget {
 
   /// How much it grows while selected, in place of the look's.
   final double? focusScale;
+
+  /// Only the look round a control inside that takes the selection and the
+  /// pointer itself ([LookFieldRow]): drawn at full strength, never a stop,
+  /// a press or a button to a screen reader of its own, and marked by
+  /// [forceFocused] and [hovered] as its owner says.
+  final bool frame;
+
+  /// Under the mouse, for a [frame]; a button hears its own hover.
+  final bool hovered;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final void Function(TapDownDetails details)? onSecondaryTapDown;
@@ -250,6 +261,8 @@ class _LookButtonState extends State<LookButton> {
   // and a phone's volume key is no remote (see [KeySteering]).
   bool get _marked => (_focused && _steering.value) || widget.forceFocused;
 
+  bool get _isHovered => widget.frame ? widget.hovered : _hovered;
+
   bool get _isRow => widget.role == LookRole.row || widget.role == LookRole.nav;
 
   @override
@@ -274,7 +287,7 @@ class _LookButtonState extends State<LookButton> {
     // A filled action with nothing to do goes quiet - the look's resting pane
     // with faint words - instead of a see-through copy of its accent, which
     // read as half enabled.
-    final enabled = _enabled(widget);
+    final enabled = widget.frame || _enabled(widget);
     final quietWhenDisabled = !enabled && (widget.role == LookRole.primary || widget.role == LookRole.danger);
     if (quietWhenDisabled) {
       fill = look.secondaryFill;
@@ -317,7 +330,7 @@ class _LookButtonState extends State<LookButton> {
       fill = Color.alphaBlend(Colors.black.withValues(alpha: 0.12), fill);
     }
     // Spotlight brings a dimmed control up to full strength under the mouse.
-    if (_hovered && !lit && look.look == ButtonLook.spotlight && fill.a < 0.5) {
+    if (_isHovered && !lit && look.look == ButtonLook.spotlight && fill.a < 0.5) {
       content = content.withValues(alpha: 1);
     }
     // Glass over a picture: a dark tint under the see-through white, so it
@@ -330,13 +343,17 @@ class _LookButtonState extends State<LookButton> {
     final hoverColor = fill.computeLuminance() > 0.5 && fill.a > 0.5
         ? content.withValues(alpha: look.hoverWash.a)
         : look.hoverWash;
-    final wash = _hovered && !lit ? hoverColor : Colors.transparent;
+    final wash = _isHovered && !lit ? hoverColor : Colors.transparent;
     final lightFill = fill.a > 0.5 && fill.computeLuminance() > 0.5;
 
-    final textStyle = (theme.textTheme.labelLarge ?? const TextStyle()).copyWith(
-      color: content,
-      fontWeight: widget.role == LookRole.primary || widget.selected ? FontWeight.w600 : FontWeight.w500,
-    );
+    // A frame gives what is in it only its colour: the words there keep
+    // their own styles, as they did before the row was marked.
+    final textStyle = widget.frame
+        ? TextStyle(color: content)
+        : (theme.textTheme.labelLarge ?? const TextStyle()).copyWith(
+            color: content,
+            fontWeight: widget.role == LookRole.primary || widget.selected ? FontWeight.w600 : FontWeight.w500,
+          );
 
     // Only the colours animate. Size and padding follow the layout at once:
     // animated, a button whose size tracks the window (the floating player's)
@@ -382,20 +399,22 @@ class _LookButtonState extends State<LookButton> {
     // inside the FocusButton, it never touches the focus node.
     if (!enabled && !quietWhenDisabled) body = Opacity(opacity: 0.38, child: body);
 
-    final button = FocusButton(
-      focusNode: widget.focusNode,
-      autoFocus: widget.autofocus,
-      onTap: widget.onTap,
-      onLongPress: widget.onLongPress,
-      onSecondaryTapDown: widget.onSecondaryTapDown,
-      onHover: _hover,
-      onFocusChanged: _focus,
-      borderRadius: radius,
-      // This button draws its own marks, in the look's way, and its own wash.
-      visualizeFocus: false,
-      washOnHover: false,
-      child: body,
-    );
+    final Widget button = widget.frame
+        ? body
+        : FocusButton(
+            focusNode: widget.focusNode,
+            autoFocus: widget.autofocus,
+            onTap: widget.onTap,
+            onLongPress: widget.onLongPress,
+            onSecondaryTapDown: widget.onSecondaryTapDown,
+            onHover: _hover,
+            onFocusChanged: _focus,
+            borderRadius: radius,
+            // This button draws its own marks, in the look's way, and its own wash.
+            visualizeFocus: false,
+            washOnHover: false,
+            child: body,
+          );
     // The marks go round the button from outside: FocusButton clips what is
     // inside it to the button's shape, which took the ring away. A ring and a
     // glow are strokes, not spread shadows - a spread shadow is a filled shape,
@@ -451,6 +470,7 @@ class _LookButtonState extends State<LookButton> {
     }
     // A button to a screen reader, whatever is in it; the tooltip is its name
     // when it has no words of its own.
+    if (widget.frame) return marked;
     marked = Semantics(
       button: true,
       enabled: enabled,
