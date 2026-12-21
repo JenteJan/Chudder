@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/providers/items/person_details_prefetch_provider.dart';
+import 'package:chudder/routes/page_transition.dart';
 import 'package:chudder/screens/details_screens/components/detail_poster.dart';
 import 'package:chudder/screens/details_screens/person_detail_screen.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
@@ -64,7 +65,7 @@ class PeopleRow extends ConsumerWidget {
           onTap: onTap ??
               (onPersonTap != null ? () => onPersonTap!(person) : null) ??
               () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    AppPageRoute(
                       builder: (context) => PersonDetailScreen(
                         person: person,
                       ),

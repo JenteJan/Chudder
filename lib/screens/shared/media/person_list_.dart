@@ -1,4 +1,5 @@
 import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/routes/page_transition.dart';
 import 'package:chudder/screens/details_screens/details_screens.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -34,7 +35,7 @@ class PersonList extends ConsumerWidget {
   }
 
   void openPersonDetailPage(BuildContext context, Person person) {
-    Navigator.of(context).push(MaterialPageRoute(
+    Navigator.of(context).push(AppPageRoute(
       builder: (context) => PersonDetailScreen(person: person),
     ));
   }

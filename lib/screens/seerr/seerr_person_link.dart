@@ -6,6 +6,7 @@ import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/person_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/items/person_details_provider.dart';
+import 'package:chudder/routes/page_transition.dart';
 import 'package:chudder/screens/details_screens/person_detail_screen.dart';
 import 'package:chudder/util/external_links.dart';
 
@@ -23,7 +24,7 @@ Future<void> openSeerrPerson(BuildContext context, WidgetRef ref, Person person)
   final match = matchLibraryPerson(person, response.body?.whereType<PersonModel>() ?? const []);
 
   await Navigator.of(context).push(
-    MaterialPageRoute(
+    AppPageRoute(
       builder: (context) => PersonDetailScreen(
         // The face that was pressed stands in until the page's own arrives.
         person: match != null

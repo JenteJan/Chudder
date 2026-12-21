@@ -12,6 +12,7 @@ import 'package:chudder/models/syncing/download_stream.dart';
 import 'package:chudder/providers/sync/downloads_overview_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/page_transition.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_download.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
@@ -120,7 +121,7 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
                       LookIconButton(
                         tooltip: "View database",
                         onTap: () => Navigator.of(context, rootNavigator: true).push(
-                          MaterialPageRoute(
+                          AppPageRoute(
                             builder: (context) => DriftDbViewer(ref.read(syncProvider.notifier).debugDatabase),
                           ),
                         ),

@@ -7,6 +7,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/routes/page_transition.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart' show debugTraceFocusMoves;
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' show PersonKind;
@@ -1032,7 +1033,7 @@ class CreditsLine extends StatelessWidget {
                         ? () => onPersonTap!(person)
                         : () => Navigator.of(
                             context,
-                          ).push(MaterialPageRoute(builder: (context) => PersonDetailScreen(person: person))),
+                          ).push(AppPageRoute(builder: (context) => PersonDetailScreen(person: person))),
                   ),
                 ),
               ],

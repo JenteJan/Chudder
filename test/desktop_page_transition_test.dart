@@ -1,11 +1,14 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'package:auto_route/auto_route.dart' hide AutoRouter;
+import 'package:auto_route/auto_route.dart' hide AutoRouter, CupertinoPageTransition;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/routes/auto_router.dart' as app;
+import 'package:chudder/routes/page_transition.dart';
+import 'package:chudder/routes/zoom_opening.dart';
 
 /// The app's own router - its page transition - with two plain pages and no
 /// sign-in guard.
@@ -17,9 +20,16 @@ class _TestRouter extends app.AutoRouter {
 
   @override
   List<AutoRoute> get routes => [
-        AutoRoute(page: PageInfo('TestHome', builder: (_) => const Text('home')), path: '/', initial: true),
-        AutoRoute(page: PageInfo('TestDetails', builder: (_) => const Text('details')), path: '/details'),
-      ];
+    AutoRoute(
+      page: PageInfo('TestHome', builder: (_) => const Text('home')),
+      path: '/',
+      initial: true,
+    ),
+    AutoRoute(
+      page: PageInfo('TestDetails', builder: (_) => const Text('details')),
+      path: '/details',
+    ),
+  ];
 }
 
 /// Whether any snapshot between [finder] and the root is drawing a picture
@@ -59,7 +69,7 @@ void main() {
     expect(find.text('home'), findsOneWidget);
   }
 
-  for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) {
     testWidgets('on ${platform.name} the page coming in zooms as a picture too', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
       final router = await pumpApp(tester);
@@ -96,6 +106,31 @@ void main() {
 
       await tester.pumpAndSettle();
       expect(find.text('details'), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('on ${platform.name} a page opened outside the router zooms the same way', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final router = await pumpApp(tester);
+      // A person's page from a cast list: pushed on the navigator, not the
+      // router. It took the platform's own transition, a slide on a Mac.
+      final navigator = router.navigatorKey.currentState!;
+      navigator.push(AppPageRoute<void>(builder: (_) => const Text('person')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.ancestor(of: find.text('person'), matching: find.byType(ZoomOpening)), findsOneWidget);
+      expect(find.byType(CupertinoPageTransition), findsNothing);
+      await tester.pumpAndSettle();
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('on ${platform.name} a router page zooms open, not the platform slide', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final router = await pumpApp(tester);
+      await midPush(tester, router);
+      expect(find.ancestor(of: find.text('details'), matching: find.byType(ZoomOpening)), findsOneWidget);
+      expect(find.byType(CupertinoPageTransition), findsNothing);
+      await tester.pumpAndSettle();
       debugDefaultTargetPlatformOverride = null;
     });
   }
