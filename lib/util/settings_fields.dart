@@ -279,6 +279,8 @@ abstract final class SettingFields {
   // ---- What the screen is like. ----
 
   static const posterSize = SettingField(SettingsSection.app, 'posterSize', scope: SettingScope.device);
+  /// Kept with the poster size it is set apart from: both follow the screen.
+  static const gridPosterSize = SettingField(SettingsSection.app, 'gridPosterSize', scope: SettingScope.device);
   /// Pinching or a slider; a remote does neither.
   static const posterZoom = SettingField(
     SettingsSection.app,
@@ -462,6 +464,7 @@ abstract final class SettingFields {
     orientation,
     requireWifi,
     posterSize,
+    gridPosterSize,
     posterZoom,
     episodeView,
     missingSpecials,

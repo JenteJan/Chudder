@@ -835,8 +835,9 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                 fit: StackFit.expand,
                 children: [
                   PinchPosterZoom(
+                    // The library's grid has a size of its own to scale.
                     scaleDifference: (difference) =>
-                        ref.read(clientSettingsProvider.notifier).addPosterSize(difference),
+                        ref.read(clientSettingsProvider.notifier).addGridPosterSize(difference),
                     child: FladderScrollbar(
                       visible: AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer,
                       controller: scrollController,
@@ -912,7 +913,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.end,
                                     children: [
-                                      PosterSizeWidget(),
+                                      PosterSizeWidget(grid: true),
                                     ],
                                   ),
                                 ),

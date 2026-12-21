@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -17,8 +15,8 @@ import 'package:chudder/models/items/photos_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/providers/library_search_provider.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/shared/media/poster_grid.dart';
 import 'package:chudder/screens/shared/media/poster_list_item.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -32,7 +30,6 @@ import 'package:chudder/util/theme_extensions.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/grid_focus_traveler.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
-import 'package:chudder/widgets/shared/size_select.dart';
 import 'package:chudder/widgets/shared/sliver_masonry_guard.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
 
@@ -132,13 +129,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
     // held the cell's item, which after "select all" was every item compared
     // against every other item on every rebuild.
     final selectedIds = {for (final item in selected) item.id};
-    final posterSizeMultiplier = ref.watch(clientSettingsProvider.select((value) => value.posterSize));
     final libraryProvider = ref.read(librarySearchProvider(key!).notifier);
-    // From the window's width, read where it is needed - inside the grid's
-    // own layout builder, or by the masonry views - and not up here: read
-    // here, it rebuilt the whole view on every step of a window resize.
-    double posterSizeIn(BuildContext context) =>
-        MediaQuery.sizeOf(context).width / (AdaptiveLayout.poster(context).gridRatio * posterSizeMultiplier);
 
     final sortingOptions = ref.watch(librarySearchProvider(key!).select((value) => value.filters.sortingOption));
 
@@ -230,25 +221,20 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
 
     switch (viewType) {
       case LibraryViewTypes.grid:
-        // A column for every so many pixels of the window, whatever it is.
-        final cellWidth = (AdaptiveLayout.poster(context).gridRatio * posterSizeMultiplier).floorToDouble();
         final textBlockHeight = posterTextBlockHeight(context, maxLines: 2);
-        // Built again only when a column comes or goes: the cards' width is
-        // the delegate's to work out, at layout, from the grid's own width -
-        // not the window's, as the side bar and the letter strip's gutter
-        // come off it, and a card sized for the whole window left too little
-        // room under the picture for its title.
-        Widget createGrid(List<ItemBaseModel> items) => MediaSizeSelect<int>(
-          select: (size) => (size.width / cellWidth).floor().clamp(2, 10),
-          builder: (context, crossAxisCount) {
-          final slotArtRatio = items.getMostCommonType.posterArtRatio;
+        // Never built again for the window's size: the columns are the
+        // delegate's to work out, at layout, from the grid's own width - not
+        // the window's, as the side bar and the letter strip's gutter come
+        // off it - with each card as wide as the same poster in a row.
+        Widget createGrid(List<ItemBaseModel> items) {
+          final type = items.getMostCommonType;
+          final slotArtRatio = type.posterArtRatio;
           return GridFocusTraveler(
             itemCount: items.length,
             itemKey: (index) => ValueKey(items[index].id),
-            crossAxisCount: crossAxisCount,
             // The picture whole at the column's width, and two lines under it.
             gridDelegate: PosterGridDelegate(
-              crossAxisCount: crossAxisCount,
+              cellWidth: gridPosterCardWidth(context, ref, shape: type.aspectRatio),
               artRatio: slotArtRatio,
               textBlockHeight: textBlockHeight,
             ),
@@ -283,8 +269,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
               );
             },
           );
-          },
-        );
+        }
 
         if (groupByType != GroupBy.none) {
           final groupedItems = groupItemsBy(context, items, groupByType);
@@ -363,8 +348,18 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
         }
         return listBuilder(items);
       case LibraryViewTypes.masonry:
-        final posterSize = posterSizeIn(context);
-        final decimal = posterSize - posterSize.toInt();
+        // Columns as wide as a poster in a row, fitted at layout to the
+        // grid's own width, as the grid's are.
+        final masonryDelegate = PosterMasonryDelegate(cellWidth: gridPosterCardWidth(context, ref));
+        Widget masonry(List<ItemBaseModel> items) => SliverMasonryGrid(
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              gridDelegate: masonryDelegate,
+              delegate: SliverChildBuilderDelegate(
+                (context, index) => masonryCell(items[index]),
+                childCount: items.length,
+              ),
+            );
         if (groupByType != GroupBy.none) {
           final groupedItems = groupItemsBy(context, items, groupByType);
           return SliverMainAxisGroup(
@@ -382,30 +377,13 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
                 // scrolling that broke under sliver_tools' MultiSliver; the
                 // SDK's group passes the grid's scroll corrections on. Guarded,
                 // or the page cannot scroll past a group shorter than a row.
-                sliver: SliverMasonryGuard(
-                  sliver: SliverMasonryGrid.extent(
-                    mainAxisSpacing: (8 * decimal) + 8,
-                    crossAxisSpacing: (8 * decimal) + 8,
-                    maxCrossAxisExtent:
-                        (MediaQuery.sizeOf(context).width ~/ (lerpDouble(250, 75, posterSizeMultiplier) ?? 1.0))
-                                .toDouble() *
-                            12,
-                    childCount: group.length,
-                    itemBuilder: (context, index) => masonryCell(group[index]),
-                  ),
-                ),
+                sliver: SliverMasonryGuard(sliver: masonry(group)),
               ),
               );
             },
           ).toList());
         } else {
-          return SliverMasonryGrid.count(
-            mainAxisSpacing: (8 * decimal) + 8,
-            crossAxisSpacing: (8 * decimal) + 8,
-            crossAxisCount: posterSize.clamp(2, double.maxFinite).toInt(),
-            childCount: items.length,
-            itemBuilder: (context, index) => masonryCell(items[index]),
-          );
+          return masonry(items);
         }
     }
   }

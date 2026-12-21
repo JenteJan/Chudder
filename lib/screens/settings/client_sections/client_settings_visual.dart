@@ -162,25 +162,28 @@ List<Widget> buildClientSettingsVisual(
               ),
           trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.pinchPosterZoom),
         ),
-      Column(
-        children: [
-          SettingsListTile(
-            label: Text(context.localized.settingsPosterSize),
-            trailing: Text(
-              clientSettings.posterSize.toString(),
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: FladderSlider(
-              min: 0.5,
-              max: 1.5,
-              value: clientSettings.posterSize,
-              divisions: 20,
-              onChanged: (value) =>
-                  ref.read(clientSettingsProvider.notifier).update((current) => current.copyWith(posterSize: value)),
-            ),
+      _PosterSizeRow(
+        label: context.localized.settingsPosterSize,
+        value: clientSettings.posterSize,
+        onChanged: (value) => ref.read(clientSettingsProvider.notifier).setPosterSize(value),
+      ),
+      // Grids at the poster size unless set apart: switched on, the grid's
+      // own size starts where the posters are and gets its own slider.
+      SettingsWithDependents(
+        show: clientSettings.gridPosterSize != null,
+        parent: SettingsListTile(
+          label: Text(context.localized.settingsGridPosterSizeSeparate),
+          subLabel: Text(context.localized.settingsGridPosterSizeDesc),
+          onTap: () => ref
+              .read(clientSettingsProvider.notifier)
+              .setGridPosterSize(clientSettings.gridPosterSize == null ? clientSettings.posterSize : null),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.gridPosterSize != null),
+        ),
+        dependents: [
+          _PosterSizeRow(
+            label: context.localized.settingsGridPosterSize,
+            value: clientSettings.gridPosterMultiplier,
+            onChanged: (value) => ref.read(clientSettingsProvider.notifier).setGridPosterSize(value),
           ),
         ],
       ),
@@ -190,3 +193,37 @@ List<Widget> buildClientSettingsVisual(
 
 /// Posters a library loads at a time; 0 is the whole library at once.
 const _pageSizeChoices = [50, 100, 200, 500, 0];
+
+/// A poster size: its name and value, and a slider under them.
+class _PosterSizeRow extends StatelessWidget {
+  const _PosterSizeRow({required this.label, required this.value, required this.onChanged});
+
+  final String label;
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SettingsListTile(
+          label: Text(label),
+          trailing: Text(
+            value.toStringAsFixed(2),
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: FladderSlider(
+            min: 0.5,
+            max: 1.5,
+            value: value,
+            divisions: 20,
+            onChanged: onChanged,
+          ),
+        ),
+      ],
+    );
+  }
+}

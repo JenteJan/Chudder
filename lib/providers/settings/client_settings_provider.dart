@@ -150,6 +150,15 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
 
   void addPosterSize(double value) => state = state.copyWith(posterSize: (state.posterSize + value).clamp(0.5, 1.5));
 
+  /// The grid poster size set apart from the poster size; null makes grids
+  /// follow the poster size again.
+  void setGridPosterSize(double? value) => state = state.copyWith(gridPosterSize: value?.clamp(0.5, 1.5));
+
+  /// A pinch on a grid: it sets the grid's own size apart, starting from the
+  /// size the grid had.
+  void addGridPosterSize(double value) =>
+      state = state.copyWith(gridPosterSize: (state.gridPosterMultiplier + value).clamp(0.5, 1.5));
+
   Future<ClientSettingsModel> setSyncPath(String? path) async {
     String? newPath = path;
 

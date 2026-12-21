@@ -8,12 +8,12 @@ import 'package:chudder/widgets/shared/search_field.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/seerr_search_provider.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_filter_chips.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_filter_dialogs.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_card.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
+import 'package:chudder/screens/shared/media/poster_grid.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -271,21 +271,13 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     sliver: Builder(
                       builder: (context) {
-                        final posterSize = MediaQuery.sizeOf(context).width /
-                            (AdaptiveLayout.poster(context).gridRatio *
-                                ref.watch(clientSettingsProvider.select((value) => value.posterSize)));
-                        final width = MediaQuery.sizeOf(context).width;
-                        final cellWidth = (width / posterSize).floorToDouble();
-                        final crossAxisCount = ((width / cellWidth).floor()).clamp(2, 10);
-
+                        // Cards as wide as a poster in a row; the columns
+                        // fitted to the grid's width at layout.
                         return GridFocusTraveler(
                           itemCount: searchResults.length,
-                          crossAxisCount: crossAxisCount,
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: crossAxisCount,
-                            crossAxisSpacing: 8,
-                            mainAxisSpacing: 8,
-                            childAspectRatio: 0.55,
+                          gridDelegate: PosterGridDelegate(
+                            cellWidth: gridPosterCardWidth(context, ref),
+                            artRatio: 0.55,
                           ),
                           itemBuilder: (context, selectedIndex, index) {
                             final poster = searchResults[index];

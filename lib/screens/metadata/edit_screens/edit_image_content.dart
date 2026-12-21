@@ -12,6 +12,7 @@ import 'package:chudder/providers/edit_item_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/shared/file_picker.dart';
+import 'package:chudder/screens/shared/media/poster_grid.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -81,10 +82,9 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
 
   @override
   Widget build(BuildContext context) {
-    final posterSize = MediaQuery.sizeOf(context).width /
-        (AdaptiveLayout.poster(context).gridRatio *
-            ref.watch(clientSettingsProvider.select((value) => value.posterSize)));
-    final decimal = posterSize - posterSize.toInt();
+    // Square cells as wide as a poster in a grid; the columns fitted to the
+    // grid's own width at layout.
+    final cellWidth = gridPosterCardWidth(context, ref);
     final includeAllImages = ref.watch(editItemProvider.select((value) => value.includeAllImages));
     final images = ref.watch(editItemProvider.select((value) => switch (widget.type) {
           ImageType.backdrop => value.backdrop.images,
@@ -309,12 +309,7 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
                 GridView(
                   shrinkWrap: true,
                   scrollDirection: Axis.vertical,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    mainAxisSpacing: (8 * decimal) + 8,
-                    crossAxisSpacing: (8 * decimal) + 8,
-                    childAspectRatio: 1.0,
-                    crossAxisCount: posterSize.toInt().clamp(1, double.maxFinite).toInt(),
-                  ),
+                  gridDelegate: PosterGridDelegate(cellWidth: cellWidth, artRatio: 1.0),
                   children: allImageCards,
                 ),
                 if (loading) const Center(child: LookSpinner()),

@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
+import 'package:chudder/util/poster_defaults.dart';
 import 'package:chudder/util/sticky_header_text.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
@@ -34,13 +36,11 @@ class SliverPosterGrid extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final multiplier = ref.watch(
-      clientSettingsProvider.select((value) => value.posterSize),
-    );
+    final type = posters.getMostCommonType;
     final grid = SliverGrid.builder(
       gridDelegate: PosterGridDelegate(
-        cellWidth: AdaptiveLayout.poster(context).gridRatio * multiplier,
-        artRatio: posters.getMostCommonType.posterArtRatio,
+        cellWidth: gridPosterCardWidth(context, ref, shape: type.aspectRatio),
+        artRatio: type.posterArtRatio,
         textBlockHeight: posterTextBlockHeight(context),
       ),
       itemCount: posters.length,
@@ -71,20 +71,34 @@ class SliverPosterGrid extends ConsumerWidget {
   }
 }
 
-/// The columns of a poster grid, the same cells as the library search grid's:
-/// as many of [cellWidth] as fit in the width the grid is given, between two
-/// and ten, each as tall as its picture whole at that width ([artRatio]) and
-/// its text under it ([textBlockHeight]).
+/// How wide a card in a grid of [shape] (width over height) stands: as wide
+/// as the same card in a row, at the grid poster size - its own when one is
+/// set in the settings, otherwise the poster size every row uses.
+///
+/// What every poster grid hands its delegate as the card width to aim for;
+/// the delegate fits whole columns to it at layout.
+double gridPosterCardWidth(BuildContext context, WidgetRef ref, {double? shape}) =>
+    AdaptiveLayout.poster(context).cardWidth(
+      ref.watch(clientSettingsProvider.select((value) => value.gridPosterMultiplier)),
+      shape: shape,
+    );
+
+/// The columns of a poster grid: as many as bring each card closest to
+/// [cellWidth] - the width the same card has in a row, see
+/// [gridPosterCardWidth] - in the width the grid is given, at least two. Each
+/// card is as tall as its picture whole at that width ([artRatio]) with its
+/// text under it ([textBlockHeight]).
 ///
 /// Worked out at layout from the sliver's own width, so a grid in a padded
 /// page or beside the side bar does not crowd a whole window's worth of
 /// columns into less room - and without a layout builder, which would build
-/// the grid again on every scroll frame.
+/// the grid again on every scroll frame, or a read of the window's size,
+/// which built it again on every step of a resize.
 class PosterGridDelegate extends SliverGridDelegate {
   const PosterGridDelegate({
     required this.cellWidth,
     required this.artRatio,
-    required this.textBlockHeight,
+    this.textBlockHeight = 0,
     this.spacing = 8,
   });
 
@@ -96,10 +110,7 @@ class PosterGridDelegate extends SliverGridDelegate {
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) {
     final width = constraints.crossAxisExtent;
-    // The 10-column ceiling is what makes posters grow on a wide window.
-    final count = (width / math.max(1.0, cellWidth.floorToDouble()))
-        .floor()
-        .clamp(2, 10);
+    final count = posterGridColumns(width, cellWidth, spacing: spacing);
     final itemWidth = math.max(0.0, (width - spacing * (count - 1)) / count);
     final itemHeight = itemWidth / artRatio + textBlockHeight;
     return SliverGridRegularTileLayout(
@@ -118,4 +129,19 @@ class PosterGridDelegate extends SliverGridDelegate {
       oldDelegate.artRatio != artRatio ||
       oldDelegate.textBlockHeight != textBlockHeight ||
       oldDelegate.spacing != spacing;
+}
+
+/// The columns of a masonry of covers, by the same rule as
+/// [PosterGridDelegate]: as many as bring each column closest to [cellWidth].
+class PosterMasonryDelegate extends SliverSimpleGridDelegate {
+  const PosterMasonryDelegate({required this.cellWidth});
+
+  final double cellWidth;
+
+  @override
+  int getCrossAxisCount(SliverConstraints constraints, double crossAxisSpacing) =>
+      posterGridColumns(constraints.crossAxisExtent, cellWidth, spacing: crossAxisSpacing);
+
+  @override
+  bool shouldRelayout(PosterMasonryDelegate oldDelegate) => oldDelegate.cellWidth != cellWidth;
 }

@@ -12,7 +12,6 @@ import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_b
 class GridFocusTraveler extends ConsumerStatefulWidget {
   final int currentIndex;
   final int itemCount;
-  final int crossAxisCount;
   final Function(BuildContext context, int selectedIndex, int index) itemBuilder;
   final SliverGridDelegate gridDelegate;
 
@@ -26,7 +25,6 @@ class GridFocusTraveler extends ConsumerStatefulWidget {
     this.itemKey,
     this.currentIndex = 0,
     required this.itemCount,
-    required this.crossAxisCount,
     required this.itemBuilder,
     required this.gridDelegate,
     super.key,
@@ -44,7 +42,6 @@ class _GridFocusTravelerState extends ConsumerState<GridFocusTraveler> {
   Widget build(BuildContext context) {
     return FocusTraversalGroup(
       policy: GridFocusTravelerPolicy(
-        crossAxisCount: widget.crossAxisCount,
         onChanged: (value) {
           selectedIndex = value;
         },
@@ -64,7 +61,7 @@ class _GridFocusTravelerState extends ConsumerState<GridFocusTraveler> {
                 return;
               }
               final parent = Focus.of(context);
-              final nodes = _childNodes(parent);
+              final nodes = _childNodes(parent).nodes;
               if (nodes.isNotEmpty) {
                 nodes.first.requestFocus();
                 setState(() {
@@ -137,7 +134,11 @@ bool _selectionElsewhereOnPage(BuildContext gridContext) {
 /// is only the picture at the top of it, so the picture's centre moves a
 /// pixel or two, and a line whose centre sat near a band's edge crossed it.
 /// Tolerance in the cell's own size cannot be crossed by a five percent lift.
-List<FocusNode> _childNodes(FocusNode node) {
+///
+/// With them the grid's columns: the most cards on any line. The grid's
+/// delegate decides its columns at layout from its own width, so they are
+/// read back from where the cards are rather than handed in at build.
+({List<FocusNode> nodes, int columns}) _childNodes(FocusNode node) {
   final nodes = node.descendants.where((n) => n.canRequestFocus && isLiveFocusNode(n)).toList()
     ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
   final lines = <FocusNode, int>{};
@@ -151,19 +152,22 @@ List<FocusNode> _childNodes(FocusNode node) {
     }
     lines[n] = line;
   }
-  return nodes
-    ..sort((a, b) {
-      final dy = lines[a]!.compareTo(lines[b]!);
-      return dy != 0 ? dy : a.rect.center.dx.compareTo(b.rect.center.dx);
-    });
+  final perLine = <int, int>{};
+  for (final l in lines.values) {
+    perLine[l] = (perLine[l] ?? 0) + 1;
+  }
+  final columns = perLine.values.fold(1, (most, count) => count > most ? count : most);
+  nodes.sort((a, b) {
+    final dy = lines[a]!.compareTo(lines[b]!);
+    return dy != 0 ? dy : a.rect.center.dx.compareTo(b.rect.center.dx);
+  });
+  return (nodes: nodes, columns: columns);
 }
 
 class GridFocusTravelerPolicy extends WidgetOrderTraversalPolicy {
-  final int crossAxisCount;
   final Function(int value) onChanged;
 
   GridFocusTravelerPolicy({
-    required this.crossAxisCount,
     required this.onChanged,
   });
 
@@ -174,7 +178,7 @@ class GridFocusTravelerPolicy extends WidgetOrderTraversalPolicy {
       return super.inDirection(currentNode, direction);
     }
 
-    final nodes = _childNodes(parent);
+    final (:nodes, columns: crossAxisCount) = _childNodes(parent);
 
     final current = nodes.indexOf(currentNode);
     if (current == -1) {

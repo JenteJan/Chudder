@@ -75,9 +75,10 @@ abstract final class HorizontalListOverlayTaps {
 /// reserve the exact height the row will take, and the page does not jump when
 /// it does.
 double horizontalListHeight(BuildContext context, WidgetRef ref, {double? dominantRatio}) =>
-    ((AdaptiveLayout.poster(context).size * ref.watch(clientSettingsProvider.select((value) => value.posterSize))) /
-        math.pow((dominantRatio ?? 1.0), 0.55)) *
-    0.72;
+    AdaptiveLayout.poster(context).rowHeight(
+      ref.watch(clientSettingsProvider.select((value) => value.posterSize)),
+      shape: dominantRatio ?? 1.0,
+    );
 
 /// The gap [HorizontalList] leaves between its items. 8 ran one card's title
 /// into the next one's.

@@ -183,6 +183,11 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     @LocaleConvert() Locale? selectedLocale,
     @Default(true) bool enableMediaKeys,
     @Default(0.7) double posterSize,
+
+    /// The poster size in grids - a library, search, a collection - when it
+    /// is set apart from [posterSize]; null is the same size as everywhere
+    /// else. See [gridPosterMultiplier].
+    double? gridPosterSize,
     @Default(false) bool pinchPosterZoom,
 
     /// A show's episodes as a row or a list, as last picked on a show page.
@@ -266,6 +271,10 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
   }
 
   factory ClientSettingsModel.fromJson(Map<String, dynamic> json) => _$ClientSettingsModelFromJson(json);
+
+  /// The poster size multiplier a grid uses: its own when one is set, else
+  /// the one every row uses.
+  double get gridPosterMultiplier => gridPosterSize ?? posterSize;
 
   Map<GlobalHotKeys, KeyCombination> get currentShortcuts =>
       _defaultGlobalHotKeys.map((key, value) => MapEntry(key, shortcuts[key] ?? value));

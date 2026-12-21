@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as jelly;
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
@@ -46,7 +47,10 @@ PosterCardMetrics posterCardMetrics(
   int maxLines = 2,
   double portraitRatio = 0.55,
 }) {
-  final width = horizontalListHeight(context, ref, dominantRatio: portraitRatio) * portraitRatio;
+  final width = AdaptiveLayout.poster(context).cardWidth(
+    ref.watch(clientSettingsProvider.select((value) => value.posterSize)),
+    shape: portraitRatio,
+  );
   final ratio = posterCardRatioForWidth(context, artRatio: artRatio, width: width, maxLines: maxLines);
   return PosterCardMetrics(width: width, height: width / ratio, ratio: ratio);
 }

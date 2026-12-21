@@ -84,6 +84,7 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   ),
   enableMediaKeys: json['enableMediaKeys'] as bool? ?? true,
   posterSize: (json['posterSize'] as num?)?.toDouble() ?? 0.7,
+  gridPosterSize: (json['gridPosterSize'] as num?)?.toDouble(),
   pinchPosterZoom: json['pinchPosterZoom'] as bool? ?? false,
   episodeViewType:
       $enumDecodeNullable(
@@ -179,6 +180,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'selectedLocale': const LocaleConvert().toJson(instance.selectedLocale),
   'enableMediaKeys': instance.enableMediaKeys,
   'posterSize': instance.posterSize,
+  'gridPosterSize': instance.gridPosterSize,
   'pinchPosterZoom': instance.pinchPosterZoom,
   'episodeViewType': _$EpisodeDetailsViewTypeEnumMap[instance.episodeViewType]!,
   'mouseDragSupport': instance.mouseDragSupport,
