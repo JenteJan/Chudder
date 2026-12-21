@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,12 +26,25 @@ class _PlatformAppWrapperState extends ConsumerState<PlatformAppWrapper> with Wi
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.addHandler(_onKey);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.removeHandler(_onKey);
     super.dispose();
+  }
+
+  /// Input tells the reachability check that someone is using the app: it
+  /// stops probing on a timer while nobody is.
+  void _onPointer(PointerEvent event) => ref.read(connectivityStatusProvider.notifier).noteUserActivity();
+
+  bool _onKey(KeyEvent event) {
+    ref.read(connectivityStatusProvider.notifier).noteUserActivity();
+    return false;
   }
 
   /// Whether the app actually left the screen, as opposed to only losing

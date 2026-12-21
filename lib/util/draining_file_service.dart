@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
+import 'package:chudder/util/recyclable_http_client.dart';
+
 /// The image caches' downloader, which lets go of the connection of a
 /// response the cache will not keep.
 ///
@@ -12,9 +14,17 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 /// dart:io keeps it active, socket, buffers and all, waiting for someone to
 /// read, and never takes it back into the pool. Every missing picture cost
 /// one connection for as long as the app ran: a 70 minute soak ended with 122.
+///
+/// It downloads over the API's connection pool. Each image cache used to have
+/// a client of its own, with dart:io's 15 s idle timeout: a poster burst
+/// opened its own ten-odd connections next to the ones the page's requests
+/// had just finished with, and the next row a quarter of a minute later
+/// opened them all again - a name lookup, a TCP and a TLS handshake each.
+/// On the shared pool the posters ride on the page's connections, those stay
+/// a minute, and a change of network recycles them with the rest.
 class DrainingFileService extends FileService {
   DrainingFileService([FileService? inner])
-    : _inner = inner ?? HttpFileService();
+    : _inner = inner ?? HttpFileService(httpClient: recyclableHttpClient);
 
   final FileService _inner;
 
