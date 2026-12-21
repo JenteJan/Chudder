@@ -6,6 +6,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
+import 'package:chudder/models/library_search/search_kind.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -36,6 +37,10 @@ abstract class LibrarySearchModel with _$LibrarySearchModel {
     /// their place in the row meanwhile (see [LibraryFilterChips]), rather
     /// than pushing the rest along when they arrive.
     @Default(<FilterList>{}) Set<FilterList> pendingFilterLists,
+
+    /// What the search is for: see [SearchKind]. The page's own, for the one
+    /// search, never stored.
+    @Default(SearchKind.all) SearchKind searchKind,
   }) = _LibrarySearchModel;
 }
 
@@ -44,6 +49,11 @@ enum FilterList { genres, years, studios }
 
 extension LibrarySearchModelX on LibrarySearchModel {
   bool get hasActiveFilters => filters.hasActiveFilters;
+
+  /// Whether a search is for people, studios or Discover rather than the
+  /// titles: none of them are asked for then, nor anything only the titles
+  /// need (see [SearchKind.showsTitles]).
+  bool get searchesOtherKind => searchKind.ownGrid && filters.searchQuery.trim().isNotEmpty;
 
   int get totalItemCount {
     if (libraryItemCounts.isEmpty) return posters.length;
@@ -194,6 +204,9 @@ extension LibrarySearchModelX on LibrarySearchModel {
         // The libraries searched, not every one the picker offers: one added
         // unticked from the server's list changes no result.
         !const DeepCollectionEquality().equals(views.included, other.views.included) ||
-        filters != other.filters;
+        filters != other.filters ||
+        // Into or out of a kind that has no titles: they are asked for, or
+        // let go of.
+        searchKind.showsTitles != other.searchKind.showsTitles;
   }
 }

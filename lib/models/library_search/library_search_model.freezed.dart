@@ -21,7 +21,9 @@ mixin _$LibrarySearchModel implements DiagnosticableTreeMixin {
  bool get initialized;/// The filter lists still on their way from the server. Their chips hold
 /// their place in the row meanwhile (see [LibraryFilterChips]), rather
 /// than pushing the rest along when they arrive.
- Set<FilterList> get pendingFilterLists;
+ Set<FilterList> get pendingFilterLists;/// What the search is for: see [SearchKind]. The page's own, for the one
+/// search, never stored.
+ SearchKind get searchKind;
 /// Create a copy of LibrarySearchModel
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -34,7 +36,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
   final _this = this as LibrarySearchModel;
   properties
     ..add(DiagnosticsProperty('type', 'LibrarySearchModel'))
-    ..add(DiagnosticsProperty('loading', _this.loading))..add(DiagnosticsProperty('selecteMode', _this.selecteMode))..add(DiagnosticsProperty('folderOverwrite', _this.folderOverwrite))..add(DiagnosticsProperty('views', _this.views))..add(DiagnosticsProperty('posters', _this.posters))..add(DiagnosticsProperty('selectedPosters', _this.selectedPosters))..add(DiagnosticsProperty('filters', _this.filters))..add(DiagnosticsProperty('lastIndices', _this.lastIndices))..add(DiagnosticsProperty('libraryItemCounts', _this.libraryItemCounts))..add(DiagnosticsProperty('fetchingItems', _this.fetchingItems))..add(DiagnosticsProperty('initialized', _this.initialized))..add(DiagnosticsProperty('pendingFilterLists', _this.pendingFilterLists));
+    ..add(DiagnosticsProperty('loading', _this.loading))..add(DiagnosticsProperty('selecteMode', _this.selecteMode))..add(DiagnosticsProperty('folderOverwrite', _this.folderOverwrite))..add(DiagnosticsProperty('views', _this.views))..add(DiagnosticsProperty('posters', _this.posters))..add(DiagnosticsProperty('selectedPosters', _this.selectedPosters))..add(DiagnosticsProperty('filters', _this.filters))..add(DiagnosticsProperty('lastIndices', _this.lastIndices))..add(DiagnosticsProperty('libraryItemCounts', _this.libraryItemCounts))..add(DiagnosticsProperty('fetchingItems', _this.fetchingItems))..add(DiagnosticsProperty('initialized', _this.initialized))..add(DiagnosticsProperty('pendingFilterLists', _this.pendingFilterLists))..add(DiagnosticsProperty('searchKind', _this.searchKind));
 }
 
 
@@ -42,7 +44,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
   final _this = this as LibrarySearchModel;
-  return 'LibrarySearchModel(loading: ${_this.loading}, selecteMode: ${_this.selecteMode}, folderOverwrite: ${_this.folderOverwrite}, views: ${_this.views}, posters: ${_this.posters}, selectedPosters: ${_this.selectedPosters}, filters: ${_this.filters}, lastIndices: ${_this.lastIndices}, libraryItemCounts: ${_this.libraryItemCounts}, fetchingItems: ${_this.fetchingItems}, initialized: ${_this.initialized}, pendingFilterLists: ${_this.pendingFilterLists})';
+  return 'LibrarySearchModel(loading: ${_this.loading}, selecteMode: ${_this.selecteMode}, folderOverwrite: ${_this.folderOverwrite}, views: ${_this.views}, posters: ${_this.posters}, selectedPosters: ${_this.selectedPosters}, filters: ${_this.filters}, lastIndices: ${_this.lastIndices}, libraryItemCounts: ${_this.libraryItemCounts}, fetchingItems: ${_this.fetchingItems}, initialized: ${_this.initialized}, pendingFilterLists: ${_this.pendingFilterLists}, searchKind: ${_this.searchKind})';
 }
 
 
@@ -53,7 +55,7 @@ abstract mixin class $LibrarySearchModelCopyWith<$Res>  {
   factory $LibrarySearchModelCopyWith(LibrarySearchModel value, $Res Function(LibrarySearchModel) _then) = _$LibrarySearchModelCopyWithImpl;
 @useResult
 $Res call({
- bool loading, bool selecteMode, Map<ItemBaseModel, bool> folderOverwrite, Map<ViewModel, bool> views, List<ItemBaseModel> posters, List<ItemBaseModel> selectedPosters, LibraryFilterModel filters, Map<String, int> lastIndices, Map<String, int> libraryItemCounts, bool fetchingItems, bool initialized, Set<FilterList> pendingFilterLists
+ bool loading, bool selecteMode, Map<ItemBaseModel, bool> folderOverwrite, Map<ViewModel, bool> views, List<ItemBaseModel> posters, List<ItemBaseModel> selectedPosters, LibraryFilterModel filters, Map<String, int> lastIndices, Map<String, int> libraryItemCounts, bool fetchingItems, bool initialized, Set<FilterList> pendingFilterLists, SearchKind searchKind
 });
 
 
@@ -70,7 +72,7 @@ class _$LibrarySearchModelCopyWithImpl<$Res>
 
 /// Create a copy of LibrarySearchModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? loading = null,Object? selecteMode = null,Object? folderOverwrite = null,Object? views = null,Object? posters = null,Object? selectedPosters = null,Object? filters = null,Object? lastIndices = null,Object? libraryItemCounts = null,Object? fetchingItems = null,Object? initialized = null,Object? pendingFilterLists = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? loading = null,Object? selecteMode = null,Object? folderOverwrite = null,Object? views = null,Object? posters = null,Object? selectedPosters = null,Object? filters = null,Object? lastIndices = null,Object? libraryItemCounts = null,Object? fetchingItems = null,Object? initialized = null,Object? pendingFilterLists = null,Object? searchKind = null,}) {
   return _then(LibrarySearchModel(
 loading: null == loading ? _self.loading : loading // ignore: cast_nullable_to_non_nullable
 as bool,selecteMode: null == selecteMode ? _self.selecteMode : selecteMode // ignore: cast_nullable_to_non_nullable
@@ -84,7 +86,8 @@ as Map<String, int>,libraryItemCounts: null == libraryItemCounts ? _self.library
 as Map<String, int>,fetchingItems: null == fetchingItems ? _self.fetchingItems : fetchingItems // ignore: cast_nullable_to_non_nullable
 as bool,initialized: null == initialized ? _self.initialized : initialized // ignore: cast_nullable_to_non_nullable
 as bool,pendingFilterLists: null == pendingFilterLists ? _self.pendingFilterLists : pendingFilterLists // ignore: cast_nullable_to_non_nullable
-as Set<FilterList>,
+as Set<FilterList>,searchKind: null == searchKind ? _self.searchKind : searchKind // ignore: cast_nullable_to_non_nullable
+as SearchKind,
   ));
 }
 /// Create a copy of LibrarySearchModel
@@ -178,10 +181,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool loading,  bool selecteMode,  Map<ItemBaseModel, bool> folderOverwrite,  Map<ViewModel, bool> views,  List<ItemBaseModel> posters,  List<ItemBaseModel> selectedPosters,  LibraryFilterModel filters,  Map<String, int> lastIndices,  Map<String, int> libraryItemCounts,  bool fetchingItems,  bool initialized,  Set<FilterList> pendingFilterLists)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool loading,  bool selecteMode,  Map<ItemBaseModel, bool> folderOverwrite,  Map<ViewModel, bool> views,  List<ItemBaseModel> posters,  List<ItemBaseModel> selectedPosters,  LibraryFilterModel filters,  Map<String, int> lastIndices,  Map<String, int> libraryItemCounts,  bool fetchingItems,  bool initialized,  Set<FilterList> pendingFilterLists,  SearchKind searchKind)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _LibrarySearchModel() when $default != null:
-return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.views,_that.posters,_that.selectedPosters,_that.filters,_that.lastIndices,_that.libraryItemCounts,_that.fetchingItems,_that.initialized,_that.pendingFilterLists);case _:
+return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.views,_that.posters,_that.selectedPosters,_that.filters,_that.lastIndices,_that.libraryItemCounts,_that.fetchingItems,_that.initialized,_that.pendingFilterLists,_that.searchKind);case _:
   return orElse();
 
 }
@@ -199,10 +202,10 @@ return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.view
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool loading,  bool selecteMode,  Map<ItemBaseModel, bool> folderOverwrite,  Map<ViewModel, bool> views,  List<ItemBaseModel> posters,  List<ItemBaseModel> selectedPosters,  LibraryFilterModel filters,  Map<String, int> lastIndices,  Map<String, int> libraryItemCounts,  bool fetchingItems,  bool initialized,  Set<FilterList> pendingFilterLists)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool loading,  bool selecteMode,  Map<ItemBaseModel, bool> folderOverwrite,  Map<ViewModel, bool> views,  List<ItemBaseModel> posters,  List<ItemBaseModel> selectedPosters,  LibraryFilterModel filters,  Map<String, int> lastIndices,  Map<String, int> libraryItemCounts,  bool fetchingItems,  bool initialized,  Set<FilterList> pendingFilterLists,  SearchKind searchKind)  $default,) {final _that = this;
 switch (_that) {
 case _LibrarySearchModel():
-return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.views,_that.posters,_that.selectedPosters,_that.filters,_that.lastIndices,_that.libraryItemCounts,_that.fetchingItems,_that.initialized,_that.pendingFilterLists);case _:
+return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.views,_that.posters,_that.selectedPosters,_that.filters,_that.lastIndices,_that.libraryItemCounts,_that.fetchingItems,_that.initialized,_that.pendingFilterLists,_that.searchKind);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -219,10 +222,10 @@ return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.view
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool loading,  bool selecteMode,  Map<ItemBaseModel, bool> folderOverwrite,  Map<ViewModel, bool> views,  List<ItemBaseModel> posters,  List<ItemBaseModel> selectedPosters,  LibraryFilterModel filters,  Map<String, int> lastIndices,  Map<String, int> libraryItemCounts,  bool fetchingItems,  bool initialized,  Set<FilterList> pendingFilterLists)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool loading,  bool selecteMode,  Map<ItemBaseModel, bool> folderOverwrite,  Map<ViewModel, bool> views,  List<ItemBaseModel> posters,  List<ItemBaseModel> selectedPosters,  LibraryFilterModel filters,  Map<String, int> lastIndices,  Map<String, int> libraryItemCounts,  bool fetchingItems,  bool initialized,  Set<FilterList> pendingFilterLists,  SearchKind searchKind)?  $default,) {final _that = this;
 switch (_that) {
 case _LibrarySearchModel() when $default != null:
-return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.views,_that.posters,_that.selectedPosters,_that.filters,_that.lastIndices,_that.libraryItemCounts,_that.fetchingItems,_that.initialized,_that.pendingFilterLists);case _:
+return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.views,_that.posters,_that.selectedPosters,_that.filters,_that.lastIndices,_that.libraryItemCounts,_that.fetchingItems,_that.initialized,_that.pendingFilterLists,_that.searchKind);case _:
   return null;
 
 }
@@ -234,7 +237,7 @@ return $default(_that.loading,_that.selecteMode,_that.folderOverwrite,_that.view
 
 
 class _LibrarySearchModel with DiagnosticableTreeMixin implements LibrarySearchModel {
-  const _LibrarySearchModel({this.loading = false, this.selecteMode = false,  Map<ItemBaseModel, bool> folderOverwrite = const <ItemBaseModel, bool>{},  Map<ViewModel, bool> views = const <ViewModel, bool>{},  List<ItemBaseModel> posters = const <ItemBaseModel>[],  List<ItemBaseModel> selectedPosters = const <ItemBaseModel>[], this.filters = const LibraryFilterModel(),  Map<String, int> lastIndices = const <String, int>{},  Map<String, int> libraryItemCounts = const <String, int>{}, this.fetchingItems = false, this.initialized = false,  Set<FilterList> pendingFilterLists = const <FilterList>{}}): _folderOverwrite = folderOverwrite,_views = views,_posters = posters,_selectedPosters = selectedPosters,_lastIndices = lastIndices,_libraryItemCounts = libraryItemCounts,_pendingFilterLists = pendingFilterLists;
+  const _LibrarySearchModel({this.loading = false, this.selecteMode = false,  Map<ItemBaseModel, bool> folderOverwrite = const <ItemBaseModel, bool>{},  Map<ViewModel, bool> views = const <ViewModel, bool>{},  List<ItemBaseModel> posters = const <ItemBaseModel>[],  List<ItemBaseModel> selectedPosters = const <ItemBaseModel>[], this.filters = const LibraryFilterModel(),  Map<String, int> lastIndices = const <String, int>{},  Map<String, int> libraryItemCounts = const <String, int>{}, this.fetchingItems = false, this.initialized = false,  Set<FilterList> pendingFilterLists = const <FilterList>{}, this.searchKind = SearchKind.all}): _folderOverwrite = folderOverwrite,_views = views,_posters = posters,_selectedPosters = selectedPosters,_lastIndices = lastIndices,_libraryItemCounts = libraryItemCounts,_pendingFilterLists = pendingFilterLists;
   
 
 @override@JsonKey() final  bool loading;
@@ -300,6 +303,9 @@ class _LibrarySearchModel with DiagnosticableTreeMixin implements LibrarySearchM
   return EqualUnmodifiableSetView(_pendingFilterLists);
 }
 
+/// What the search is for: see [SearchKind]. The page's own, for the one
+/// search, never stored.
+@override@JsonKey() final  SearchKind searchKind;
 
 /// Create a copy of LibrarySearchModel
 /// with the given fields replaced by the non-null parameter values.
@@ -312,14 +318,14 @@ _$LibrarySearchModelCopyWith<_LibrarySearchModel> get copyWith => __$LibrarySear
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     properties
     ..add(DiagnosticsProperty('type', 'LibrarySearchModel'))
-    ..add(DiagnosticsProperty('loading', loading))..add(DiagnosticsProperty('selecteMode', selecteMode))..add(DiagnosticsProperty('folderOverwrite', folderOverwrite))..add(DiagnosticsProperty('views', views))..add(DiagnosticsProperty('posters', posters))..add(DiagnosticsProperty('selectedPosters', selectedPosters))..add(DiagnosticsProperty('filters', filters))..add(DiagnosticsProperty('lastIndices', lastIndices))..add(DiagnosticsProperty('libraryItemCounts', libraryItemCounts))..add(DiagnosticsProperty('fetchingItems', fetchingItems))..add(DiagnosticsProperty('initialized', initialized))..add(DiagnosticsProperty('pendingFilterLists', pendingFilterLists));
+    ..add(DiagnosticsProperty('loading', loading))..add(DiagnosticsProperty('selecteMode', selecteMode))..add(DiagnosticsProperty('folderOverwrite', folderOverwrite))..add(DiagnosticsProperty('views', views))..add(DiagnosticsProperty('posters', posters))..add(DiagnosticsProperty('selectedPosters', selectedPosters))..add(DiagnosticsProperty('filters', filters))..add(DiagnosticsProperty('lastIndices', lastIndices))..add(DiagnosticsProperty('libraryItemCounts', libraryItemCounts))..add(DiagnosticsProperty('fetchingItems', fetchingItems))..add(DiagnosticsProperty('initialized', initialized))..add(DiagnosticsProperty('pendingFilterLists', pendingFilterLists))..add(DiagnosticsProperty('searchKind', searchKind));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-    return 'LibrarySearchModel(loading: $loading, selecteMode: $selecteMode, folderOverwrite: $folderOverwrite, views: $views, posters: $posters, selectedPosters: $selectedPosters, filters: $filters, lastIndices: $lastIndices, libraryItemCounts: $libraryItemCounts, fetchingItems: $fetchingItems, initialized: $initialized, pendingFilterLists: $pendingFilterLists)';
+    return 'LibrarySearchModel(loading: $loading, selecteMode: $selecteMode, folderOverwrite: $folderOverwrite, views: $views, posters: $posters, selectedPosters: $selectedPosters, filters: $filters, lastIndices: $lastIndices, libraryItemCounts: $libraryItemCounts, fetchingItems: $fetchingItems, initialized: $initialized, pendingFilterLists: $pendingFilterLists, searchKind: $searchKind)';
 }
 
 
@@ -330,7 +336,7 @@ abstract mixin class _$LibrarySearchModelCopyWith<$Res> implements $LibrarySearc
   factory _$LibrarySearchModelCopyWith(_LibrarySearchModel value, $Res Function(_LibrarySearchModel) _then) = __$LibrarySearchModelCopyWithImpl;
 @override @useResult
 $Res call({
- bool loading, bool selecteMode, Map<ItemBaseModel, bool> folderOverwrite, Map<ViewModel, bool> views, List<ItemBaseModel> posters, List<ItemBaseModel> selectedPosters, LibraryFilterModel filters, Map<String, int> lastIndices, Map<String, int> libraryItemCounts, bool fetchingItems, bool initialized, Set<FilterList> pendingFilterLists
+ bool loading, bool selecteMode, Map<ItemBaseModel, bool> folderOverwrite, Map<ViewModel, bool> views, List<ItemBaseModel> posters, List<ItemBaseModel> selectedPosters, LibraryFilterModel filters, Map<String, int> lastIndices, Map<String, int> libraryItemCounts, bool fetchingItems, bool initialized, Set<FilterList> pendingFilterLists, SearchKind searchKind
 });
 
 
@@ -347,7 +353,7 @@ class __$LibrarySearchModelCopyWithImpl<$Res>
 
 /// Create a copy of LibrarySearchModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? loading = null,Object? selecteMode = null,Object? folderOverwrite = null,Object? views = null,Object? posters = null,Object? selectedPosters = null,Object? filters = null,Object? lastIndices = null,Object? libraryItemCounts = null,Object? fetchingItems = null,Object? initialized = null,Object? pendingFilterLists = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? loading = null,Object? selecteMode = null,Object? folderOverwrite = null,Object? views = null,Object? posters = null,Object? selectedPosters = null,Object? filters = null,Object? lastIndices = null,Object? libraryItemCounts = null,Object? fetchingItems = null,Object? initialized = null,Object? pendingFilterLists = null,Object? searchKind = null,}) {
   return _then(_LibrarySearchModel(
 loading: null == loading ? _self.loading : loading // ignore: cast_nullable_to_non_nullable
 as bool,selecteMode: null == selecteMode ? _self.selecteMode : selecteMode // ignore: cast_nullable_to_non_nullable
@@ -361,7 +367,8 @@ as Map<String, int>,libraryItemCounts: null == libraryItemCounts ? _self._librar
 as Map<String, int>,fetchingItems: null == fetchingItems ? _self.fetchingItems : fetchingItems // ignore: cast_nullable_to_non_nullable
 as bool,initialized: null == initialized ? _self.initialized : initialized // ignore: cast_nullable_to_non_nullable
 as bool,pendingFilterLists: null == pendingFilterLists ? _self._pendingFilterLists : pendingFilterLists // ignore: cast_nullable_to_non_nullable
-as Set<FilterList>,
+as Set<FilterList>,searchKind: null == searchKind ? _self.searchKind : searchKind // ignore: cast_nullable_to_non_nullable
+as SearchKind,
   ));
 }
 

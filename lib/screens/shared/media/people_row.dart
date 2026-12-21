@@ -64,18 +64,18 @@ class PeopleRow extends ConsumerWidget {
           aspectRatio: metrics.ratio,
           onTap: onTap ??
               (onPersonTap != null ? () => onPersonTap!(person) : null) ??
-              () => Navigator.of(context).push(
-                    AppPageRoute(
-                      builder: (context) => PersonDetailScreen(
-                        person: person,
-                      ),
-                    ),
-                  ),
+              () => openPerson(context, person),
         );
       },
     );
   }
 }
+
+/// The server's page for [person]: what a face in a cast list, a search's
+/// people and a person picked from the keyboard's suggestions all open.
+Future<void> openPerson(BuildContext context, Person person) => Navigator.of(context).push(
+      AppPageRoute(builder: (context) => PersonDetailScreen(person: person)),
+    );
 
 /// One person: a round picture, the name and the part they played.
 class PersonCard extends StatefulWidget {

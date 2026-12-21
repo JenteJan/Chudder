@@ -27,6 +27,7 @@ import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
+import 'package:chudder/models/library_search/search_kind.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -44,6 +45,7 @@ import 'package:chudder/screens/library_search/widgets/library_play_options_.dar
 import 'package:chudder/screens/library_search/widgets/library_saved_filters.dart';
 import 'package:chudder/screens/library_search/widgets/library_sort_dialogue.dart';
 import 'package:chudder/screens/library_search/widgets/library_views.dart';
+import 'package:chudder/screens/library_search/widgets/search_kind_grid.dart';
 import 'package:chudder/screens/library_search/widgets/suggestion_search_bar.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
@@ -292,7 +294,13 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     if (!scrollController.hasClients) return;
     final position = scrollController.position;
     if (position.extentAfter < position.viewportDimension * 2) {
-      libraryProvider.loadMore();
+      // A search for studios or Discover pages its own grid.
+      final page = ref.read(providerKey);
+      if (page.searchKind.ownGrid && page.filters.searchQuery.trim().isNotEmpty) {
+        ref.read(searchKindResultsProvider((kind: page.searchKind, query: page.filters.searchQuery)).notifier).loadMore();
+      } else {
+        libraryProvider.loadMore();
+      }
     }
   }
 
@@ -343,6 +351,24 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
         }
       },
     );
+
+    // What a search here can be for: only the kinds whose row the page has.
+    final searchQuery = librarySearchResults.filters.searchQuery;
+    final SearchKindScope searchScope = (
+      people: librarySearchResults.filters.types.included.isEmpty,
+      studios: isEmptySearchScreen,
+      discover: ref.watch(userProvider.select((user) => user?.seerrCredentials?.isConfigured ?? false)),
+    );
+    final searchKinds = searchKindsFor(searchScope);
+    // A kind the page no longer has a row for - a type ticked since - is
+    // everything again.
+    if (!searchKinds.contains(librarySearchResults.searchKind)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) libraryProvider.setSearchKind(SearchKind.all);
+      });
+    }
+    final searchKind = searchKinds.contains(librarySearchResults.searchKind) ? librarySearchResults.searchKind : SearchKind.all;
+    final kindGrid = searchKind.ownGrid && searchQuery.trim().isNotEmpty;
 
     final adaptiveLayout = AdaptiveLayout.of(context);
     final isPhone = adaptiveLayout.viewSize == ViewSize.phone;
@@ -896,6 +922,12 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                           librarySearchResults: librarySearchResults,
                                           quickActions: generateQuickActions(true),
                                           isEmptySearchScreen: isEmptySearchScreen,
+                                          searchScope: searchScope,
+                                          // On the Search tab from the start; in a
+                                          // library once something is searched.
+                                          searchKinds: isEmptySearchScreen || searchQuery.trim().isNotEmpty
+                                              ? searchKinds
+                                              : const [],
                                           fieldFocus: _fieldFocus,
                                           onKeyboardUpToPage: _focusFirstResult,
                                           refreshKey: refreshKey,
@@ -924,7 +956,20 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                 includeSemantics: false,
                                 child: SliverMainAxisGroup(
                                   slivers: [
-                                    if (postersList.isNotEmpty)
+                                    // A search for one kind: that kind's grid
+                                    // is the page's results, and no titles
+                                    // were asked for.
+                                    if (kindGrid)
+                                      SliverPadding(
+                                        padding: sectionPadding.copyWith(
+                                          right: sectionPadding.right + lettersGutter,
+                                          top: 8,
+                                        ),
+                                        sliver: SliverSearchKindGrid(
+                                          search: (kind: searchKind, query: searchQuery),
+                                        ),
+                                      ),
+                                    if (!kindGrid && postersList.isNotEmpty)
                                       SliverPadding(
                                         padding: EdgeInsets.only(
                                           left: padding.left,
@@ -942,7 +987,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                     // Not before the first page is in: "no items"
                                     // flashed up for the moment before the page
                                     // had even asked for any.
-                                    if (resultsState == ContentState.empty)
+                                    if (!kindGrid && resultsState == ContentState.empty)
                                       SliverToBoxAdapter(
                                         // Offline only the downloads can be searched,
                                         // and "no items" alone read as the library
@@ -981,8 +1026,11 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                     // for a search nothing matches, the
                                     // titles it may have meant; and last
                                     // what Seerr can find that the server
-                                    // has not got.
-                                    if (isEmptySearchScreen || librarySearchResults.filters.types.included.isEmpty)
+                                    // has not got. Only searching for
+                                    // everything: a search for one kind
+                                    // is that kind alone.
+                                    if (searchKind == SearchKind.all &&
+                                        (isEmptySearchScreen || librarySearchResults.filters.types.included.isEmpty))
                                       SliverToBoxAdapter(
                                         child: _SearchExtrasRows(
                                           query: librarySearchResults.filters.searchQuery,
@@ -991,19 +1039,21 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                           contentPadding: sectionPadding,
                                         ),
                                       ),
-                                    SliverToBoxAdapter(
-                                      child: _CloseMatches(
-                                        query: librarySearchResults.filters.searchQuery,
-                                        active: resultsState == ContentState.empty,
-                                        contentPadding: sectionPadding,
+                                    if (searchKind.showsTitles)
+                                      SliverToBoxAdapter(
+                                        child: _CloseMatches(
+                                          query: librarySearchResults.filters.searchQuery,
+                                          active: resultsState == ContentState.empty,
+                                          contentPadding: sectionPadding,
+                                        ),
                                       ),
-                                    ),
-                                    SliverToBoxAdapter(
-                                      child: _DiscoverResults(
-                                        query: librarySearchResults.filters.searchQuery,
-                                        contentPadding: sectionPadding,
+                                    if (searchKind == SearchKind.all)
+                                      SliverToBoxAdapter(
+                                        child: _DiscoverResults(
+                                          query: librarySearchResults.filters.searchQuery,
+                                          contentPadding: sectionPadding,
+                                        ),
                                       ),
-                                    ),
                                   ],
                                 ),
                               ),
@@ -1056,6 +1106,13 @@ class LibraryAppBar extends ConsumerStatefulWidget {
   final List<ItemAction> quickActions;
   final bool isEmptySearchScreen;
 
+  /// The rows the page has under its titles (see [SearchKindScope]).
+  final SearchKindScope searchScope;
+
+  /// What a search here can be for, for the filter row's chip; none for no
+  /// chip.
+  final List<SearchKind> searchKinds;
+
   /// Fires to give the search field the selection. See [OutlinedTextField.focusTrigger].
   final Listenable? fieldFocus;
 
@@ -1077,6 +1134,8 @@ class LibraryAppBar extends ConsumerStatefulWidget {
     required this.librarySearchResults,
     this.quickActions = const [],
     required this.isEmptySearchScreen,
+    this.searchScope = (people: false, studios: false, discover: false),
+    this.searchKinds = const [],
     this.fieldFocus,
     this.onKeyboardUpToPage,
     required this.refreshKey,
@@ -1182,6 +1241,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                           autoFocus: widget.isEmptySearchScreen,
                           focusTrigger: widget.fieldFocus,
                           onKeyboardUpToPage: widget.onKeyboardUpToPage,
+                          scope: widget.searchScope,
                           key: widget.uniqueKey,
                           title: widget.librarySearchResults.searchBarTitle(context),
                           onSubmited: (value) async {
@@ -1307,6 +1367,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                     scrollDirection: Axis.horizontal,
                     child: LibraryFilterChips(
                       key: widget.uniqueKey,
+                      searchKinds: widget.searchKinds,
                     ),
                   ),
                 ),

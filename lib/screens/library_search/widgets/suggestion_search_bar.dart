@@ -1,25 +1,40 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import 'package:cached_network_image/cached_network_image.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/library_search/search_kind.dart';
+import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/items/remote_item_image_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
+import 'package:chudder/providers/search_extras_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/screens/seerr/widgets/seerr_poster_card.dart';
+import 'package:chudder/screens/shared/media/people_row.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
+import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/search_relevance.dart';
 import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/shared/search_field.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
 
 /// The slot every keyboard suggestion's picture sits in, whatever its shape.
 const Size _thumbSlot = Size(44, 52);
+
+/// A keyboard suggestion before it is ranked: what it stands for - a title, a
+/// [Person], a studio or a Discover poster - and how the ranking reads it.
+typedef _Pill = ({Object value, SearchCandidate candidate});
 
 /// The search field over a library or search page.
 ///
@@ -43,6 +58,10 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
 
   /// The field's fill, for a field over artwork (see [SearchField.fillColor]).
   final Color? fillColor;
+
+  /// The rows the page has under its titles, which the keyboard's
+  /// suggestions draw on too (see [SearchKindScope]).
+  final SearchKindScope scope;
   const SuggestionSearchBar({
     this.title,
     this.autoFocus = false,
@@ -50,6 +69,7 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
     this.onSubmited,
     this.onKeyboardUpToPage,
     this.fillColor,
+    this.scope = (people: false, studios: false, discover: false),
     super.key,
   });
 
@@ -152,21 +172,27 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
   }
 
   /// The pills over the app's keyboard. Before anything is typed, the recent
-  /// searches, picked to search again; then the first of the titles the
+  /// searches, picked to search again; then the likeliest of what the
   /// results show for what is typed, picked to open it - typing its title in
   /// only to then pick it out of the results was two steps for one.
   ///
-  /// The results' own titles, once they are in (see
-  /// [LibrarySearchNotifier.resultsFor]): no search of their own. An answer
-  /// overtaken by more typing is dropped by the keyboard, which only shows
-  /// one for the text it still has.
+  /// Drawn from the page's own answer, once it is in (see
+  /// [LibrarySearchNotifier.resultsFor]), and never a search of their own:
+  /// the titles, and the people and studios of the rows under them - or, with
+  /// the search for one kind, that kind's grid. Ranked by
+  /// [rankByLikelihood]: a person whose name starts with what is typed comes
+  /// before titles that only hold it. An answer overtaken by more typing is
+  /// dropped by the keyboard, which only shows one for the text it still has.
   Future<List<KeyboardSuggestion>> _keyboardSuggestions(String query) async {
     if (widget.key == null) return const [];
     if (query.trim().isEmpty) {
       final recent = ref.read(userProvider)?.searchQueryHistory ?? const <String>[];
       return [for (final text in recent.reversed.take(5)) KeyboardSuggestion(text)];
     }
-    final results = await _notifier.resultsFor(query);
+    final titles = await _notifier.resultsFor(query);
+    if (!mounted || textEditingController.text != query) return const [];
+    final page = ref.read(librarySearchProvider(widget.key!));
+    final pills = await _pills(page.filters.searchQuery, page.searchKind, titles);
     if (!mounted || textEditingController.text != query) return const [];
     // Three where the screen is short - a television at its usual 960 x 540 -
     // so the keys keep their room.
@@ -174,10 +200,128 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
     // built again on every step of every window resize after it.
     final limit = mediaSizeNow(context).height >= 800 ? 5 : 3;
     return [
-      for (final item in results.take(limit))
-        KeyboardSuggestion(item.name, subtitle: _subtitle(context, item), leading: _thumb(item), value: item),
+      for (final pill in rankByLikelihood(pills, query, (pill) => pill.candidate).take(limit)) _suggestion(pill.value),
     ];
   }
+
+  /// What the page shows for [search] (its own words, as its rows ask with
+  /// them, so their answers are shared rather than asked for again), as pills
+  /// to rank.
+  Future<List<_Pill>> _pills(String search, SearchKind kind, List<ItemBaseModel> titles) async {
+    _Pill item(ItemBaseModel item) => (value: item, candidate: SearchCandidate.of(item));
+    _Pill person(Person person) =>
+        (value: person, candidate: SearchCandidate(name: person.name, type: FladderItemType.person));
+    final scope = widget.scope;
+    final pills = <_Pill>[if (kind.showsTitles) ...titles.map(item)];
+    if (kind == SearchKind.all && (scope.people || scope.studios)) {
+      final extras = await _shared(searchExtrasProvider((query: search, studios: scope.studios)).future);
+      if (extras != null) {
+        if (scope.people) pills.addAll(extras.people.map(person));
+        if (scope.studios) pills.addAll(extras.studios.map(item));
+      }
+    }
+    if (kind.ownGrid) {
+      final results = await _kindResults((kind: kind, query: search));
+      pills.addAll([
+        ...results.people.map(person),
+        ...results.studios.map(item),
+        for (final poster in results.discover)
+          (
+            value: poster,
+            candidate: SearchCandidate(
+              name: poster.title,
+              type: poster.type == SeerrMediaType.tvshow ? FladderItemType.series : FladderItemType.movie,
+            ),
+          ),
+      ]);
+    }
+    return pills;
+  }
+
+  /// [answer]'s value, held for while it is waited on: the same answer as
+  /// the row on the page that watches it, not a request of its own. Null
+  /// when it fails or takes too long.
+  Future<T?> _shared<T>(ProviderListenable<Future<T>> answer) async {
+    final subscription = ProviderScope.containerOf(context, listen: false).listen(answer, (_, _) {});
+    try {
+      return await subscription.read().timeout(const Duration(seconds: 10));
+    } catch (_) {
+      return null;
+    } finally {
+      subscription.close();
+    }
+  }
+
+  /// The grid of a search for one kind, once its first answer is in.
+  Future<SearchKindResults> _kindResults(SearchKindQuery search) async {
+    final arrived = Completer<SearchKindResults>();
+    final subscription = ProviderScope.containerOf(context, listen: false).listen(
+      searchKindResultsProvider(search),
+      (_, next) {
+        if (next.loaded && !arrived.isCompleted) arrived.complete(next);
+      },
+      fireImmediately: true,
+    );
+    try {
+      return await arrived.future.timeout(const Duration(seconds: 10));
+    } catch (_) {
+      return const SearchKindResults();
+    } finally {
+      subscription.close();
+    }
+  }
+
+  KeyboardSuggestion _suggestion(Object value) => switch (value) {
+        final Person person => KeyboardSuggestion(
+            person.name,
+            subtitle: FladderItemType.person.label(context.localized),
+            leading: _personThumb(person),
+            value: person,
+          ),
+        final SeerrDashboardPosterModel poster => KeyboardSuggestion(
+            poster.title,
+            subtitle: [context.localized.discover, if (poster.releaseYear?.isNotEmpty == true) poster.releaseYear!]
+                .join(' · '),
+            leading: SizedBox.fromSize(
+              size: _thumbSlot,
+              child: Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: AspectRatio(
+                    aspectRatio: FladderItemType.movie.imageAspectRatio,
+                    child: FladderImage(image: poster.images.primary, fit: BoxFit.cover),
+                  ),
+                ),
+              ),
+            ),
+            value: poster,
+          ),
+        final ItemBaseModel item => KeyboardSuggestion(
+            item.name,
+            subtitle: item.isStudio ? context.localized.studio(1) : _subtitle(context, item),
+            leading: _thumb(item),
+            value: item,
+          ),
+        _ => KeyboardSuggestion('$value'),
+      };
+
+  /// A person's face, round as everywhere else.
+  Widget _personThumb(Person person) => SizedBox.fromSize(
+        size: _thumbSlot,
+        child: Center(
+          child: ClipOval(
+            child: SizedBox.square(
+              dimension: _thumbSlot.width,
+              child: person.image != null
+                  ? FladderImage(image: person.image, fit: BoxFit.cover)
+                  : ColoredBox(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      child: Icon(FladderItemType.person.icon),
+                    ),
+            ),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -213,7 +357,14 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
         onCleared: () => widget.onSubmited?.call(''),
         keyboardSuggestions: _keyboardSuggestions,
         onKeyboardPick: (picked) {
-          if (picked.value case final ItemBaseModel item) item.navigateTo(context);
+          switch (picked.value) {
+            case final ItemBaseModel item:
+              item.navigateTo(context);
+            case final Person person:
+              openPerson(context, person);
+            case final SeerrDashboardPosterModel poster:
+              openSeerrPoster(context, poster);
+          }
         },
         onKeyboardUpToPage: widget.onKeyboardUpToPage,
         fillColor: widget.fillColor,

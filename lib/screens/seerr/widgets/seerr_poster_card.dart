@@ -87,23 +87,9 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
 
     void prefetchDetails() => ref.read(itemPrefetchProvider).prefetch(baseItemModel);
 
-    void openRequestDetails() {
-      context.router.push(
-        SeerrDetailsRoute(
-          mediaType: poster.type == SeerrMediaType.tvshow ? 'tvshow' : 'movie',
-          tmdbId: poster.tmdbId,
-          poster: poster,
-        ),
-      );
-    }
+    void openRequestDetails() => openSeerrDetails(context, poster);
 
-    void handleTapAction() {
-      if (baseItemModel != null) {
-        baseItemModel.navigateTo(context);
-      } else {
-        openRequestDetails();
-      }
-    }
+    void handleTapAction() => openSeerrPoster(context, poster);
 
     final List<ItemAction> itemActions = [
       if (poster.hasDisplayStatus || poster.id.isNotEmpty)
@@ -295,4 +281,22 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
       ),
     );
   }
+}
+
+/// [poster]'s Discover page, with its request.
+Future<void> openSeerrDetails(BuildContext context, SeerrDashboardPosterModel poster) => context.router.push(
+      SeerrDetailsRoute(
+        mediaType: poster.type == SeerrMediaType.tvshow ? 'tvshow' : 'movie',
+        tmdbId: poster.tmdbId,
+        poster: poster,
+      ),
+    );
+
+/// What pressing [poster] opens: the server's own page for something it has,
+/// Discover's for anything else. A card's tap and a pick from the keyboard's
+/// suggestions alike.
+Future<void> openSeerrPoster(BuildContext context, SeerrDashboardPosterModel poster) async {
+  final item = poster.itemBaseModel;
+  if (item != null) return item.navigateTo(context);
+  await openSeerrDetails(context, poster);
 }

@@ -28,6 +28,7 @@ import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/library_search/library_sort.dart';
+import 'package:chudder/models/library_search/search_kind.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/language_index_provider.dart';
@@ -140,9 +141,27 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       // Only a page that is set up refreshes for a change; one setting up
       // picks the search up as it loads.
       _liveRefreshPending = state.initialized;
-      state = state.copyWith(filters: state.filters.copyWith(searchQuery: query));
+      state = state.copyWith(
+        filters: state.filters.copyWith(searchQuery: query),
+        // Typed away to nothing, the search is cleared, and what it was for
+        // with it.
+        searchKind: query.isEmpty ? SearchKind.all : state.searchKind,
+      );
     });
   }
+
+  /// What the search is for (see [SearchKind]). Into or out of a kind with no
+  /// titles, the page asks for its titles again or lets them go, quietly, as
+  /// for a search typed live.
+  void setSearchKind(SearchKind kind) {
+    if (kind == state.searchKind) return;
+    if (kind.showsTitles != state.searchKind.showsTitles) _liveRefreshPending = state.initialized;
+    state = state.copyWith(searchKind: kind);
+  }
+
+  /// Whether the page asks for the libraries' titles: not while a search is
+  /// for another kind of thing, whose own request is the whole answer.
+  bool get _titlesWanted => !state.searchesOtherKind;
 
   /// Stops a search typed live that has not started yet.
   void cancelLiveSearch() => _liveSearch?.cancel();
@@ -178,7 +197,12 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     _liveSearch?.cancel();
     _liveRefreshPending = false;
     final changed = state.filters.searchQuery.trim() != query.trim();
-    if (changed) state = state.copyWith(filters: state.filters.copyWith(searchQuery: query));
+    if (changed) {
+      state = state.copyWith(
+        filters: state.filters.copyWith(searchQuery: query),
+        searchKind: query.trim().isEmpty ? SearchKind.all : state.searchKind,
+      );
+    }
     ref.read(userProvider.notifier).addSearchQuery(query.trim());
     return changed;
   }
@@ -437,6 +461,15 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// small first page).
   Future<void> loadMore({bool? init, int? pageSize}) async {
     if ((loading && init != true) || state.allDoneFetching) return;
+    if (!_titlesWanted) {
+      // A search for people, studios or Discover asks for no titles: an empty
+      // grid, the answer to the search at once.
+      if (init == true) {
+        state = state.copyWith(posters: const [], lastIndices: const {}, libraryItemCounts: const {});
+        _resultsQuery = state.filters.searchQuery.trim();
+      }
+      return;
+    }
     loading = true;
     final generation = _generation;
     final pageSizeNow = pageSize ?? this.pageSize;
@@ -1183,7 +1216,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// would be dealt again - and not once the grid has paged past its first
   /// page: it would shrink back to one under the reader. A pull still does.
   Future<void> refreshInPlace() async {
-    if (!wasInitialized || loading || state.selecteMode) return;
+    if (!wasInitialized || loading || state.selecteMode || !_titlesWanted) return;
     if (state.filters.sortingOption == SortingOptions.random) return;
     if (pageSize > 0 && state.posters.length > pageSize) return;
     _generation++;

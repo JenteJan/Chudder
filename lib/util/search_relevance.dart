@@ -32,6 +32,10 @@ class SearchCandidate {
     this.studio = false,
     this.appearances = 0,
     this.favourite = false,
+    this.inProgress = false,
+    this.lastPlayed,
+    this.playCount = 0,
+    this.rating,
   });
 
   factory SearchCandidate.of(ItemBaseModel item) => SearchCandidate(
@@ -40,6 +44,10 @@ class SearchCandidate {
     studio: item.isStudio,
     appearances: _appearances(item),
     favourite: item.userData.isFavourite,
+    inProgress: item.userData.progress > 0 && !item.userData.played,
+    lastPlayed: item.userData.lastPlayed,
+    playCount: item.userData.playCount,
+    rating: item.overview.communityRating,
   );
 
   /// The same as [SearchCandidate.of] says of the model [summary]'s item
@@ -61,6 +69,14 @@ class SearchCandidate {
   /// How much of the library a person is in (see [_appearances]).
   final int appearances;
   final bool favourite;
+
+  /// Started and not finished.
+  final bool inProgress;
+  final DateTime? lastPlayed;
+  final int playCount;
+
+  /// The community's rating, out of ten.
+  final double? rating;
 }
 
 /// [items], best matches for [query] first, read through [candidate].
@@ -122,6 +138,56 @@ int _compare(_Ranked a, _Ranked b) {
 
   final byName = a.lowerName.compareTo(b.lowerName);
   if (byName != 0) return byName;
+  return a.index.compareTo(b.index);
+}
+
+/// [items], the likeliest for what is being typed first: the keyboard's
+/// suggestions, a handful of names to pick from before the query is whole.
+///
+/// The name decides first - exact, then starting with [query], then a word
+/// in it starting with it, then holding it anywhere - so a person or a studio
+/// whose name starts with what is typed comes before titles that only hold
+/// it. Inside one of those, titles before people and studios, then what the
+/// user already reaches for: a favourite, something in progress, played
+/// recently or often, then the community's rating. All of it read off the
+/// items as they are, with no request of its own.
+List<T> rankByLikelihood<T>(List<T> items, String query, SearchCandidate Function(T item) candidate) {
+  final trimmed = query.trim().toLowerCase();
+  if (trimmed.isEmpty || items.length < 2) return items;
+  final keyed = <(_Ranked<T>, SearchCandidate)>[];
+  for (var i = 0; i < items.length; i++) {
+    final of = candidate(items[i]);
+    keyed.add((_Ranked(items[i], of, trimmed, i), of));
+  }
+  keyed.sort((a, b) => _compareLikely(a.$1, a.$2, b.$1, b.$2));
+  return [for (final entry in keyed) entry.$1.item];
+}
+
+int _compareLikely(_Ranked a, SearchCandidate ac, _Ranked b, SearchCandidate bc) {
+  final nameTier = a.nameTier.compareTo(b.nameTier);
+  if (nameTier != 0) return nameTier;
+
+  final typeTier = a.typeTier.compareTo(b.typeTier);
+  if (typeTier != 0) return typeTier;
+
+  if (a.favourite != b.favourite) return a.favourite ? -1 : 1;
+  if (ac.inProgress != bc.inProgress) return ac.inProgress ? -1 : 1;
+
+  final aPlayed = ac.lastPlayed, bPlayed = bc.lastPlayed;
+  if ((aPlayed == null) != (bPlayed == null)) return aPlayed != null ? -1 : 1;
+  if (aPlayed != null && bPlayed != null && aPlayed != bPlayed) return bPlayed.compareTo(aPlayed);
+
+  final byPlays = bc.playCount.compareTo(ac.playCount);
+  if (byPlays != 0) return byPlays;
+
+  final byAppearances = b.appearances.compareTo(a.appearances);
+  if (byAppearances != 0) return byAppearances;
+
+  final byRating = (bc.rating ?? 0).compareTo(ac.rating ?? 0);
+  if (byRating != 0) return byRating;
+
+  final byLength = a.nameLength.compareTo(b.nameLength);
+  if (byLength != 0) return byLength;
   return a.index.compareTo(b.index);
 }
 

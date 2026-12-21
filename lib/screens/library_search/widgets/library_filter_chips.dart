@@ -11,6 +11,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
+import 'package:chudder/models/library_search/search_kind.dart';
 import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/language_index_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
@@ -40,7 +41,11 @@ int _typeFilterGroup(FladderItemType type) => switch (type) {
     };
 
 class LibraryFilterChips extends ConsumerStatefulWidget {
-  const LibraryFilterChips({super.key});
+  /// What a search on this page can be for (see [SearchKind]); none, and no
+  /// chip for it, where nothing is searched.
+  final List<SearchKind> searchKinds;
+
+  const LibraryFilterChips({this.searchKinds = const [], super.key});
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _LibraryFilterChipsState();
@@ -158,7 +163,8 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
     // time a page of results arrived, which while scrolling is three times a
     // page: the loading flag going on, the items, the flag going off again.
     ref.watch(
-      librarySearchProvider(uniqueKey).select((v) => (v.filters, v.views, v.folderOverwrite, v.pendingFilterLists)),
+      librarySearchProvider(uniqueKey)
+          .select((v) => (v.filters, v.views, v.folderOverwrite, v.pendingFilterLists, v.searchKind)),
     );
     final librarySearchResults = ref.read(librarySearchProvider(uniqueKey));
     final pending = librarySearchResults.pendingFilterLists;
@@ -171,6 +177,13 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
         libraryProvider: libraryProvider,
         librarySearchResults: librarySearchResults,
       ),
+      // What the search is for comes before what narrows it.
+      if (widget.searchKinds.length > 1)
+        _SearchKindChip(
+          kinds: widget.searchKinds,
+          selected: librarySearchResults.searchKind,
+          onChanged: libraryProvider.setSearchKind,
+        ),
       if (librarySearchResults.folderOverwrite.isEmpty)
         CategoryChip(
           label: Text(context.localized.library(2)),
@@ -275,7 +288,9 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
           onSave: (value) => libraryProvider.setRatings(value),
           onClear: () => libraryProvider.setRatings(librarySearchResults.filters.officialRatings.setAll(false)),
         ),
-      ..._languageChips(context, libraryProvider, librarySearchResults),
+      // The languages of titles, which a search for another kind has none of:
+      // their counts are not asked for then.
+      if (!librarySearchResults.searchesOtherKind) ..._languageChips(context, libraryProvider, librarySearchResults),
       _GroupChip(
         groupBy: groupBy,
         onChanged: libraryProvider.setGroupBy,
@@ -425,6 +440,62 @@ class _SortChip extends StatelessWidget {
                     onTap: () => libraryProvider.setSortBy(e),
                   );
                   return current == e ? PopoverInitialFocus(child: option) : option;
+                }).toList(),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What a search is for: everything, or titles, people, studios or Discover
+/// alone (see [SearchKind]). One choice, like the group chip.
+class _SearchKindChip extends StatelessWidget {
+  final List<SearchKind> kinds;
+  final SearchKind selected;
+  final ValueChanged<SearchKind> onChanged;
+
+  const _SearchKindChip({required this.kinds, required this.selected, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final picked = selected != SearchKind.all;
+    return AnchoredPopover(
+      width: 260,
+      anchorBuilder: (context, controller) => _dropChip(
+        context,
+        selected: picked,
+        icon: Icon(selected.icon),
+        label: Text(picked ? selected.label(context) : context.localized.searchFor),
+        open: controller.isOpen,
+        onPressed: controller.toggle,
+      ),
+      popoverBuilder: (context, controller) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PopoverHeader(title: Text(context.localized.searchFor)),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: kinds.map((kind) {
+                  final option = PopoverOption(
+                    selected: selected == kind,
+                    label: Row(
+                      spacing: 12,
+                      children: [Icon(kind.icon, size: 20), Flexible(child: Text(kind.label(context)))],
+                    ),
+                    onTap: () {
+                      onChanged(kind);
+                      controller.close();
+                    },
+                  );
+                  return selected == kind ? PopoverInitialFocus(child: option) : option;
                 }).toList(),
               ),
             ),
