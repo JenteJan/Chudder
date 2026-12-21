@@ -138,6 +138,10 @@ class SearchKindNotifier extends StateNotifier<SearchKindResults> {
   /// Studios per page.
   static const int studiosPage = 100;
 
+  /// The most pages of Discover asked for in a row while they hold nothing
+  /// the server has not got.
+  static const int discoverPagesAtOnce = 5;
+
   bool _busy = false;
   int _discoverPage = 0;
 
@@ -174,19 +178,24 @@ class SearchKindNotifier extends StateNotifier<SearchKindResults> {
             state = const SearchKindResults(loaded: true, done: true);
             return;
           }
-          final page = _discoverPage + 1;
-          final found = await ref.read(seerrApiProvider).searchPosters(query: term, page: page);
-          if (!mounted) return;
-          _discoverPage = page;
           final seen = {for (final poster in state.discover) poster.id};
+          final fresh = <SeerrDashboardPosterModel>[];
+          var done = false;
+          // Past the pages of nothing but what the server has already, which
+          // is for Titles to show: an empty grid, or one no longer, has
+          // nothing to scroll, and never asked for the page after them.
+          for (var asked = 0; asked < discoverPagesAtOnce && fresh.isEmpty && !done; asked++) {
+            final page = _discoverPage + 1;
+            final found = await ref.read(seerrApiProvider).searchPosters(query: term, page: page);
+            if (!mounted) return;
+            _discoverPage = page;
+            done = found.isEmpty;
+            fresh.addAll(found.where((poster) => poster.jellyfinItemId == null && seen.add(poster.id)));
+          }
           state = SearchKindResults(
-            // What the server has already is for Titles to show.
-            discover: [
-              ...state.discover,
-              ...found.where((poster) => poster.jellyfinItemId == null && seen.add(poster.id)),
-            ],
+            discover: [...state.discover, ...fresh],
             loaded: true,
-            done: found.isEmpty,
+            done: done,
           );
         case SearchKind.all || SearchKind.titles:
           break;
