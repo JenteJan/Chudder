@@ -18,7 +18,12 @@ class EnumBox<T> extends StatelessWidget {
   final String? current;
   final Widget? currentWidget;
   final bool autoFocus;
-  final List<ItemAction> Function(BuildContext context) itemBuilder;
+  final List<ItemAction> Function(BuildContext context)? itemBuilder;
+
+  /// Opens a picker of the caller's own (a searchable list) in place of
+  /// [itemBuilder]'s menu of choices. With neither, there is nothing to pick
+  /// and the box is dimmed.
+  final VoidCallback? onPick;
   final Function(bool focused)? onFocusChanged;
 
   /// Where this box comes to rest on focus when [onFocusChanged] is not
@@ -33,7 +38,8 @@ class EnumBox<T> extends StatelessWidget {
     this.current,
     this.currentWidget,
     this.autoFocus = false,
-    required this.itemBuilder,
+    this.itemBuilder,
+    this.onPick,
     this.onFocusChanged,
     this.focusAlignment,
     this.subtle = false,
@@ -45,9 +51,10 @@ class EnumBox<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final textStyle = Theme.of(context).textTheme.titleMedium;
     const padding = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
-    final itemList = itemBuilder(context);
+    final itemList = itemBuilder?.call(context) ?? const <ItemAction>[];
     final look = ButtonLookData.of(context);
-    final hasMultipleItems = hasMultipleItemsOf(itemList);
+    final pick = onPick ?? (hasMultipleItemsOf(itemList) ? () => showItemActions(context, itemList) : null);
+    final hasMultipleItems = pick != null;
 
     // A secondary control in the look, the same for the pickers on a details
     // page as for a setting's value; one with nothing else to pick has no tap,
@@ -60,8 +67,15 @@ class EnumBox<T> extends StatelessWidget {
       builder: (context) {
         final color = DefaultTextStyle.of(context).style.color;
         final style = textStyle?.copyWith(fontWeight: subtle ? FontWeight.w500 : FontWeight.bold, color: color);
+        // A value is one line: wrapped inside the box it broke mid-word
+        // ("Contin / ue Wat / ching"). Cut short only when it is wider than
+        // all the room there is; a settings row moves the box to a line of
+        // its own long before that.
         return DefaultTextStyle.merge(
           style: style,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -76,7 +90,14 @@ class EnumBox<T> extends StatelessWidget {
                         style: style,
                         child: currentWidget!,
                       )
-                    : Text(current ?? "", textAlign: TextAlign.start, style: style),
+                    : Text(
+                        current ?? "",
+                        textAlign: TextAlign.start,
+                        style: style,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                      ),
               ),
               const SizedBox(width: 6),
               if (hasMultipleItems)
@@ -112,7 +133,7 @@ class EnumBox<T> extends StatelessWidget {
               context.ensureVisible(alignment: focusAlignment);
             }
           },
-      onTap: !hasMultipleItems ? null : () => showItemActions(context, itemList),
+      onTap: pick,
       child: labelWidget,
     );
   }

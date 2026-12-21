@@ -69,6 +69,10 @@ class FocusButton extends StatefulWidget {
   /// does, and the ring stays the remote's mark.
   final bool ringOnHover;
 
+  /// Whether the mouse brings up the look's wash. Off for a button that
+  /// paints its own ([LookButton]), which otherwise took it twice.
+  final bool washOnHover;
+
   const FocusButton({
     this.child,
     this.autoFocus = false,
@@ -85,6 +89,7 @@ class FocusButton extends StatefulWidget {
     this.borderRadius,
     this.onKeyEvent,
     this.ringOnHover = false,
+    this.washOnHover = true,
     super.key,
   });
 
@@ -287,6 +292,7 @@ class FocusButtonState extends State<FocusButton> {
               onLongPress: widget.onLongPress == null ? null : _longPress,
               // Never the ink well's to hold, so never its ring to draw.
               focusRing: false,
+              hoverFeedback: widget.washOnHover,
               child: widget.child,
               overlays: [
                 if (widget.overlays.isNotEmpty) ...widget.overlays,

@@ -260,7 +260,7 @@ class LookStateMark extends StatelessWidget {
     final ink = DefaultTextStyle.of(context).style.color ?? scheme.onSurface;
     // On a lit row the look's accent would vanish into the light fill: the
     // mark is the row's dark ink there, its inside the light.
-    final lit = look.focusMark == FocusMark.light && ink == look.focusContent;
+    final lit = look.isLitInk(ink);
     final on = lit ? ink : onColor(context);
     final onInk = lit
         ? look.focusFill

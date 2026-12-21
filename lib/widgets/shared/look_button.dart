@@ -221,8 +221,8 @@ class _LookButtonState extends State<LookButton> {
                 look.look == ButtonLook.glass ? look.ringColor.withValues(alpha: 0.55) : null,
               )
             : (look.secondaryFill, look.secondaryContent, look.secondaryBorder),
-      LookRole.row || LookRole.nav =>
-        widget.selected ? (look.rowSelectedFill, look.rowSelectedContent, null) : (Colors.transparent, ink, null),
+      LookRole.row => widget.selected ? (look.rowSelectedFill, look.rowSelectedContent, null) : (Colors.transparent, ink, null),
+      LookRole.nav => widget.selected ? look.navSelected(scheme) : (Colors.transparent, ink, null),
       LookRole.danger => (look.dangerFill, look.dangerContent, null),
       LookRole.plain => (Colors.transparent, ink, null),
     };
@@ -258,6 +258,19 @@ class _LookButtonState extends State<LookButton> {
     final look = ButtonLookData.of(context);
     final radius = _radius(look);
     var (fill, content, border) = _rest(look, theme.colorScheme);
+    // A value box on a lit row (a setting's value in spotlight, the row
+    // focused) turns over: the row's dark ink as its fill, the row's light as
+    // its words. In its own colours it was light on light and the value
+    // vanished.
+    if (widget.role == LookRole.secondary &&
+        widget.fill == null &&
+        widget.content == null &&
+        !_marked &&
+        look.isLitInk(DefaultTextStyle.of(context).style.color)) {
+      fill = look.focusContent;
+      content = look.focusFill;
+      border = null;
+    }
     // A filled action with nothing to do goes quiet - the look's resting pane
     // with faint words - instead of a see-through copy of its accent, which
     // read as half enabled.
@@ -280,10 +293,22 @@ class _LookButtonState extends State<LookButton> {
       fill = look.focusFill;
       content = look.focusContent;
       border = null;
+    } else if (_marked && look.focusMark == FocusMark.glow && _isRow && widget.fill == null && !widget.ownFocusLook) {
+      // A row under the glow: the look's focus pane, as everywhere it is
+      // marked, but never stronger than the chosen pane (the light theme's
+      // is fainter) - a focused row read as more chosen than the open page.
+      // A chosen row keeps its own fill, the glow in place of its outline.
+      // A row given a fill of its own (a tint that means something: the
+      // item being moved, the line being sung) keeps it.
+      if (widget.selected) {
+        border = null;
+      } else {
+        fill = look.focusFill.a > look.selectedFill.a ? look.selectedFill : look.focusFill;
+      }
     } else if (_marked && look.focusMark == FocusMark.glow && !widget.selected && !_isRow && !widget.ownFocusLook) {
-      // The glow ring alone marks a chosen control or a row: the wash on top
-      // of a chosen pane (or a list row's) added up to an opaque grey slab,
-      // and a focused chosen row read as neither chosen nor focused.
+      // A control that is not a row takes a wash under the glow ring; a
+      // chosen one does not, as the wash on top of a chosen pane added up to
+      // an opaque grey slab and it read as neither chosen nor focused.
       fill = Color.alphaBlend(look.hoverWash, fill);
     }
     // Glass's main button rests a step below pure white and lights to it on
@@ -366,8 +391,9 @@ class _LookButtonState extends State<LookButton> {
       onHover: _hover,
       onFocusChanged: _focus,
       borderRadius: radius,
-      // This button draws its own marks, in the look's way.
+      // This button draws its own marks, in the look's way, and its own wash.
       visualizeFocus: false,
+      washOnHover: false,
       child: body,
     );
     // The marks go round the button from outside: FocusButton clips what is
@@ -391,10 +417,12 @@ class _LookButtonState extends State<LookButton> {
       child: button,
     );
     // Grown a little when focused - not a row or a side bar entry, which run
-    // the width of their pane and would push past it.
+    // the width of their pane and would push past it, unless it is asked
+    // for: a row with room round it (a settings row in its card) grows by
+    // its few pixels ([_RenderPaintScale]).
     final isRow = _isRow;
     final scale = widget.focusScale ?? look.focusScale;
-    final grows = scale != 1 && !isRow;
+    final grows = scale != 1 && (!isRow || widget.focusScale != null);
     // Always the same wrappers, whatever the state: a wrapper that came and
     // went with focus rebuilt the button under it and the remote lost its
     // place. Only what they paint changes.

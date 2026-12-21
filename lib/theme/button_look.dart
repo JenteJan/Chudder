@@ -135,6 +135,28 @@ class ButtonLookData extends ThemeExtension<ButtonLookData> {
   /// The fill and content of a lit control ([FocusMark.light]).
   final Color focusFill;
   final Color focusContent;
+
+  /// Whether [ink] - the text colour a control is given by what it sits in -
+  /// is a lit control's content: the control is drawn on a lit row, where
+  /// its own light fill and words would vanish, so it turns over.
+  bool isLitInk(Color? ink) => focusMark == FocusMark.light && ink == focusContent;
+
+  /// The open entry of a navigation list - the side bar's page, the
+  /// settings list's, the control panel's - the same everywhere: classic's
+  /// quiet accent ground with the words in the accent; glass's chosen pane
+  /// with its light outline, as a chosen chip; spotlight's chosen tint.
+  (Color fill, Color content, Color? border) navSelected(ColorScheme scheme) => switch (look) {
+        ButtonLook.classic => (rowSelectedFill, scheme.primary, null),
+        ButtonLook.glass => (
+            selectedFill,
+            rowSelectedContent,
+            // Light on dark; in a light theme a faint dark line, as the fill
+            // under it is faint too.
+            scheme.brightness == Brightness.dark ? ringColor.withValues(alpha: 0.55) : Colors.black.withValues(alpha: 0.16),
+          ),
+        ButtonLook.spotlight => (selectedFill, selectedContent, null),
+      };
+
   final Color ringColor;
   final Color ringEdge;
 

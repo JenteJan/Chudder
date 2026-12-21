@@ -80,9 +80,7 @@ class _GroupPiece extends StatelessWidget {
     final gutter = EdgeInsets.symmetric(horizontal: SettingsPageGutter.of(context) ? 0 : settingsGroupGutter);
     final glass = look == ButtonLook.glass;
     final hairline = glass ? LookPanel.hairlineFor(look, scheme) : BorderSide.none;
-    final divider = glass
-        ? hairline.color.withValues(alpha: hairline.color.a * 0.6)
-        : scheme.onSurface.withValues(alpha: 0.07);
+    final divider = settingsGroupDivider(context);
     return _FullWidth(
       child: Container(
         margin: gutter,
@@ -117,6 +115,15 @@ class _GroupPiece extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The faint line that parts the rows of a settings group, in the look.
+Color settingsGroupDivider(BuildContext context) {
+  final scheme = Theme.of(context).colorScheme;
+  final look = ButtonLookData.of(context).look;
+  if (look != ButtonLook.glass) return scheme.onSurface.withValues(alpha: 0.07);
+  final hairline = LookPanel.hairlineFor(look, scheme);
+  return hairline.color.withValues(alpha: hairline.color.a * 0.6);
 }
 
 /// Lays its child out as wide as it may be, when that is bounded: a group

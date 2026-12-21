@@ -67,7 +67,7 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
     final colors = Theme.of(context).colorScheme;
     final lit = hasFocus && look.focusMark == FocusMark.light;
     final restContent = look.restContent.withValues(alpha: look.restContent.a * 0.62);
-    final selectedContent = look.look == ButtonLook.classic ? colors.primary : look.rowSelectedContent;
+    final (selectedFill, selectedContent, selectedBorder) = look.navSelected(colors);
     final foreGroundColor = lit
         ? look.focusContent
         : widget.selected
@@ -80,7 +80,7 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
     // Glass's open entry is its chosen pane, like a chosen chip: the brighter
     // translucent fill with a light outline, as a pill. It was the row's
     // faint grey square, which read as no glass at all.
-    var backgroundColor = widget.selected ? (glass ? look.selectedFill : look.rowSelectedFill) : Colors.transparent;
+    var backgroundColor = widget.selected ? selectedFill : Colors.transparent;
     if (lit) {
       backgroundColor = look.focusFill;
     } else if (onHover || hasFocus) {
@@ -128,17 +128,8 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
           decoration: BoxDecoration(color: backgroundColor, borderRadius: radius),
           // Painted over, so the outline takes no room: as a border it
           // nudged the open entry's icon a pixel off its neighbours'.
-          foregroundDecoration: glass && widget.selected && !lit
-              ? BoxDecoration(
-                  borderRadius: radius,
-                  // Light on dark; in a light theme a faint dark line, as the
-                  // fill under it is faint too.
-                  border: Border.all(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? look.ringColor.withValues(alpha: 0.55)
-                        : Colors.black.withValues(alpha: 0.16),
-                  ),
-                )
+          foregroundDecoration: selectedBorder != null && widget.selected && !lit
+              ? BoxDecoration(borderRadius: radius, border: Border.all(color: selectedBorder))
               : null,
           child: DefaultTextStyle(
             style:

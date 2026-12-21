@@ -91,12 +91,19 @@ class CustomTooltipState extends State<CustomTooltip> {
   void didUpdateWidget(covariant CustomTooltip oldWidget) {
     super.didUpdateWidget(oldWidget);
     // A tooltip on screen while its content changes would otherwise keep
-    // showing the old one until the pointer left.
-    if (widget.tooltipContent == null && _overlayEntry != null) {
-      _hideTooltip();
-    } else {
-      _overlayEntry?.markNeedsBuild();
-    }
+    // showing the old one until the pointer left. Just after this frame:
+    // this runs while the tree is being built, and marking the overlay then
+    // (or taking it away) is not allowed - hovering a folded side bar entry
+    // rebuilt it with its tooltip up and threw.
+    if (_overlayEntry == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _overlayEntry == null) return;
+      if (widget.tooltipContent == null) {
+        _hideTooltip();
+      } else {
+        _overlayEntry!.markNeedsBuild();
+      }
+    });
   }
 
   @override
