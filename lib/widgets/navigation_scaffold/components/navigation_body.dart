@@ -7,6 +7,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/util/global_rect.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
@@ -398,15 +399,10 @@ RenderBox? _liveBox(FocusNode node) {
   return ro;
 }
 
-/// Where [node]'s control is on screen, at the size it is drawn. A television
-/// draws the whole app smaller than it is laid out (MediaQueryScaler): with
-/// the laid-out size every control reached into the lines around it, and right
-/// from a button went to the search field above.
-Rect? _rectOf(FocusNode node) {
-  final ro = _liveBox(node);
-  if (ro == null) return null;
-  return MatrixUtils.transformRect(ro.getTransformTo(null), Offset.zero & ro.size);
-}
+/// Where [node]'s control is on screen, at the size it is drawn: with the
+/// laid-out size a television's controls all reached into the lines around
+/// them, and right from a button went to the search field above.
+Rect? _rectOf(FocusNode node) => globalRectOf(_liveBox(node));
 
 /// Whether [node]'s widget is in the tree right now and laid out: the only
 /// kind of node a traversal should weigh up. See [_liveBox].

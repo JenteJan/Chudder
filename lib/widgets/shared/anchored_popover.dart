@@ -9,6 +9,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/global_rect.dart';
+import 'package:chudder/widgets/media_query_scaler.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/back_intent_dpad.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -160,9 +161,10 @@ class _AnchoredPopoverState extends State<AnchoredPopover> with SingleTickerProv
     if (mounted && _portal.isShowing) setState(() {});
   }
 
-  Rect? _anchorRect() {
-    return globalRectOf(context.findRenderObject());
-  }
+  /// The anchor in the units the panel is laid out in and the screen is
+  /// measured in: taken from the screen itself, a television's panel at the
+  /// right of a row thought it had room to spare and ran off the edge.
+  Rect? _anchorRect() => globalRectOf(context.findRenderObject(), within: MediaQueryScaler.canvasOf(context));
 
   /// Room above and below the anchor, clear of the bars and the keyboard.
   /// The keyboard is read from the view itself: a [Scaffold] hides it from

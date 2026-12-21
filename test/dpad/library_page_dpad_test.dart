@@ -16,6 +16,8 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/library_search_screen.dart';
 import 'package:chudder/screens/library_search/widgets/library_filter_chips.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
+import 'package:chudder/util/global_rect.dart';
+import 'package:chudder/widgets/shared/anchored_popover.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 
 import '../screens_render/harness/screen_app.dart';
@@ -77,5 +79,43 @@ void main() {
     // The library's own entry is the one lit on the bar, and a remote gets to it.
     expect(find.byType(ViewNavigationItem), findsWidgets);
     walk.expectAllReachable(within: find.byType(ViewNavigationItem));
+
+    // Every chip's menu opens inside the screen, wherever along the row its
+    // chip is, and down goes through it one choice at a time.
+    final screen = Offset.zero & (r.tester.view.physicalSize / r.tester.view.devicePixelRatio);
+    final chips = find.descendant(of: find.byType(LibraryFilterChips), matching: find.byType(AnchoredPopover));
+    var walked = 0;
+    for (final chip in chips.evaluate().toList()) {
+      final button = find.descendant(
+        of: find.byElementPredicate((element) => identical(element, chip)),
+        matching: find.byType(LookButton),
+      );
+      if (r.tester.widget<LookButton>(button.first).onTap == null) continue;
+      focusNodeIn(button.first).requestFocus();
+      await r.settle(rounds: 2);
+      await press(r, LogicalKeyboardKey.select);
+      await r.settle(rounds: 2);
+      final options = find.byType(PopoverOption).evaluate().toList();
+      if (options.isNotEmpty) {
+        for (final option in options) {
+          final rect = globalRectOf(option.renderObject)!;
+          expect(rect.left >= screen.left && rect.right <= screen.right, isTrue, reason: '${_name(chip)}: $rect');
+        }
+        final names = options.map(_name).toList();
+        final start = names.indexOf(_focusedName() ?? '');
+        if (start >= 0) {
+          final seen = [_focusedName()];
+          for (var i = start + 1; i < names.length; i++) {
+            await press(r, LogicalKeyboardKey.arrowDown);
+            seen.add(_focusedName());
+          }
+          expect(seen, names.sublist(start), reason: 'one press, one choice');
+          if (seen.length > 3) walked++;
+        }
+      }
+      await press(r, LogicalKeyboardKey.escape);
+      await r.settle(rounds: 2);
+    }
+    expect(walked, greaterThan(0), reason: 'the sort menu at least');
   });
 }
