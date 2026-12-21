@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/providers/router_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
@@ -136,6 +137,48 @@ Color chromeOverArtFill(BuildContext context) {
   final look = ButtonLookData.of(context);
   if (look.look == ButtonLook.classic) return chromeClassicRest(Theme.of(context).colorScheme);
   return chromeLightRest(context) ?? Color.alphaBlend(look.secondaryFill, Colors.black.withValues(alpha: 0.38));
+}
+
+/// The look for a bar whose controls float over scrolling posters: with blur
+/// effects off, their see-through panes stand on the page's own colour. At the
+/// top of a page that looks as it did; over a bright poster a chip's words are
+/// no longer lost in the picture.
+class ChromeOverArt extends ConsumerStatefulWidget {
+  const ChromeOverArt({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  ConsumerState<ChromeOverArt> createState() => _ChromeOverArtState();
+}
+
+class _ChromeOverArtState extends ConsumerState<ChromeOverArt> {
+  /// Kept while the theme is the same: a new one each time the page is built
+  /// would build every chip of the bar again with it.
+  ThemeData? _from;
+  ThemeData? _solid;
+
+  ThemeData _solidOf(ThemeData theme) {
+    if (!identical(theme, _from) || _solid == null) {
+      _from = theme;
+      _solid = theme.copyWith(
+        extensions: [
+          ...theme.extensions.values.where((extension) => extension is! ButtonLookData),
+          ButtonLookData.of(context).onBase(theme.colorScheme.surface.withValues(alpha: 0.92)),
+        ],
+      );
+    }
+    return _solid!;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final blur = ref.watch(clientSettingsProvider.select((value) => value.enableBlurEffects));
+    final theme = Theme.of(context);
+    // The same widgets either way, so switching does not build the bar anew
+    // and drop what is typed in it.
+    return Theme(data: blur ? theme : _solidOf(theme), child: widget.child);
+  }
 }
 
 /// The top bar's round buttons in glass frost what scrolls under them, in
