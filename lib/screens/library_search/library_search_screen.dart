@@ -1088,6 +1088,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                     right: lettersRight,
                     child: AlphabetScrubber(
                       selected: librarySearchResults.filters.nameStartsWith,
+                      counts: libraryProvider.letterCounts(AlphabetScrubber.letters),
                       scrollController: scrollController,
                       onSelected: (letter) {
                         libraryProvider.setNameStartsWith(letter);

@@ -43,6 +43,11 @@ class AlphabetScrubber extends StatefulWidget {
   final String? selected;
   final ValueChanged<String?> onSelected;
 
+  /// How many titles each letter narrows the grid to, where that is known:
+  /// one with none is faint - still there to be picked, and to be passed on
+  /// the way to the next - and the one pointed at says its number.
+  final Map<String, int>? counts;
+
   /// The grid's own controller, watched so the strip can hide itself on a
   /// phone while nothing is moving.
   final ScrollController? scrollController;
@@ -50,6 +55,7 @@ class AlphabetScrubber extends StatefulWidget {
   const AlphabetScrubber({
     required this.selected,
     required this.onSelected,
+    this.counts,
     this.scrollController,
     super.key,
   });
@@ -192,6 +198,7 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
         Widget letterLabel(String letter) {
           final selected = widget.selected == letter;
           final underFinger = _dragging == letter;
+          final empty = widget.counts?[letter] == 0;
           return SizedBox(
             height: itemHeight,
             width: compact ? 18 : 22,
@@ -206,7 +213,7 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
                       ? look.focusContent
                       : selected
                           ? look.selectedContent
-                          : colors.onSurface.withValues(alpha: widget.selected == null ? 0.7 : 0.4),
+                          : colors.onSurface.withValues(alpha: empty ? 0.22 : widget.selected == null ? 0.7 : 0.4),
                 ),
               ),
             ),
@@ -282,6 +289,7 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
         );
 
         final preview = _dragging ?? widget.selected;
+        final previewCount = widget.counts?[preview];
         return IgnorePointer(
           ignoring: !visible,
           child: AnimatedOpacity(
@@ -306,19 +314,31 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
                         color: colors.primary,
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      child: Text(
-                        preview ?? '',
-                        style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                              color: colors.onPrimary,
-                              fontWeight: FontWeight.bold,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            preview ?? '',
+                            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                                  color: colors.onPrimary,
+                                  fontWeight: FontWeight.bold,
+                                  height: 1,
+                                ),
+                          ),
+                          if (previewCount != null)
+                            Text(
+                              '$previewCount',
+                              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: colors.onPrimary),
                             ),
+                        ],
                       ),
                     ),
                   ),
                 Tooltip(
-                  message: widget.selected == null
-                      ? context.localized.filterByLetter
-                      : '${context.localized.filterByLetter}: ${widget.selected}',
+                  message: [
+                    context.localized.filterByLetter,
+                    if (preview != null) previewCount == null ? preview : '$preview ($previewCount)',
+                  ].join(': '),
                   child: strip,
                 ),
               ],

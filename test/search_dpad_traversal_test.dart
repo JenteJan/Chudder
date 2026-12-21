@@ -87,6 +87,7 @@ Widget _libraryPage({
   required FocusNode decoy,
   Key? stripKey,
   String? selected,
+  Map<String, int>? counts,
 }) =>
     Scaffold(
       body: Stack(
@@ -109,7 +110,7 @@ Widget _libraryPage({
             top: 100,
             bottom: 40,
             right: 8,
-            child: AlphabetScrubber(key: stripKey, selected: selected, onSelected: (_) {}),
+            child: AlphabetScrubber(key: stripKey, selected: selected, counts: counts, onSelected: (_) {}),
           ),
         ],
       ),
@@ -119,6 +120,28 @@ void main() {
   setUp(() => lastMainFocus = null);
 
   group('the letter strip', () {
+    testWidgets('a letter with no titles is faint, and still walked over', (tester) async {
+      final card = FocusNode();
+      final decoy = FocusNode();
+      addTearDown(() {
+        card.dispose();
+        decoy.dispose();
+      });
+      await _pump(tester, _libraryPage(card: card, decoy: decoy, counts: const {'#': 0, 'A': 0, 'B': 4}));
+      double strength(String letter) => tester.widget<Text>(find.text(letter)).style!.color!.a;
+      expect(strength('A'), lessThan(strength('B')));
+      expect(strength('C'), strength('B'), reason: 'one not counted is not called empty');
+
+      alphabetScrubberNodeFor(card)!.requestFocus();
+      await tester.pump();
+      expect(_focused(), 'letter:#');
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_focused(), 'letter:A', reason: 'a remote goes letter by letter, empty ones too');
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_focused(), 'letter:B');
+      expect(tester.widget<Tooltip>(find.byType(Tooltip).last).message, endsWith('B (4)'));
+    });
+
     testWidgets('lands on its first letter and walks down one letter at a time', (tester) async {
       final card = FocusNode();
       final decoy = FocusNode();
