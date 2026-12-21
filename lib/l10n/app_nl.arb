@@ -3283,5 +3283,6 @@
     "keyboardWithArrowKeysTitle": "Schermtoetsenbord met pijltjestoetsen",
     "keyboardWithArrowKeysDesc": "Open het ook als een veld met de pijltjestoetsen wordt gekozen, voor een controller of afstandsbediening die als toetsenbord werkt",
     "keyboardShowPassword": "Tonen",
-    "keyboardHidePassword": "Verbergen"
+    "keyboardHidePassword": "Verbergen",
+    "highlyRatedUnwatched": "Hoog gewaardeerd, nog niet gezien"
 }

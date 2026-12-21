@@ -7,8 +7,10 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' show CollectionType;
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/library_filter_model.dart';
+import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
@@ -148,6 +150,42 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
     final selectedView = libraryScreenState.selectedViewModel;
     final genres = libraryScreenState.genres;
     final padding = AdaptiveLayout.adaptivePadding(context);
+    // The rows the device makes of a library kept whole: what was played last
+    // goes above the favourites, the rest under them.
+    final storeRows = libraryScreenState.storeRows;
+    final playedRows = storeRows.where((row) => row.name is RecentlyPlayed);
+    final otherStoreRows = storeRows.where((row) => row.name is! RecentlyPlayed);
+    PosterRow storeRow(RecommendedModel row) {
+      final library = selectedView;
+      final (key, sort) = switch (row.name) {
+        RecentlyPlayed() => (
+          'lib-store-played',
+          // The server cannot sort shows by when their episodes were played.
+          library?.collectionType == CollectionType.tvshows ? null : SortingOptions.datePlayed,
+        ),
+        HighlyRated() => ('lib-store-rated', SortingOptions.communityRating),
+        _ => ('lib-store-similar', null),
+      };
+      return PosterRow(
+        key: ValueKey(key),
+        contentPadding: padding,
+        posters: row.posters,
+        onLabelClick: library == null || sort == null
+            ? null
+            : () => context.pushRoute(
+                  LibrarySearchRoute(
+                    parentId: [library.id],
+                    sortingOptions: sort,
+                    sortOrder: SortingOrder.descending,
+                    recursive: true,
+                  ),
+                ),
+        label: row.type != null
+            ? "${row.type?.label(context.localized)} - ${row.name.label(context.localized)}"
+            : row.name.label(context.localized),
+      );
+    }
+
     // Offline the libraries are stand-ins built from the downloads (see
     // [LibraryScreenNotifier]); searching one or asking the server to scan it
     // has nothing to act on.
@@ -340,6 +378,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                           : element.name.label(context.localized),
                                 ),
                               ),
+                        ...playedRows.map(storeRow),
                         if (favourites.isNotEmpty)
                           PosterRow(
                             key: const ValueKey('lib-favourites'),
@@ -357,6 +396,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                             posters: favourites,
                             label: context.localized.favorites,
                           ),
+                        ...otherStoreRows.map(storeRow),
                         ...genres.where((element) => element.posters.isNotEmpty).map(
                                 (element) => PosterRow(
                                   key: ValueKey('lib-genre-${element.name.label(context.localized)}'),

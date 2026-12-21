@@ -939,6 +939,16 @@ class ScreenFakeApi implements JellyfinOpenApi {
         items.sort((x, y) => (y.dateCreated ?? DateTime(0)).compareTo(x.dateCreated ?? DateTime(0)));
       } else if (key == ItemSortBy.indexnumber || key == ItemSortBy.parentindexnumber) {
         items.sort(byIndex);
+      } else if (key == ItemSortBy.seriesdateplayed) {
+        // A show by when an episode of it was last played; never, first.
+        final last = <String, DateTime>{};
+        for (final episode in cat.all) {
+          final show = episode.seriesId;
+          final played = episode.userData?.lastPlayedDate;
+          if (episode.type != BaseItemKind.episode || show == null || played == null) continue;
+          if (last[show] == null || played.isAfter(last[show]!)) last[show] = played;
+        }
+        items.sort((x, y) => (last[x.id] ?? DateTime(0)).compareTo(last[y.id] ?? DateTime(0)));
       } else {
         continue;
       }

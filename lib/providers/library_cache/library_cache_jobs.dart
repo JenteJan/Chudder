@@ -24,6 +24,7 @@ class LibraryMeta {
     this.folds,
     this.types = const {},
     this.bytes = 0,
+    this.played = const [],
   });
 
   final int key;
@@ -49,6 +50,24 @@ class LibraryMeta {
   final Set<String> types;
   final int bytes;
 
+  /// A library of shows: its shows by when an episode of each was last
+  /// played, the latest first, as the server sorts them - the shows never
+  /// played after them. Empty for any other library, or before it is known.
+  final List<String> played;
+
+  LibraryMeta withPlayed(List<String> played) => LibraryMeta(
+    key: key,
+    serverId: serverId,
+    synced: synced,
+    checked: checked,
+    complete: complete,
+    tooBig: tooBig,
+    folds: folds,
+    types: types,
+    bytes: bytes,
+    played: played,
+  );
+
   static LibraryMeta read(QueryRow row) {
     DateTime? time(String column) {
       final value = row.readNullable<int>(column);
@@ -57,6 +76,7 @@ class LibraryMeta {
 
     final folds = row.readNullable<int>('folds');
     final types = row.readNullable<String>('types');
+    final played = row.readNullable<String>('played');
     return LibraryMeta(
       key: row.read<int>('lib_key'),
       serverId: row.readNullable<String>('server_id'),
@@ -67,6 +87,7 @@ class LibraryMeta {
       folds: folds == null ? null : folds == 1,
       types: types == null ? const {} : (jsonDecode(types) as List).whereType<String>().toSet(),
       bytes: row.read<int>('bytes'),
+      played: played == null ? const [] : (jsonDecode(played) as List).whereType<String>().toList(),
     );
   }
 }
@@ -92,7 +113,7 @@ class LoadedRows {
   final Map<String, LibraryEntry> entries;
 }
 
-const _metaColumns = 'lib_key, server_id, synced, checked, complete, too_big, folds, types, bytes';
+const _metaColumns = 'lib_key, server_id, synced, checked, complete, too_big, folds, types, bytes, played';
 
 Future<LibraryMeta?> _meta(LibraryCacheDatabase db, String owner, String library) async {
   final row = await db
@@ -214,6 +235,7 @@ class LibraryWrite {
     this.tooBig,
     this.folds,
     this.types,
+    this.played,
   });
 
   final String owner;
@@ -253,6 +275,9 @@ class LibraryWrite {
   final DateTime? tooBig;
   final bool? folds;
   final Set<String>? types;
+
+  /// See [LibraryMeta.played].
+  final List<String>? played;
 }
 
 /// What a write did: the library's own things it changed and took away, the
@@ -416,6 +441,7 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
     if (write.tooBig != null) set('too_big', write.tooBig!.millisecondsSinceEpoch);
     if (write.folds != null) set('folds', write.folds! ? 1 : 0);
     if (write.types != null) set('types', jsonEncode(write.types!.toList()..sort()));
+    if (write.played != null) set('played', jsonEncode(write.played));
     sets.add(
       'bytes = (SELECT COALESCE(SUM(length(data) + length(id) + $kLibraryRowOverhead), 0) '
       'FROM library_item WHERE lib_key = ?)',

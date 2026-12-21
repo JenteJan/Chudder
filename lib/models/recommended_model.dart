@@ -31,6 +31,23 @@ class Latest extends NameSwitch {
   String label(AppLocalizations l10n) => l10n.latest;
 }
 
+/// What was played last, made by the device from a library kept whole.
+class RecentlyPlayed extends NameSwitch {
+  const RecentlyPlayed();
+
+  @override
+  String label(AppLocalizations l10n) => l10n.recentlyPlayed;
+}
+
+/// What is rated highly and not watched yet, made by the device from a
+/// library kept whole.
+class HighlyRated extends NameSwitch {
+  const HighlyRated();
+
+  @override
+  String label(AppLocalizations l10n) => l10n.highlyRatedUnwatched;
+}
+
 class Other extends NameSwitch {
   final String customLabel;
 

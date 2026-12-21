@@ -277,6 +277,10 @@ class ScreenRender {
     Map<String, Object> prefs = const {},
     List<SyncedItem> synced = const [],
     bool layoutFollowsWindow = false,
+
+    /// Called with the app's container before its first frame, for a render
+    /// that times what the app does from its very start.
+    void Function(ProviderContainer container)? onContainer,
   }) async {
     debugDefaultTargetPlatformOverride = size.platform;
     MediaControlsWrapper.useSystemMediaSession = false;
@@ -377,6 +381,7 @@ class ScreenRender {
         ...overrides,
       ],
     );
+    onContainer?.call(container);
 
     final layout = AdaptiveLayoutModel(
       viewSize: size.viewSize,

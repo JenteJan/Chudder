@@ -5292,5 +5292,7 @@
   "keyboardShowPassword": "Show",
   "@keyboardShowPassword": {"description": "On-screen keyboard key that shows the password being typed"},
   "keyboardHidePassword": "Hide",
-  "@keyboardHidePassword": {"description": "On-screen keyboard key that hides the password being typed again"}
+  "@keyboardHidePassword": {"description": "On-screen keyboard key that hides the password being typed again"},
+  "highlyRatedUnwatched": "Highly rated, not watched yet",
+  "@highlyRatedUnwatched": {"description": "Library tab row: the library's best-rated titles nobody has started"}
 }

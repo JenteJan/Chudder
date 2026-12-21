@@ -23,6 +23,7 @@ import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache_database.dart';
 import 'package:chudder/providers/library_cache/library_cache_jobs.dart';
 import 'package:chudder/providers/library_cache/library_entry.dart';
+import 'package:chudder/providers/library_cache/library_rows.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -64,7 +65,7 @@ const _rowsWriteDelay = Duration(seconds: 2);
 
 /// The Library tab's rows kept for a library: how many of each.
 const kLibraryRowsRowItems = 12;
-const kLibraryRowsGenreRows = 4;
+const kLibraryRowsGenreRows = kStoreGenreRows;
 const kLibraryRowsGenreRowItems = 10;
 
 /// The library cache's database, or null where nothing is kept: on the web,
@@ -143,6 +144,50 @@ class LibraryList {
   ItemBaseModel modelOf(LibraryEntry entry, Ref ref) =>
       _models[entry] ??= ItemBaseModel.fromBaseDto(entry.toDto(terms, serverId: serverId, libraryId: libraryId), ref);
 
+  /// The models of [ids] that are kept, in their order.
+  List<ItemBaseModel> modelsOf(Iterable<String> ids, Ref ref) => [
+    for (final id in ids)
+      if (_byId[id] case final entry?) modelOf(entry, ref),
+  ];
+
+  /// The server's form of [ids] that are kept, as far as a card goes.
+  List<BaseItemDto> dtosOf(Iterable<String> ids) => [
+    for (final id in ids)
+      if (_byId[id] case final entry?) entry.toDto(terms, serverId: serverId, libraryId: libraryId),
+  ];
+
+  /// A library of shows: its shows played most recently first. See
+  /// [LibraryMeta.played].
+  List<String> get playedShows => meta.played;
+
+  StoreRows? _storeRows;
+  (int, int, bool)? _storeRowsFor;
+
+  /// The rows the library makes of itself (see [buildStoreRows]), worked out
+  /// once for each change of it and each day. Only for a library kept whole.
+  StoreRows storeRows(CollectionType type, {DateTime? now, int genreRows = kStoreGenreRows}) {
+    final at = now ?? DateTime.now();
+    final seed = storeRowsSeed(libraryId, at);
+    // Films have the server's own suggestions; shows have none, so they get
+    // the device's row of things like the one finished last.
+    final withSimilar = type == CollectionType.tvshows;
+    final key = (version, seed ^ genreRows, withSimilar);
+    final kept = _storeRows;
+    if (kept != null && _storeRowsFor == key) return kept;
+    final rows = buildStoreRows(
+      entries,
+      kinds: {for (final kind in type.itemKinds) for (final dto in kind.dtoKind) ?dto.value},
+      playedShows: playedShows,
+      seed: seed,
+      now: at,
+      genreRows: genreRows,
+      withSimilar: withSimilar,
+    );
+    _storeRows = rows;
+    _storeRowsFor = key;
+    return rows;
+  }
+
   void _apply(LibraryWriteResult result) {
     meta = result.meta;
     terms = result.terms;
@@ -161,6 +206,11 @@ class LibraryList {
     _entries = null;
     version++;
   }
+
+  void _setPlayed(List<String> played) {
+    meta = meta.withPlayed(played);
+    version++;
+  }
 }
 
 /// The Library tab's rows of a library: their layout and their things.
@@ -174,9 +224,13 @@ class LibraryRowsSnapshot {
 
   /// The rows as the Library tab shows them, each thing made once however
   /// many rows it is in.
-  ({List<RecommendedModel> recommendations, List<ItemBaseModel> favourites, List<RecommendedModel> genres}) rowModels(
-    Ref ref,
-  ) {
+  ({
+    List<RecommendedModel> recommendations,
+    List<ItemBaseModel> favourites,
+    List<RecommendedModel> genres,
+    List<RecommendedModel> store,
+  })
+  rowModels(Ref ref) {
     final made = <String, ItemBaseModel>{};
     List<ItemBaseModel> models(Iterable<String> ids) => [
       for (final id in ids)
@@ -187,23 +241,32 @@ class LibraryRowsSnapshot {
       recommendations: rows.recommendations.map((row) => row.toModel(models)).nonNulls.toList(),
       favourites: models(rows.favourites),
       genres: rows.genres.map((row) => row.toModel(models)).nonNulls.toList(),
+      store: rows.store.map((row) => row.toModel(models)).nonNulls.toList(),
     );
   }
 }
 
 /// The Library tab's rows of one library, as kept: the top rows, the
-/// favourites and the genre rows.
+/// favourites, the genre rows and the rows the device makes of a library
+/// kept whole.
 class LibraryRowsLayout {
-  const LibraryRowsLayout({required this.recommendations, required this.favourites, required this.genres});
+  const LibraryRowsLayout({
+    required this.recommendations,
+    required this.favourites,
+    required this.genres,
+    this.store = const [],
+  });
 
   final List<HomeSnapshotRow> recommendations;
   final List<String> favourites;
   final List<HomeSnapshotRow> genres;
+  final List<HomeSnapshotRow> store;
 
   Iterable<String> get ids => [
     for (final row in recommendations) ...row.ids,
     ...favourites,
     for (final row in genres) ...row.ids,
+    for (final row in store) ...row.ids,
   ];
 
   /// The rows with only the things [keep] says yes to, and no row left empty.
@@ -217,6 +280,7 @@ class LibraryRowsLayout {
       recommendations: narrow(recommendations),
       favourites: favourites.where(keep).toList(),
       genres: narrow(genres),
+      store: narrow(store),
     );
   }
 
@@ -224,6 +288,7 @@ class LibraryRowsLayout {
     'recommendations': [for (final row in recommendations) row.toJson()],
     'favourites': favourites,
     'genres': [for (final row in genres) row.toJson()],
+    'store': [for (final row in store) row.toJson()],
   });
 
   static LibraryRowsLayout? decode(String text) {
@@ -235,6 +300,7 @@ class LibraryRowsLayout {
         recommendations: HomeSnapshotRow.decodeAll(value['recommendations']),
         favourites: favourites is List ? favourites.whereType<String>().toList() : const [],
         genres: HomeSnapshotRow.decodeAll(value['genres']),
+        store: HomeSnapshotRow.decodeAll(value['store']),
       );
     } catch (_) {
       return null;
@@ -326,15 +392,33 @@ class LibraryCache {
 
   /// [view]'s things, from memory or the disk; null for a library not kept.
   /// Never fails.
-  Future<LibraryList?> loadList(ViewModel view) {
-    if (_nowhere || _offline || keptTypesFor(view.collectionType) == null) return Future.value(null);
-    final kept = _lists.get(view.id);
+  Future<LibraryList?> loadList(ViewModel view) => loadListOf(view.id, view.collectionType);
+
+  /// [loadList] for the library [libraryId] of [type].
+  Future<LibraryList?> loadListOf(String libraryId, CollectionType type) {
+    if (_nowhere || _offline || keptTypesFor(type) == null) return Future.value(null);
+    final kept = _lists.get(libraryId);
     if (kept != null) return Future.value(kept);
     // A block, not an arrow: the future [remove] hands back is this one, and
     // whenComplete would wait on it.
-    return _loading[view.id] ??= _load(view.id).whenComplete(() {
-      _loading.remove(view.id);
+    return _loading[libraryId] ??= _load(libraryId).whenComplete(() {
+      _loading.remove(libraryId);
     });
+  }
+
+  /// The device's guess at the things most like [itemId], from a library in
+  /// memory that is kept whole and has it; null where none has. Shown only
+  /// until the server's own list is in.
+  List<ItemBaseModel>? similarTo(String itemId, Ref ref) {
+    if (_nowhere || _offline) return null;
+    for (final library in _lists.keys) {
+      final list = _lists.peek(library);
+      final entry = list?[itemId];
+      if (list == null || entry == null || !list.complete) continue;
+      final ids = similarIds(entry, list.entries);
+      return ids.isEmpty ? null : list.modelsOf(ids, ref);
+    }
+    return null;
   }
 
   Future<LibraryList?> _load(String libraryId) async {
@@ -500,10 +584,14 @@ class LibraryCache {
     try {
       if (!list.complete || !setEquals(list.types, types)) {
         await _fetchWhole(view, list, owner, types, epoch);
+        await _fetchPlayedShows(view, list, owner, epoch);
         return;
       }
       final synced = list.meta.synced;
-      if (synced == null || now.difference(synced) > _deltaAfter) await _fetchChanged(view, list, owner, epoch);
+      if (synced == null || now.difference(synced) > _deltaAfter) {
+        await _fetchChanged(view, list, owner, epoch);
+        await _fetchPlayedShows(view, list, owner, epoch);
+      }
       final checked = list.meta.checked;
       if (_listAgain.remove(view.id) || checked == null || now.difference(checked) > _checkAfter) {
         await _check(view, list, owner, epoch);
@@ -615,6 +703,36 @@ class LibraryCache {
     }
   }
 
+  /// How many shows of a library the order they were played in is kept for.
+  static const _playedShows = 50;
+
+  /// A library of shows: its shows by when an episode of each was last
+  /// played - an order the server keeps and the shows' own data does not
+  /// carry, as the episodes are not kept. One small request, ids only.
+  Future<void> _fetchPlayedShows(ViewModel view, LibraryList list, String owner, int epoch) async {
+    if (!list.complete || !list.types.contains(BaseItemKind.series.value)) return;
+    final response = await _api.usersUserIdItemsGet(
+      userId: ref.read(userProvider)?.id,
+      parentId: view.id,
+      recursive: true,
+      includeItemTypes: const [BaseItemKind.series],
+      sortBy: const [ItemSortBy.seriesdateplayed, ItemSortBy.sortname],
+      sortOrder: const [SortOrder.descending],
+      limit: _playedShows,
+      fields: const [],
+      enableImages: false,
+      enableUserData: false,
+      enableTotalRecordCount: false,
+    );
+    if (!_stillWanted(epoch, owner) || !response.isSuccessful) return;
+    final played = [
+      for (final item in response.body?.items ?? const <BaseItemDto>[])
+        if (item.id case final id? when id.isNotEmpty) id,
+    ];
+    if (listEquals(played, list.playedShows)) return;
+    await _write(list, LibraryWrite(owner: owner, library: view.id, played: played), epoch: epoch);
+  }
+
   /// What changed since the last sync.
   Future<void> _fetchChanged(ViewModel view, LibraryList list, String owner, int epoch) async {
     final since = list.meta.synced;
@@ -697,17 +815,37 @@ class LibraryCache {
     final owner = _owner;
     if (_nowhere || _offline || owner == null || byId.isEmpty) return;
     final compact = <String, Map<String, Object?>>{};
+    final playedNow = <LibraryList, List<String>>{};
     for (final MapEntry(key: id, value: data) in byId.entries) {
       final dto = UserData.toDto(data);
       compact[id] = compactUserData(dto);
       for (final library in _lists.keys.toList()) {
         final list = _lists.peek(library)!;
         final entry = list[id];
-        if (entry != null) list._replace(entry.withUserData(dto, list.terms));
+        if (entry == null) continue;
+        final kept = entry.withUserData(dto, list.terms);
+        // A show whose episodes were just watched: the server says so of the
+        // show, its season and the episode together. It goes to the front of
+        // the shows played, as the server's own order will have it.
+        if (entry.type == 'Series' && _watchedMore(entry.userData, kept.userData)) {
+          (playedNow[list] ??= []).add(id);
+        }
+        list._replace(kept);
       }
     }
     _run(userDataTask(owner, compact)).ignore();
+    for (final MapEntry(key: list, value: ids) in playedNow.entries) {
+      final played = [...ids, ...list.playedShows.where((id) => !ids.contains(id))].take(_playedShows).toList();
+      list._setPlayed(played);
+      _write(list, LibraryWrite(owner: owner, library: list.libraryId, played: played)).ignore();
+    }
   }
+
+  /// Whether a show's data says more of it was watched than before.
+  static bool _watchedMore(LibraryUserData before, LibraryUserData after) =>
+      (after.played && !before.played) ||
+      (after.percentage ?? 0) > (before.percentage ?? 0) ||
+      (before.unplayed > 0 && after.unplayed < before.unplayed);
 
   /// What the server says was removed goes at once; for what was added or
   /// changed, the libraries in memory ask what changed when next opened.
@@ -727,6 +865,7 @@ class LibraryCache {
           folds: list.meta.folds,
           types: list.meta.types,
           bytes: list.meta.bytes,
+          played: list.meta.played,
         );
       }
       final gone = [
@@ -802,6 +941,7 @@ class LibraryCache {
     required List<RecommendedModel> recommendations,
     required List<ItemBaseModel> favourites,
     required List<RecommendedModel> genres,
+    List<RecommendedModel> store = const [],
   }) {
     if (_nowhere || _offline) return;
     bool any(String _) => true;
@@ -813,6 +953,9 @@ class LibraryCache {
       genres: [
         for (final row in genres) ?HomeSnapshotRow.of(row, limit: kLibraryRowsGenreRowItems, known: any),
       ].take(kLibraryRowsGenreRows).toList(),
+      store: [
+        for (final row in store) ?HomeSnapshotRow.of(row, limit: kLibraryRowsRowItems, known: any),
+      ],
     );
     _rowsDebounce?.cancel();
     final epoch = _epoch;
@@ -829,7 +972,10 @@ class LibraryCache {
     for (final MapEntry(key: libraryId, value: layout) in pending.entries) {
       final before = await readRows(libraryId);
       if (_disposed || epoch != _epoch) return;
-      bool known(String id) => fresh.containsKey(id) || (before?._items.containsKey(id) ?? false);
+      // The library's own things, kept already, the rows made of it name too.
+      final own = _lists.peek(libraryId);
+      bool known(String id) =>
+          fresh.containsKey(id) || (before?._items.containsKey(id) ?? false) || own?[id] != null;
       final narrowed = layout.narrowedTo(known);
       final used = narrowed.ids.toSet();
       final result = await _run(

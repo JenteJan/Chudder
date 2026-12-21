@@ -258,6 +258,8 @@ class HomeSnapshotRow {
       Continue() => ('continue', ''),
       NextUp() => ('nextUp', ''),
       Latest() => ('latest', ''),
+      RecentlyPlayed() => ('recentlyPlayed', ''),
+      HighlyRated() => ('highlyRated', ''),
       Other(:final customLabel) => (_otherRow, customLabel),
     };
     return HomeSnapshotRow(
@@ -306,6 +308,8 @@ class HomeSnapshotRow {
       'continue' => const Continue(),
       'nextUp' => const NextUp(),
       'latest' => const Latest(),
+      'recentlyPlayed' => const RecentlyPlayed(),
+      'highlyRated' => const HighlyRated(),
       _otherRow => Other(name),
       _ => null,
     };

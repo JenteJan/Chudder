@@ -15,7 +15,10 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$LibraryScreenModel {
 
- List<ViewModel> get views; ViewModel? get selectedViewModel; List<RecommendedModel> get recommendations; List<RecommendedModel> get genres; List<ItemBaseModel> get favourites;
+ List<ViewModel> get views; ViewModel? get selectedViewModel; List<RecommendedModel> get recommendations; List<RecommendedModel> get genres; List<ItemBaseModel> get favourites;/// The rows the device makes of a library kept whole, which the server
+/// has none of: what was played last, what is like the show finished
+/// last, what is rated highly and not watched yet. See [LibraryCache].
+ List<RecommendedModel> get storeRows;
 /// Create a copy of LibraryScreenModel
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -29,7 +32,7 @@ $LibraryScreenModelCopyWith<LibraryScreenModel> get copyWith => _$LibraryScreenM
 @override
 String toString() {
   final _this = this as LibraryScreenModel;
-  return 'LibraryScreenModel(views: ${_this.views}, selectedViewModel: ${_this.selectedViewModel}, recommendations: ${_this.recommendations}, genres: ${_this.genres}, favourites: ${_this.favourites})';
+  return 'LibraryScreenModel(views: ${_this.views}, selectedViewModel: ${_this.selectedViewModel}, recommendations: ${_this.recommendations}, genres: ${_this.genres}, favourites: ${_this.favourites}, storeRows: ${_this.storeRows})';
 }
 
 
@@ -40,7 +43,7 @@ abstract mixin class $LibraryScreenModelCopyWith<$Res>  {
   factory $LibraryScreenModelCopyWith(LibraryScreenModel value, $Res Function(LibraryScreenModel) _then) = _$LibraryScreenModelCopyWithImpl;
 @useResult
 $Res call({
- List<ViewModel> views, ViewModel? selectedViewModel, List<RecommendedModel> recommendations, List<RecommendedModel> genres, List<ItemBaseModel> favourites
+ List<ViewModel> views, ViewModel? selectedViewModel, List<RecommendedModel> recommendations, List<RecommendedModel> genres, List<ItemBaseModel> favourites, List<RecommendedModel> storeRows
 });
 
 
@@ -57,14 +60,15 @@ class _$LibraryScreenModelCopyWithImpl<$Res>
 
 /// Create a copy of LibraryScreenModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? views = null,Object? selectedViewModel = freezed,Object? recommendations = null,Object? genres = null,Object? favourites = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? views = null,Object? selectedViewModel = freezed,Object? recommendations = null,Object? genres = null,Object? favourites = null,Object? storeRows = null,}) {
   return _then(LibraryScreenModel(
 views: null == views ? _self.views : views // ignore: cast_nullable_to_non_nullable
 as List<ViewModel>,selectedViewModel: freezed == selectedViewModel ? _self.selectedViewModel : selectedViewModel // ignore: cast_nullable_to_non_nullable
 as ViewModel?,recommendations: null == recommendations ? _self.recommendations : recommendations // ignore: cast_nullable_to_non_nullable
 as List<RecommendedModel>,genres: null == genres ? _self.genres : genres // ignore: cast_nullable_to_non_nullable
 as List<RecommendedModel>,favourites: null == favourites ? _self.favourites : favourites // ignore: cast_nullable_to_non_nullable
-as List<ItemBaseModel>,
+as List<ItemBaseModel>,storeRows: null == storeRows ? _self.storeRows : storeRows // ignore: cast_nullable_to_non_nullable
+as List<RecommendedModel>,
   ));
 }
 
@@ -149,10 +153,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<ViewModel> views,  ViewModel? selectedViewModel,  List<RecommendedModel> recommendations,  List<RecommendedModel> genres,  List<ItemBaseModel> favourites)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<ViewModel> views,  ViewModel? selectedViewModel,  List<RecommendedModel> recommendations,  List<RecommendedModel> genres,  List<ItemBaseModel> favourites,  List<RecommendedModel> storeRows)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _LibraryScreenModel() when $default != null:
-return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.genres,_that.favourites);case _:
+return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.genres,_that.favourites,_that.storeRows);case _:
   return orElse();
 
 }
@@ -170,10 +174,10 @@ return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<ViewModel> views,  ViewModel? selectedViewModel,  List<RecommendedModel> recommendations,  List<RecommendedModel> genres,  List<ItemBaseModel> favourites)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<ViewModel> views,  ViewModel? selectedViewModel,  List<RecommendedModel> recommendations,  List<RecommendedModel> genres,  List<ItemBaseModel> favourites,  List<RecommendedModel> storeRows)  $default,) {final _that = this;
 switch (_that) {
 case _LibraryScreenModel():
-return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.genres,_that.favourites);case _:
+return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.genres,_that.favourites,_that.storeRows);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -190,10 +194,10 @@ return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<ViewModel> views,  ViewModel? selectedViewModel,  List<RecommendedModel> recommendations,  List<RecommendedModel> genres,  List<ItemBaseModel> favourites)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<ViewModel> views,  ViewModel? selectedViewModel,  List<RecommendedModel> recommendations,  List<RecommendedModel> genres,  List<ItemBaseModel> favourites,  List<RecommendedModel> storeRows)?  $default,) {final _that = this;
 switch (_that) {
 case _LibraryScreenModel() when $default != null:
-return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.genres,_that.favourites);case _:
+return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.genres,_that.favourites,_that.storeRows);case _:
   return null;
 
 }
@@ -205,7 +209,7 @@ return $default(_that.views,_that.selectedViewModel,_that.recommendations,_that.
 
 
 class _LibraryScreenModel implements LibraryScreenModel {
-   _LibraryScreenModel({ List<ViewModel> views = const [], this.selectedViewModel,  List<RecommendedModel> recommendations = const [],  List<RecommendedModel> genres = const [],  List<ItemBaseModel> favourites = const []}): _views = views,_recommendations = recommendations,_genres = genres,_favourites = favourites;
+   _LibraryScreenModel({ List<ViewModel> views = const [], this.selectedViewModel,  List<RecommendedModel> recommendations = const [],  List<RecommendedModel> genres = const [],  List<ItemBaseModel> favourites = const [],  List<RecommendedModel> storeRows = const []}): _views = views,_recommendations = recommendations,_genres = genres,_favourites = favourites,_storeRows = storeRows;
   
 
  final  List<ViewModel> _views;
@@ -237,6 +241,19 @@ class _LibraryScreenModel implements LibraryScreenModel {
   return EqualUnmodifiableListView(_favourites);
 }
 
+/// The rows the device makes of a library kept whole, which the server
+/// has none of: what was played last, what is like the show finished
+/// last, what is rated highly and not watched yet. See [LibraryCache].
+ final  List<RecommendedModel> _storeRows;
+/// The rows the device makes of a library kept whole, which the server
+/// has none of: what was played last, what is like the show finished
+/// last, what is rated highly and not watched yet. See [LibraryCache].
+@override@JsonKey() List<RecommendedModel> get storeRows {
+  if (_storeRows is EqualUnmodifiableListView) return _storeRows;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_storeRows);
+}
+
 
 /// Create a copy of LibraryScreenModel
 /// with the given fields replaced by the non-null parameter values.
@@ -250,7 +267,7 @@ _$LibraryScreenModelCopyWith<_LibraryScreenModel> get copyWith => __$LibraryScre
 
 @override
 String toString() {
-    return 'LibraryScreenModel(views: $views, selectedViewModel: $selectedViewModel, recommendations: $recommendations, genres: $genres, favourites: $favourites)';
+    return 'LibraryScreenModel(views: $views, selectedViewModel: $selectedViewModel, recommendations: $recommendations, genres: $genres, favourites: $favourites, storeRows: $storeRows)';
 }
 
 
@@ -261,7 +278,7 @@ abstract mixin class _$LibraryScreenModelCopyWith<$Res> implements $LibraryScree
   factory _$LibraryScreenModelCopyWith(_LibraryScreenModel value, $Res Function(_LibraryScreenModel) _then) = __$LibraryScreenModelCopyWithImpl;
 @override @useResult
 $Res call({
- List<ViewModel> views, ViewModel? selectedViewModel, List<RecommendedModel> recommendations, List<RecommendedModel> genres, List<ItemBaseModel> favourites
+ List<ViewModel> views, ViewModel? selectedViewModel, List<RecommendedModel> recommendations, List<RecommendedModel> genres, List<ItemBaseModel> favourites, List<RecommendedModel> storeRows
 });
 
 
@@ -278,14 +295,15 @@ class __$LibraryScreenModelCopyWithImpl<$Res>
 
 /// Create a copy of LibraryScreenModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? views = null,Object? selectedViewModel = freezed,Object? recommendations = null,Object? genres = null,Object? favourites = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? views = null,Object? selectedViewModel = freezed,Object? recommendations = null,Object? genres = null,Object? favourites = null,Object? storeRows = null,}) {
   return _then(_LibraryScreenModel(
 views: null == views ? _self._views : views // ignore: cast_nullable_to_non_nullable
 as List<ViewModel>,selectedViewModel: freezed == selectedViewModel ? _self.selectedViewModel : selectedViewModel // ignore: cast_nullable_to_non_nullable
 as ViewModel?,recommendations: null == recommendations ? _self._recommendations : recommendations // ignore: cast_nullable_to_non_nullable
 as List<RecommendedModel>,genres: null == genres ? _self._genres : genres // ignore: cast_nullable_to_non_nullable
 as List<RecommendedModel>,favourites: null == favourites ? _self._favourites : favourites // ignore: cast_nullable_to_non_nullable
-as List<ItemBaseModel>,
+as List<ItemBaseModel>,storeRows: null == storeRows ? _self._storeRows : storeRows // ignore: cast_nullable_to_non_nullable
+as List<RecommendedModel>,
   ));
 }
 

@@ -41,7 +41,7 @@ final class LibraryScreenProvider
   }
 }
 
-String _$libraryScreenHash() => r'7011098dbc6387277d9e360b062d70ad175253a6';
+String _$libraryScreenHash() => r'fcd6b4c1bd3fb80b9627533893bca30667a5ae9c';
 
 abstract class _$LibraryScreen extends $Notifier<LibraryScreenModel> {
   LibraryScreenModel build();

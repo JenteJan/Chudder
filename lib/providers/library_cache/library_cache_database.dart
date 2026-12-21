@@ -15,7 +15,8 @@ import 'package:drift/drift.dart';
 /// - `library`: one row per account and library - the account as
 ///   `homeSnapshotOwner` names it (server and user), when it was last opened,
 ///   how far its sync has got, the names its things share (see
-///   `LibraryTerms`), and the Library tab's rows for it.
+///   `LibraryTerms`), the Library tab's rows for it, and for a library of
+///   shows the ones played most recently first (`played`).
 /// - `library_item`: one row per thing, keyed by the library's row and the
 ///   thing's id, holding what its card, the filters and the sorts read (see
 ///   `compactItem`). `member` is 1 for the library's own things and 0 for
@@ -26,7 +27,7 @@ import 'package:drift/drift.dart';
 class LibraryCacheDatabase extends GeneratedDatabase {
   LibraryCacheDatabase(super.executor);
 
-  static const version = 1;
+  static const version = 2;
 
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
@@ -64,6 +65,7 @@ class LibraryCacheDatabase extends GeneratedDatabase {
         types TEXT,
         terms TEXT NOT NULL DEFAULT '[]',
         rows TEXT,
+        played TEXT,
         bytes INTEGER NOT NULL DEFAULT 0,
         UNIQUE (owner, library)
       )''');
