@@ -34,8 +34,10 @@ class LocalLibraryQuery {
   /// Whether the server would show each collection in place of the films it
   /// holds, where it is set to - as it decides in Folder.AllowBoxSetCollapsing:
   /// only for a query with none of these filters and none of these sorts.
+  /// A search never folds.
   bool get mayFoldCollections =>
       _collectionsTicked &&
+      filters.searchQuery.trim().isEmpty &&
       filters.favourites == null &&
       filters.itemFilters.included.isEmpty &&
       filters.genres.included.isEmpty &&
@@ -48,26 +50,69 @@ class LocalLibraryQuery {
   /// Whether a library kept with every thing of [keptTypes], which does
   /// ([folds] true) or does not ([folds] false) show collections in place of
   /// their films - null when that is not known yet - answers this exactly.
-  bool answerable({required Set<String> keptTypes, required bool? folds}) {
+  /// [foldedKept]: whether which collections, and for which films, is kept.
+  bool answerable({required Set<String> keptTypes, required bool? folds, bool foldedKept = false}) {
     if (filters.sortingOption == SortingOptions.random) return false;
     if (filters.hasLanguageFilters) return false;
     // Kept whole, every level down: a folder's own children are not.
     if (filters.recursive != true) return false;
     final wanted = types.difference(const {'BoxSet'});
     if (wanted.isEmpty || !keptTypes.containsAll(wanted)) return false;
-    if (mayFoldCollections && folds != false) return false;
+    // Which collections show goes by every kind the library has: of some of
+    // them only, the server alone knows.
+    if (mayFoldCollections && folds != false && !(folds == true && foldedKept && wanted.containsAll(keptTypes))) {
+      return false;
+    }
     final leavesOnly = wanted.every(_leafTypes.contains);
     if (!leavesOnly && (filters.itemFilters.included.isNotEmpty || filters.officialRatings.included.isNotEmpty)) {
       return false;
     }
-    for (final filter in filters.itemFilters.included) {
+    // Watched and unwatched at once: the server goes by the last it reads.
+    final itemFilters = filters.itemFilters.included.toSet();
+    if (itemFilters.containsAll(const {ItemFilter.isplayed, ItemFilter.isunplayed})) return false;
+    for (final filter in itemFilters) {
       if (!const {ItemFilter.isplayed, ItemFilter.isunplayed, ItemFilter.isresumable}.contains(filter)) return false;
     }
     return true;
   }
 
-  /// The things of [entries] the query matches, in the server's order.
+  /// The things of [entries] - by name, as [LibraryEntry.compareNames] has
+  /// them - the query matches, in the server's order.
   List<LibraryEntry> run(Iterable<LibraryEntry> entries) {
+    final matches = entries.where(_matcher(filters.nameStartsWith)).toList();
+    final ascending = filters.sortOrder == SortingOrder.ascending;
+    // By name they are in order already: comparing ten thousand names is most
+    // of what the page a library opens on would cost.
+    if (filters.sortingOption == SortingOptions.sortName) {
+      return ascending ? matches : matches.reversed.toList();
+    }
+    final keyed = [for (final entry in matches) (entry, keyOf(entry, filters.sortingOption))];
+    keyed.sort((a, b) {
+      final result = LibrarySorter.compareKeys(a.$2, b.$2);
+      return ascending ? result : -result;
+    });
+    return [for (final (entry, _) in keyed) entry];
+  }
+
+  /// How many of [entries] the query matches under each of [letters], were
+  /// it narrowed to that one: see [matchesLetter].
+  Map<String, int> letterCounts(Iterable<LibraryEntry> entries, Iterable<String> letters) {
+    final counts = {for (final letter in letters) letter: 0};
+    final byUnit = {for (final letter in letters) letter.toLowerCase().codeUnitAt(0): letter};
+    for (final entry in entries.where(_matcher(null))) {
+      final sortName = entry.nameKey.sortName;
+      final letter = matchesLetter(sortName, '#')
+          ? '#'
+          : sortName.isEmpty
+          ? null
+          : byUnit[sortName.codeUnitAt(0)];
+      if (letter != null && counts.containsKey(letter)) counts[letter] = counts[letter]! + 1;
+    }
+    return counts;
+  }
+
+  /// Whether a thing is one the query asks for, under [letter].
+  bool Function(LibraryEntry entry) _matcher(String? letter) {
     final wanted = types;
     final genres = {for (final genre in filters.genres.included) cleanSearchText(genre)};
     final studios = {for (final studio in filters.studios.included) studio.name.toLowerCase()};
@@ -79,7 +124,6 @@ class LocalLibraryQuery {
     final search = filters.searchQuery.trim();
     final cleanTerm = cleanSearchText(search);
     final lowerTerm = search.toLowerCase();
-    final letter = filters.nameStartsWith;
 
     // Each name cleaned once, however many things carry it.
     final cleaned = <String, String>{};
@@ -101,20 +145,11 @@ class LocalLibraryQuery {
           !(entry.originalTitle?.toLowerCase().contains(lowerTerm) ?? false)) {
         return false;
       }
-      if (letter != null && !matchesLetter(sortNameFrom(entry.serverSortName, entry.name), letter)) return false;
+      if (letter != null && !matchesLetter(entry.nameKey.sortName, letter)) return false;
       return true;
     }
 
-    final keyed = [
-      for (final entry in entries)
-        if (matches(entry)) (entry, keyOf(entry, filters.sortingOption)),
-    ];
-    final ascending = filters.sortOrder == SortingOrder.ascending;
-    keyed.sort((a, b) {
-      final result = LibrarySorter.compareKeys(a.$2, b.$2);
-      return ascending ? result : -result;
-    });
-    return [for (final (entry, _) in keyed) entry];
+    return matches;
   }
 
   /// [entry]'s place in [option]'s order: see [librarySortKey].
@@ -123,8 +158,8 @@ class LocalLibraryQuery {
     final runtime = entry.runTimeTicks;
     return librarySortKey(
       option,
-      name: entry.name,
-      sortName: sortNameFrom(entry.serverSortName, entry.name),
+      name: entry.nameKey.name,
+      sortName: entry.nameKey.sortName,
       communityRating: entry.communityRating,
       parentalRating: entry.officialRating,
       dateAdded: entry.dateAdded,

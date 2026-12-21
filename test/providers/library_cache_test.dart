@@ -17,6 +17,7 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
@@ -27,6 +28,7 @@ import 'package:chudder/providers/library_cache/library_cache_jobs.dart';
 import 'package:chudder/providers/library_cache/library_entry.dart';
 import 'package:chudder/providers/library_cache/library_query.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
@@ -252,8 +254,12 @@ void main() {
 
     test('titles match without accents, case or punctuation, and the original title too', () {
       expect(names(query(search: 'amelie').run(films)), ['Amélie']);
-      expect(names(query(search: 'spiderman').run(films)), ['Spider-Man']);
-      expect(names(query(search: 'Spider Man').run(films)), isEmpty, reason: 'the server strips, it does not split');
+      expect(names(query(search: 'spider man').run(films)), ['Spider-Man'], reason: 'a hyphen is a space');
+      expect(names(query(search: 'Spider-Man').run(films)), ['Spider-Man']);
+      expect(names(query(search: 'spiderman').run(films)), isEmpty, reason: 'and is not left out');
+      final foreign = [film('千と千尋の神隠し', sortName: '千と千尋の神隠し'), film('Ёлки', sortName: 'елки')];
+      expect(names(query(search: '千尋').run(foreign)), ['千と千尋の神隠し']);
+      expect(names(query(search: 'ёлки').run(foreign)), ['Ёлки']);
       expect(names(query(search: 'original').run(films)), ['Les Misérables']);
     });
 
@@ -265,13 +271,26 @@ void main() {
     });
 
     test('sorted by sort name', () {
-      expect(names(query().run(films)), [
+      expect(names(query().run([...films]..sort(LibraryEntry.compareNames))), [
         '2001: A Space Odyssey',
         'Amélie',
         'The Lantern Keeper',
         'Les Misérables',
         'Spider-Man',
       ]);
+    });
+
+    test('the letters are counted under the other filters', () {
+      final letters = ['#', 'A', 'L', 'S', 'T'];
+      expect(query(letter: 'S').letterCounts(films, letters), {'#': 1, 'A': 1, 'L': 2, 'S': 1, 'T': 0});
+      expect(query(search: 'original').letterCounts(films, letters), {'#': 0, 'A': 0, 'L': 1, 'S': 0, 'T': 0});
+      for (final letter in letters) {
+        expect(
+          query().letterCounts(films, letters)[letter],
+          query(letter: letter).run(films).length,
+          reason: 'as many as $letter shows',
+        );
+      }
     });
 
     test('what it cannot answer exactly it leaves to the server', () {
@@ -293,6 +312,12 @@ void main() {
       expect(answerable(withCollections), isTrue);
       expect(answerable(withCollections, folds: true), isFalse);
       expect(answerable(withCollections, folds: null), isFalse);
+      // Which films stand behind which is kept, and every kind asked for.
+      bool folded(LibraryFilterModel filters, Set<String> kept) =>
+          LocalLibraryQuery(filters).answerable(keptTypes: kept, folds: true, foldedKept: true);
+      expect(folded(withCollections, const {'Movie'}), isTrue);
+      expect(folded(withCollections, const {'Movie', 'Series'}), isFalse, reason: 'some kinds of the library only');
+      expect(LocalLibraryQuery(withCollections.copyWith(searchQuery: 'a')).mayFoldCollections, isFalse);
       expect(
         answerable(withCollections.copyWith(genres: const {'Drama': true}), folds: true),
         isTrue,
@@ -303,6 +328,11 @@ void main() {
       expect(answerable(shows), isTrue);
       expect(answerable(shows.copyWith(itemFilters: const {ItemFilter.isplayed: true})), isFalse);
       expect(answerable(films.copyWith(itemFilters: const {ItemFilter.isplayed: true})), isTrue);
+      expect(
+        answerable(films.copyWith(itemFilters: const {ItemFilter.isplayed: true, ItemFilter.isunplayed: true})),
+        isFalse,
+        reason: 'the server goes by one of the two',
+      );
     });
   });
 
@@ -312,10 +342,10 @@ void main() {
     await keep(db, 'o', 'b', 300);
     await keep(db, 'o', 'c', 300);
     await keep(db, 'other', 'd', 300);
-    // b opened last.
-    await loadLibraryJob(db, 'o', 'a');
+    // a and then b synced, as they were opened; c only read since.
+    await writeJob(db, LibraryWrite(owner: 'o', library: 'a', checked: DateTime.now().toUtc()));
     await Future<void>.delayed(const Duration(milliseconds: 5));
-    await loadLibraryJob(db, 'o', 'b');
+    await writeJob(db, LibraryWrite(owner: 'o', library: 'b', checked: DateTime.now().toUtc()));
     final one = (await loadLibraryJob(db, 'o', 'c'))!.meta.bytes;
     expect(one, greaterThan(0));
 
@@ -336,7 +366,7 @@ void main() {
       LibraryWrite(
         owner: 'o',
         library: 'big',
-        member: false,
+        member: LibraryMember.row,
         items: [_film(9000)],
         rows: jsonEncode({
           'recommendations': [
@@ -381,6 +411,76 @@ void main() {
     final one = loaded.entries.firstWhere((entry) => entry.id == _film(1)['Id']);
     expect(one.userData.played, isTrue);
     expect(one.userData.positionTicks, 0);
+    await db.close();
+  });
+
+  test('the same account data is the same whichever way it came', () {
+    final terms = LibraryTerms();
+    const data = UserItemDataDto(playedPercentage: 50, playbackPositionTicks: 600, playCount: 2, key: 'k');
+    final item = {..._film(1), 'UserData': data.toJson()};
+    final entry = LibraryEntry.fromServer(item, terms);
+    // A whole percentage is 50 in the server's JSON, 50.0 in the app's own.
+    item['UserData'] = {...data.toJson(), 'PlayedPercentage': 50};
+    expect(LibraryEntry.fromServer(item, terms).data, entry.data);
+    expect(entry.withUserData(data, terms).data, entry.data);
+  });
+
+  test('a write says what it wrote, not what was kept before', () async {
+    final db = _database(fileNamed('written'));
+    // An earlier fetch cut short: its page is still there.
+    await writeJob(db, LibraryWrite(owner: 'o', library: 'films', items: [for (var i = 0; i < 200; i++) _film(i)]));
+    final result = await writeJob(
+      db,
+      LibraryWrite(owner: 'o', library: 'films', items: [for (var i = 200; i < 220; i++) _film(i)]),
+    );
+    expect(result.writtenBytes, lessThan(result.meta.bytes ~/ 5));
+    await db.close();
+  });
+
+  test('a folded library keeps its collections and which films they hold', () async {
+    final db = _database(fileNamed('folded'));
+    await keep(db, 'o', 'films', 6);
+    String id(int index) => _film(index)['Id'] as String;
+    Map<String, dynamic> collection(String id) => {'Id': id, 'Type': 'BoxSet', 'Name': id, 'SortName': id};
+
+    // The server shows films 0-3 and a collection of the other two.
+    final fold = (await readFoldJob(
+      db,
+      'o',
+      'films',
+      listingItems: [for (var i = 0; i < 4; i++) _film(i), collection('set')],
+    ))!;
+    expect(fold.collections, ['set']);
+    expect(fold.behind.toSet(), {id(4), id(5)});
+    await writeJob(
+      db,
+      LibraryWrite(
+        owner: 'o',
+        library: 'films',
+        items: [collection('set'), collection('old')],
+        member: LibraryMember.collection,
+      ),
+    );
+    final result = await writeJob(db, LibraryWrite(owner: 'o', library: 'films', fold: fold));
+    expect(result.removed, ['old'], reason: 'a collection the server shows no more');
+
+    var loaded = (await loadLibraryJob(db, 'o', 'films'))!;
+    expect(loaded.entries, hasLength(6), reason: 'the films are all still there');
+    expect(loaded.collections.map((entry) => entry.id), ['set']);
+    expect(loaded.meta.folds, isTrue);
+    expect(loaded.meta.behind, {id(4), id(5)});
+
+    // A listing of the films leaves the collections be.
+    await writeJob(
+      db,
+      LibraryWrite(owner: 'o', library: 'films', listingItems: [for (var i = 0; i < 6; i++) _film(i)]),
+    );
+    loaded = (await loadLibraryJob(db, 'o', 'films'))!;
+    expect(loaded.collections, hasLength(1));
+
+    // Told only that it folds: which films is asked again.
+    await writeJob(db, const LibraryWrite(owner: 'o', library: 'films', folds: true));
+    expect((await loadLibraryJob(db, 'o', 'films'))!.meta.behind, isNull);
     await db.close();
   });
 
@@ -482,6 +582,75 @@ void main() {
       (container.read(userProvider.notifier) as _Accounts).become(null);
       await forgotten;
       expect(await kept(_alex), isFalse);
+    });
+
+    test('what is deleted is not left in the file', () async {
+      cache();
+      await keepFor(_alex);
+      await keepFor(_sam);
+      final file = fileNamed('accounts');
+      final title = _film(1)['Name'] as String;
+      expect(latin1.decode(file.readAsBytesSync()), contains(title));
+      await cache().clearAll();
+      expect(latin1.decode(file.readAsBytesSync()), isNot(contains(title)));
+    });
+
+    test('while an account signs out nothing of it is read or written', () async {
+      await keepFor(_alex);
+      await cache().loadListOf('films', CollectionType.movies);
+      expect(cache().peekList('films'), isNotNull);
+      // Still the one signed in until that is done.
+      final forgotten = cache().forget(_alex);
+      expect(await cache().loadListOf('films', CollectionType.movies), isNull);
+      cache().saveRows('films', recommendations: const [], favourites: const [], genres: const []);
+      await forgotten;
+      await cache().idle;
+      expect(await kept(_alex), isFalse);
+      // Signed in again, it is kept again.
+      final accounts = container.read(userProvider.notifier) as _Accounts;
+      accounts.become(null);
+      accounts.become(_alex);
+      await cache().idle;
+      await keepFor(_alex);
+      expect(await cache().loadListOf('films', CollectionType.movies), isNotNull);
+    });
+
+    test('the first sign-in since the app started, on another server, deletes the others\'', () async {
+      final accounts = container.read(userProvider.notifier) as _Accounts;
+      accounts.become(null);
+      cache();
+      await keepFor(_alex);
+      accounts.become(_alexElsewhere);
+      await cache().idle;
+      expect(await kept(_alex), isFalse);
+    });
+
+    test('marked while the library was read off the disk, the mark is in it', () async {
+      await keepFor(_alex);
+      final loading = cache().loadListOf('films', CollectionType.movies);
+      final id = _film(1)['Id'] as String;
+      container.read(userDataUpdatesProvider.notifier).note(id, const UserData(isFavourite: true));
+      await Future<void>.delayed(Duration.zero);
+      final list = (await loading)!;
+      expect(list[id]!.userData.favourite, isTrue);
+      await cache().idle;
+      final stored = (await loadLibraryJob(db, homeSnapshotOwner(_alex)!, 'films'))!;
+      expect(stored.entries.firstWhere((entry) => entry.id == id).userData.favourite, isTrue);
+    });
+
+    test('an answer asked for before a mark does not take it back', () async {
+      await keepFor(_alex);
+      final list = (await cache().loadListOf('films', CollectionType.movies))!;
+      final id = _film(1)['Id'] as String;
+      final before = BaseItemDto(id: id, userData: const UserItemDataDto(isFavorite: false, key: 'k'));
+      final asked = cache().heard;
+      container.read(userDataUpdatesProvider.notifier).note(id, const UserData(isFavourite: true));
+      await Future<void>.delayed(Duration.zero);
+      cache().confirm('films', [before], asked: asked);
+      expect(list[id]!.userData.favourite, isTrue);
+      cache().confirm('films', [before], asked: cache().heard);
+      expect(list[id]!.userData.favourite, isFalse, reason: 'one asked for after it is newer');
+      await cache().idle;
     });
 
     test('moving to another server deletes the last server\'s', () async {

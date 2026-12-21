@@ -23,8 +23,10 @@ import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache_database.dart';
 import 'package:chudder/providers/library_cache/library_cache_jobs.dart';
 import 'package:chudder/providers/library_cache/library_entry.dart';
+import 'package:chudder/providers/library_cache/library_query.dart';
 import 'package:chudder/providers/library_cache/library_rows.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
+import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/cache_database.dart';
@@ -45,6 +47,9 @@ const _deltaAfter = Duration(minutes: 2);
 /// How long after a library was last listed whole it is listed again, to find
 /// what has gone and what other apps marked watched or favourite.
 const _checkAfter = Duration(minutes: 15);
+
+/// How long after a library never kept is opened its whole fetch begins.
+const _wholeFetchDelay = Duration(seconds: 1);
 
 /// How long a library found too large to keep is left to the server.
 const _tooBigRetry = Duration(days: 7);
@@ -116,14 +121,20 @@ class LibraryList {
     : serverId = loaded.meta.serverId,
       terms = loaded.terms,
       meta = loaded.meta,
-      _byId = {for (final entry in loaded.entries) entry.id: entry};
+      _byId = {for (final entry in loaded.entries) entry.id: entry},
+      _collections = {for (final entry in loaded.collections) entry.id: entry},
+      _entries = loaded.entries;
 
   final String libraryId;
   String? serverId;
   LibraryTerms terms;
   LibraryMeta meta;
   final Map<String, LibraryEntry> _byId;
+
+  /// The collections the server shows in place of their films.
+  final Map<String, LibraryEntry> _collections;
   List<LibraryEntry>? _entries;
+  List<LibraryEntry>? _folded;
 
   /// Moved on by every change, so an answer worked out from an older list
   /// can tell.
@@ -134,9 +145,30 @@ class LibraryList {
   bool? get folds => meta.folds;
   Set<String> get types => meta.types;
 
-  List<LibraryEntry> get entries => _entries ??= _byId.values.toList(growable: false);
+  /// The library's own things, by name (see [LibraryEntry.compareNames]).
+  List<LibraryEntry> get entries => _entries ??= _byId.values.toList(growable: false)..sort(LibraryEntry.compareNames);
+
+  /// The library as the server shows it where it [folds]: its collections in
+  /// place of the films they hold, by name. Null until that is known.
+  List<LibraryEntry>? get foldedEntries {
+    final behind = meta.behind;
+    if (behind == null) return null;
+    return _folded ??= [
+      for (final entry in entries)
+        if (!behind.contains(entry.id)) entry,
+      ..._collections.values,
+    ]..sort(LibraryEntry.compareNames);
+  }
+
+  /// What the server would choose [query]'s answer from, or null where it
+  /// would not be exact: see [LocalLibraryQuery.answerable].
+  List<LibraryEntry>? answering(LocalLibraryQuery query) {
+    if (!complete || !query.answerable(keptTypes: types, folds: folds, foldedKept: meta.behind != null)) return null;
+    return query.mayFoldCollections && folds == true ? foldedEntries : entries;
+  }
+
   int get length => _byId.length;
-  LibraryEntry? operator [](String id) => _byId[id];
+  LibraryEntry? operator [](String id) => _byId[id] ?? _collections[id];
 
   final Expando<ItemBaseModel> _models = Expando();
 
@@ -147,13 +179,13 @@ class LibraryList {
   /// The models of [ids] that are kept, in their order.
   List<ItemBaseModel> modelsOf(Iterable<String> ids, Ref ref) => [
     for (final id in ids)
-      if (_byId[id] case final entry?) modelOf(entry, ref),
+      if (this[id] case final entry?) modelOf(entry, ref),
   ];
 
   /// The server's form of [ids] that are kept, as far as a card goes.
   List<BaseItemDto> dtosOf(Iterable<String> ids) => [
     for (final id in ids)
-      if (_byId[id] case final entry?) entry.toDto(terms, serverId: serverId, libraryId: libraryId),
+      if (this[id] case final entry?) entry.toDto(terms, serverId: serverId, libraryId: libraryId),
   ];
 
   /// A library of shows: its shows played most recently first. See
@@ -176,7 +208,12 @@ class LibraryList {
     if (kept != null && _storeRowsFor == key) return kept;
     final rows = buildStoreRows(
       entries,
-      kinds: {for (final kind in type.itemKinds) for (final dto in kind.dtoKind) ?dto.value},
+      // Latest is one of the lists the server folds.
+      shown: folds == true ? foldedEntries ?? const [] : null,
+      kinds: {
+        for (final kind in type.itemKinds)
+          for (final dto in kind.dtoKind) ?dto.value,
+      },
       playedShows: playedShows,
       seed: seed,
       now: at,
@@ -189,26 +226,49 @@ class LibraryList {
   }
 
   void _apply(LibraryWriteResult result) {
+    final before = meta;
     meta = result.meta;
     terms = result.terms;
     serverId = result.meta.serverId ?? serverId;
-    if (result.changed.isEmpty && result.removed.isEmpty) return;
-    for (final entry in result.changed) {
-      _byId[entry.id] = entry;
+    var differs = !setEquals(before.behind, meta.behind) || before.folds != meta.folds;
+    // The same thing again - a sync asks from a little before the last one,
+    // and for every collection - is no change: its model is kept with it.
+    void put(Map<String, LibraryEntry> kept, List<LibraryEntry> written) {
+      for (final entry in written) {
+        if (kept[entry.id]?.data == entry.data) continue;
+        kept[entry.id] = entry;
+        differs = true;
+      }
     }
-    result.removed.forEach(_byId.remove);
+
+    put(_byId, result.changed);
+    put(_collections, result.collections);
+    for (final id in result.removed) {
+      final own = _byId.remove(id);
+      final collection = _collections.remove(id);
+      if (own != null || collection != null) differs = true;
+    }
+    if (!differs) return;
     _entries = null;
+    _folded = null;
     version++;
   }
 
+  /// [entry] in place of the same thing with other account data: its place in
+  /// the order by name is the one it had.
   void _replace(LibraryEntry entry) {
-    _byId[entry.id] = entry;
-    _entries = null;
+    final before = this[entry.id];
+    if (before == null) return;
+    (_byId.containsKey(entry.id) ? _byId : _collections)[entry.id] = entry;
+    for (final list in [_entries, _folded]) {
+      final index = list?.indexOf(before) ?? -1;
+      if (index >= 0) list![index] = entry;
+    }
     version++;
   }
 
   void _setPlayed(List<String> played) {
-    meta = meta.withPlayed(played);
+    meta = meta.copyWith(played: played);
     version++;
   }
 }
@@ -221,6 +281,12 @@ class LibraryRowsSnapshot {
   final Map<String, LibraryEntry> _items;
   final LibraryTerms _terms;
   final String? _serverId;
+
+  /// What the account did with [id] since the rows were written.
+  void _take(String id, UserItemDataDto data) {
+    final entry = _items[id];
+    if (entry != null) _items[id] = entry.withUserData(data, _terms);
+  }
 
   /// The rows as the Library tab shows them, each thing made once however
   /// many rows it is in.
@@ -322,6 +388,10 @@ class LibraryRowsLayout {
 /// Changes this app makes, and those the server pushes, are taken in as they
 /// happen.
 ///
+/// Where the server shows collections in place of the films they hold, the
+/// collections are kept too, with which films each listing leaves out for
+/// them: the films stay the library's own, as a genre or a search shows them.
+///
 /// The Library tab's rows are kept here too, the things in them in the same
 /// form as the library's own.
 ///
@@ -357,7 +427,14 @@ class LibraryCache {
 
   String? get _owner => homeSnapshotOwner(ref.read(userProvider));
   bool get _offline => ref.read(offlineStateProvider);
-  bool get _nowhere => _db == null || _disposed;
+  bool get _nowhere => _db == null || _disposed || (_leaving != null && _leaving == _owner);
+
+  /// The account being signed out: still the one signed in until that is
+  /// done, and nothing of it is read or written again.
+  String? _leaving;
+
+  /// The pauses under way: see [_pause].
+  final Set<Timer> _pauses = {};
 
   /// Runs [job] on an isolate of its own with the database, after every job
   /// before it. Null when it failed or the account changed meanwhile.
@@ -404,9 +481,21 @@ class LibraryCache {
     if (kept != null) return Future.value(kept);
     // A block, not an arrow: the future [remove] hands back is this one, and
     // whenComplete would wait on it.
+    final epoch = _epoch;
     return _loading[libraryId] ??= _load(libraryId).whenComplete(() {
-      _loading.remove(libraryId);
+      if (epoch == _epoch) _loading.remove(libraryId);
     });
+  }
+
+  /// The thing [id] as a library in memory keeps it, enough to open its page
+  /// on while the server is asked for the rest; null where none has it.
+  ItemBaseModel? itemFor(String id, Ref ref) {
+    if (_nowhere || _offline) return null;
+    for (final library in _lists.keys) {
+      final list = _lists.peek(library);
+      if (list?[id] case final entry?) return list!.modelOf(entry, ref);
+    }
+    return null;
   }
 
   /// The device's guess at the things most like [itemId], from a library in
@@ -428,12 +517,15 @@ class LibraryCache {
     final owner = _owner;
     if (owner == null) return null;
     final epoch = _epoch;
+    final asked = _tellings;
     final loaded = await _run(loadLibraryTask(owner, libraryId));
     if (loaded == null || epoch != _epoch || _owner != owner) return null;
     final kept = _lists.get(libraryId);
     if (kept != null) return kept;
     final list = LibraryList._(libraryId, loaded);
     _lists[libraryId] = list;
+    // Marked while it was read: on the disk already, behind the read.
+    _putBack(list, asked);
     return list;
   }
 
@@ -449,13 +541,12 @@ class LibraryCache {
     if (differs && !_agreedLately(view.id)) _listAgain.add(view.id);
     if (!_syncing.add(view.id)) return;
     final epoch = _epoch;
-    _sync(view, epoch).whenComplete(() {
-      if (epoch == _epoch) {
-        _syncing.remove(view.id);
-        if (_syncing.isEmpty) _told.clear();
-      }
-      // Asked for while this one was under way.
-      if (_listAgain.contains(view.id) && epoch == _epoch) opened(view);
+    _sync(view, epoch).then((synced) {
+      if (epoch != _epoch) return;
+      _syncing.remove(view.id);
+      // Asked for while this one was under way. Not after one that failed: a
+      // server that cannot answer would be asked again without a pause.
+      if (synced && _listAgain.contains(view.id)) opened(view);
     }).ignore();
   }
 
@@ -473,18 +564,43 @@ class LibraryCache {
     return at != null && DateTime.now().toUtc().difference(at) < _checkAfter;
   }
 
-  /// What the account did with things while a sync was under way, by id, and
-  /// in which order it was heard: an answer asked for before it says the
-  /// opposite, and must not undo it. See [_write].
+  /// What the account did with things lately, by id, and in which order it
+  /// was heard: an answer asked for before it says the opposite, and must not
+  /// undo it. See [_putBack].
   final Map<String, (int, UserItemDataDto)> _told = {};
   int _tellings = 0;
+
+  /// How many of those are remembered: more than are marked while one answer
+  /// is on its way.
+  static const _toldLimit = 2000;
+
+  /// How much has been heard of the account so far, for [confirm].
+  int get heard => _tellings;
+
+  void _tell(String id, UserItemDataDto data) {
+    _told.remove(id);
+    _told[id] = (++_tellings, data);
+    if (_told.length > _toldLimit) _told.remove(_told.keys.first);
+  }
+
+  /// Puts what was heard since [asked] back over [list], and says what.
+  Map<String, Map<String, Object?>> _putBack(LibraryList list, int asked) {
+    final newer = <String, Map<String, Object?>>{};
+    for (final MapEntry(key: id, value: (heard, data)) in _told.entries) {
+      final entry = list[id];
+      if (heard <= asked || entry == null) continue;
+      list._replace(entry.withUserData(data, list.terms));
+      newer[id] = compactUserData(data);
+    }
+    return newer;
+  }
 
   /// What the server answered for things of [libraryId] that is on screen:
   /// the same things, in their newest form, kept so. Only those already
   /// kept as its own, and only what the account has done with them - an
   /// answer of the grid carries every field the library keeps, but a row's
-  /// does not.
-  void confirm(String libraryId, Iterable<BaseItemDto> items) {
+  /// does not. [asked]: [heard] as the server was asked.
+  void confirm(String libraryId, Iterable<BaseItemDto> items, {required int asked}) {
     final list = peekList(libraryId);
     if (list == null) return;
     final changed = <String, Map<String, Object?>>{};
@@ -492,7 +608,7 @@ class LibraryCache {
       final id = item.id;
       final data = item.userData;
       final entry = id == null ? null : list[id];
-      if (entry == null || data == null) continue;
+      if (entry == null || data == null || (_told[id]?.$1 ?? 0) > asked) continue;
       final fresh = compactUserData(data);
       final kept = entry.withUserData(data, list.terms);
       if (kept.data == entry.data) continue;
@@ -519,13 +635,7 @@ class LibraryCache {
     if (result == null || list == null || !identical(_lists.peek(list.libraryId), list)) return result;
     list._apply(result);
     if (asked == null) return result;
-    final newer = <String, Map<String, Object?>>{};
-    for (final MapEntry(key: id, value: (heard, data)) in _told.entries) {
-      final entry = list[id];
-      if (heard <= asked || entry == null) continue;
-      list._replace(entry.withUserData(data, list.terms));
-      newer[id] = compactUserData(data);
-    }
+    final newer = _putBack(list, asked);
     if (newer.isNotEmpty) _run(userDataTask(write.owner, newer), epoch: epoch).ignore();
     return result;
   }
@@ -556,17 +666,16 @@ class LibraryCache {
     DateTime? since,
     List<String>? ids,
     bool listing = false,
+    bool folded = false,
     bool count = false,
-  }) => withRawBody(
+  }) => _timed(
     () => _api.usersUserIdItemsGet(
       userId: ref.read(userProvider)?.id,
       parentId: ids == null ? view.id : null,
       ids: ids,
       recursive: true,
-      includeItemTypes: ids == null
-          ? [for (final type in types) BaseItemKind.values.firstWhere((kind) => kind.value == type)]
-          : null,
-      collapseBoxSetItems: false,
+      includeItemTypes: ids == null ? _kinds(types, collections: folded) : null,
+      collapseBoxSetItems: folded ? null : false,
       isMissing: false,
       sortBy: const [ItemSortBy.datecreated, ItemSortBy.sortname],
       sortOrder: const [SortOrder.ascending],
@@ -577,12 +686,29 @@ class LibraryCache {
       enableImages: !listing,
       imageTypeLimit: listing ? null : 1,
       enableImageTypes: listing ? null : _imageTypes,
-      enableUserData: true,
+      enableUserData: !folded,
       enableTotalRecordCount: count,
     ),
   );
 
-  /// The server's clock as it answered, a little early: see [_syncMargin].
+  static List<BaseItemKind> _kinds(Set<String> types, {bool collections = false}) => [
+    for (final type in {...types, if (collections) 'BoxSet'})
+      BaseItemKind.values.firstWhere((kind) => kind.value == type),
+  ];
+
+  /// How long each answer took: see [_serverTime].
+  static final Expando<Duration> _took = Expando();
+
+  static Future<(chopper.Response<T>, Uint8List?)> _timed<T>(Future<chopper.Response<T>> Function() call) async {
+    final clock = Stopwatch()..start();
+    final answer = await withRawBody(call);
+    _took[answer.$1] = clock.elapsed;
+    return answer;
+  }
+
+  /// The server's clock as it was asked, a little early: see [_syncMargin].
+  /// Its Date is from when it began to answer - after the library was read,
+  /// which for a large page is long enough to save something in between.
   static DateTime _serverTime(chopper.Response<dynamic> response) {
     final header = response.base.headers['date'];
     DateTime? date;
@@ -593,7 +719,9 @@ class LibraryCache {
     }
     // Without the server's own, this device's clock, with room for the two
     // to disagree.
-    return (date ?? DateTime.now().toUtc().subtract(const Duration(minutes: 10))).subtract(_syncMargin);
+    return (date ?? DateTime.now().toUtc().subtract(const Duration(minutes: 10)))
+        .subtract(_syncMargin)
+        .subtract(_took[response] ?? Duration.zero);
   }
 
   static List<Map<String, dynamic>> _decoded(chopper.Response<BaseItemDtoQueryResult> response, Uint8List? bytes) {
@@ -610,37 +738,85 @@ class LibraryCache {
 
   bool _stillWanted(int epoch, String owner) => !_disposed && epoch == _epoch && _owner == owner && !_offline;
 
-  Future<void> _sync(ViewModel view, int epoch) async {
+  /// Waits [time], or for good where the account goes meanwhile: nobody is
+  /// left to wait for.
+  Future<void> _pause(Duration time) {
+    final done = Completer<void>();
+    late final Timer timer;
+    timer = Timer(time, () {
+      _pauses.remove(timer);
+      done.complete();
+    });
+    _pauses.add(timer);
+    return done.future;
+  }
+
+  void _dropPauses() {
+    for (final timer in _pauses) {
+      timer.cancel();
+    }
+    _pauses.clear();
+  }
+
+  /// Lets what somebody is waiting for go first: a playback starting has the
+  /// connection to itself, for as long as [_playbackWait].
+  Future<void> _afterPlaybackStart() async {
+    const step = Duration(milliseconds: 500);
+    for (var waited = Duration.zero; waited < _playbackWait; waited += step) {
+      if (_disposed || !ref.read(playbackLoadingProvider)) return;
+      await _pause(step);
+    }
+  }
+
+  static const _playbackWait = Duration(seconds: 30);
+
+  /// Whether a time on the server's clock is longer ago than [age]. One ahead
+  /// of this device's clock says nothing of how long ago it was, and counts.
+  static bool _olderThan(DateTime time, Duration age) => DateTime.now().toUtc().difference(time).abs() > age;
+
+  /// Brings [view] up to date. False when the server could not say.
+  Future<bool> _sync(ViewModel view, int epoch) async {
     final owner = _owner;
     final types = keptTypesFor(view.collectionType);
-    if (owner == null || types == null) return;
+    if (owner == null || types == null) return false;
     final list = await loadList(view) ?? await _create(view, owner, types, epoch);
-    if (list == null || !_stillWanted(epoch, owner)) return;
-    final now = DateTime.now().toUtc();
+    if (list == null || !_stillWanted(epoch, owner)) return false;
     final tooBig = list.meta.tooBig;
-    if (tooBig != null && now.difference(tooBig) < _tooBigRetry) return;
+    if (tooBig != null && !_olderThan(tooBig, _tooBigRetry)) {
+      _listAgain.remove(view.id);
+      return true;
+    }
     try {
       if (!list.complete || !setEquals(list.types, types)) {
-        await _fetchWhole(view, list, owner, types, epoch);
-        await _fetchPlayedShows(view, list, owner, epoch);
-        return;
+        // The posters of the page just opened first: a whole library is a
+        // few megabytes beside them.
+        await _pause(_wholeFetchDelay);
+        if (!_stillWanted(epoch, owner)) return false;
+        if (await _fetchWhole(view, list, owner, types, epoch)) await _fetchPlayedShows(view, list, owner, epoch);
+        _listAgain.remove(view.id);
+        return true;
       }
+      var refold = list.folds == null || (list.folds == true && list.meta.behind == null);
       final synced = list.meta.synced;
-      if (synced == null || now.difference(synced) > _deltaAfter) {
-        await _fetchChanged(view, list, owner, epoch);
+      if (synced == null || _olderThan(synced, _deltaAfter)) {
+        final kept = list.length;
+        if (!await _fetchChanged(view, list, owner, epoch)) return true;
+        // Something new may be in a collection.
+        refold = refold || (list.folds == true && list.length != kept);
         await _fetchPlayedShows(view, list, owner, epoch);
       }
       final checked = list.meta.checked;
-      if (_listAgain.remove(view.id) || checked == null || now.difference(checked) > _checkAfter) {
+      if (_listAgain.contains(view.id) || checked == null || _olderThan(checked, _checkAfter)) {
         await _check(view, list, owner, epoch);
-      } else if (list.folds == null) {
-        // The count failed when the library was fetched: without it the
-        // library's default page is never answered from here.
-        await _noteFolds(view, list, owner, epoch);
+        _listAgain.remove(view.id);
+      } else if (refold) {
+        await _refold(view, list, owner, epoch);
       }
+      return true;
     } catch (e) {
       // The next opening tries again; the server answers meanwhile.
       debugPrint('Library cache: sync of ${view.id} stopped: $e');
+      return false;
     }
   }
 
@@ -656,13 +832,15 @@ class LibraryCache {
     return list;
   }
 
-  /// Every thing of the library, a page at a time.
-  Future<void> _fetchWhole(ViewModel view, LibraryList list, String owner, Set<String> types, int epoch) async {
+  /// Every thing of the library, a page at a time. False when it is not kept
+  /// after all.
+  Future<bool> _fetchWhole(ViewModel view, LibraryList list, String owner, Set<String> types, int epoch) async {
     final seen = <String>{};
     DateTime? synced;
     var start = 0;
     int? total;
     while (true) {
+      await _afterPlaybackStart();
       final asked = _tellings;
       final (response, bytes) = await _page(
         view,
@@ -671,7 +849,7 @@ class LibraryCache {
         limit: kLibrarySyncPageSize,
         count: start == 0,
       );
-      if (!_stillWanted(epoch, owner)) return;
+      if (!_stillWanted(epoch, owner)) return false;
       if (!response.isSuccessful) throw StateError('HTTP ${response.statusCode}');
       synced ??= _serverTime(response);
       final result = await _write(
@@ -687,23 +865,22 @@ class LibraryCache {
         epoch: epoch,
         asked: asked,
       );
-      if (result == null || !_stillWanted(epoch, owner)) return;
+      if (result == null || !_stillWanted(epoch, owner)) return false;
       total ??= result.total ?? response.body?.totalRecordCount;
       final count = result.changed.length;
       seen.addAll(result.changed.map((entry) => entry.id));
       // Too large to keep, by the first page's measure or the bytes written:
-      // the server answers for it, as before.
-      if (count > 0 && start == 0 && total != null && total > count) {
-        final estimate = result.meta.bytes / count * total;
-        if (estimate > kLibraryCacheMaxBytes) return _dropTooBig(list, owner, epoch);
+      // the server answers for it, as before. The page's own bytes: an
+      // earlier fetch cut short left things of its own.
+      final estimate = count > 0 && start == 0 && total != null ? result.writtenBytes / count * total : 0;
+      if (estimate > kLibraryCacheMaxBytes || result.meta.bytes > kLibraryCacheMaxBytes) {
+        await _dropTooBig(list, owner, epoch);
+        return false;
       }
-      if (result.meta.bytes > kLibraryCacheMaxBytes) return _dropTooBig(list, owner, epoch);
       if (count < kLibrarySyncPageSize) break;
       start += count;
     }
-    final folds = await _probeFolding(view, types, seen.length);
-    if (!_stillWanted(epoch, owner)) return;
-    await _write(
+    final result = await _write(
       list,
       LibraryWrite(
         owner: owner,
@@ -712,39 +889,13 @@ class LibraryCache {
         complete: true,
         synced: synced,
         checked: DateTime.now().toUtc(),
-        folds: folds,
       ),
       epoch: epoch,
     );
+    if (result == null || !_stillWanted(epoch, owner)) return false;
     await _evict(owner, keep: view.id, epoch: epoch);
-  }
-
-  /// Whether the server shows collections in place of their films in this
-  /// library, as the page asks by default: its count of things that way
-  /// against [kept], the count without. One count, no things. Null when it
-  /// cannot say.
-  Future<bool?> _probeFolding(ViewModel view, Set<String> types, int kept) async {
-    try {
-      final response = await _api.usersUserIdItemsGet(
-        userId: ref.read(userProvider)?.id,
-        parentId: view.id,
-        recursive: true,
-        includeItemTypes: [
-          for (final type in {...types, 'BoxSet'}) BaseItemKind.values.firstWhere((kind) => kind.value == type),
-        ],
-        isMissing: false,
-        limit: 0,
-        enableImages: false,
-        enableUserData: false,
-        fields: const [],
-        enableTotalRecordCount: true,
-      );
-      final total = response.body?.totalRecordCount;
-      if (!response.isSuccessful || total == null) return null;
-      return total != kept;
-    } catch (_) {
-      return null;
-    }
+    await _refold(view, list, owner, epoch);
+    return true;
   }
 
   /// How many shows of a library the order they were played in is kept for.
@@ -774,21 +925,108 @@ class LibraryCache {
         if (item.id case final id? when id.isNotEmpty) id,
     ];
     if (listEquals(played, list.playedShows)) return;
-    await _write(list, LibraryWrite(owner: owner, library: view.id, played: played), epoch: epoch);
+    await _write(
+      list,
+      LibraryWrite(owner: owner, library: view.id, played: played),
+      epoch: epoch,
+    );
   }
 
-  /// Asks again whether the server folds films into collections here: the
-  /// answer moves with the library's setting and its first collection.
-  Future<void> _noteFolds(ViewModel view, LibraryList list, String owner, int epoch) async {
-    final folds = await _probeFolding(view, list.types, list.length);
-    if (folds == null || folds == list.folds || !_stillWanted(epoch, owner)) return;
-    await _write(list, LibraryWrite(owner: owner, library: view.id, folds: folds), epoch: epoch);
+  /// Asks whether the server shows collections in place of their films here,
+  /// as the page asks by default, and which: the answer moves with the
+  /// library's setting and with every collection made. Whether that changed
+  /// what is kept.
+  ///
+  /// Where it does not fold, one count says so. Where it does, a listing of
+  /// ids says which films it leaves out, and the collections come after it as
+  /// the library's own things do.
+  Future<bool> _refold(ViewModel view, LibraryList list, String owner, int epoch) async {
+    try {
+      if (list.folds != true) {
+        final (response, bytes) = await _page(view, list.types, folded: true, listing: true, limit: 0, count: true);
+        if (!_stillWanted(epoch, owner) || !response.isSuccessful) return false;
+        final total = bytes == null ? response.body?.totalRecordCount : _totalOf(bytes);
+        if (total == null) return false;
+        if (total == list.length) {
+          if (list.folds == false) return false;
+          await _write(
+            list,
+            LibraryWrite(owner: owner, library: view.id, folds: false),
+            epoch: epoch,
+          );
+          return true;
+        }
+      }
+      final (response, bytes) = await _page(view, list.types, folded: true, listing: true);
+      if (!_stillWanted(epoch, owner) || !response.isSuccessful) return false;
+      final fold = await _run(
+        readFoldTask(owner, view.id, listing: bytes, listingItems: _decoded(response, bytes)),
+        epoch: epoch,
+      );
+      if (fold == null || !_stillWanted(epoch, owner)) return false;
+      final before = list.version;
+      final fetched = <String>{};
+      await _fetchByIds(
+        view,
+        list,
+        fold.collections,
+        owner,
+        epoch,
+        member: LibraryMember.collection,
+        onPage: (result) => fetched.addAll(result.collections.map((entry) => entry.id)),
+      );
+      // One of them missing, the library as the server shows it is not known.
+      if (!_stillWanted(epoch, owner) || !fetched.containsAll(fold.collections)) return false;
+      await _write(
+        list,
+        LibraryWrite(owner: owner, library: view.id, fold: fold),
+        epoch: epoch,
+      );
+      return list.version != before;
+    } catch (e) {
+      debugPrint('Library cache: the collections of ${view.id} are not known: $e');
+      return false;
+    }
   }
 
-  /// What changed since the last sync.
-  Future<void> _fetchChanged(ViewModel view, LibraryList list, String owner, int epoch) async {
+  static int? _totalOf(Uint8List bytes) {
+    final body = utf8JsonDecoder.convert(bytes);
+    return body is Map && body['TotalRecordCount'] is int ? body['TotalRecordCount'] as int : null;
+  }
+
+  /// The things [ids] names, a hundred to a request: each id is some forty
+  /// letters of its address, and servers refuse one past 8 KB. False when a
+  /// page of them did not come.
+  Future<bool> _fetchByIds(
+    ViewModel view,
+    LibraryList list,
+    List<String> ids,
+    String owner,
+    int epoch, {
+    int member = LibraryMember.own,
+    void Function(LibraryWriteResult result)? onPage,
+  }) async {
+    for (var start = 0; start < ids.length; start += 100) {
+      final asked = _tellings;
+      final (page, bytes) = await _page(view, list.types, ids: ids.skip(start).take(100).toList());
+      if (!_stillWanted(epoch, owner) || !page.isSuccessful) return false;
+      final result = await _write(
+        list,
+        LibraryWrite(owner: owner, library: view.id, body: bytes, items: _decoded(page, bytes), member: member),
+        epoch: epoch,
+        asked: asked,
+      );
+      if (result == null) return false;
+      onPage?.call(result);
+    }
+    return true;
+  }
+
+  /// What changed since the last sync. False when the library is not kept
+  /// any more.
+  Future<bool> _fetchChanged(ViewModel view, LibraryList list, String owner, int epoch) async {
     final since = list.meta.synced;
-    if (since == null) return;
+    if (since == null) return true;
     DateTime? synced;
     var start = 0;
     while (true) {
@@ -800,7 +1038,7 @@ class LibraryCache {
         startIndex: start,
         limit: kLibrarySyncPageSize,
       );
-      if (!_stillWanted(epoch, owner)) return;
+      if (!_stillWanted(epoch, owner)) return false;
       if (!response.isSuccessful) throw StateError('HTTP ${response.statusCode}');
       synced ??= _serverTime(response);
       final result = await _write(
@@ -816,12 +1054,16 @@ class LibraryCache {
         epoch: epoch,
         asked: asked,
       );
-      if (result == null || !_stillWanted(epoch, owner)) return;
+      if (result == null || !_stillWanted(epoch, owner)) return false;
       if (result.changed.length < kLibrarySyncPageSize) break;
       start += result.changed.length;
     }
-    if (list.meta.bytes > kLibraryCacheMaxBytes) return _dropTooBig(list, owner, epoch);
+    if (list.meta.bytes > kLibraryCacheMaxBytes) {
+      await _dropTooBig(list, owner, epoch);
+      return false;
+    }
     await _evict(owner, keep: view.id, epoch: epoch);
+    return true;
   }
 
   /// Every id of the library, with what the account has done with each and
@@ -845,26 +1087,13 @@ class LibraryCache {
       asked: asked,
     );
     if (result == null || !_stillWanted(epoch, owner)) return;
-    if (result.missing.isEmpty && result.removed.isEmpty && result.changed.isEmpty) {
+    if (!await _fetchByIds(view, list, result.missing, owner, epoch)) return;
+    final refolded = await _refold(view, list, owner, epoch);
+    if (result.missing.isEmpty && result.removed.isEmpty && result.changed.isEmpty && !refolded) {
       _agreed[view.id] = DateTime.now().toUtc();
     } else {
       _agreed.remove(view.id);
     }
-    // A hundred to a request: each id is some forty letters of its address,
-    // and servers refuse one past 8 KB.
-    for (var start = 0; start < result.missing.length; start += 100) {
-      final ids = result.missing.skip(start).take(100).toList();
-      final asked = _tellings;
-      final (page, pageBytes) = await _page(view, list.types, ids: ids);
-      if (!_stillWanted(epoch, owner) || !page.isSuccessful) return;
-      await _write(
-        list,
-        LibraryWrite(owner: owner, library: view.id, body: pageBytes, items: _decoded(page, pageBytes)),
-        epoch: epoch,
-        asked: asked,
-      );
-    }
-    if (_stillWanted(epoch, owner)) await _noteFolds(view, list, owner, epoch);
   }
 
   Future<void> _dropTooBig(LibraryList list, String owner, int epoch) async {
@@ -892,7 +1121,10 @@ class LibraryCache {
     for (final MapEntry(key: id, value: data) in byId.entries) {
       final dto = UserData.toDto(data);
       compact[id] = compactUserData(dto);
-      if (_syncing.isNotEmpty) _told[id] = (++_tellings, dto);
+      _tell(id, dto);
+      for (final library in _rows.keys) {
+        _rows.peek(library)!._take(id, dto);
+      }
       for (final library in _lists.keys.toList()) {
         final list = _lists.peek(library)!;
         final entry = list[id];
@@ -930,24 +1162,22 @@ class LibraryCache {
       final list = _lists.peek(library)!;
       if (change.overflow || change.addsOrRemoves || change.updatedAny(list._byId.keys)) {
         _agreed.remove(library);
-        list.meta = LibraryMeta(
-          key: list.meta.key,
-          serverId: list.meta.serverId,
-          synced: list.meta.synced?.subtract(_deltaAfter),
-          checked: change.overflow ? null : list.meta.checked,
-          complete: list.meta.complete,
-          tooBig: list.meta.tooBig,
-          folds: list.meta.folds,
-          types: list.meta.types,
-          bytes: list.meta.bytes,
-          played: list.meta.played,
+        list.meta = list.meta.copyWith(
+          synced: () => list.meta.synced?.subtract(_deltaAfter),
+          checked: () => change.overflow ? null : list.meta.checked,
         );
       }
       final gone = [
         for (final id in change.removed)
           if (list[id] != null) id,
       ];
-      if (gone.isNotEmpty) _write(list, LibraryWrite(owner: owner, library: library, remove: gone)).ignore();
+      // A collection made, changed or gone moves which films stand behind
+      // one: asked again at the next sync, the server answering till then.
+      final refold =
+          list.folds == true && (change.updatedAny(list._collections.keys) || gone.any(list._collections.containsKey));
+      if (gone.isNotEmpty || refold) {
+        _write(list, LibraryWrite(owner: owner, library: library, remove: gone, folds: refold ? true : null)).ignore();
+      }
     }
   }
 
@@ -965,8 +1195,9 @@ class LibraryCache {
     if (_nowhere || _offline) return Future.value(null);
     final kept = _rows.get(libraryId);
     if (kept != null) return Future.value(kept);
+    final epoch = _epoch;
     return _readingRows[libraryId] ??= _readRows(libraryId).whenComplete(() {
-      _readingRows.remove(libraryId);
+      if (epoch == _epoch) _readingRows.remove(libraryId);
     });
   }
 
@@ -1028,9 +1259,7 @@ class LibraryCache {
       genres: [
         for (final row in genres) ?HomeSnapshotRow.of(row, limit: kLibraryRowsGenreRowItems, known: any),
       ].take(kLibraryRowsGenreRows).toList(),
-      store: [
-        for (final row in store) ?HomeSnapshotRow.of(row, limit: kLibraryRowsRowItems, known: any),
-      ],
+      store: [for (final row in store) ?HomeSnapshotRow.of(row, limit: kLibraryRowsRowItems, known: any)],
     );
     _rowsDebounce?.cancel();
     final epoch = _epoch;
@@ -1049,8 +1278,7 @@ class LibraryCache {
       if (_disposed || epoch != _epoch) return;
       // The library's own things, kept already, the rows made of it name too.
       final own = _lists.peek(libraryId);
-      bool known(String id) =>
-          fresh.containsKey(id) || (before?._items.containsKey(id) ?? false) || own?[id] != null;
+      bool known(String id) => fresh.containsKey(id) || (before?._items.containsKey(id) ?? false) || own?[id] != null;
       final narrowed = layout.narrowedTo(known);
       final used = narrowed.ids.toSet();
       final result = await _run(
@@ -1058,7 +1286,7 @@ class LibraryCache {
           LibraryWrite(
             owner: owner,
             library: libraryId,
-            member: false,
+            member: LibraryMember.row,
             items: [
               for (final id in used)
                 if (fresh[id] case final item?) item.toJson(),
@@ -1080,6 +1308,7 @@ class LibraryCache {
   /// Another account is signing in, or none: drops what this one had in
   /// memory and stops what is under way.
   void reset() {
+    _dropPauses();
     _rowsDebounce?.cancel();
     _rowsDebounce = null;
     _fresh.clear();
@@ -1103,17 +1332,19 @@ class LibraryCache {
   /// app has moved to another.
   ///
   /// By the last account signed in, not the one just before: switching goes
-  /// through nobody signed in.
+  /// through nobody signed in. With none signed in yet since the app started,
+  /// the last one is not known, and the disk is asked.
   void _ownerChanged(String? previous, String? next) {
     if (previous == next) return;
     reset();
+    _leaving = null;
     final last = _lastOwner ?? previous;
     if (next == null) {
       _lastOwner = last;
       return;
     }
     _lastOwner = next;
-    if (last != null && _serverOf(last) != _serverOf(next)) {
+    if (last == null || _serverOf(last) != _serverOf(next)) {
       _run(keepOnlyServerTask(_serverOf(next)), always: true).ignore();
     }
   }
@@ -1124,7 +1355,10 @@ class LibraryCache {
   Future<void> forget(AccountModel? user) async {
     final owner = homeSnapshotOwner(user);
     if (owner == null || _nowhere) return;
-    if (owner == _owner) reset();
+    if (owner == _owner) {
+      reset();
+      _leaving = owner;
+    }
     await _run(deleteOwnerTask(owner), always: true);
   }
 
@@ -1141,6 +1375,7 @@ class LibraryCache {
 
   void dispose() {
     _disposed = true;
+    _dropPauses();
     _rowsDebounce?.cancel();
   }
 }
