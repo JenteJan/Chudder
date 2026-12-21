@@ -1,6 +1,7 @@
 // A film opened from Movies, a show from Shows: the side bar keeps the
-// library it came from lit, and only it. It lit Dashboard - the tab the
-// library had been opened on - once the film's page was on top. And the
+// library it came from lit, beside the Library tab it is on. It lit
+// Dashboard - the tab the library had been opened on, before libraries had a
+// tab of their own - once the film's page was on top. And the
 // entry that had held the selection kept its focus mark after the selection
 // had gone, which in keyboard mode read as a second focus.
 
@@ -11,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
@@ -30,8 +32,10 @@ void main() {
     ];
 
     for (final (library, item, name) in [('lib-movies', 'movie-0', 'Movies'), ('lib-shows', 'show-0', 'Shows')]) {
-      await r.push(LibrarySearchRoute(parentId: [library], sortingOptions: SortingOptions.sortName));
-      expect(litLabels(), [name], reason: 'the library page lights its own entry');
+      // As the bar's entry opens it: on the Library tab.
+      showLibraryPage(r.router, LibrarySearchRoute(parentId: [library], sortingOptions: SortingOptions.sortName));
+      await r.settle();
+      expect(litLabels(), unorderedEquals(['Libraries', name]), reason: 'the library page lights its own entry');
 
       // The way a remote or the arrow keys go there: the library's entry
       // holds the selection, then the page does.
@@ -43,7 +47,11 @@ void main() {
       }
 
       await r.push(DetailsRoute(id: item));
-      expect(litLabels(), [name], reason: 'a page opened from $name lit ${litLabels()} instead');
+      expect(
+        litLabels(),
+        unorderedEquals(['Libraries', name]),
+        reason: 'a page opened from $name lit ${litLabels()} instead',
+      );
 
       // No entry of the bar wears a focus mark the selection is not on.
       final primary = FocusManager.instance.primaryFocus?.context;

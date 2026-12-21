@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:auto_route/auto_route.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -65,7 +64,10 @@ class SideNavigationButtons extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final expandedSideBar = ref.watch(clientSettingsProvider.select((value) => value.expandSideBar));
-    final views = ref.watch(viewsProvider.select((value) => value.views));
+    // Every library the server has, for the music entries made from them; the
+    // bar lists only those not taken off it.
+    final allViews = ref.watch(viewsProvider.select((value) => value.views));
+    final views = sideBarViews(ref);
     final musicDashboard = ref.watch(musicDashboardModeProvider);
 
     // Only where they are actually listed, which is the music dashboard alone.
@@ -85,16 +87,14 @@ class SideNavigationButtons extends ConsumerWidget {
     // one before it - so that select could only ever say "changed", and the
     // whole bar was rebuilt every time anything in the user's settings moved.
     final filters = ref.watch(userLibraryFilters).where((element) => element.showInSideBar).toList();
-    // A library entry lit for the page on screen leaves every tab dark: one
-    // lit entry, the place the page came from.
-    final libraryLit = sideBarLibraryLit(ref, context.router);
 
     final List<Widget> navItems = [
       if (filters.isNotEmpty) LabelDivider(label: context.localized.filter(2), shouldExpand: shouldExpand),
       ...filters.map(
         (filter) {
-          final viewsInFilter = views.where((view) => filter.ids.contains(view.id)).toList();
+          final viewsInFilter = allViews.where((view) => filter.ids.contains(view.id)).toList();
           return FilterNavigationItem(
+            key: ValueKey(('side-bar-filter', filter.id)),
             views: viewsInFilter,
             filter: filter,
             expandedSideBar: expandedSideBar,
@@ -108,7 +108,7 @@ class SideNavigationButtons extends ConsumerWidget {
       if (musicDashboard) ...[
         ...buildMusicDashboardNavItems(
           context,
-          views,
+          allViews,
           playLists,
           shouldExpand,
           ref,
@@ -117,6 +117,9 @@ class SideNavigationButtons extends ConsumerWidget {
       ] else ...[
         ...views.map(
           (view) => ViewNavigationItem(
+            // Each entry its own, so one taken off does not hand its state -
+            // and the selection on it - to the next library down.
+            key: ValueKey(('side-bar-library', view.id)),
             view: view,
             expandedSideBar: expandedSideBar,
             shouldExpand: shouldExpand,
@@ -130,7 +133,7 @@ class SideNavigationButtons extends ConsumerWidget {
     final overFlowItems = [
       ...filters,
       ...(musicDashboard
-          ? [...MusicLibraryItem.fromViews(context, views, expandedSideBar, ref), ...playLists.keys]
+          ? [...MusicLibraryItem.fromViews(context, allViews, expandedSideBar, ref), ...playLists.keys]
           : views),
     ];
 
@@ -151,8 +154,10 @@ class SideNavigationButtons extends ConsumerWidget {
                     ),
                   ),
             position: tooltipPosition,
+            // The tab on screen is lit, and with it the library shown there
+            // when the bar lists one (see [sideBarLibraryLit]).
             child: destination.toNavigationButton(
-              currentIndex == index && !libraryLit,
+              currentIndex == index,
               true,
               navFocusNode: useNavFocusNode && index == 0,
               focusNode: focusNodeFor?.call(destination),
@@ -202,7 +207,7 @@ class SideNavigationButtons extends ConsumerWidget {
                           (e) {
                             if (e is ViewModel) {
                               return LookPopupMenuItem(
-                                onTap: () => e.navigateToView(context),
+                                onTap: () => e.navigateToView(context, ref),
                                 child: Row(
                                   spacing: 8,
                                   children: [

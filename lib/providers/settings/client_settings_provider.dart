@@ -111,6 +111,14 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
     state = state.copyWith(hiddenBackdropTags: tags);
   }
 
+  /// Lists the library [id] in the side bar, or takes it off. See
+  /// [ClientSettingsModel.sideBarHiddenLibraries].
+  void setLibraryInSideBar(String id, bool shown) {
+    final hidden = {...state.sideBarHiddenLibraries};
+    final changed = shown ? hidden.remove(id) : hidden.add(id);
+    if (changed) state = state.copyWith(sideBarHiddenLibraries: hidden);
+  }
+
   void setBlurPlaceholders(bool value) => state = state.copyWith(blurPlaceHolders: value);
 
   void setTimeOut(Duration? duration) => state = state.copyWith(timeOut: duration);

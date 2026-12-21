@@ -233,6 +233,11 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     /// background. A per-device choice because Jellyfin has nowhere to keep
     /// one per user.
     @Default({}) Set<String> hiddenBackdropTags,
+
+    /// Libraries taken off the side bar, by id: "Remove from sidebar" on the
+    /// library's entry, undone by "Add to sidebar" on its card in the Library
+    /// tab. Every library is listed until it is taken off.
+    @Default({}) Set<String> sideBarHiddenLibraries,
   }) = _ClientSettingsModel;
 
   static ClientSettingsModel defaultModel() {

@@ -1,0 +1,217 @@
+// A library in the side bar opens on the Library tab, whichever tab is on
+// screen: the tab and the library light together, one library is shown at a
+// time, and Back goes to the Library tab's own page. It used to open on the
+// tab on screen - Collections stacked on the dashboard - and lit the library
+// alone.
+//
+// The Library tab's page and a library shown from it are one place: the
+// library opens in place over the tab's page (a fade, not the zoom or the
+// slide every other page opens with).
+//
+// And a library can be taken off the bar from its entry's menu - a right
+// click, a long press - and put back from its card on the Library tab.
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/providers/library_screen_provider.dart' show libraryScreenProvider;
+import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/library_pages.dart';
+import 'package:chudder/routes/zoom_opening.dart';
+import 'package:chudder/screens/dashboard/dashboard_screen.dart';
+import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/screens/library/library_screen.dart';
+import 'package:chudder/screens/library_search/library_search_screen.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
+
+import 'harness/screen_app.dart';
+
+TabsRouter _tabs(ScreenRender r) => r.router.innerRouterOf<TabsRouter>(HomeRoute.name)!;
+
+List<String?> _stackOf(ScreenRender r, HomeTabs tab) =>
+    _tabs(r).stackRouterOfIndex(tab.index)?.stack.map((page) => page.name).toList() ?? const [];
+
+/// The library page on top of the Library tab: what it was opened on.
+List<String>? _libraryShown(ScreenRender r) {
+  final top = _tabs(r).stackRouterOfIndex(HomeTabs.library.index)?.stackData.last;
+  final args = top?.args;
+  return args is LibrarySearchRouteArgs ? args.parentId : null;
+}
+
+final _rail = find.byKey(const Key('navigation_rail'));
+
+Finder _entry(String label) => find.descendant(
+  of: _rail,
+  matching: find.byWidgetPredicate((widget) => widget is NavigationButton && widget.label == label),
+);
+
+List<String> _lit() => [
+  for (final element
+      in find
+          .descendant(of: _rail, matching: find.byWidgetPredicate((w) => w is NavigationButton && w.selected))
+          .evaluate())
+    (element.widget as NavigationButton).label ?? '',
+];
+
+Future<void> _tapEntry(ScreenRender r, String label) async {
+  await r.tester.tap(_entry(label).first);
+  await r.settle();
+}
+
+Future<void> _showTab(ScreenRender r, HomeTabs tab) async {
+  showHomeTab(r.router, tab);
+  r.tester.binding.scheduleFrame();
+  await r.settle();
+}
+
+/// The library page on screen, the one not under another page.
+Finder get _shownGrid =>
+    find.byWidgetPredicate((widget) => widget is LibrarySearchScreen && widget.parentId != null, skipOffstage: true);
+
+void main() {
+  renderScreen('library shortcut lands on the library tab', sizes: [ScreenSize.desktop], (r) async {
+    await r.open('/dashboard');
+
+    // From the dashboard.
+    await _tapEntry(r, 'Collections');
+    expect(_tabs(r).activeIndex, HomeTabs.library.index, reason: 'the Library tab is on screen');
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+    expect(_libraryShown(r), ['lib-collections']);
+    expect(_stackOf(r, HomeTabs.dashboard), [DashboardRoute.name], reason: 'nothing stacked on the dashboard');
+    expect(r.router.stack.map((page) => page.name), [HomeRoute.name], reason: 'nothing over Home itself');
+    expect(_lit(), unorderedEquals(['Libraries', 'Collections']), reason: 'the tab and the library light');
+    expect(
+      r.container.read(libraryScreenProvider).selectedViewModel?.id,
+      'lib-collections',
+      reason: 'the Library tab is on that library',
+    );
+
+    // The dashboard is the dashboard again.
+    await _showTab(r, HomeTabs.dashboard);
+    expect(find.byType(DashboardScreen), findsOneWidget);
+    expect(_shownGrid, findsNothing, reason: 'no library over the dashboard');
+    expect(_lit(), ['Dashboard']);
+
+    // From Search, the same library: the Library tab as it was, nothing on
+    // top of it.
+    await _showTab(r, HomeTabs.search);
+    await _tapEntry(r, 'Collections');
+    expect(_tabs(r).activeIndex, HomeTabs.library.index);
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+    expect(_stackOf(r, HomeTabs.search), [LibrarySearchRoute.name], reason: 'Search keeps only its own page');
+    await _showTab(r, HomeTabs.search);
+    expect(_lit(), ['Search']);
+    await _showTab(r, HomeTabs.library);
+
+    // A film opened from it, then the same library again: back to it.
+    await r.push(DetailsRoute(id: 'boxset-0'));
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name, DetailsRoute.name]);
+    expect(_lit(), unorderedEquals(['Libraries', 'Collections']), reason: 'a page from the library keeps it lit');
+    await _tapEntry(r, 'Collections');
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+
+    // Another library takes its place rather than stacking on it.
+    await _tapEntry(r, 'Movies');
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+    expect(_libraryShown(r), ['lib-movies']);
+    expect(_lit(), unorderedEquals(['Libraries', 'Movies']));
+
+    // Back: the Library tab's own page, on the library that was shown.
+    await r.tester.binding.handlePopRoute();
+    await r.settle();
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name]);
+    expect(find.byType(LibraryScreen), findsOneWidget);
+    expect(_lit(), ['Libraries']);
+    expect(r.container.read(libraryScreenProvider).selectedViewModel?.id, 'lib-movies');
+  });
+
+  renderScreen('library shortcut opens in place', sizes: [ScreenSize.desktop, ScreenSize.phone], (r) async {
+    await r.open('/dashboard');
+    await _showTab(r, HomeTabs.library);
+    expect(find.byType(LibraryScreen), findsOneWidget);
+
+    // Part way in: the library's page fades in over the tab's own, which is
+    // still there under it, without the zoom other pages open with.
+    showLibraryOn(r, 'lib-movies');
+    for (var i = 0; i < 10 && _grid('lib-movies').evaluate().isEmpty; i++) {
+      await r.tester.pump(const Duration(milliseconds: 16));
+    }
+    await r.tester.pump(const Duration(milliseconds: 120));
+    final grid = _grid('lib-movies');
+    expect(grid, findsOneWidget);
+    final route = ModalRoute.of(r.tester.element(grid))!;
+    final fade = find
+        .ancestor(of: grid, matching: find.byType(FadeTransition))
+        .evaluate()
+        .where((element) => ModalRoute.of(element) == route);
+    expect(fade, isNotEmpty, reason: 'the library fades in');
+    final opacity = (fade.first.widget as FadeTransition).opacity.value;
+    expect(opacity, inExclusiveRange(0.05, 0.99), reason: 'part way, not a cut');
+    final zoom = find
+        .ancestor(of: grid, matching: find.byType(ZoomOpening))
+        .evaluate()
+        .where((element) => ModalRoute.of(element) == route);
+    expect(zoom, isEmpty, reason: 'not the zoom of a page of its own');
+    await r.settle();
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+
+    // Library to library: one page shown, the other gone.
+    showLibraryOn(r, 'lib-shows');
+    await r.settle();
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+    expect(_libraryShown(r), ['lib-shows']);
+    expect(
+      find.byWidgetPredicate((w) => w is LibrarySearchScreen && (w.parentId?.contains('lib-movies') ?? false)),
+      findsNothing,
+      reason: 'no stray library page left behind',
+    );
+  });
+
+  renderScreen('library shortcut comes off the bar', sizes: [ScreenSize.desktop], (r) async {
+    await r.open('/dashboard');
+    await _tapEntry(r, 'Shows');
+    expect(_libraryShown(r), ['lib-shows']);
+
+    // Right click on the entry: the menu, and its remove.
+    await r.tester.tap(_entry('Shows').first, buttons: kSecondaryButton);
+    await r.settle();
+    expect(find.text('Remove from sidebar'), findsOneWidget);
+    await r.tester.tap(find.text('Remove from sidebar'), warnIfMissed: false);
+    await r.settle();
+    expect(_entry('Shows'), findsNothing, reason: 'taken off the bar');
+    expect(r.container.read(clientSettingsProvider).sideBarHiddenLibraries, {'lib-shows'});
+    // The library stays open, on the Library tab, which stays lit.
+    expect(_libraryShown(r), ['lib-shows']);
+    expect(_lit(), ['Libraries']);
+
+    // Back on the Library tab's page, its card offers to put it back.
+    await r.tester.binding.handlePopRoute();
+    await r.settle();
+    final card = find.descendant(of: find.byType(LibraryRow), matching: find.byKey(const Key('lib-shows')));
+    await r.tester.tap(card, buttons: kSecondaryButton);
+    await r.settle();
+    await r.tester.tap(find.text('Add to sidebar'), warnIfMissed: false);
+    await r.settle();
+    expect(_entry('Shows'), findsOneWidget, reason: 'back on the bar');
+    expect(r.container.read(clientSettingsProvider).sideBarHiddenLibraries, isEmpty);
+
+    // A long press opens the same menu.
+    await r.tester.longPress(_entry('Movies').first);
+    await r.settle();
+    await r.tester.tap(find.text('Remove from sidebar').last, warnIfMissed: false);
+    await r.settle();
+    expect(_entry('Movies'), findsNothing);
+  });
+}
+
+Finder _grid(String library) =>
+    find.byWidgetPredicate((widget) => widget is LibrarySearchScreen && (widget.parentId?.contains(library) ?? false));
+
+/// What a library's entry does - in the side bar or a phone's drawer - without
+/// a tap: the tap itself is the first test's.
+void showLibraryOn(ScreenRender r, String library) =>
+    showLibraryPage(r.router, LibrarySearchRoute(parentId: [library]));

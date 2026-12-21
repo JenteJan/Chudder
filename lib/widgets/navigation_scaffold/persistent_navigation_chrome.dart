@@ -232,14 +232,12 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
     // On Home the lit entry is the active tab, asked of the tabs router; on
     // any other page it is whichever entry claims that page, if one does.
     final activeTab = widget.router.innerRouterOf<TabsRouter>(HomeRoute.name)?.activeIndex;
-    // A library the bar lists, opened on a tab, lights its own entry instead
-    // of the tab's: exactly one entry is lit.
+    // A library the bar lists, shown on the Library tab, lights its own entry
+    // beside the tab's (see [sideBarLibraryLit]).
     final libraryClaimed = sideBarLibraryLit(ref, widget.router);
-    final currentIndex = libraryClaimed
-        ? -1
-        : routeName == HomeRoute.name && activeTab != null
-            ? destinations.indexWhere((destination) => destination.tab.index == activeTab)
-            : destinations.indexWhere((destination) => destination.activeRouteName == routeName);
+    final currentIndex = routeName == HomeRoute.name && activeTab != null
+        ? destinations.indexWhere((destination) => destination.tab.index == activeTab)
+        : destinations.indexWhere((destination) => destination.activeRouteName == routeName);
 
     // Settings has no entry among the others: the profile picture is its.
     final settingsSelected = settingsTabShown(widget.router);

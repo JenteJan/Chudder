@@ -18,7 +18,9 @@ import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/dashboard/dashboard_rows.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/screens/library/library_search_hero.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
@@ -32,6 +34,7 @@ import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/sliver_list_padding.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
 import 'package:chudder/widgets/shared/button_group.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
@@ -42,6 +45,8 @@ import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/empty_state.dart';
+import 'package:chudder/widgets/shared/enum_selection.dart';
+import 'package:chudder/widgets/shared/focus_mark_clip.dart';
 
 @RoutePage()
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -203,6 +208,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                       child: LibraryRow(
                         padding: padding,
                         views: views,
+                        sideBarToggle: true,
                         selectedView: libraryScreenState.selectedViewModel,
                         onSelected: (view) {
                           if (refreshing) return;
@@ -222,21 +228,32 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                     ),
                   if (selectedView != null)
                     SliverToBoxAdapter(
+                      // Room above and below the buttons, inside the row's
+                      // clip, for the remote's focus mark around them.
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 24, bottom: 16),
+                        padding: const EdgeInsets.only(
+                          top: 24 - FocusMarkClip.focusMarkRoom,
+                          bottom: 16 - FocusMarkClip.focusMarkRoom,
+                        ),
                         child: SizedBox(
-                          height: 40,
+                          height: 40 + 2 * FocusMarkClip.focusMarkRoom,
                           child: ListView(
-                            padding: padding,
+                            padding: padding.copyWith(top: FocusMarkClip.focusMarkRoom, bottom: FocusMarkClip.focusMarkRoom),
                             shrinkWrap: true,
                             scrollDirection: Axis.horizontal,
                             children: [
                               if (!offline) ...[
-                                LookButton(
-                                  role: LookRole.secondary,
-                                  onTap: () => context.pushRoute(LibrarySearchRoute(parentId: [selectedView.id])),
-                                  icon: const Icon(IconsaxPlusLinear.search_normal_1),
-                                  child: Text("${context.localized.search} ${selectedView.name}..."),
+                                // The library's own page opens in place over
+                                // this one, and the pill moves into its field.
+                                LibrarySearchHero(
+                                  libraryId: selectedView.id,
+                                  label: "${context.localized.search} ${selectedView.name}...",
+                                  child: LookButton(
+                                    role: LookRole.secondary,
+                                    onTap: () => context.pushRoute(LibrarySearchRoute(parentId: [selectedView.id])),
+                                    icon: const Icon(IconsaxPlusLinear.search_normal_1),
+                                    child: Text("${context.localized.search} ${selectedView.name}..."),
+                                  ),
                                 ),
                                 const Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 4.0),
@@ -393,7 +410,12 @@ class LibraryRow extends ConsumerWidget {
     this.onLongPress,
     this.viewActions,
     this.enableImageCache = true,
+    this.sideBarToggle = false,
   });
+
+  /// Whether each library's menu offers to put it in the side bar or take
+  /// it off: the Library tab's row, not the control panel's.
+  final bool sideBarToggle;
 
   final List<ViewModel> views;
   final ViewModel? selectedView;
@@ -406,6 +428,7 @@ class LibraryRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final canScan = ref.watch(userProvider.select((user) => user?.isAdmin ?? false));
+    final offSideBar = ref.watch(clientSettingsProvider.select((value) => value.sideBarHiddenLibraries));
     return HorizontalList(
       label: context.localized.library(views.length),
       items: views,
@@ -432,6 +455,20 @@ class LibraryRow extends ConsumerWidget {
               icon: const Icon(IconsaxPlusLinear.refresh),
               action: () => showRefreshPopup(context, view.id, view.name),
             ),
+          // The way back for a library taken off the side bar, and the way
+          // to take one off from here too.
+          if (sideBarToggle)
+            offSideBar.contains(view.id)
+                ? ItemActionButton(
+                    label: Text(context.localized.addToSideBar),
+                    icon: const Icon(IconsaxPlusLinear.add_circle),
+                    action: () => setLibraryInSideBar(ref, view, true),
+                  )
+                : ItemActionButton(
+                    label: Text(context.localized.removeFromSideBar),
+                    icon: const Icon(IconsaxPlusLinear.minus_cirlce),
+                    action: () => setLibraryInSideBar(ref, view, false),
+                  ),
           ...?viewActions?.call(view),
         ];
         return Column(
@@ -444,8 +481,13 @@ class LibraryRow extends ConsumerWidget {
               borderRadius: lookCardRadius(context),
               key: Key(view.id),
               onTap: isSelected ? null : () => onSelected?.call(view),
+              // On the Library tab a long press - a finger's, a remote's long
+              // OK - opens the card's menu, as a right click does: its side bar
+              // entry is only put back from there. Search leads it.
               onLongPress: onLongPress != null
                   ? () => onLongPress?.call(view)
+                  : sideBarToggle
+                  ? () => showItemActions(context, combinedViewActions, useIcons: true, title: view.name)
                   : () => context.pushRoute(LibrarySearchRoute(parentId: [view.id])),
               onSecondaryTapDown: (details) async {
                 await showLookMenu(

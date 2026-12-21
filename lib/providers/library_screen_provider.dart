@@ -221,6 +221,24 @@ class LibraryScreen extends _$LibraryScreen {
     _rowsShownFor = viewModel.id;
   }
 
+  /// [viewModel] opened from the side bar, which shows it on the Library tab:
+  /// it is the library the tab is on from now, its card the one marked, and
+  /// Back from it lands on its rows rather than another library's.
+  ///
+  /// Not one the tab lists (a filter, Live TV): the tab is left as it was.
+  void pickFromShortcut(ViewModel viewModel) {
+    if (state.selectedViewModel == viewModel) return;
+    // Before the tab has been opened its first load picks this one.
+    if (state.views.isEmpty) {
+      state = state.copyWith(selectedViewModel: viewModel);
+      return;
+    }
+    if (!state.views.contains(viewModel)) return;
+    selectLibrary(viewModel);
+    // Its rows come in behind the library's own page, which is on top.
+    fetchAllLibraries().ignore();
+  }
+
   /// Whether picking [viewModel] shows rows straight away: the ones it had
   /// the last time it was on screen this session, to be asked for again
   /// behind them.

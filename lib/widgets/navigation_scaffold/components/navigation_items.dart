@@ -10,19 +10,25 @@ import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/view_model.dart';
+import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/library_filters_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/screens/library_search/widgets/library_views.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_buttons.dart';
+import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/custom_tooltip.dart';
+import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
-import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
+import 'package:chudder/widgets/shared/look_menu.dart';
 
 class MusicLibraryItem {
   final String label;
@@ -61,10 +67,10 @@ class MusicLibraryItem {
         icon: Icon(FladderItemType.musicAlbum.icon),
         onTap: () {
           ref.read(libraryViewTypeProvider.notifier).state = LibraryViewTypes.grid;
-          context.pushRoute(
+          showLibraryPage(
+            context.router.root,
             LibrarySearchRoute(
               parentId: [...musicViews, "albums"],
-              key: const Key("albums-nav-item"),
             ).withFilter(
               const LibraryFilterModel(
                 types: {
@@ -83,10 +89,10 @@ class MusicLibraryItem {
         icon: Icon(FladderItemType.audio.icon),
         onTap: () {
           ref.read(libraryViewTypeProvider.notifier).state = LibraryViewTypes.list;
-          context.pushRoute(
+          showLibraryPage(
+            context.router.root,
             LibrarySearchRoute(
               parentId: [...musicViews, "tracks"],
-              key: const Key("tracks-nav-item"),
             ).withFilter(
               const LibraryFilterModel(
                 types: {
@@ -105,10 +111,10 @@ class MusicLibraryItem {
         icon: Icon(FladderItemType.person.icon),
         onTap: () {
           ref.read(libraryViewTypeProvider.notifier).state = LibraryViewTypes.grid;
-          context.pushRoute(
+          showLibraryPage(
+            context.router.root,
             LibrarySearchRoute(
               parentId: [...musicViews, "artists"],
-              key: const Key("artists-nav-item"),
             ).withFilter(
               const LibraryFilterModel(
                 types: {
@@ -127,11 +133,9 @@ class MusicLibraryItem {
           icon: Icon(FladderItemType.boxset.icon),
           onTap: () {
             ref.read(libraryViewTypeProvider.notifier).state = LibraryViewTypes.grid;
-            context.pushRoute(
-              LibrarySearchRoute(
-                parentId: [...collectionView, "collections"],
-                key: const Key("collections-nav-item"),
-              ),
+            showLibraryPage(
+              context.router.root,
+              LibrarySearchRoute(parentId: [...collectionView, "collections"]),
             );
           },
         ),
@@ -186,21 +190,24 @@ List<Widget> buildMusicDashboardNavItems(
   ];
 }
 
-/// What the library page the app is on was opened on - its libraries, a saved
-/// filter's key, "albums" and the like - or null when it is on no library page.
+/// What the library shown on the Library tab was opened on - its libraries, a
+/// saved filter's key, "albums" and the like - or null while the Library tab
+/// is not on screen or shows no library.
+///
+/// The bar's library entries open on the Library tab (see [showLibraryPage]),
+/// so that is the only place one of them can be the page you are on: a
+/// library page opened on another tab - a genre from a film's page on the
+/// dashboard - is that tab's page, and lights that tab alone.
 ///
 /// The page on top, or the nearest page under it in the same stack: a film
-/// opened from Movies is still Movies', and its entry stays lit rather than
-/// the tab the library was opened on (which lit Dashboard for a film from
-/// Movies, and a show from Shows).
+/// opened from Movies is still Movies', and its entry stays lit.
 ///
 /// Read from the page's own arguments, not from the address. auto_route takes
 /// the query off every page of a stack whenever one is popped from it, so
 /// after Back from a collection the library's address had no parentId left:
 /// its entry went dark, Home lit up, and Left off the grid went to Home.
 List<String>? libraryPageParents(StackRouter router) {
-  final top = router.root.topMostRouter();
-  final pages = top is StackRouter ? top.stackData : [top.current];
+  final pages = shownLibraryTabStack(router)?.stackData ?? const <RouteData>[];
   for (final page in pages.reversed) {
     if (page.name != LibrarySearchRoute.name) continue;
     final args = page.args;
@@ -217,22 +224,83 @@ bool isLibraryPageOf(List<String>? parents, String viewId) =>
     parents != null && parents.length == 1 && parents.first == viewId;
 
 /// Whether one of the bar's own library or filter entries lights up for a
-/// library page opened on [parents]. Then that entry is the one lit, and the
-/// tab the page was opened on is not: two lit entries at once said nothing
-/// about where you are.
+/// library page opened on [parents].
 bool sideBarEntryClaims(List<String>? parents, Iterable<ViewModel> views, Iterable<LibraryFiltersModel> filters) =>
     views.any((view) => isLibraryPageOf(parents, view.id)) ||
     filters.any((filter) => parents?.contains(filter.navKey.toString()) ?? false);
 
 /// Whether one of the bar's library or filter entries is lit for the page the
-/// app is on ([sideBarEntryClaims] on [libraryPageParents]): then no tab is.
+/// app is on ([sideBarEntryClaims] on [libraryPageParents]). It is lit beside
+/// the Library tab's own entry - the tab, and the library on it - and a press
+/// off a page's left edge lands on it, the nearer of the two.
 /// The one rule for every bar that lists them - the side bar over the pages
 /// and the drawer.
 bool sideBarLibraryLit(WidgetRef ref, StackRouter router) => sideBarEntryClaims(
       libraryPageParents(router),
-      ref.watch(viewsProvider.select((value) => value.views)),
+      sideBarViews(ref),
       ref.watch(userLibraryFilters).where((filter) => filter.showInSideBar),
     );
+
+/// The libraries the bar lists: the server's, less those taken off it (see
+/// [ClientSettingsModel.sideBarHiddenLibraries]).
+List<ViewModel> sideBarViews(WidgetRef ref) {
+  final views = ref.watch(viewsProvider.select((value) => value.views));
+  final hidden = ref.watch(clientSettingsProvider.select((value) => value.sideBarHiddenLibraries));
+  return hidden.isEmpty ? views : views.where((view) => !hidden.contains(view.id)).toList();
+}
+
+/// Lists [view] in the side bar again, or takes it off. A library that was
+/// open stays open, on the Library tab.
+void setLibraryInSideBar(WidgetRef ref, ViewModel view, bool shown) =>
+    ref.read(clientSettingsProvider.notifier).setLibraryInSideBar(view.id, shown);
+
+/// What a library's entry in the bar offers, wherever the bar is drawn - the
+/// side bar, the television's, the phone's drawer: the one menu of a library
+/// shortcut.
+List<ItemAction> libraryShortcutActions(BuildContext context, WidgetRef ref, ViewModel view) => [
+      // Scanning is the server's to allow.
+      if (ref.read(userProvider)?.isAdmin ?? false)
+        ItemActionButton(
+          label: Text(context.localized.scanLibrary),
+          icon: const Icon(IconsaxPlusLinear.refresh),
+          action: () => showRefreshPopup(context, view.id, view.name),
+        ),
+      ItemActionButton(
+        label: Text(context.localized.removeFromSideBar),
+        icon: const Icon(IconsaxPlusLinear.minus_cirlce),
+        action: () => setLibraryInSideBar(ref, view, false),
+      ),
+    ];
+
+/// Opens an entry's menu: at the pointer for a right click ([at]); under the
+/// entry with a mouse otherwise, and as the app's sheet for a finger or a
+/// remote (see [showItemActions]) - a long press, a long OK, the menu key.
+///
+/// An entry its menu took off the bar cannot have the selection back when the
+/// menu closes, and it fell to the page: it goes to the bar's lit entry
+/// instead - the Library tab's, when the library was the one open.
+Future<void> showSideBarEntryMenu(BuildContext context, List<ItemAction> actions, {Offset? at, String? title}) async {
+  if (at != null) {
+    await showLookMenu(
+      context: context,
+      anchor: SurfaceAnchor.point(at),
+      items: actions.popupMenuItems(useIcons: true),
+    );
+    return;
+  }
+  await showItemActions(context, actions, useIcons: true, title: title);
+  // After the frame that takes the entry away, if one does, and once the
+  // sheet has gone: the bar takes no selection while one is over it.
+  void refocus(int frames) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted || focusNavBar() || frames == 0) return;
+      refocus(frames - 1);
+      WidgetsBinding.instance.scheduleFrame();
+    });
+  }
+
+  refocus(60);
+}
 
 class CombinedViewNavigationItem extends ConsumerWidget {
   final String label;
@@ -363,20 +431,8 @@ class FilterNavigationItem extends ConsumerWidget {
         label: filter.name,
         focusNode: selected ? litFocusNode : null,
         () => filter.navigateTo(context),
-        onSecondaryTapDown: (details) => showItemContextMenu(
-          context,
-          ref,
-          details.globalPosition,
-          actions,
-        ),
-        onLongPress: () => showBottomSheetPill(
-          context: context,
-          content: (context, scrollController) => ListView(
-            shrinkWrap: true,
-            controller: scrollController,
-            children: actions.listTileItems(context, useIcons: true),
-          ),
-        ),
+        onSecondaryTapDown: (details) => showSideBarEntryMenu(context, actions, at: details.globalPosition),
+        onLongPress: () => showSideBarEntryMenu(context, actions, title: filter.name),
         selectedIcon: filter.selectedIcon,
         icon: filter.icon,
         trailing: actions,
@@ -406,16 +462,9 @@ class ViewNavigationItem extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = isLibraryPageOf(libraryPageParents(context.router), view.id);
-
-    // Scanning is the server's to allow, and it is the only thing here.
-    final actions = [
-      if (ref.watch(userProvider.select((user) => user?.isAdmin ?? false)))
-        ItemActionButton(
-          label: Text(context.localized.scanLibrary),
-          icon: const Icon(IconsaxPlusLinear.refresh),
-          action: () => showRefreshPopup(context, view.id, view.name),
-        )
-    ];
+    // Rebuilt for whether scanning is offered.
+    ref.watch(userProvider.select((user) => user?.isAdmin ?? false));
+    final actions = libraryShortcutActions(context, ref, view);
     return CustomTooltip(
       tooltipContent: expandedSideBar
           ? null
@@ -437,26 +486,10 @@ class ViewNavigationItem extends ConsumerWidget {
         selected,
         true,
         shouldExpand,
-        () => view.navigateToView(context),
+        () => view.navigateToView(context, ref),
         focusNode: selected ? litFocusNode : null,
-        onSecondaryTapDown: actions.isEmpty
-            ? null
-            : (details) => showItemContextMenu(
-                  context,
-                  ref,
-                  details.globalPosition,
-                  actions,
-                ),
-        onLongPress: actions.isEmpty
-            ? null
-            : () => showBottomSheetPill(
-                  context: context,
-                  content: (context, scrollController) => ListView(
-                    shrinkWrap: true,
-                    controller: scrollController,
-                    children: actions.listTileItems(context, useIcons: true),
-                  ),
-                ),
+        onSecondaryTapDown: (details) => showSideBarEntryMenu(context, actions, at: details.globalPosition),
+        onLongPress: () => showSideBarEntryMenu(context, actions, title: view.name),
         trailing: actions,
       ),
     );

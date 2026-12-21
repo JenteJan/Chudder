@@ -140,6 +140,11 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
           ?.map((e) => e as String)
           .toSet() ??
       const {},
+  sideBarHiddenLibraries:
+      (json['sideBarHiddenLibraries'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toSet() ??
+      const {},
 );
 
 Map<String, dynamic> _$ClientSettingsModelToJson(
@@ -199,6 +204,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   ),
   'episodeFavoritePrefersShow': instance.episodeFavoritePrefersShow,
   'hiddenBackdropTags': instance.hiddenBackdropTags.toList(),
+  'sideBarHiddenLibraries': instance.sideBarHiddenLibraries.toList(),
 };
 
 const _$ThemeModeEnumMap = {

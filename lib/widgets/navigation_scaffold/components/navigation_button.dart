@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
@@ -56,6 +60,55 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
 
   bool onHover = false;
   bool hasFocus = false;
+
+  /// OK held down on the entry, and whether it has been held long enough to
+  /// count as a long press: the remote's way to an entry's menu, as it is on
+  /// a poster ([FocusButton]).
+  Timer? _okHold;
+  bool _okDown = false;
+  bool _okHeld = false;
+
+  static const Duration _longOk = Duration(milliseconds: 500);
+
+  @override
+  void dispose() {
+    _okHold?.cancel();
+    super.dispose();
+  }
+
+  /// With a menu to open, OK presses the entry when it comes up again, and
+  /// opens the menu instead once held; the menu key opens it at once.
+  /// Without one, OK is left to the ink well, which presses on the way down.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final onLongPress = widget.onLongPress;
+    if (onLongPress == null) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.contextMenu) {
+      if (event is KeyDownEvent) onLongPress();
+      return KeyEventResult.handled;
+    }
+    if (!acceptKeys.contains(key)) return KeyEventResult.ignored;
+    switch (event) {
+      case KeyDownEvent():
+        if (_okDown) return KeyEventResult.handled;
+        _okDown = true;
+        _okHeld = false;
+        _okHold?.cancel();
+        _okHold = Timer(_longOk, () {
+          _okHeld = true;
+          if (mounted) onLongPress();
+        });
+      case KeyUpEvent():
+        if (!_okDown) return KeyEventResult.ignored;
+        _okDown = false;
+        _okHold?.cancel();
+        if (!_okHeld) widget.onPressed?.call();
+      case KeyRepeatEvent():
+        break;
+    }
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     // The entry you are on says so in the colour of its icon and its label
@@ -301,7 +354,9 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
       // A side bar's entry stands in from the bar's edge as far as the folded
       // bar's circle does ((72 - 48) / 2), open or folded.
       padding: EdgeInsets.symmetric(horizontal: rail ? 12 : (widget.horizontal ? 6 : 0)),
-      child: entry,
+      // Hears the keys of the ink well's own node, which never takes one
+      // itself: no stop for the remote of its own.
+      child: Focus(canRequestFocus: false, skipTraversal: true, onKeyEvent: _onKey, child: entry),
     );
   }
 }

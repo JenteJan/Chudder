@@ -1,5 +1,6 @@
 // A collection is a page like a film's: opened on the tab it was opened
-// from, kept on that tab's stack, and opened with the same transition.
+// from, kept on that tab's stack, and opened with the same transition. The
+// Collections library in the side bar is the Library tab's.
 //
 // Reported as collections "stacking on top of the dashboard" and opening
 // with a different transition on a Mac than on Windows.
@@ -90,22 +91,24 @@ void main() {
     expect(_stackOf(r, HomeTabs.search), [LibrarySearchRoute.name, DetailsRoute.name]);
   });
 
-  renderScreen('library from the bar stays on its tab', sizes: [ScreenSize.desktop], (r) async {
+  renderScreen('library from the bar opens on the Library tab', sizes: [ScreenSize.desktop], (r) async {
     await r.open('/dashboard');
     final entry = find.byWidgetPredicate((widget) => widget is NavigationButton && widget.label == 'Collections');
     await r.tester.tap(entry.first);
     await r.settle();
-    expect(_stackOf(r, HomeTabs.dashboard), [DashboardRoute.name, LibrarySearchRoute.name]);
+    // The Library tab's, not the dashboard's: the libraries live there.
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+    expect(_stackOf(r, HomeTabs.dashboard), [DashboardRoute.name]);
     expect(r.router.stack.map((page) => page.name), [HomeRoute.name]);
 
     await _showTab(r, HomeTabs.search);
-    // Only Search's own page is on screen: the library is the dashboard's.
+    // Only Search's own page is on screen.
     expect(find.byType(LibrarySearchScreen), findsOneWidget);
     expect(_stackOf(r, HomeTabs.search), [LibrarySearchRoute.name]);
 
-    // The tab pressed twice is back on the dashboard itself.
+    // The dashboard, once, is the dashboard: no collection over it.
     await _showTab(r, HomeTabs.dashboard);
-    await _showTab(r, HomeTabs.dashboard);
+    expect(find.byType(DashboardScreen), findsOneWidget);
     expect(_stackOf(r, HomeTabs.dashboard), [DashboardRoute.name]);
   });
 

@@ -12,10 +12,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
-import 'package:chudder/models/collection_types.dart';
-import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
 
@@ -25,16 +24,17 @@ void main() {
   renderScreen('library_tab_back', sizes: [ScreenSize.tv], (r) async {
     await r.open('/dashboard');
     final collections = ViewModel.createEmpty('lib-collections', CollectionType.boxsets);
-    await r.push(LibrarySearchRoute(parentId: [collections.id]).withFilter(collections.collectionType.defaultFilters));
+    // As the bar's entry opens it: on the Library tab.
+    showLibraryPage(r.router, collections.route);
+    await r.settle();
 
     // The bar over the pages; Home keeps a drawer of its own out of sight.
     final lit = find.descendant(
       of: find.byKey(const Key('navigation_rail')),
       matching: find.byWidgetPredicate((widget) => widget is NavigationButton && widget.selected),
     );
-    String litLabel() => r.tester.widget<NavigationButton>(lit).label ?? '';
-    expect(lit, findsOneWidget);
-    expect(litLabel(), 'Collections', reason: 'the library opened from the bar is lit');
+    List<String> litLabels() => [for (final e in lit.evaluate()) (e.widget as NavigationButton).label ?? ''];
+    expect(litLabels(), unorderedEquals(['Libraries', 'Collections']), reason: 'the library opened from the bar is lit');
 
     await r.push(DetailsRoute(id: 'boxset-0'));
     // The remote's Back, as Android hands it over.
@@ -42,8 +42,11 @@ void main() {
     await r.settle();
 
     expect(r.router.topRoute.name, LibrarySearchRoute.name, reason: 'back on the library');
-    expect(lit, findsOneWidget, reason: 'one entry lit');
-    expect(litLabel(), 'Collections', reason: 'still the library, not Home');
+    expect(
+      litLabels(),
+      unorderedEquals(['Libraries', 'Collections']),
+      reason: 'still the library and its tab, not Home',
+    );
 
     // A poster of the grid takes the selection; Left off its edge goes to
     // the library's entry, not to the top of the bar.

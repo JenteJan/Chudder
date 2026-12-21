@@ -3080,6 +3080,14 @@
   "showInSideBar": "Show in sidebar",
   "hideInSideBar": "Hide from sidebar",
   "showInSideBarDesc": "Show this filter in the sidebar for quick access",
+  "removeFromSideBar": "Remove from sidebar",
+  "@removeFromSideBar": {
+    "description": "Menu action on a library's entry in the side bar that takes the entry off the bar"
+  },
+  "addToSideBar": "Add to sidebar",
+  "@addToSideBar": {
+    "description": "Menu action on a library in the Library tab that lists it in the side bar again"
+  },
   "applyFilter": "Apply filter",
   "playerSettingsAmbientBlurTitle": "Enable ambient blur",
   "playerSettingsAmbientBlurDesc": "Enable ambient blur in the player. This will blur the background behind the player to reduce distractions.",

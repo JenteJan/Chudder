@@ -2206,6 +2206,8 @@
     "showInSideBar": "In zijbalk tonen",
     "hideInSideBar": "Verbergen uit zijbalk",
     "showInSideBarDesc": "Toon deze filter in de zijbalk voor snelle toegang",
+    "removeFromSideBar": "Uit zijbalk verwijderen",
+    "addToSideBar": "Aan zijbalk toevoegen",
     "applyFilter": "Filter toepassen",
     "playerSettingsAmbientBlurTitle": "Ambient blur inschakelen",
     "playerSettingsAmbientBlurDesc": "Zet ambient blur in de speler aan. Hierdoor vervaagt de achtergrond achter de speler om afleidingen te verminderen.",

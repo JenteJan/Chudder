@@ -8,6 +8,7 @@ import 'package:xid/xid.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/library_pages.dart';
 
 part 'library_filters_model.freezed.dart';
 part 'library_filters_model.g.dart';
@@ -51,14 +52,12 @@ abstract class LibraryFiltersModel with _$LibraryFiltersModel {
 
   Key get navKey => Key("filter-$id");
 
+  /// Opens this filter from the bar, on the Library tab with the libraries
+  /// (see [showLibraryPage]).
   Future<void> navigateTo(BuildContext context) async {
-    context.pushRoute(
-      LibrarySearchRoute(
-        parentId: [...ids, navKey.toString()],
-        key: navKey,
-      ).withFilter(
-        filter,
-      ),
+    showLibraryPage(
+      context.router.root,
+      LibrarySearchRoute(parentId: [...ids, navKey.toString()]).withFilter(filter),
     );
   }
 

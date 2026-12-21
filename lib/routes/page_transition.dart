@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
 
+import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/routes/zoom_opening.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/hold_while_hidden.dart';
@@ -71,6 +72,10 @@ Widget appPageTransition(
   final modal = ModalRoute.of(context);
   final isCompact = modal == null ? compactNow : (_compactWhenOpened[modal] ??= compactNow);
 
+  if (modal is PageRoute<dynamic> && (_inPlaceWhenOpened[modal] ??= _opensInPlace(modal))) {
+    return _inPlaceTransition(context, modal, animation, secondaryAnimation, child, compact: isCompact);
+  }
+
   if (!isCompact) {
     final route = modal;
     // Always a page route in practice; without one there is no transition to
@@ -117,6 +122,56 @@ Widget appPageTransition(
     ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
     child: child,
   );
+}
+
+/// Whether each page opened in place, as it was when first built. See
+/// [_inPlaceTransition].
+final Expando<bool> _inPlaceWhenOpened = Expando<bool>('inPlaceWhenOpened');
+
+bool _opensInPlace(PageRoute<dynamic> route) {
+  final page = route.settings;
+  return page is AutoRoutePage && pageOpensInPlace(page.routeData);
+}
+
+/// A page in place settles to its size as it fades in, and shrinks a little
+/// as it fades out again.
+final Animatable<double> _inPlaceGrow = Tween<double>(
+  begin: 0.97,
+  end: 1,
+).chain(CurveTween(curve: Curves.easeOutCubic));
+final Animatable<double> _inPlaceFade = CurveTween(curve: const Interval(0, 0.7, curve: Curves.easeOut));
+
+/// A page that is another view of the page under it - a library shown from
+/// the Library tab's own page (see [opensInPlace]) - opens in place: it fades
+/// in where the tab's page is, settling from a little smaller, rather than
+/// sliding or zooming in as a page of its own. The bar, the corner buttons
+/// and the window stay where they are, and the library's search pill moves
+/// from the tab's page into the library's search field (a hero), so going
+/// between the two reads as one view changing.
+///
+/// Motion turned off in the system leaves the fade alone.
+Widget _inPlaceTransition(
+  BuildContext context,
+  PageRoute<dynamic> route,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+  Widget child, {
+  required bool compact,
+}) {
+  final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  Widget page = still ? child : ScaleTransition(scale: animation.drive(_inPlaceGrow), child: child);
+  page = FadeTransition(opacity: animation.drive(_inPlaceFade), child: page);
+  // What opens over it later opens the way it does over any page.
+  if (!compact && (kIsWeb || desktopZoomPlatforms.contains(Theme.of(context).platform))) {
+    page = _desktopUnderneath.buildTransitions<dynamic>(
+      route,
+      context,
+      kAlwaysCompleteAnimation,
+      secondaryAnimation,
+      page,
+    );
+  }
+  return page;
 }
 
 /// The desktops a page zooms open on. macOS among them: it took the platform's

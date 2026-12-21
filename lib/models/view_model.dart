@@ -12,7 +12,9 @@ import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/library_filter_model.dart';
+import 'package:chudder/providers/library_screen_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 
@@ -137,20 +139,16 @@ class ViewModel {
     return id.hashCode ^ serverId.hashCode;
   }
 
-  Future<void> navigateToView(BuildContext context) async {
-    if (collectionType == CollectionType.livetv) {
-      context.pushRoute(
-        LiveTvRoute(
-          viewId: id,
-        ),
-      );
-      return;
-    }
-    context.pushRoute(
-      LibrarySearchRoute(
-        parentId: [id],
-      ).withFilter(collectionType.defaultFilters),
-    );
+  /// The page that shows this library.
+  PageRouteInfo get route => collectionType == CollectionType.livetv
+      ? LiveTvRoute(viewId: id)
+      : LibrarySearchRoute(parentId: [id]).withFilter(collectionType.defaultFilters);
+
+  /// Opens this library from the bar: on the Library tab, picked there as the
+  /// library the tab is on (see [showLibraryPage]).
+  Future<void> navigateToView(BuildContext context, WidgetRef ref) async {
+    ref.read(libraryScreenProvider.notifier).pickFromShortcut(this);
+    showLibraryPage(context.router.root, route);
   }
 
   factory ViewModel.createEmpty(String id, CollectionType collectionType) {
