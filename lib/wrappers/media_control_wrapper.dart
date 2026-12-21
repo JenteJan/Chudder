@@ -2104,6 +2104,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
             wanted,
             includeDvd: player.needsBitmapOverlay,
             serverFallback: player.serverDrawsUnreadablePictures,
+            unseenMeanwhile: player.needsBitmapOverlay,
           )
         : pgs.release();
     if (appDraws) {
@@ -2133,6 +2134,25 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         .read(pgsSubtitlesProvider.notifier)
         .readAhead(next, next.defaultSubStream, includeDvd: _player?.needsBitmapOverlay ?? false);
   }
+
+  /// Has the server get [playing]'s picture subtitles ready while it plays,
+  /// where nothing could draw one while the app reads it (see
+  /// [PgsSubtitlesNotifier.warmUp]): a pick later in the film then shows
+  /// at once, not after the server's extraction. Not in a browser, which
+  /// cannot let go of an answer before it has all of it; nor with subtitles
+  /// off, when one is not likely to be picked. The server keeps what it
+  /// extracted, so a film costs it one read of the file, ever.
+  void prepareSubtitles(PlaybackModel playing) {
+    if (kIsWeb || !picturesUnseenMeanwhile) return;
+    final subtitle = playing.defaultSubStream;
+    if (subtitle == null || subtitle.index == SubStreamModel.no().index) return;
+    ref.read(pgsSubtitlesProvider.notifier).warmUp(playing, includeDvd: true);
+  }
+
+  /// Whether the app draws picture subtitles and nothing else can while it
+  /// reads them (see [PgsSubtitles.unseenMeanwhile]): a television's direct
+  /// output, a browser.
+  bool get picturesUnseenMeanwhile => _appDrawsPictureSubtitles && (_player?.needsBitmapOverlay ?? false);
 
   /// Whether the subtitles' timing can be moved while playing (not while
   /// casting: the remote device draws them).

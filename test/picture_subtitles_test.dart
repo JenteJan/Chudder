@@ -6,12 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pgs_subtitles/pgs_subtitles.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/flying_video.dart';
 import 'package:chudder/screens/video_player/components/picture_subtitles.dart';
+import 'package:chudder/screens/video_player/components/player_notice_pill.dart';
 import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
 import 'package:chudder/screens/video_player/components/video_picture_area.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
@@ -48,6 +52,33 @@ class _Drawing extends PgsSubtitlesNotifier {
   }
 }
 
+/// A picture track picked and being read; [unseenMeanwhile] as the player
+/// says.
+class _Reading extends PgsSubtitlesNotifier {
+  _Reading(super.ref, {required bool unseenMeanwhile}) {
+    state = PgsSubtitles(itemId: 'film', key: 'film|pgs', unseenMeanwhile: unseenMeanwhile);
+  }
+
+  void readIt(PgsTimeline timeline) =>
+      state = PgsSubtitles(itemId: 'film', key: 'film|pgs', timeline: timeline, unseenMeanwhile: true);
+}
+
+/// The start of a track read, the rest still coming: lines up to 2 s.
+class _Started extends PgsSubtitlesNotifier {
+  _Started(super.ref) {
+    final builder = PgsTimelineBuilder()
+      ..add(const Duration(seconds: 1), 1920, 1080, _timeline().sets.single.objects)
+      ..add(const Duration(seconds: 2), 1920, 1080, const []);
+    state = PgsSubtitles(
+      itemId: 'film',
+      key: 'film|pgs',
+      timeline: builder.build(),
+      complete: false,
+      unseenMeanwhile: true,
+    );
+  }
+}
+
 class _Offset extends SubtitleSettingsNotifier {
   _Offset(super.ref, double offset) {
     state = SubtitleSettingsModel(verticalOffset: offset);
@@ -56,6 +87,8 @@ class _Offset extends SubtitleSettingsNotifier {
 
 void main() {
   setUp(VideoPictureAreas.reset);
+
+  group('a picture track still being read', _readingNotice);
 
   /// The player's picture - a cropped 1920x800 encode - as the player lays it
   /// out, and the subtitle layer over the whole screen, 1600x900.
@@ -174,6 +207,87 @@ void main() {
     expect(halfway, lessThan(rest - 1));
     await tester.pumpAndSettle();
     expect(render.placedRects().single.bottom, closeTo(rest, 1e-6));
+  });
+}
+
+// A television shows no picture subtitle of its own: until the app has read
+// the track there was nothing at all on screen, for as long as the server
+// took to extract it.
+void _readingNotice() {
+  Future<_Reading> pump(WidgetTester tester, {required bool unseenMeanwhile}) async {
+    late _Reading notifier;
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          pgsSubtitlesProvider.overrideWith((ref) => notifier = _Reading(ref, unseenMeanwhile: unseenMeanwhile)),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: SubtitleLayer(playerSubtitles: null, showOverlay: false),
+        ),
+      ),
+    );
+    return notifier;
+  }
+
+  double opacity(WidgetTester tester) => tester
+      .widget<AnimatedOpacity>(
+        find.descendant(of: find.byType(PlayerNoticePill), matching: find.byType(AnimatedOpacity)),
+      )
+      .opacity;
+
+  testWidgets('nothing draws the track meanwhile: a notice after a moment, gone once lines are in', (tester) async {
+    final reading = await pump(tester, unseenMeanwhile: true);
+    expect(find.text('Reading subtitles…'), findsOneWidget);
+    expect(opacity(tester), 0, reason: 'a quick read shows its lines instead');
+    await tester.pump(PictureSubtitlesReading.delay);
+    expect(opacity(tester), 1);
+    // A remote's keys go on to the controls.
+    expect(
+      find.descendant(of: find.byType(PictureSubtitlesReading), matching: find.byType(Focus)),
+      findsNothing,
+    );
+
+    reading.readIt(_timeline());
+    await tester.pump();
+    expect(find.byType(PictureSubtitlesReading), findsNothing);
+    expect(find.byType(PictureSubtitles), findsOneWidget);
+  });
+
+  // A film resumed in its middle: the lines read so far are all behind it.
+  for (final (where, position, shown) in [
+    ('within the part read', const Duration(milliseconds: 1500), false),
+    ('past the part read', const Duration(minutes: 40), true),
+  ]) {
+    testWidgets('the start of the track in, the film $where: notice ${shown ? 'shown' : 'not shown'}', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(preferences),
+            pgsSubtitlesProvider.overrideWith(_Started.new),
+            mediaPlaybackProvider.overrideWith((ref) => MediaPlaybackModel(position: position)),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: SubtitleLayer(playerSubtitles: null, showOverlay: false),
+          ),
+        ),
+      );
+      await tester.pump(PictureSubtitlesReading.delay);
+      expect(find.byType(PictureSubtitles), findsOneWidget);
+      expect(opacity(tester), shown ? 1 : 0);
+    });
+  }
+
+  testWidgets('the player draws the track meanwhile: no notice', (tester) async {
+    await pump(tester, unseenMeanwhile: false);
+    await tester.pump(PictureSubtitlesReading.delay * 2);
+    expect(find.byType(PictureSubtitlesReading), findsNothing);
   });
 }
 

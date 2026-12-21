@@ -248,23 +248,119 @@ Future<String?> probeJellyfinUrl(String baseUrl) => _probeUrl(baseUrl, '/System/
 /// (it's scheme detection), which meant a reverse proxy's 502 while the
 /// server was down read as "online". Offline detection needs the real thing:
 /// a 200 from the anonymous /System/Info/Public endpoint.
-Future<bool> probeJellyfinReachable(String baseUrl) async {
-  final timer = Stopwatch()..start();
-  try {
-    await LocalNetworkPermission.ensureForUrl(baseUrl);
-    final response =
-        await http.get(Uri.parse('$baseUrl/System/Info/Public')).timeout(const Duration(seconds: 5));
-    if (response.statusCode != 200) return false;
-    // A captive portal or DNS block page happily returns 200 HTML for any
-    // URL. Only Jellyfin's actual PublicSystemInfo counts.
-    final body = jsonDecode(response.body);
-    return body is Map && (body.containsKey('Id') || body.containsKey('Version'));
-  } catch (e) {
-    log('Reachability probe failed for $baseUrl: $e');
-    // Why, in the diagnostics file: a probe that timed out on a slow name
-    // lookup or a lossy wifi reads the same as a server that is gone.
-    Logger('Connectivity').info('Probe failed after ${timer.elapsedMilliseconds}ms: ${probeFailureReason(e)}');
-    return false;
+Future<bool> probeJellyfinReachable(String baseUrl) => reachabilityProbe(baseUrl);
+
+/// The one reachability probe the app runs, on its own long-lived connection.
+final reachabilityProbe = ReachabilityProbe();
+
+/// Asks the server whether it is there, over a connection it keeps.
+///
+/// Each probe used to be a fresh `http.get`: a name lookup, a TCP and a TLS
+/// handshake every half minute, all inside a 5 s timeout. On a lossy wifi
+/// with a DNS server that drops an answer now and then (3 s before the
+/// resolver asks again) that came past the timeout often enough to put the
+/// app offline for a few seconds at a time. A kept connection asks one
+/// question and waits one round trip: no lookup, no handshake.
+///
+/// Its own pool rather than the API's, so a poster burst holding every API
+/// connection never makes the probe open one, and a stuck probe can be cut
+/// off without touching anyone else's requests.
+class ReachabilityProbe {
+  ReachabilityProbe({RecyclableHttpClient? client, DateTime Function()? now})
+      : client = client ?? RecyclableHttpClient(),
+        _now = now ?? DateTime.now;
+
+  final RecyclableHttpClient client;
+  final DateTime Function() _now;
+
+  /// The time a question on a kept connection gets: one round trip and the
+  /// server's answer, with room to spare on a lossy wifi.
+  static const warmTimeout = Duration(seconds: 5);
+
+  /// The time a probe that has to connect first gets: a name lookup whose
+  /// first answer was dropped (the resolver asks again after ~3 s), a slow
+  /// connect and the TLS handshake. No more than that: two such probes and
+  /// the pause between them (6 + 1 + 6 s) are how long a dead server takes
+  /// to be admitted after a resume, which was 13 s before and is not to get
+  /// slower.
+  static const coldTimeout = Duration(seconds: 6);
+
+  /// Before the server has answered at all: the launch probe, whose failure
+  /// alone takes the app offline, as fast as it always did.
+  static const firstTimeout = Duration(seconds: 5);
+
+  bool _everAnswered = false;
+
+  /// How long after an answer the connection is still taken to be there. The
+  /// pool keeps an idle one for a minute (pooledConnectionIdleTimeout); a
+  /// little less, so a connection about to be closed is not counted on.
+  static const _warmFor = Duration(seconds: 50);
+
+  String? _warmBase;
+  DateTime? _warmAt;
+
+  /// Whether the next probe of [baseUrl] most likely rides on a kept
+  /// connection.
+  bool isWarm(String baseUrl) {
+    final at = _warmAt;
+    return at != null && _warmBase == baseUrl && _now().difference(at) < _warmFor;
+  }
+
+  /// Bumped by [reset]: a probe that started on a pool since thrown away
+  /// proves nothing about the connection the next one will get.
+  int _generation = 0;
+
+  Future<bool> call(String baseUrl) async {
+    final timer = Stopwatch()..start();
+    final generation = _generation;
+    final timeout = isWarm(baseUrl) ? warmTimeout : (_everAnswered ? coldTimeout : firstTimeout);
+    try {
+      await LocalNetworkPermission.ensureForUrl(baseUrl);
+      final response = await client.get(Uri.parse('$baseUrl/System/Info/Public')).timeout(timeout);
+      if (response.statusCode != 200) {
+        _cold();
+        Logger('Connectivity').info('Probe answered ${response.statusCode} after ${timer.elapsedMilliseconds}ms');
+        return false;
+      }
+      // A captive portal or DNS block page happily returns 200 HTML for any
+      // URL. Only Jellyfin's actual PublicSystemInfo counts.
+      final body = jsonDecode(response.body);
+      final jellyfin = body is Map && (body.containsKey('Id') || body.containsKey('Version'));
+      if (jellyfin) {
+        _everAnswered = true;
+        if (generation == _generation) {
+          _warmBase = baseUrl;
+          _warmAt = _now();
+        }
+      } else {
+        _cold();
+      }
+      return jellyfin;
+    } catch (e) {
+      log('Reachability probe failed for $baseUrl: $e');
+      // Why, in the diagnostics file: a probe that timed out on a slow name
+      // lookup or a lossy wifi reads the same as a server that is gone.
+      Logger('Connectivity').info('Probe failed after ${timer.elapsedMilliseconds}ms: ${probeFailureReason(e)}');
+      // The connection it was on may be the one that is dead - a NAT that
+      // forgot it, a network that went away - so the next probe starts over,
+      // and a request still hanging on it is cut off rather than left behind.
+      // Unless the pool was already replaced while this one was out.
+      if (generation == _generation) reset();
+      return false;
+    }
+  }
+
+  void _cold() {
+    _warmAt = null;
+    _warmBase = null;
+  }
+
+  /// Drops the kept connection, so the next probe connects (and looks the
+  /// name up) again. With [abortInFlight] off a probe under way may finish.
+  void reset({bool abortInFlight = true}) {
+    _generation++;
+    _cold();
+    client.recycle(abortInFlight: abortInFlight);
   }
 }
 

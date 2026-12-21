@@ -153,6 +153,12 @@ void main() {
   late ProviderContainer container;
   late Directory folder;
 
+  // A read that failed for now is asked again by itself, twice, at once.
+  final retryDelays = PgsSubtitlesNotifier.retryDelays;
+  setUpAll(() => PgsSubtitlesNotifier.retryDelays = const [Duration(milliseconds: 20), Duration(milliseconds: 20)]);
+  tearDownAll(() => PgsSubtitlesNotifier.retryDelays = retryDelays);
+  int attempts() => 1 + PgsSubtitlesNotifier.retryDelays.length;
+
   setUp(() {
     container = ProviderContainer(
       overrides: [
@@ -423,6 +429,38 @@ void main() {
         () => MockClient((request) async => http.Response('', 500)),
       );
     });
+
+    // A television's player cannot draw it meanwhile: a track given up for
+    // good after one server error stayed blank all session.
+    test('a server error is not held against the track: read again on the next pick', () async {
+      var answers = 0;
+      await http.runWithClient(
+        () async {
+          await wrapper().setSubtitleTrack(pgs[3], film);
+          await settle();
+          expect(answers, attempts());
+          await wrapper().setSubtitleTrack(srt, film);
+          await wrapper().setSubtitleTrack(pgs[3], film);
+          await settle();
+          expect(answers, attempts() + 1);
+          expect(pgsState().active, isTrue);
+        },
+        () => MockClient((request) async {
+          answers++;
+          return answers <= attempts() ? http.Response('', 503) : http.Response.bytes(_sup(), 200);
+        }),
+      );
+    });
+
+    test('the player draws it meanwhile: nothing says it is being read', () async {
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(pgs.first, film);
+        expect(pgsState().loading, isTrue);
+        expect(pgsState().waiting, isFalse);
+        serverDone.complete();
+        await settle();
+      });
+    });
   });
 
   // A television hands the decoded frames straight to the screen, where
@@ -549,8 +587,9 @@ void main() {
       ('a request timeout (408)', () => http.Response('', 408), true),
       ('too many requests (429)', () => http.Response('', 429), true),
     ]) {
-      test('$name: no crash, the pick stands, ${retried ? 'read again on the next pick' : 'not asked for again'}',
-          () async {
+      test(
+          '$name: no crash, the pick stands, '
+          '${retried ? 'asked again while picked, and on the next pick' : 'not asked for again'}', () async {
         reply = (_) => response();
         await withServer(() async {
           await wrapper().setSubtitleTrack(dvd, film);
@@ -558,10 +597,11 @@ void main() {
           expect(pgsState().active, isFalse);
           expect(pgsState().loading, isFalse);
           expect(player.picks, [3]);
+          expect(requests, retried ? attempts() : 1);
           await wrapper().setSubtitleTrack(srt, film);
           await wrapper().setSubtitleTrack(dvd, film);
           await settle();
-          expect(requests, retried ? 2 : 1);
+          expect(requests, retried ? 2 * attempts() : 1);
           expect(player.picks, [3, 0, 3]);
         });
       });
@@ -608,6 +648,254 @@ void main() {
         expect(pgsState().key, contains('|4|'));
         expect(player.picks, [3, 4, -1]);
         expect(requests, 2);
+      });
+    });
+
+    // The first pick of a track inside a film: the server reads the whole
+    // file before it answers, and a proxy in front of it may give up on the
+    // wait first. The track stayed blank until it was picked again.
+    test('a server that fails for now while the track is picked: asked again by itself, and drawn', () async {
+      var answers = 0;
+      reply = (_) => ++answers == 1 ? http.Response('', 504) : http.Response.bytes(track, 200);
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film);
+        await settle();
+        expect(requests, 2);
+        expect(pgsState().active, isTrue);
+        expect(player.picks, [3, -1]);
+      });
+    });
+
+    test('picked away from before it is asked again: not asked again', () async {
+      reply = (_) => http.Response('', 504);
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film);
+        await Future<void>.delayed(Duration.zero);
+        await wrapper().setSubtitleTrack(srt, film);
+        await settle();
+        expect(requests, 1);
+        expect(pgsState().key, isNull);
+        expect(player.picks, [3, 0]);
+      });
+    });
+
+    test('nothing draws it while it is read: the pick says it is being read until it is in', () async {
+      serverDone = Completer<void>();
+      await withServer(() async {
+        await wrapper().setSubtitleTrack(dvd, film);
+        expect(pgsState().waiting, isTrue);
+        serverDone.complete();
+        await settle();
+        expect(pgsState().waiting, isFalse);
+        expect(pgsState().active, isTrue);
+      });
+    });
+
+    group('a long track coming in slowly', () {
+      // Three lines, at 1, 3 and 5 s; the download stops in the third.
+      final long = matroska(
+        clusters: [
+          for (final at in [1000, 3000, 5000]) (at, blockGroup(1, 0, spu([1, 1, 2, 2], 2), duration: 1000)),
+        ],
+      );
+      final firstPart = long.length - 6;
+      late Completer<void> rest;
+      final startBytes = PgsSubtitlesNotifier.startBytes;
+      final startAfter = PgsSubtitlesNotifier.startAfter;
+
+      setUp(() {
+        rest = Completer<void>();
+        PgsSubtitlesNotifier.startBytes = 1;
+        PgsSubtitlesNotifier.startAfter = Duration.zero;
+      });
+      tearDown(() {
+        PgsSubtitlesNotifier.startBytes = startBytes;
+        PgsSubtitlesNotifier.startAfter = startAfter;
+      });
+
+      Future<T> slowServer<T>(Future<T> Function() body) => http.runWithClient(
+            body,
+            () => MockClient.streaming((request, _) async {
+              requests++;
+              final chunks = StreamController<List<int>>();
+              chunks.add(long.sublist(0, firstPart));
+              unawaited(rest.future.then((_) {
+                chunks.add(long.sublist(firstPart));
+                return chunks.close();
+              }));
+              return http.StreamedResponse(chunks.stream, 200, contentLength: long.length);
+            }),
+          );
+
+      test('the lines in so far are drawn while the rest comes', () async {
+        await slowServer(() async {
+          await wrapper().setSubtitleTrack(dvd, film);
+          await settle();
+          expect(pgsState().active, isTrue);
+          expect(pgsState().complete, isFalse);
+          expect(pgsState().timeline!.sets.map((set) => set.start), [
+            const Duration(seconds: 1),
+            const Duration(seconds: 3),
+          ]);
+          expect(player.picks, [3, -1]);
+
+          rest.complete();
+          await settle();
+          expect(pgsState().complete, isTrue);
+          expect(pgsState().timeline!.sets, hasLength(3));
+          expect(player.picks, [3, -1], reason: 'handed over once');
+          expect(requests, 1);
+        });
+      });
+
+      test('picked away and back while it comes: what is in is drawn at once, read once', () async {
+        await slowServer(() async {
+          await wrapper().setSubtitleTrack(dvd, film);
+          await settle();
+          await wrapper().setSubtitleTrack(srt, film);
+          expect(pgsState().key, isNull);
+          await wrapper().setSubtitleTrack(dvd, film);
+          expect(pgsState().active, isTrue);
+          expect(pgsState().complete, isFalse);
+          rest.complete();
+          await settle();
+          expect(pgsState().complete, isTrue);
+          expect(requests, 1);
+        });
+      });
+
+      // A television's wifi can drop a connection without closing it: the
+      // read hung, and a pick again joined the same stuck read.
+      test('a download that stalls is given up and asked for again', () async {
+        final stall = PgsSubtitlesNotifier.stallTimeout;
+        PgsSubtitlesNotifier.stallTimeout = const Duration(milliseconds: 50);
+        addTearDown(() => PgsSubtitlesNotifier.stallTimeout = stall);
+        await http.runWithClient(
+          () async {
+            await wrapper().setSubtitleTrack(dvd, film);
+            await settle();
+            expect(requests, 2);
+            expect(pgsState().complete, isTrue);
+            expect(pgsState().timeline!.sets, hasLength(3));
+          },
+          () => MockClient.streaming((request, _) async {
+            requests++;
+            final chunks = StreamController<List<int>>();
+            chunks.add(long.sublist(0, firstPart));
+            // The first answer never goes on; the second comes whole.
+            if (requests > 1) {
+              chunks.add(long.sublist(firstPart));
+              unawaited(chunks.close());
+            }
+            return http.StreamedResponse(chunks.stream, 200);
+          }),
+        );
+      });
+
+      test('a player that draws it meanwhile keeps it until the whole track is in', () async {
+        final own = _RecordingPlayer();
+        final desktop = ProviderContainer(
+          overrides: [
+            userProvider.overrideWith(AdminUser.new),
+            serverUrlProvider.overrideWith((ref) => 'http://media.invalid:8096'),
+            videoPlayerProvider.overrideWith((ref) => _Player(ref, own)),
+          ],
+        );
+        addTearDown(desktop.dispose);
+        final sup = _sup();
+        await http.runWithClient(
+          () async {
+            final pgs = _sub(5, 'PGSSUB');
+            final pgsFilm = _playing([pgs]);
+            desktop.read(playBackModel.notifier).state = pgsFilm;
+            await desktop.read(videoPlayerProvider).setSubtitleTrack(pgs, pgsFilm);
+            await settle();
+            expect(desktop.read(pgsSubtitlesProvider).loading, isTrue);
+            expect(desktop.read(pgsSubtitlesProvider).waiting, isFalse);
+            expect(own.picks, [5]);
+            rest.complete();
+            await settle();
+            expect(desktop.read(pgsSubtitlesProvider).active, isTrue);
+            expect(own.picks, [5, -1]);
+          },
+          () => MockClient.streaming((request, _) async {
+            final chunks = StreamController<List<int>>();
+            chunks.add(sup.sublist(0, sup.length ~/ 2));
+            unawaited(rest.future.then((_) {
+              chunks.add(sup.sublist(sup.length ~/ 2));
+              return chunks.close();
+            }));
+            return http.StreamedResponse(chunks.stream, 200);
+          }),
+        );
+      });
+    });
+
+    group('the server asked to get the tracks ready while the film plays', () {
+      test('one track asked for, nothing drawn, once per version', () async {
+        await withServer(() async {
+          wrapper().prepareSubtitles(film);
+          wrapper().prepareSubtitles(film);
+          await settle();
+          expect(requests, 1);
+          expect(pgsState().key, isNull);
+          expect(player.picks, isEmpty);
+        });
+      });
+
+      test('a track read already, or being read: nothing more is asked', () async {
+        serverDone = Completer<void>();
+        await withServer(() async {
+          await wrapper().setSubtitleTrack(dvd, film);
+          wrapper().prepareSubtitles(film);
+          serverDone.complete();
+          await settle();
+          expect(requests, 1);
+        });
+      });
+
+      test('the server failing: asked again on the next play', () async {
+        reply = (_) => http.Response('', 500);
+        await withServer(() async {
+          wrapper().prepareSubtitles(film);
+          await settle();
+          wrapper().prepareSubtitles(film);
+          await settle();
+          expect(requests, 2);
+        });
+      });
+
+      test('a player that draws picture tracks itself: nothing is asked', () async {
+        final own = _RecordingPlayer();
+        final desktop = ProviderContainer(
+          overrides: [
+            userProvider.overrideWith(AdminUser.new),
+            serverUrlProvider.overrideWith((ref) => 'http://media.invalid:8096'),
+            videoPlayerProvider.overrideWith((ref) => _Player(ref, own)),
+          ],
+        );
+        addTearDown(desktop.dispose);
+        await withServer(() async {
+          desktop.read(videoPlayerProvider).prepareSubtitles(_playing([_sub(5, 'PGSSUB'), dvd]));
+          await settle();
+        });
+        expect(requests, 0);
+      });
+
+      test('subtitles off: nothing is asked', () async {
+        await withServer(() async {
+          wrapper().prepareSubtitles(_playing([SubStreamModel.no(), dvd, other]));
+          await settle();
+        });
+        expect(requests, 0);
+      });
+
+      test('only text tracks, or none inside the video: nothing is asked', () async {
+        await withServer(() async {
+          wrapper().prepareSubtitles(_playing([srt, _sub(2, 'subrip')]));
+          await settle();
+        });
+        expect(requests, 0);
       });
     });
 

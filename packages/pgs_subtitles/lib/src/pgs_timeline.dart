@@ -220,6 +220,13 @@ class PgsTimeline {
   /// The canvas of the first display set; null for a stream with none.
   (int, int)? get canvasSize => sets.isEmpty ? null : (sets.first.canvasWidth, sets.first.canvasHeight);
 
+  /// What is known for certain of a stream read only as far as it has been
+  /// downloaded: without a last set that nothing has ended yet. Its end is
+  /// in the part still to come, and shown until then it would stay on
+  /// screen past the end of what was read, however far that is.
+  PgsTimeline get settled =>
+      sets.isEmpty || sets.last.end != null ? this : PgsTimeline(sets.sublist(0, sets.length - 1));
+
   /// The index of the display set on screen at [time], or -1 for none.
   int indexAt(Duration time) {
     final i = _lastStartingBy(time);

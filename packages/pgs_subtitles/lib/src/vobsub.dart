@@ -19,6 +19,12 @@ import 'vobsub_inflate_web.dart' if (dart.library.io) 'vobsub_inflate_io.dart';
 /// read is left out.
 PgsTimeline parseVobSub(Uint8List bytes) => _VobSubReader(inflateZlib).read(bytes);
 
+/// [parseVobSub] of the start of a file that is still being downloaded:
+/// what its whole clusters hold, up to where it is cut. Nothing is read of a
+/// block that is cut short, nor of an SPU that goes on past the cut; an
+/// empty timeline while not even the track's header is in.
+PgsTimeline parseVobSubPrefix(Uint8List bytes) => _VobSubReader(inflateZlib, partial: true).read(bytes);
+
 /// How Matroska's zlib is undone: up to a limit of bytes, a [FormatException]
 /// past it or for data that is not zlib.
 typedef ZlibInflater = Uint8List Function(Uint8List data, int limit);
@@ -99,9 +105,13 @@ class _Cue {
 }
 
 class _VobSubReader {
-  _VobSubReader(this._inflate);
+  _VobSubReader(this._inflate, {this.partial = false});
 
   final ZlibInflater _inflate;
+
+  /// The bytes are the start of a file: the element they end in is cut short
+  /// (see [parseVobSubPrefix]).
+  final bool partial;
 
   int? _track;
 
@@ -121,11 +131,12 @@ class _VobSubReader {
   int? _pendingDuration;
 
   PgsTimeline read(Uint8List bytes) {
-    for (final element in _elements(bytes)) {
+    for (final element in _elements(bytes, partial: partial)) {
       if (element.id != 0x18538067) continue;
       _segment(element.data);
       return _timeline();
     }
+    if (partial) return PgsTimeline(const []);
     throw const FormatException('Not a Matroska file');
   }
 
@@ -134,7 +145,10 @@ class _VobSubReader {
     while (rest != null) {
       final level1 = rest;
       rest = null;
-      for (final element in _elements(level1)) {
+      for (final element in _elements(level1, partial: partial)) {
+        // Only a cluster is read as far as it goes: the header elements
+        // are read once they are whole.
+        if (element.cut && element.id != 0x1f43b675) break;
         switch (element.id) {
           case 0x1549a966: // Info
             for (final field in _elements(element.data)) {
@@ -239,7 +253,9 @@ class _VobSubReader {
   /// when it has no size of its own and runs on over them.
   Uint8List? _cluster(Uint8List data) {
     var base = 0;
-    for (final child in _elements(data)) {
+    for (final child in _elements(data, partial: partial)) {
+      // A block cut short is read once it is whole.
+      if (child.cut) break;
       switch (child.id) {
         case 0xe7: // Timestamp
           base = _uint(child.data);
@@ -592,16 +608,30 @@ int _uint(Uint8List data) {
 
 /// The elements in [data]: each one's id, its content and where its header
 /// starts. An element of unknown size runs to the end of [data].
-Iterable<({int id, Uint8List data, int at})> _elements(Uint8List data) sync* {
+///
+/// [partial]: [data] is the start of a file. The element it ends in comes
+/// as far as it goes, marked [cut], and is the last; a header cut short
+/// ends the elements before it.
+Iterable<({int id, Uint8List data, int at, bool cut})> _elements(Uint8List data, {bool partial = false}) sync* {
   var pos = 0;
   while (pos < data.length) {
-    final (id, next) = _vint(data, pos, id: true);
-    final (size, start) = _vint(data, next);
+    final ({int id, int size, int start}) header;
+    try {
+      final (id, next) = _vint(data, pos, id: true);
+      final (size, start) = _vint(data, next);
+      header = (id: id, size: size, start: start);
+    } on FormatException {
+      if (partial) return;
+      rethrow;
+    }
+    final (:id, :size, :start) = header;
     final end = size == -1 ? data.length : start + size;
     if (end > data.length) {
-      throw const FormatException('Truncated Matroska element');
+      if (!partial) throw const FormatException('Truncated Matroska element');
+      yield (id: id, data: Uint8List.sublistView(data, start), at: pos, cut: true);
+      return;
     }
-    yield (id: id, data: Uint8List.sublistView(data, start, end), at: pos);
+    yield (id: id, data: Uint8List.sublistView(data, start, end), at: pos, cut: false);
     pos = end;
   }
 }

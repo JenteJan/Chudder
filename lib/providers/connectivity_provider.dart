@@ -4,6 +4,7 @@ import 'dart:developer';
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
+import 'package:clock/clock.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:logging/logging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -71,11 +72,19 @@ class ConnectivityStatus extends _$ConnectivityStatus {
   static Stream<List<ConnectivityResult>> Function() osConnectivityEvents = () => Connectivity().onConnectivityChanged;
   @visibleForTesting
   static Future<bool> Function(String baseUrl) probeServer = probeJellyfinReachable;
+  /// Throws away every pooled connection: the API's and images', and the
+  /// probe's own.
   @visibleForTesting
-  static void Function() recycleConnections = recyclableHttpClient.recycle;
+  static void Function() recycleConnections = () {
+    recyclableHttpClient.recycle();
+    reachabilityProbe.reset();
+  };
 
   /// As [recycleConnections], but leaving the requests under way to finish.
-  static void Function() retireConnections = () => recyclableHttpClient.recycle(abortInFlight: false);
+  static void Function() retireConnections = () {
+    recyclableHttpClient.recycle(abortInFlight: false);
+    reachabilityProbe.reset(abortInFlight: false);
+  };
 
   /// Runs only while offline. Nothing else brings the app back on its own: it
   /// stops talking to the server once it thinks it is offline, so waiting for
@@ -111,15 +120,49 @@ class ConnectivityStatus extends _$ConnectivityStatus {
   /// and a request that does fire spends 30s+ timing out before the
   /// interceptor flips the state. This probes only when nothing else has
   /// confirmed the server recently, so an active session costs nothing extra.
+  /// In practice a probe every 30 s, on the probe's kept connection.
   Timer? _onlineHeartbeat;
   DateTime _lastConfirmedAt = DateTime.fromMillisecondsSinceEpoch(0);
   static const _heartbeatInterval = Duration(seconds: 15);
   static const _confirmationStaleAfter = Duration(seconds: 20);
 
-  /// A single timeout is a phone being a phone, not an outage. Two in a row
-  /// before the app stops talking to the server.
+  /// Failed probes in a row, and when the first of them started.
+  ///
+  /// A single timeout is a phone being a phone, not an outage. The app goes
+  /// offline after three failures in a row, or after two that together took
+  /// at least [_outageWindow]. Two quick ones a second apart get a third
+  /// look; two that span five seconds mean nothing answered for that long,
+  /// on a kept connection and on a fresh one. Whatever the mix, a dead server
+  /// is admitted within 13 s, as before: three refusals take ~3 s (failure,
+  /// 1 s, failure, 2 s, failure), a server that swallows packets 5 + 1 + 6 =
+  /// 12 s (a kept connection's timeout, the pause, a fresh connection's
+  /// timeout) or 6 + 1 + 6 = 13 s without a kept connection (see
+  /// [ReachabilityProbe]), and two failures under 5 s leave 2 + 6 s for the
+  /// third.
   int _failures = 0;
-  static const _failuresBeforeOffline = 2;
+  DateTime? _failingSince;
+  static const _failuresBeforeOffline = 3;
+  static const _outageWindow = Duration(seconds: 5);
+
+  /// Whether the failures so far are enough to give up on the server.
+  bool get _outageProven =>
+      _failures >= _failuresBeforeOffline ||
+      (_failures >= 2 && _failingSince != null && clock.now().difference(_failingSince!) >= _outageWindow);
+
+  /// Time since the last key press, click or touch after which the online
+  /// heartbeat stops. A TV left on the home screen, a desktop window nobody looks
+  /// at, a film playing (its progress reports are requests, and a failed one
+  /// asks for a probe): none of them needs to know within the minute that
+  /// the server went away. The next input probes at once if the last answer
+  /// is stale.
+  static const _idleAfter = Duration(minutes: 5);
+  DateTime _lastActivity = clock.now();
+
+  bool get _idle => clock.now().difference(_lastActivity) >= _idleAfter;
+
+  /// Whether the online heartbeat is worth it now: on screen, and someone is
+  /// using the app. (The offline recheck only stops in the background.)
+  bool get _timerProbesWanted => _foreground && !_idle;
 
   /// Whether the server has EVER answered this session. Before the first
   /// confirmation the two-strike patience is wrong: a cold start without a
@@ -200,8 +243,8 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     _onlineHeartbeat = Timer.periodic(_heartbeatInterval, (_) {
       // The offline recheck timer owns recovery; this one only detects loss.
       if (state == ConnectionState.offline) return;
-      if (!_foreground) return;
-      if (DateTime.now().difference(_lastConfirmedAt) < _confirmationStaleAfter) return;
+      if (!_timerProbesWanted) return;
+      if (_confirmationFresh) return;
       checkConnectivity();
     });
     ref.onDispose(() {
@@ -295,12 +338,37 @@ class ConnectivityStatus extends _$ConnectivityStatus {
   /// failed together and used to take the app offline on the spot.
   void onResumed() {
     _foreground = true;
+    _lastActivity = clock.now();
     _connectivityLog.info('Resumed - recycling HTTP connection pool');
     // Not the requests under way: the screen being returned to has often sent
     // its own by now, and they are on connections opened a moment ago.
     retireConnections();
     _openGrace();
     checkConnectivity();
+    _restartRecoveryChecks();
+  }
+
+  /// Someone pressed a key, clicked or touched the screen. Cheap: called for
+  /// every pointer event. After an idle spell (see [_idleAfter]) it probes
+  /// at once when the last answer is stale, and while offline puts the
+  /// recheck back on its quickest step.
+  void noteUserActivity() {
+    final wasIdle = _idle;
+    _lastActivity = clock.now();
+    if (!wasIdle || !_foreground) return;
+    if (state == ConnectionState.offline || !_confirmationFresh) checkConnectivity();
+    _restartRecoveryChecks();
+  }
+
+  bool get _confirmationFresh => clock.now().difference(_lastConfirmedAt) < _confirmationStaleAfter;
+
+  /// Starts the offline recheck again from its quickest step: it stops in
+  /// the background, and has backed off to a minute after a long spell.
+  void _restartRecoveryChecks() {
+    if (state != ConnectionState.offline) return;
+    _offlineRechecks = 0;
+    _offlineRecheck?.cancel();
+    _offlineRecheck = _scheduleOfflineRecheck();
   }
 
   /// A request could not reach the server. Evidence, not a verdict: the
@@ -332,6 +400,11 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     return Timer(delay, () async {
       _offlineRecheck = null;
       if (state != ConnectionState.offline) return;
+      // In the background: stop here. A resume starts it again (see
+      // [_restartRecoveryChecks]). Not when merely idle: a film that ends
+      // with nobody at the remote needs the app back online for the next
+      // episode, and a request that succeeds does not bring it back.
+      if (!_foreground) return;
       _offlineRechecks++;
       await checkConnectivity();
       if (!ref.mounted) return;
@@ -373,9 +446,11 @@ class ConnectivityStatus extends _$ConnectivityStatus {
       if (before == ConnectionState.offline) {
         // The pool is full of sockets that died with the old network; every
         // request that grabs one hangs for a ~20s OS timeout. Fresh pool,
-        // instant recovery.
+        // instant recovery. Retired rather than cut off: the pool also
+        // carries posters, downloads and subtitle fetches now, and the ones
+        // under way are mostly the ones that just got through.
         _connectivityLog.info('Recycling HTTP connection pool after reconnect');
-        recycleConnections();
+        retireConnections();
       }
     }
     _watchForRecovery();
@@ -432,6 +507,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     // The provider can be disposed while either answer is on its way (a
     // signed-out account, a finished test); its state is gone with it.
     if (!ref.mounted) return;
+    final startedAt = clock.now();
     final reachable = await probeServer(serverUrl);
     if (!ref.mounted) return;
     _logProbe('Probe ${logSafeUrl(serverUrl)} -> ${reachable ? 'reachable' : 'UNREACHABLE'} '
@@ -439,8 +515,9 @@ class ConnectivityStatus extends _$ConnectivityStatus {
 
     if (reachable) {
       _failures = 0;
+      _failingSince = null;
       _everConfirmed = true;
-      _lastConfirmedAt = DateTime.now();
+      _lastConfirmedAt = clock.now();
       _graceRecheck?.cancel();
       _graceRecheck = null;
       // The server answering is the better witness. Windows reports no
@@ -465,9 +542,11 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     // See [_foreground]. The resume re-probes with a clean slate.
     if (!_foreground) return;
 
+    _failingSince ??= startedAt;
+
     if (_inGrace) {
-      // One strike at most, however many failures the window sees: the
-      // first failure after it is then the second strike and decides.
+      // Never a verdict, however many failures the window sees: the first
+      // failure after it decides.
       _failures = _failuresBeforeOffline - 1;
       _graceRecheck ??= Timer(_graceRecheckDelay, () {
         _graceRecheck = null;
@@ -486,15 +565,19 @@ class ConnectivityStatus extends _$ConnectivityStatus {
       return;
     }
 
-    if (++_failures < _failuresBeforeOffline) {
-      // The second strike has to actually happen: nothing else re-probes
+    _failures++;
+    if (!_outageProven) {
+      // The next strike has to actually happen: nothing else re-probes
       // while the app still believes it is online, so a single failed
       // startup probe (server genuinely unreachable — remote without the
-      // VPN) left the app "online" forever.
-      _probeLater(const Duration(seconds: 3));
+      // VPN) left the app "online" forever. Quickly at first: the probe that
+      // failed has dropped its connection, and the next one, on a fresh
+      // connection, is the one that tells.
+      _probeLater(_failures == 1 ? const Duration(seconds: 1) : const Duration(seconds: 2));
       return;
     }
-    _connectivityLog.info('Two failed probes - marking OFFLINE');
+    _connectivityLog.info('$_failures failed probes over '
+        '${clock.now().difference(_failingSince!).inMilliseconds}ms - marking OFFLINE');
     onStateChange([ConnectivityResult.none]);
   }
 
