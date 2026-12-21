@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "decoder_channel.h"
+#include "external_open_channel.h"
 #include "gpu_memory_channel.h"
 #include "hdr_channel.h"
 #include "win32_window.h"
@@ -40,6 +41,9 @@ class FlutterWindow : public Win32Window {
 
   // This process's share of the graphics card against its budget.
   std::unique_ptr<GpuMemoryChannel> gpu_memory_channel_;
+
+  // Video files opened with Chudder, and its place among the video apps.
+  std::unique_ptr<ExternalOpenChannel> external_open_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

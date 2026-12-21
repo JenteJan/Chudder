@@ -24,7 +24,7 @@ import 'package:chudder/screens/settings/player_settings_page.dart';
 import 'package:chudder/screens/video_player/components/flying_video.dart';
 import 'package:chudder/screens/video_player/components/minimized_video_surfaces.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
-import 'package:chudder/wrappers/players/android_video_surface.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
@@ -67,7 +67,7 @@ Future<(MpvLayerOutput, List<String>)> _mpvInLayer(WidgetTester tester) async {
     vo: 'gpu',
     onRestarted: () async => set.add('seek'),
   );
-  await AndroidVideoSurface.followsMoves();
+  await VideoSurface.followsMoves();
   await output.attach();
   await _fromAndroid(tester, 'surfaceCreated', [7, 2400, 1350]);
   addTearDown(output.detach);
@@ -76,8 +76,9 @@ Future<(MpvLayerOutput, List<String>)> _mpvInLayer(WidgetTester tester) async {
 
 RenderVideoHole _hole(WidgetTester tester, Key key) => tester.renderObject<RenderVideoHole>(find.byKey(key));
 
+/// The rect and buffer of the last layout (its pixel ratio left out).
 List<int> _lastLayout(List<MethodCall> calls) =>
-    (calls.lastWhere((call) => call.method == 'layout').arguments as List).cast<int>();
+    (calls.lastWhere((call) => call.method == 'layout').arguments as List).take(6).cast<int>().toList();
 
 Rect _physical(Rect rect, double ratio) => Rect.fromLTRB(
   (rect.left * ratio).roundToDouble(),
@@ -106,7 +107,7 @@ final _hd = ValueNotifier<Size?>(const Size(1920, 1080));
 
 void main() {
   setUp(() {
-    AndroidVideoSurface.debugReset();
+    VideoSurface.debugReset();
     VideoHoles.debugReset();
     MinimizedVideoSurfaces.clear();
   });
@@ -177,7 +178,36 @@ void main() {
       final (output, set) = await _mpvInLayer(tester);
       expect(set, ['vo=null', 'android-surface-size=2400x1350', 'wid=7', 'vo=gpu', 'vid=auto', 'seek']);
       expect(output.restarts, 1);
-      expect(AndroidVideoSurface.drawing.value, isTrue);
+      expect(VideoSurface.drawing.value, isTrue);
+    });
+
+    testWidgets('a layer that carries its own size: its options before the output, no size property', (tester) async {
+      _fakeSurfaceHost(tester);
+      final set = <String>[];
+      final output = MpvLayerOutput(
+        setProperty: (name, value) async => set.add('$name=$value'),
+        vo: 'gpu-next',
+        options: VideoOutputPlan.macosLayerOptions,
+        sizeProperty: null,
+        onRestarted: () async => set.add('seek'),
+      );
+      await VideoSurface.followsMoves();
+      await output.attach();
+      addTearDown(output.detach);
+      await _fromAndroid(tester, 'surfaceCreated', [7, 3456, 1944]);
+      expect(set, [
+        'vo=null',
+        'gpu-api=vulkan',
+        'gpu-context=moltenvk',
+        'target-colorspace-hint=yes',
+        'wid=7',
+        'vo=gpu-next',
+        'vid=auto',
+        'seek',
+      ]);
+      set.clear();
+      await _fromAndroid(tester, 'surfaceChanged', [7, 3456, 1440]);
+      expect(set, isEmpty, reason: 'the host sizes the layer itself');
     });
 
     testWidgets('a new size for the picture is a resize, not a new output', (tester) async {
@@ -197,7 +227,7 @@ void main() {
       // The track first: off the output first, mpv decoded in software for
       // the moment in between.
       expect(set, ['vid=no', 'vo=null', 'wid=0']);
-      expect(AndroidVideoSurface.drawing.value, isFalse);
+      expect(VideoSurface.drawing.value, isFalse);
       expect(output.hasSurface, isFalse);
 
       // Back from the background: a new surface, the picture as it was asked for.
@@ -211,7 +241,7 @@ void main() {
   group('a hole', () {
     testWidgets('nothing at all until mpv has a picture in the layer', (tester) async {
       _fakeSurfaceHost(tester);
-      await AndroidVideoSurface.followsMoves();
+      await VideoSurface.followsMoves();
       await tester.pumpWidget(_framed(VideoHole(key: const Key('hole'), videoSize: _hd, fit: BoxFit.contain)));
       final hole = _hole(tester, const Key('hole'));
       expect(hole.open, isFalse, reason: 'what the player shows while it opens - artwork, spinner - shows');
@@ -276,6 +306,78 @@ void main() {
       await tester.pump();
       expect(screenSize(tester.view), const Size(1080, 2400));
       expect(_lastLayout(calls), _layoutFor(placed, const Size(1998, 1080)));
+    });
+
+    testWidgets('the layer\'s place carries the pixel ratio it was measured at', (tester) async {
+      // A window moved to a screen of another scale: the host divides by the
+      // ratio sent along, never by a scale of its own that can differ.
+      final calls = _fakeSurfaceHost(tester);
+      await _mpvInLayer(tester);
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MediaQuery.fromView(
+          view: tester.view,
+          child: _framed(VideoHole(key: const Key('hole'), videoSize: _hd, fit: BoxFit.contain)),
+        ),
+      );
+      await tester.pump();
+      Rect logical() {
+        final layout = calls.lastWhere((call) => call.method == 'layout').arguments as List;
+        final ratio = layout[6] as double;
+        return Rect.fromLTWH(
+          (layout[0] as int) / ratio,
+          (layout[1] as int) / ratio,
+          (layout[2] as int) / ratio,
+          (layout[3] as int) / ratio,
+        );
+      }
+
+      expect((calls.lastWhere((call) => call.method == 'layout').arguments as List)[6], 2.0);
+      // 400 x 225 contained in 400 x 300, centred in the 800 x 600 window.
+      expect(logical(), const Rect.fromLTWH(200, 187.5, 400, 225));
+
+      // The same window on a screen at 1x: half the pixels, the same place.
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1;
+      await tester.pump();
+      await tester.pump();
+      expect((calls.lastWhere((call) => call.method == 'layout').arguments as List)[6], 1.0);
+      expect(_lastLayout(calls).take(4), [200, 188, 400, 225]);
+      expect(logical().size, const Size(400, 225));
+      expect(logical().left, 200);
+    });
+
+    testWidgets('a scaled MediaQuery (lean-back) does not change the ratio sent', (tester) async {
+      final calls = _fakeSurfaceHost(tester);
+      await _mpvInLayer(tester);
+      tester.view.physicalSize = const Size(1600, 1200);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData.fromView(tester.view).copyWith(devicePixelRatio: 2 * 1.3),
+          child: _framed(VideoHole(key: const Key('hole'), videoSize: _hd, fit: BoxFit.contain)),
+        ),
+      );
+      await tester.pump();
+      final layout = calls.lastWhere((call) => call.method == 'layout').arguments as List;
+      expect(layout[6], 2.0);
+      // 400 x 225 at (200, 187.5) logical, in the view's own pixels.
+      expect(layout.take(4), [400, 375, 800, 450]);
+    });
+
+    testWidgets('a new ratio alone is sent again', (tester) async {
+      final calls = _fakeSurfaceHost(tester);
+      await _mpvInLayer(tester);
+      const rect = Rect.fromLTWH(0, 0, 800, 450);
+      const buffer = Size(1920, 1080);
+      VideoSurface.place(rect, buffer, ratio: 2);
+      VideoSurface.place(rect, buffer, ratio: 2);
+      VideoSurface.place(rect, buffer, ratio: 1);
+      final layouts = calls.where((call) => call.method == 'layout').map((call) => (call.arguments as List)[6]);
+      expect(layouts, [2.0, 1.0]);
     });
 
     testWidgets('round corners: the clip cuts the hole, the window around it stays', (tester) async {
@@ -637,10 +739,14 @@ void main() {
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     }
 
-    test('nowhere but Android', () {
+    test('nowhere but Android and macOS', () {
       for (final platform in TargetPlatform.values) {
         debugDefaultTargetPlatformOverride = platform;
-        expect(AndroidVideoSurface.available, platform == TargetPlatform.android, reason: '$platform');
+        expect(
+          VideoSurface.available,
+          platform == TargetPlatform.android || platform == TargetPlatform.macOS,
+          reason: '$platform',
+        );
       }
       debugDefaultTargetPlatformOverride = null;
     });

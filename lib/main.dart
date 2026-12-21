@@ -28,6 +28,7 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
+import 'package:chudder/services/external_open.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/app_in_use.dart';
 import 'package:chudder/util/android_back.dart';
@@ -65,6 +66,11 @@ void main(List<String> args) async {
   // Which sound filters this libmpv has, for night mode and dialogue boost:
   // a few milliseconds on a background isolate, done before any film starts.
   unawaited(probeMpvAudioFilters());
+  // A file opened with Chudder: on the command line (Windows, Linux), or
+  // from the host (a Mac's open, a phone's file manager, a copy already
+  // running). Played once the app is on its home screen.
+  ExternalOpenQueue.instance.add(externalFilesFromArguments(args));
+  unawaited(ExternalOpenChannel.attach(ExternalOpenQueue.instance));
   final bootstrap = await bootstrapApplication(args);
   // The card's memory against Windows' budget: whether a game is in front,
   // and a line in the log when it changes.

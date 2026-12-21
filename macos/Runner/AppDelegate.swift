@@ -16,6 +16,9 @@ class AppDelegate: FlutterAppDelegate {
 
         self.appMenuApi = ApplicationMenu(binaryMessenger: controller.engine.binaryMessenger)
 
+        // Video files opened with Chudder: those of this launch wait for Dart.
+        ExternalOpenChannel.shared.attach(messenger: controller.engine.binaryMessenger)
+
         // System AirPlay picker (AppKit) — mirrors iOS: Flutter shows a single
         // AirPlay row and calls `present` to open the system device sheet.
         self.airPlayController = AirPlayController(
@@ -26,6 +29,16 @@ class AppDelegate: FlutterAppDelegate {
         super.applicationDidFinishLaunching(notification)
     }
     
+    /// Files opened with Chudder from the Finder or `open`, at launch too.
+    /// Any other address goes on to the plugins, as it did.
+    override func application(_ application: NSApplication, open urls: [URL]) {
+        ExternalOpenChannel.shared.receive(urls.filter(\.isFileURL))
+        let others = urls.filter { !$0.isFileURL }
+        if !others.isEmpty {
+            super.application(application, open: others)
+        }
+    }
+
     override func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let dockMenu = NSMenu(title: "App Menu")
 

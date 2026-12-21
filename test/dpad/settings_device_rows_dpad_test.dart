@@ -179,6 +179,16 @@ Future<void> _saved(WidgetTester tester) => tester.pump(const Duration(seconds: 
 void main() {
   tearDown(() => leanBackMode = false);
 
+  testWidgets('the default video player row is in the player settings on a computer', (tester) async {
+    await _playerSettings(tester);
+    final row = find.widgetWithText(SettingsListTile, _english.defaultPlayerTitle);
+    await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+    expect(row, findsOneWidget);
+    // By remote: the row takes the selection and opens its dialog.
+    await _open(tester, _english.defaultPlayerTitle);
+    expect(find.text(_english.defaultPlayerWindowsSteps), findsOneWidget);
+  }, variant: _windows);
+
   group('the settings that came back', () {
     testWidgets('mpv\'s buffer size is a drop-down of sizes', (tester) async {
       await _playerSettings(tester);

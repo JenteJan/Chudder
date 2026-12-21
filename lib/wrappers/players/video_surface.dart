@@ -11,43 +11,52 @@ final _log = Logger('VideoSurface');
 final _playbackLog = Logger('Playback');
 
 /// The picture in a layer of its own under the app, rather than in a texture
-/// the app draws (VideoSurfaceHost on the Android side).
+/// the app draws: the platform's host (VideoSurfaceHost on Android,
+/// VideoLayerHost on macOS) owns the layer, Dart says where it goes.
 ///
 /// Through the texture, Flutter picks each frame up on its own next frame:
 /// its timing is lost - a 24 fps film on a Chromecast HD broke its 2-3
 /// pulldown every other frame, where ExoPlayer's SurfaceView did not once -
 /// and so is its colour space, so HDR played as SDR. A layer is composed by
-/// the system straight to the screen.
+/// the system straight to the screen: on Android a SurfaceControl layer, on
+/// macOS a CAMetalLayer that shows HDR as EDR.
 ///
 /// The app is see-through for it, from the start after the setting is
 /// switched on. mpv draws into the layer for the whole session, and wherever
 /// the app shows the picture - full screen, the floating window, the mini
 /// player, picture-in-picture, the flights between them - it draws a hole
 /// (VideoHole) and the layer is moved under it, frame by frame.
-class AndroidVideoSurface {
-  AndroidVideoSurface._();
+///
+/// The same channel contract on every platform: `active`, `followsMoves`,
+/// `attach` (answered with `surfaceCreated` and the handle mpv takes as
+/// `wid`), `layout`, `hide`, `detach`, and from the host `surfaceChanged` and
+/// `surfaceDestroyed`.
+class VideoSurface {
+  VideoSurface._();
 
   static const _channel = MethodChannel('uk.jentejan.chudder/video_surface');
 
-  /// Where the layer can be had at all: Android, a television, a phone or a
-  /// tablet. Its setting is shown nowhere else.
-  static bool get available => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  /// Where the layer can be had at all: Android (a television, a phone or a
+  /// tablet) and macOS.
+  static bool get available =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.macOS);
 
   static bool? _active;
 
   /// Whether the app is see-through now, so a picture can go under it.
   static Future<bool> active() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    if (!available) return false;
     return _active ??= await _channel.invokeMethod<bool>('active').catchError((_) => false) ?? false;
   }
 
   static bool? _followsMoves;
 
   /// Whether the layer can be moved and scaled with the picture as it goes
-  /// (Android 10 and up). Before that only a television, whose picture never
-  /// moves, has one.
+  /// (Android 10 and up, and macOS). Before that only a television, whose
+  /// picture never moves, has one.
   static Future<bool> followsMoves() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    if (!available) return false;
     return _followsMoves ??= await _channel.invokeMethod<bool>('followsMoves').catchError((_) => false) ?? false;
   }
 
@@ -121,16 +130,23 @@ class AndroidVideoSurface {
     return true;
   }
 
-  static ({Rect rect, Size buffer})? _placed;
+  static ({Rect rect, Size buffer, double ratio})? _placed;
   static Rect? _confirmed;
   static bool _hidden = false;
 
   /// Puts the picture at [rect], in physical pixels of the window, drawn at
   /// [buffer] (see layerBufferSize). Sent only when it has changed; nothing
   /// while no one has the surface.
-  static void place(Rect rect, Size buffer) {
+  ///
+  /// [ratio] is the device pixel ratio [rect] was measured at, sent along so
+  /// the host turns it back into its own units with the same one. The host's
+  /// own idea of the screen's scale can differ from the app's for a while: on
+  /// macOS a window moved to a screen of another scale keeps its old ratio in
+  /// Flutter until the next resize, and the picture was put at half or
+  /// double its size.
+  static void place(Rect rect, Size buffer, {double ratio = 1}) {
     if (_owner == null) return;
-    final placement = (rect: rect, buffer: buffer);
+    final placement = (rect: rect, buffer: buffer, ratio: ratio);
     if (placement == _placed && !_hidden) return;
     if (buffer != _placed?.buffer) {
       // Once per film shape, not per move: the size mpv draws at, for a
@@ -148,6 +164,7 @@ class AndroidVideoSurface {
           rect.height.round(),
           buffer.width.round(),
           buffer.height.round(),
+          ratio,
         ])
         .then((_) {
           if (_placed?.rect == rect) _confirmed = rect;

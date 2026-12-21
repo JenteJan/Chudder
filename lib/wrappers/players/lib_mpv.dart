@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -30,7 +31,7 @@ import 'package:chudder/util/adaptive_quality.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/system_memory.dart';
-import 'package:chudder/wrappers/players/android_video_surface.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
@@ -343,9 +344,22 @@ LoadRetry nextLoadRetry({required bool pastCap, required String? idleActive}) {
   return LoadRetry.reopen;
 }
 
+/// Test builds: the mpv renderer from CHUDDER_MPV_RENDERER (gpu or
+/// gpu-next), ahead of the setting; null when unset.
+String? get mpvRendererOverride {
+  if (kIsWeb) return null;
+  return Platform.environment['CHUDDER_MPV_RENDERER'];
+}
+
 class LibMPV extends BasePlayer {
+  /// Test probes: the native mpv player and the video controller.
+  @visibleForTesting
+  dynamic get debugNative => _player?.platform;
+  @visibleForTesting
+  VideoController? get debugController => _controller;
+
   /// [mayUseLayer]: the film player, whose picture may go to the layer under
-  /// the app (see AndroidVideoSurface). There is one layer: the photo
+  /// the app (see VideoSurface). There is one layer: the photo
   /// viewer's clips and the music queue keep to the texture.
   LibMPV({this.mayUseLayer = false});
 
@@ -505,8 +519,8 @@ class LibMPV extends BasePlayer {
     // its controls - with no texture made for the app to show.
     final plan = VideoOutputPlan.here(
       hardwareAccel: settings.hardwareAccel,
-      layerActive: mayUseLayer && await AndroidVideoSurface.active(),
-      layerFollowsMoves: await AndroidVideoSurface.followsMoves(),
+      layerActive: mayUseLayer && await VideoSurface.active(),
+      layerFollowsMoves: await VideoSurface.followsMoves(),
     );
     if (existing != null && keepsContext(_settings, _plan, settings, plan)) {
       // The same context, cleared. A new mpv context per play - a fresh
@@ -547,7 +561,7 @@ class LibMPV extends BasePlayer {
               enableHardwareAcceleration: settings.hardwareAccel,
               vo: _plan.textureVo,
               hwdec: _plan.hwdec,
-              renderer: settings.mpvRenderer,
+              renderer: mpvRendererOverride ?? settings.mpvRenderer,
             ),
           )
         : null;
@@ -598,6 +612,8 @@ class LibMPV extends BasePlayer {
       _layer = MpvLayerOutput(
         setProperty: (name, value) async => await nativePlayer.setProperty(name, value),
         vo: _plan.layerVo,
+        options: _plan.layerOptions,
+        sizeProperty: _plan.layerSizeProperty,
         onRestarted: () async {
           final position = _player?.state.position;
           if (position != null && _player?.state.duration != Duration.zero) await _player?.seek(position);
@@ -1105,7 +1121,7 @@ class LibMPV extends BasePlayer {
   /// film on a 60 Hz screen broke its 2-3 pulldown on a Chromecast HD - one
   /// frame in ten held a refresh too long, one in ten too short. On a phone
   /// with the picture in its layer, the film's rate goes to the layer as a
-  /// hint instead (AndroidVideoSurface.setFrameRate): a 90 or 120 Hz panel
+  /// hint instead (VideoSurface.setFrameRate): a 90 or 120 Hz panel
   /// then runs at a rate the film divides into, with no black moment.
   Future<void> _matchRefreshRate() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
@@ -1160,8 +1176,8 @@ class LibMPV extends BasePlayer {
   /// A phone's layer hint, held the same way.
   static final _layerRateRequest = FrameRateRequest(
     name: 'layer frame rate',
-    apply: AndroidVideoSurface.setFrameRate,
-    clear: () => AndroidVideoSurface.setFrameRate(0),
+    apply: VideoSurface.setFrameRate,
+    clear: () => VideoSurface.setFrameRate(0),
   );
 
   /// In the video's own layer on Android the picture reaches the TV in HDR
@@ -2078,7 +2094,7 @@ class LibMPV extends BasePlayer {
     if (player?.platform is! mpv.NativePlayer) return null;
     final sample = await readPlaybackDiagnostics(
       _property,
-      fallback: _hwdecFellBack ? '${_plan.hwdec} → ${_plan.hwdecFallback}' : null,
+      fallback: _hwdecFellBack ? '${_plan.hwdec} â†’ ${_plan.hwdecFallback}' : null,
     );
     return identical(player, _player) ? sample : null;
   }

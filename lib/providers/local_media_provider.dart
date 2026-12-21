@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -97,14 +98,36 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
   /// Files matched at once; each match is two or three small requests.
   static const _matchConcurrency = 3;
 
+  /// How often matching writes its progress: the library is stored whole,
+  /// and written after every match a big one made the app crawl.
+  static const _matchSaveInterval = Duration(seconds: 5);
+
+  Timer? _pendingSave;
+
   @override
   LocalMediaState build() {
-    final stored = _read();
+    final prefs = ref.read(sharedPreferencesProvider);
+    ref.onDispose(() {
+      // The library as it was last set: state and ref are gone by now.
+      final pending = _pendingSave?.isActive ?? false;
+      _pendingSave?.cancel();
+      _pendingSave = null;
+      if (pending && _lastSet != null) _write(prefs, _lastSet!);
+    });
+    final stored = _lastSet = _read();
     // Only where bookmarks are kept: a library from before them may hold
     // files and folders this launch cannot read. Nothing is looked at
     // anywhere else, so a slow or sleeping disk costs no start time.
     if (_access.supported && stored.entries.isNotEmpty) Future.microtask(checkAccess);
     return stored;
+  }
+
+  LocalMediaState? _lastSet;
+
+  @override
+  set state(LocalMediaState value) {
+    _lastSet = value;
+    super.state = value;
   }
 
   String? get _userId => ref.read(userProvider)?.id;
@@ -134,24 +157,35 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     }
   }
 
+  /// Writes the library now; a save matching held back is written with it.
   void _save() {
+    _pendingSave?.cancel();
+    _pendingSave = null;
+    _write(ref.read(sharedPreferencesProvider), state);
+  }
+
+  static void _write(SharedPreferences prefs, LocalMediaState library) {
     try {
-      ref.read(sharedPreferencesProvider).setString(
-            localMediaLibraryKey,
-            jsonEncode({
-              'folders': state.folders,
-              if (state.folderBookmarks.isNotEmpty) 'folderBookmarks': state.folderBookmarks,
-              'entries': state.entries.map((entry) => entry.toJson()).toList(),
-            }),
-          );
+      prefs.setString(
+        localMediaLibraryKey,
+        jsonEncode({
+          'folders': library.folders,
+          if (library.folderBookmarks.isNotEmpty) 'folderBookmarks': library.folderBookmarks,
+          'entries': library.entries.map((entry) => entry.toJson()).toList(),
+        }),
+      );
     } catch (error) {
       _log.warning('The local library could not be saved: $error');
     }
   }
 
-  void _setEntries(List<LocalMediaEntry> entries, {List<String>? folders}) {
+  /// Writes the library within [_matchSaveInterval], once for every change
+  /// made until then.
+  void _saveSoon() => _pendingSave ??= Timer(_matchSaveInterval, _save);
+
+  void _setEntries(List<LocalMediaEntry> entries, {List<String>? folders, bool soon = false}) {
     state = state.copyWith(entries: entries, folders: folders);
-    _save();
+    soon ? _saveSoon() : _save();
   }
 
   LocalFileAccess get _access => ref.read(localFileAccessProvider);
@@ -188,6 +222,21 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     _setEntries([...state.entries, ...added]);
     unawaited(matchAll(ids: added.map((entry) => entry.id).toSet()));
     return added.length;
+  }
+
+  /// The entry for a file handed to the app from outside it ("Open with
+  /// Chudder"; see ExternalOpenHost): added like a picked file - on a Mac
+  /// with a bookmark, made while the system's grant for this launch holds -
+  /// so it is listed with the rest and resumes where it was left next time.
+  /// A content address another app lent for this launch only is not added:
+  /// it plays as it is, by [displayName]. Null for a file that is no video.
+  Future<LocalMediaEntry?> entryForOpenedFile(String location, {String? displayName}) async {
+    if (isContentUriLocation(location)) {
+      return LocalMediaEntry(path: location, addedAt: DateTime.now(), displayName: displayName);
+    }
+    await addFiles([location]);
+    final id = localMediaIdFor(location);
+    return state.entries.firstWhereOrNull((entry) => entry.id == id);
   }
 
   /// Adds a folder and every video under it. Returns how many were new.
@@ -425,12 +474,12 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
 
   void updateResume(String id, LocalResume resume) => _update(id, (entry) => entry.copyWith(resume: resume));
 
-  void _update(String id, LocalMediaEntry Function(LocalMediaEntry entry) change) {
+  void _update(String id, LocalMediaEntry Function(LocalMediaEntry entry) change, {bool soon = false}) {
     final index = state.entries.indexWhere((entry) => entry.id == id);
     if (index < 0) return;
     final entries = [...state.entries];
     entries[index] = change(entries[index]);
-    _setEntries(entries);
+    _setEntries(entries, soon: soon);
   }
 
   /// Matches the files that have no match for the signed-in account yet -
@@ -466,12 +515,13 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
             // Picked by hand while this was on its way: that stands.
             if (current.matchFor(userId)?.pinned == true) return current;
             return current.withMatch(userId, match);
-          });
+          }, soon: true);
         }
       }
     }
 
     await Future.wait(List.generate(_matchConcurrency, (_) => worker()));
+    if (ref.mounted && _pendingSave != null) _save();
   }
 }
 

@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-import 'package:chudder/wrappers/players/android_video_surface.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
 
-/// mpv drawing into the layer under the app (see AndroidVideoSurface) for a
+/// mpv drawing into the layer under the app (see VideoSurface) for a
 /// whole session: given the surface once it is made, taken off it before it
 /// goes, and told when the size it draws at changes.
 ///
@@ -16,6 +16,8 @@ class MpvLayerOutput {
     required this.setProperty,
     required this.vo,
     required this.onRestarted,
+    this.options = const {},
+    this.sizeProperty = 'android-surface-size',
   });
 
   /// Sets one of mpv's properties.
@@ -23,6 +25,13 @@ class MpvLayerOutput {
 
   /// The output mpv draws into the layer with.
   final String vo;
+
+  /// Options that output needs, set before it (VideoOutputPlan.layerOptions).
+  final Map<String, String> options;
+
+  /// Where the size mpv draws at goes, null where the layer carries its own
+  /// (VideoOutputPlan.layerSizeProperty).
+  final String? sizeProperty;
 
   /// After mpv has a new surface: the picture sought back to where the sound is.
   final Future<void> Function() onRestarted;
@@ -41,8 +50,8 @@ class MpvLayerOutput {
 
   /// The surface under the app, from the first film on, let go of at [detach].
   Future<void> attach() async {
-    if (AndroidVideoSurface.attachedTo(this)) return;
-    await AndroidVideoSurface.attach(
+    if (VideoSurface.attachedTo(this)) return;
+    await VideoSurface.attach(
       owner: this,
       onCreated: _created,
       onChanged: _changed,
@@ -50,7 +59,7 @@ class MpvLayerOutput {
     );
   }
 
-  Future<void> detach() => AndroidVideoSurface.detach(this);
+  Future<void> detach() => VideoSurface.detach(this);
 
   /// mpv onto the surface [wid]. The order is media_kit's: the size, then
   /// the surface, then the output - and the video track again, which
@@ -61,11 +70,15 @@ class MpvLayerOutput {
     _wid = wid;
     restarts++;
     await setProperty('vo', 'null');
-    await setProperty('android-surface-size', '${width}x$height');
+    final size = sizeProperty;
+    if (size != null) await setProperty(size, '${width}x$height');
+    for (final option in options.entries) {
+      await setProperty(option.key, option.value);
+    }
     await setProperty('wid', '$wid');
     await setProperty('vo', vo);
     await setProperty('vid', videoWanted ? 'auto' : 'no');
-    AndroidVideoSurface.drawing.value = true;
+    VideoSurface.drawing.value = true;
     // The output came back: the picture resumes from where the sound is.
     await onRestarted();
   }
@@ -73,8 +86,9 @@ class MpvLayerOutput {
   /// The size mpv draws at: the layer's buffers were made for a picture of
   /// another shape. A resize in mpv, not a new output.
   Future<void> _changed(int width, int height) async {
-    if (_wid == 0) return;
-    await setProperty('android-surface-size', '${width}x$height');
+    final size = sizeProperty;
+    if (_wid == 0 || size == null) return;
+    await setProperty(size, '${width}x$height');
   }
 
   /// Off the surface before it goes: a decoder left drawing into it errors.
@@ -89,7 +103,7 @@ class MpvLayerOutput {
   Future<void> _destroyed() async {
     if (_wid == 0) return;
     _wid = 0;
-    AndroidVideoSurface.drawing.value = false;
+    VideoSurface.drawing.value = false;
     await setProperty('vid', 'no');
     await setProperty('vo', 'null');
     await setProperty('wid', '0');

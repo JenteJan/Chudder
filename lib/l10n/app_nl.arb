@@ -3250,5 +3250,19 @@
     "subtitleTimingPicturesHeldHint": "Vergelijken betekent de beeldondertitels in de video downloaden, tientallen MB; gecontroleerd op wifi",
     "subtitleTimingNoticeTitle": "Deze ondertitels lopen niet gelijk",
     "subtitleTimingNoticeCorrectedTitle": "Deze ondertitels worden alleen tijdens afspelen gecorrigeerd",
-    "subtitleTimingNoticeFix": "Bestand repareren"
+    "subtitleTimingNoticeFix": "Bestand repareren",
+    "openWithUnsupported": "Chudder kan {name} niet afspelen",
+    "defaultPlayerTitle": "Standaard videospeler",
+    "defaultPlayerDesc": "Videobestanden op dit apparaat met Chudder openen",
+    "defaultPlayerWindowsSteps": "In Windows kies je standaard-apps zelf. Kies in Standaard-apps Chudder en stel het in voor de videotypen die je wilt, zoals .mkv en .mp4. Chudder staat ook onder Openen met als je met rechts op een video klikt.",
+    "defaultPlayerWindowsNotListed": "Deze kopie van Chudder staat nog niet bij de apps voor videobestanden. Voeg hem voor je account aan Windows toe en kies hem daarna in Standaard-apps.",
+    "defaultPlayerWindowsList": "Aan Windows toevoegen",
+    "defaultPlayerWindowsUnlist": "Uit Windows verwijderen",
+    "defaultPlayerOpenSettings": "Instellingen openen",
+    "defaultPlayerMacSteps": "Chudder kan de app zijn die MKV, MP4, MOV, AVI en de andere videotypen opent die het afspeelt. Het kan ook in de Finder: selecteer een video, kies Archief > Toon info, kies Chudder onder Open met en klik op Wijzig alles.",
+    "defaultPlayerMacIsDefault": "Chudder opent je videobestanden.",
+    "defaultPlayerMake": "Als standaard instellen",
+    "defaultPlayerDone": "Chudder opent nu videobestanden",
+    "defaultPlayerFailed": "Dat lukte niet. Volg dan de stappen.",
+    "defaultPlayerAndroidSteps": "Open een video vanuit je bestandsbeheer of downloads, kies Chudder en dan Altijd. Opent een andere app al video's, wis dan eerst diens standaardinstellingen: Instellingen > Apps > die app > Standaard openen."
 }

@@ -58,9 +58,11 @@ class WatchedLanguages {
 
   /// Adds what [itemId] plays in: the audio playing counts most, the other
   /// dubs it has a little, the subtitles shown a fair bit. Once per item
-  /// while the app is open, so watching one film in parts counts once.
+  /// while the app is open, so watching one film in parts counts once - once
+  /// its streams name a language: a local file's are first given with its
+  /// picture alone, before mpv has listed its tracks.
   void noteItem(String itemId, MediaStreamsModel streams) {
-    if (!_counted.add(itemId)) return;
+    if (_counted.contains(itemId)) return;
     final weights = <String, double>{};
     void add(String? language, double weight) {
       final code = normalizeLanguage(language ?? '');
@@ -75,6 +77,8 @@ class WatchedLanguages {
     if (audio != null && audio.index != -1) add(audio.language, 3);
     final sub = streams.currentSubStream;
     if (sub != null && sub.index != -1) add(sub.language, 2);
+    if (weights.isEmpty) return;
+    _counted.add(itemId);
     note(weights);
   }
 

@@ -69,6 +69,60 @@ void main() {
       expect(videos.map((v) => p.basename(v.path)), ['Film.2020.mkv']);
     });
 
+    test('a home folder of code projects gives no videos: TypeScript is not MPEG-TS', () async {
+      touch('Projects/web/src/index.ts');
+      touch('Projects/web/src/util.mts');
+      File(p.join(root.path, 'Projects/web/src/types.d.ts')).writeAsStringSync('export type Video = { id: string };');
+      // "G" is MPEG-TS's sync byte: a source file that starts with one is still text.
+      File(p.join(root.path, 'Projects/web/src/Game.ts')).writeAsStringSync('Game logic ${'x' * 400}');
+      touch('Projects/web/node_modules/typescript/lib/lib.d.ts');
+      touch('Projects/web/node_modules/some-player/demo.mp4');
+      touch('Projects/app/build/ios/SourcePackages/firebase/Sources/Messaging.ts');
+      touch('Projects/app/ios/Pods/Thing/clip.mov');
+      touch('Projects/app/DerivedData/Build/sample.ts');
+
+      expect((await scanLocalFolder(root.path)).videos, isEmpty);
+    });
+
+    test('a real transport stream is still found: packet forms, a cut start, Blu-ray .m2ts', () async {
+      // 400 packets: more than the 64 KB below which a .ts is taken as source.
+      List<int> packets(int size, int offset, {int lead = 0}) {
+        final bytes = List<int>.filled(lead + size * 400, 0);
+        for (var i = 0; i < 400; i++) {
+          bytes[lead + i * size + offset] = 0x47;
+        }
+        return bytes;
+      }
+
+      void write(String path, List<int> bytes) => File(p.join(root.path, path))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(bytes);
+
+      write('Recordings/broadcast.ts', packets(188, 0));
+      write('AVCHD/00001.mts', packets(192, 4));
+      write('Recordings/dvb.ts', packets(204, 0));
+      write('Recordings/cut.ts', packets(188, 0, lead: 77));
+      // Not sniffed: TypeScript never uses .m2ts, and an encrypted rip reads as noise.
+      write('BDMV/STREAM/00000.m2ts', List<int>.filled(1000, 1));
+      // A .ts under 64 KB is source code, whatever its bytes.
+      write('Recordings/tiny.ts', packets(188, 0).take(188 * 40).toList());
+
+      final videos = (await scanLocalFolder(root.path)).videos;
+      expect(videos.map((v) => p.basename(v.path)), ['00001.mts', '00000.m2ts', 'broadcast.ts', 'cut.ts', 'dvb.ts']);
+    });
+
+    test('a large TypeScript file that only has a few G-s in it is no video', () async {
+      final text = StringBuffer();
+      while (text.length < 100 * 1024) {
+        text.write('const Game = new GameLoop(Graphics.get("G"));\n');
+      }
+      File(p.join(root.path, 'Projects/web/src/bundle.ts'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(text.toString());
+
+      expect((await scanLocalFolder(root.path)).videos, isEmpty);
+    });
+
     test('a folder that is not there finds nothing, and says it is missing', () async {
       final gone = p.join(root.path, 'gone');
       final scan = await scanLocalFolder(gone);

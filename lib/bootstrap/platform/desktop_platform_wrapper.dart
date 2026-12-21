@@ -18,6 +18,7 @@ import 'package:chudder/util/background_priority.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/src/application_menu.g.dart';
+import 'package:chudder/util/mac_mouse_cursors.dart';
 import 'package:chudder/util/macos_window_helpers.dart';
 import 'package:chudder/util/trackpad_navigation.dart';
 import 'package:chudder/util/window_helper.dart';
@@ -61,6 +62,7 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
     if (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.linux) {
       await windowManager.setPreventClose(true);
     }
+    unawaited(MacMouseCursors.install());
     // The same two actions the mouse's back and forward buttons perform.
     TrackpadNavigation.listen(
       onBack: () => autoRouter.maybePopTop(),

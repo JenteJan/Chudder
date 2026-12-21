@@ -24,6 +24,7 @@ import 'package:chudder/widgets/navigation_scaffold/home_destinations.dart';
 import 'package:chudder/widgets/navigation_scaffold/navigation_scaffold.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/syncplay/syncplay_session_offer.dart';
+import 'package:chudder/widgets/external_open_host.dart';
 
 enum HomeTabs {
   dashboard,
@@ -300,7 +301,8 @@ class _LaunchSessionRestoreState extends ConsumerState<_LaunchSessionRestore> {
   }
 
   @override
-  Widget build(BuildContext context) => SyncPlaySessionOfferHost(child: widget.child);
+  // Files opened with Chudder from outside it play once the app is here.
+  Widget build(BuildContext context) => SyncPlaySessionOfferHost(child: ExternalOpenHost(child: widget.child));
 }
 
 /// Opens the downloads when the app starts without a connection - and only

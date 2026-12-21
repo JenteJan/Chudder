@@ -2,8 +2,9 @@
 Name=Chudder
 StartupWMClass=uk.jentejan.chudder
 Comment=An opinionated cross-platform Jellyfin client, forked from Fladder.
-Exec=chudder
+Exec=chudder %F
 Icon=uk.jentejan.chudder
 Terminal=false
 Type=Application
 Categories=AudioVideo;Video;Player;
+MimeType=video/x-matroska;video/mp4;video/x-m4v;video/x-msvideo;video/vnd.avi;video/quicktime;video/x-ms-wmv;video/webm;video/mp2t;video/vnd.dlna.mpeg-tts;video/mpeg;video/x-flv;video/ogg;video/3gpp;video/x-divx;

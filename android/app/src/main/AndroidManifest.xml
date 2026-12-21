@@ -121,6 +121,26 @@
             </intent-filter>
         </activity>
 
+        <!-- Video files opened with Chudder from a file manager, the
+             downloads or another app: handed to MainActivity's own task
+             (OpenVideoActivity.kt, ExternalOpenChannel.kt). On a television
+             too: harmless, and a file browser there can use it. -->
+        <activity
+            android:name=".OpenVideoActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".VideoPlayerActivity"
             android:theme="@style/Theme.AppCompat.NoActionBar"

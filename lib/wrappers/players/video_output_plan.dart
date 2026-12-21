@@ -17,22 +17,49 @@ class VideoOutputPlan {
     this.hwdec,
     this.layerVo = 'gpu',
     this.hwdecFallback,
+    this.layerOptions = const {},
+    this.layerSizeProperty = 'android-surface-size',
   });
 
-  /// Anything but Android: media_kit's own choices, no layer.
+  /// Anything but Android, and macOS without its layer: media_kit's own
+  /// choices, no layer.
   static const plain = VideoOutputPlan();
 
+  /// mpv's output into the macOS layer (VideoLayerHost): gpu-next through
+  /// Vulkan (MoltenVK) into the CAMetalLayer given as `wid`, whose swapchain
+  /// takes the film's colour space - PQ or HLG for HDR, which the system
+  /// shows as EDR. The layer's size in pixels is its own (bounds and scale),
+  /// so there is no size property.
+  static const macosLayerOptions = {
+    'gpu-api': 'vulkan',
+    'gpu-context': 'moltenvk',
+    'target-colorspace-hint': 'yes',
+  };
+
   /// Works the plan out for this device. [layerActive] is whether the app is
-  /// see-through now (AndroidVideoSurface.active), so a layer under it shows;
+  /// see-through now (VideoSurface.active), so a layer under it shows;
   /// [layerFollowsMoves] whether that layer can follow a picture that moves
-  /// (AndroidVideoSurface.followsMoves).
+  /// (VideoSurface.followsMoves).
   factory VideoOutputPlan.of({
     required bool android,
     required bool television,
     required bool hardwareAccel,
     required bool layerActive,
     bool layerFollowsMoves = true,
+    bool macos = false,
   }) {
+    if (macos) {
+      // The texture (media_kit's OpenGL render API) stays the default; the
+      // layer only while its switch is on.
+      if (!layerActive) return plain;
+      return VideoOutputPlan(
+        layer: true,
+        layerVo: 'gpu-next',
+        hwdec: hardwareAccel ? 'videotoolbox' : null,
+        layerOptions: macosLayerOptions,
+        layerSizeProperty: null,
+      );
+    }
     if (!android) return plain;
     if (television) {
       // The decoder draws straight into the picture: the default copies every
@@ -76,10 +103,11 @@ class VideoOutputPlan {
     hardwareAccel: hardwareAccel,
     layerActive: layerActive,
     layerFollowsMoves: layerFollowsMoves,
+    macos: !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS,
   );
 
   /// Whether the picture is in its own layer under the app (see
-  /// AndroidVideoSurface) for the whole session, wherever it is shown:
+  /// VideoSurface) for the whole session, wherever it is shown:
   /// television, phone and tablet alike. Otherwise it is in the texture.
   final bool layer;
 
@@ -96,6 +124,13 @@ class VideoOutputPlan {
   /// What a file goes back to when [hwdec] did not take (see
   /// [needsHwdecFallback]); null where there is nothing to go back to.
   final String? hwdecFallback;
+
+  /// mpv options the layer's output needs, set before its [layerVo].
+  final Map<String, String> layerOptions;
+
+  /// The mpv property the layer's buffer size goes to, null where the layer
+  /// carries its own size.
+  final String? layerSizeProperty;
 
   /// Whether mpv draws the picture itself - subtitles, libass, dithering -
   /// rather than the decoder handing frames straight to the screen.
@@ -145,14 +180,24 @@ class VideoOutputPlan {
       other.textureVo == textureVo &&
       other.hwdec == hwdec &&
       other.layerVo == layerVo &&
-      other.hwdecFallback == hwdecFallback;
+      other.hwdecFallback == hwdecFallback &&
+      mapEquals(other.layerOptions, layerOptions) &&
+      other.layerSizeProperty == layerSizeProperty;
 
   @override
-  int get hashCode => Object.hash(layer, textureVo, hwdec, layerVo, hwdecFallback);
+  int get hashCode => Object.hash(
+    layer,
+    textureVo,
+    hwdec,
+    layerVo,
+    hwdecFallback,
+    Object.hashAllUnordered(layerOptions.entries.map((e) => Object.hash(e.key, e.value))),
+    layerSizeProperty,
+  );
 
   @override
   String toString() =>
-      'VideoOutputPlan(layer: $layer, textureVo: $textureVo, hwdec: $hwdec, layerVo: $layerVo, fallback: $hwdecFallback)';
+      'VideoOutputPlan(layer: $layer, textureVo: $textureVo, hwdec: $hwdec, layerVo: $layerVo, fallback: $hwdecFallback, layerOptions: $layerOptions)';
 }
 
 /// Whether a file asked to decode with [requested] has to go back to
