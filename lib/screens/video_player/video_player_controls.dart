@@ -17,6 +17,7 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/seek_undo_provider.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
@@ -25,6 +26,7 @@ import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/screens/video_player/components/cast_remote_layout.dart';
 import 'package:chudder/screens/video_player/components/cast_still.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/playback_play_button.dart';
 import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/digit_keys.dart';
@@ -477,7 +479,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                         excluding: _steered,
                         child: Consumer(builder: (context, ref, child) {
                           final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
-                          final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
+                          // Not over a wait either: play is the play button's spinner then.
+                          final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering)) ||
+                              ref.watch(playbackLoadingProvider);
                           return playButton(playing, buffering);
                         }),
                       ),
@@ -713,8 +717,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         return Size(video.width.toDouble(), video.height.toDouble());
       }));
       final item = ref.watchEveryCopy(playBackModel, (value) => value?.item);
-      final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
-      final loading = ref.watch(mediaPlaybackProvider.select((value) => value.awaitingFirstFrame));
       final hasPrevious = ref.watch(playBackModel.select((value) => value?.previousVideo != null));
       final hasNext = ref.watch(playBackModel.select((value) => value?.nextVideo != null));
       final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
@@ -846,12 +848,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                                       // half of the picture skips there, and the
                                       // buttons crowded play in a band this small.
                                       if (!phone) seekBackwardButton(ref),
-                                      PlayerPlayButton(
-                                        playing: playing,
-                                        loading: loading,
-                                        focusNode: _playPauseFocus,
-                                        onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-                                      ),
+                                      PlaybackPlayButton(focusNode: _playPauseFocus),
                                       if (!phone) seekForwardButton(ref),
                                       if (hasPrevious || hasNext) nextVideoButton,
                                     ],
@@ -1091,7 +1088,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                       duration: playback.duration,
                       position: playback.position,
                       buffer: playback.buffer,
-                      buffering: playback.buffering,
+                      buffering: ref.watch(playbackLoadingProvider),
                       timerReset: () => timer.reset(),
                       onPositionChanged: _jumpTo,
                     );
@@ -1306,8 +1303,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// The bar below, [width] the last of [_barSteps] the window is as wide as.
   Widget _bottomBar(double width, {required bool smallScreen}) {
     return Consumer(builder: (context, ref, child) {
-      final playing = ref.watch(mediaPlaybackProvider.select((state) => state.playing));
-      final loading = ref.watch(mediaPlaybackProvider.select((state) => state.awaitingFirstFrame));
       final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
       // The language by name, as the pickers say it; the codec and channels
       // are in the audio picker.
@@ -1419,12 +1414,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           if (showSkips) seekBackwardButton(ref),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: ButtonLookData.of(context).look == ButtonLook.glass ? 0 : 4),
-            child: PlayerPlayButton(
-              playing: playing,
-              loading: loading,
-              focusNode: _playPauseFocus,
-              onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-            ),
+            child: PlaybackPlayButton(focusNode: _playPauseFocus),
           ),
           if (showSkips) seekForwardButton(ref),
           if (showArrows) nextVideoButton,
@@ -1761,7 +1751,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                         origin: _scrubTarget == null ? null : mediaPlayback.position,
                         remote: _steered,
                         buffer: mediaPlayback.buffer,
-                        buffering: mediaPlayback.buffering,
+                        buffering: ref.watch(playbackLoadingProvider),
                         timerReset: () => timer.reset(),
                         onPositionChanged: _jumpTo,
                       ),
@@ -2925,9 +2915,9 @@ TextStyle _seekNumberStyle(BuildContext context) {
 }
 
 /// What a progress bar shows: a change to anything else in the playback
-/// (playing, the skipped segments, the state) leaves it be.
-(Duration, Duration, Duration, bool) _barFields(MediaPlaybackModel value) =>
-    (value.position, value.duration, value.buffer, value.buffering);
+/// (playing, the skipped segments, the state) leaves it be. Whether it shows
+/// the loading line is playbackLoadingProvider's, watched beside it.
+(Duration, Duration, Duration) _barFields(MediaPlaybackModel value) => (value.position, value.duration, value.buffer);
 
 /// The tags over the bar's end: how it plays (pressed, it opens the playback
 /// information) and what the file is. A small tag on the picture, the look's

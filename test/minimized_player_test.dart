@@ -19,6 +19,7 @@ import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
@@ -34,6 +35,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/phone_bottom_bars
 import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/video_player_bar_content.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/minimized_segment_skip.dart';
 import 'package:chudder/widgets/syncplay/syncplay_button.dart';
 
@@ -572,5 +574,64 @@ void main() {
     expect(tight.menu, hasLength(1));
     // Not room for both of the pair: neither stays.
     expect(names(shedControls(controls, 120, overflowWidth: 40).kept), 'play');
+  });
+
+  // One loading for every play button (playbackLoadingProvider): the bar and
+  // the floating window show the same wait the full player does.
+  group('loading', () {
+    Finder spinnerInPlay() => find.descendant(of: find.byType(PlayerPlayButton), matching: find.byType(LookSpinner));
+
+    testWidgets('mini bar: a stall that lasts turns play and the line to loading, a blip does not', (tester) async {
+      await _pump(tester, size: const Size(1800, 900), viewSize: ViewSize.desktop, child: _bar(1800, 95));
+      final container = ProviderScope.containerOf(tester.element(find.byType(PlayerPlayButton)));
+      bool lineLoading() => tester.widget<MinimizedProgressLine>(find.byType(MinimizedProgressLine)).buffering;
+      expect(spinnerInPlay(), findsNothing);
+
+      container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: true));
+      await tester.pump(PlaybackLoading.stallHoldOff ~/ 2);
+      expect(spinnerInPlay(), findsNothing, reason: 'a blip flashed the spinner');
+      expect(lineLoading(), isFalse, reason: 'a blip flashed the line');
+      await tester.pump(PlaybackLoading.stallHoldOff);
+      expect(spinnerInPlay(), findsOneWidget, reason: 'a stall that lasted did not show on play');
+      expect(lineLoading(), isTrue, reason: 'the line did not show the same wait');
+
+      container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: false));
+      await tester.pump();
+      expect(spinnerInPlay(), findsNothing);
+      expect(lineLoading(), isFalse);
+    });
+
+    testWidgets('floating window: the next episode being set up shows loading, not play', (tester) async {
+      await _pump(tester, size: const Size(1800, 1000), viewSize: ViewSize.desktop, child: const FloatingVideoWindow());
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      final window = find.descendant(of: find.byType(FloatingVideoWindow), matching: find.byType(MouseRegion));
+      await mouse.moveTo(tester.getCenter(window.first));
+      await tester.pump(const Duration(milliseconds: 200));
+      final container = ProviderScope.containerOf(tester.element(find.byType(FloatingVideoWindow)));
+      expect(spinnerInPlay(), findsNothing);
+
+      // Paused while the next is asked for, as loadNewVideo does.
+      container
+          .read(mediaPlaybackProvider.notifier)
+          .update((state) => state.copyWith(playing: false, buffering: true, preparing: true));
+      await tester.pump();
+      expect(spinnerInPlay(), findsOneWidget, reason: 'setting up the next showed play');
+      expect(tester.widget<MinimizedProgressLine>(find.byType(MinimizedProgressLine)).buffering, isTrue);
+
+      // Handed to the opening: still the one wait.
+      container
+          .read(mediaPlaybackProvider.notifier)
+          .update((state) => state.copyWith(preparing: false, awaitingFirstFrame: true));
+      await tester.pump();
+      expect(spinnerInPlay(), findsOneWidget);
+
+      container
+          .read(mediaPlaybackProvider.notifier)
+          .update((state) => state.copyWith(awaitingFirstFrame: false, buffering: false, playing: true));
+      await tester.pump();
+      expect(spinnerInPlay(), findsNothing);
+    });
   });
 }

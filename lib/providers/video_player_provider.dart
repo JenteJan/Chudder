@@ -257,6 +257,23 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// the group released from it.
   bool _reloadInProgress = false;
 
+  /// How many set-ups of what plays next are under way; see [whilePreparing].
+  int _preparing = 0;
+
+  /// Runs [setUp] - what is asked of the server before the player has what
+  /// plays next: the next episode, a channel, a recovery step - as
+  /// [MediaPlaybackModel.preparing], so every play button shows it loading
+  /// rather than a pause it was never asked for. A load it starts takes over
+  /// as the opening (MediaPlaybackModel.awaitingFirstFrame) before it ends.
+  Future<T> whilePreparing<T>(Future<T> Function() setUp) async {
+    if (_preparing++ == 0) mediaState.update((state) => state.copyWith(preparing: true));
+    try {
+      return await setUp();
+    } finally {
+      if (--_preparing == 0) mediaState.update((state) => state.copyWith(preparing: false));
+    }
+  }
+
   /// Check if we're in the SyncPlay cooldown period
   bool get _inSyncPlayCooldown {
     final lastCommandTime = _groupNow.lastCommandTime;
@@ -861,6 +878,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     bool recovering = false,
   }) async {
     recovery.beginLoad(model.item.id, recovering: recovering);
+    // Opening from here, before the stop of what played: what set this load
+    // up (see [whilePreparing]) hands over without a gap, and the button
+    // shows loading rather than the pause of what is going.
+    _watchFirstFrame = false;
+    _firstFramePosition = null;
+    mediaState.update((state) => state.copyWith(awaitingFirstFrame: true, errorPlaying: false));
     final oldPlaybackModel = ref.read(playBackModel);
 
     if (_isSyncPlayActive) {

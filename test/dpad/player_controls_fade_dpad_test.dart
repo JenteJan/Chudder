@@ -20,6 +20,7 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/pip_provider.dart';
+import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/models/subtitles/subtitle_cues.dart';
@@ -488,6 +489,48 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
     expect(find.byType(PlayerPlayButton), findsOneWidget, reason: 'the controls did not come up for the opening');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  // The one loading (playbackLoadingProvider) on the full controls: OK on
+  // the spinner still plays or pauses, and a stall mid film shows the same
+  // spinner once it outlasts the hold-off.
+  testWidgets('loading: OK on play still toggles, and a lasting stall shows the same spinner', (tester) async {
+    _CountingPlayer.pauses = 0;
+    _CountingPlayer.plays = 0;
+    await _pumpPlayer(tester, player: videoPlayerProvider.overrideWith(_CountingPlayer.new), opening: true);
+    final play = find.byType(PlayerPlayButton);
+    final spinner = find.descendant(of: play, matching: find.byType(LookSpinner));
+    expect(spinner, findsOneWidget);
+
+    // The selection on play: the button's own node, the nearest above its glyph.
+    Focus.of(tester.element(spinner)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_CountingPlayer.pauses, 1, reason: 'OK on the loading play did not pause');
+    expect(spinner, findsOneWidget, reason: 'opening, paused: still loading');
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(_CountingPlayer.plays, 1, reason: 'OK on the loading play did not play');
+
+    // Opened; then a stall while it plays.
+    final container = ProviderScope.containerOf(tester.element(find.byType(DesktopControls)));
+    container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(awaitingFirstFrame: false));
+    await tester.pump();
+    expect(spinner, findsNothing);
+    container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: true));
+    await tester.pump(PlaybackLoading.stallHoldOff ~/ 2);
+    expect(spinner, findsNothing, reason: 'a blip flashed the spinner');
+    await tester.pump(PlaybackLoading.stallHoldOff);
+    expect(spinner, findsOneWidget, reason: 'a lasting stall did not show');
+    expect(tester.widget<VideoProgressBar>(find.byType(VideoProgressBar)).buffering, isTrue,
+        reason: 'the bar did not show the same wait');
+    container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: false));
+    await tester.pump();
+    expect(spinner, findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));

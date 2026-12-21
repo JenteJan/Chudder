@@ -499,6 +499,14 @@ class PlaybackModelHelper {
       return null;
     }
 
+    // Paused while the next is asked for: loading, not a pause asked for.
+    return ref
+        .read(videoPlayerProvider.notifier)
+        .whilePreparing(() => _loadNewVideoHere(newItem, finishedCurrent: finishedCurrent));
+  }
+
+  /// [loadNewVideo] on this player, outside a group.
+  Future<PlaybackModel?> _loadNewVideoHere(ItemBaseModel newItem, {required bool finishedCurrent}) async {
     // A file on this device goes on with the next file of the same show, not
     // with the server's stream of that episode.
     final playingLocal = ref.read(playBackModel);
@@ -571,6 +579,10 @@ class PlaybackModelHelper {
 
   Future<void> loadTVChannel(ChannelModel? channel) async {
     if (channel == null) return;
+    await ref.read(videoPlayerProvider.notifier).whilePreparing(() => _loadTVChannel(channel));
+  }
+
+  Future<void> _loadTVChannel(ChannelModel channel) async {
     ref.read(videoPlayerProvider).pause();
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: true));
     final currentModel = ref.read(playBackModel);
@@ -1438,12 +1450,15 @@ class PlaybackModelHelper {
     final model = ref.read(playBackModel);
     if (model is! DirectPlaybackModel && model is! TranscodePlaybackModel) return RecoveryOutcome.unavailable;
     try {
-      return await _reload(
-        model!,
-        recovery: attempt.request,
-        recoveryPosition: attempt.position,
-        isCurrent: () => attempt.isCurrent() && isSameStream(ref.read(playBackModel), model),
-      );
+      // The stream failed: what plays on is waited for, whatever it shows.
+      return await ref.read(videoPlayerProvider.notifier).whilePreparing(
+            () => _reload(
+              model!,
+              recovery: attempt.request,
+              recoveryPosition: attempt.position,
+              isCurrent: () => attempt.isCurrent() && isSameStream(ref.read(playBackModel), model),
+            ),
+          );
     } catch (error) {
       log('Playback recovery: the server could not be asked: $error');
       return RecoveryOutcome.unavailable;

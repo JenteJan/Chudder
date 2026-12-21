@@ -33,6 +33,12 @@ class MediaPlaybackModel {
   /// the loading stays in sight. Unlike [buffering], not set by a stall later.
   final bool awaitingFirstFrame;
   final bool buffering;
+
+  /// What plays next is being set up before the player has it - the next
+  /// episode or channel being asked of the server, a failed stream being
+  /// asked for again (see VideoPlayerNotifier.whilePreparing). What played
+  /// is paused or gone meanwhile. Part of [loading]'s rule.
+  final bool preparing;
   final bool queueRefilling;
   final bool shuffleEnabled;
   final AudioRepeatMode repeatMode;
@@ -48,6 +54,7 @@ class MediaPlaybackModel {
     this.errorPlaying = false,
     this.awaitingFirstFrame = false,
     this.buffering = false,
+    this.preparing = false,
     this.queueRefilling = false,
     this.shuffleEnabled = false,
     this.repeatMode = AudioRepeatMode.off,
@@ -65,6 +72,7 @@ class MediaPlaybackModel {
     bool? errorPlaying,
     bool? awaitingFirstFrame,
     bool? buffering,
+    bool? preparing,
     bool? queueRefilling,
     bool? shuffleEnabled,
     AudioRepeatMode? repeatMode,
@@ -81,6 +89,7 @@ class MediaPlaybackModel {
       errorPlaying: errorPlaying ?? this.errorPlaying,
       awaitingFirstFrame: awaitingFirstFrame ?? this.awaitingFirstFrame,
       buffering: buffering ?? this.buffering,
+      preparing: preparing ?? this.preparing,
       queueRefilling: queueRefilling ?? this.queueRefilling,
       shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
       repeatMode: repeatMode ?? this.repeatMode,

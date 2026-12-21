@@ -18,9 +18,11 @@ import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/sleep_timer_provider.dart';
+import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/minimized_video_surfaces.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/playback_play_button.dart';
 import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/theme.dart';
@@ -892,13 +894,11 @@ class _FloatingVideoWindowControls extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
     final duration = ref.watch(mediaPlaybackProvider.select((value) => value.duration));
     final volume = ref.watch(videoPlayerSettingsProvider.select((value) => value.internalVolume));
     // On a phone the window is small, and a skip either side of play
     // crowded it; the full player has them.
     final skips = !playerOnPhone(context, ref);
-    final notifier = ref.read(videoPlayerProvider.notifier);
 
     final touch = AdaptiveLayout.inputDeviceOf(context) != InputDevice.pointer;
     final m = _Metrics(height, touch: touch);
@@ -965,7 +965,7 @@ class _FloatingVideoWindowControls extends ConsumerWidget {
       priority: 0,
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: m.gap / 2),
-        child: PlayerPlayButton(size: m.play, playing: playing, onPressed: () => notifier.userPlayOrPause()),
+        child: PlaybackPlayButton(size: m.play),
       ),
     );
     // The full player's volume button: hovering unrolls the slider above it,
@@ -1350,7 +1350,7 @@ class _FloatingVideoWindowProgressState extends ConsumerState<_FloatingVideoWind
     final playback = ref.watch(
       mediaPlaybackProvider.select(
         (value) =>
-            (position: value.position, duration: value.duration, buffer: value.buffer, buffering: value.buffering),
+            (position: value.position, duration: value.duration, buffer: value.buffer),
       ),
     );
     final segments = ref.watch(playBackModel.select((value) => value?.mediaSegments?.segments)) ?? const [];
@@ -1361,7 +1361,7 @@ class _FloatingVideoWindowProgressState extends ConsumerState<_FloatingVideoWind
       position: dragging == null ? playback.position : playback.duration * dragging,
       duration: playback.duration,
       buffer: playback.buffer,
-      buffering: playback.buffering,
+      buffering: ref.watch(playbackLoadingProvider),
       segments: segments,
       thickness: widget.controlsUp ? 4 : 2,
       knob: widget.controlsUp,

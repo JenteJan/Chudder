@@ -8,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
@@ -378,10 +379,9 @@ class _FloatingPlayerBarProgressState extends ConsumerState<FloatingPlayerBarPro
   @override
   Widget build(BuildContext context) {
     final playback = ref.watch(
-      mediaPlaybackProvider.select(
-        (s) => (position: s.position, duration: s.duration, buffer: s.buffer, buffering: s.buffering),
-      ),
+      mediaPlaybackProvider.select((s) => (position: s.position, duration: s.duration, buffer: s.buffer)),
     );
+    final loading = ref.watch(playbackLoadingProvider);
     final segments = ref.watch(playBackModel.select((value) => value?.mediaSegments?.segments)) ?? const [];
     final position = _dragPosition ?? playback.position;
     final pointer = AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer;
@@ -391,25 +391,26 @@ class _FloatingPlayerBarProgressState extends ConsumerState<FloatingPlayerBarPro
     if (inset > 0) {
       return Padding(
         padding: EdgeInsets.symmetric(horizontal: inset),
-        child: _line(context, playback, segments, position, pointer),
+        child: _line(context, playback, segments, position, pointer, loading: loading),
       );
     }
-    return _line(context, playback, segments, position, pointer);
+    return _line(context, playback, segments, position, pointer, loading: loading);
   }
 
   Widget _line(
     BuildContext context,
-    ({Duration position, Duration duration, Duration buffer, bool buffering}) playback,
+    ({Duration position, Duration duration, Duration buffer}) playback,
     List<MediaSegment> segments,
     Duration position,
-    bool pointer,
-  ) {
+    bool pointer, {
+    required bool loading,
+  }) {
     final line = MinimizedProgressLine(
       position: position,
       duration: playback.duration,
       buffer: playback.buffer,
       segments: segments,
-      buffering: playback.buffering,
+      buffering: loading,
       thickness: 4,
       knob: pointer && (_hovering || _dragPosition != null),
       track: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.18),

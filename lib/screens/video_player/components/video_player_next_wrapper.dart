@@ -19,12 +19,14 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/playback_play_button.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
@@ -1019,7 +1021,6 @@ class _NextUpControlsState extends ConsumerState<_NextUpControls> {
   Widget build(BuildContext context) {
     // Only what the buttons show: the bar and the times watch the position
     // themselves, below, so the buttons do not rebuild with every tick.
-    final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
     final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
     final previousVideo = ref.watchEveryCopy(playBackModel, (value) => value?.previousVideo);
     // The bottom bar's rule for the same two buttons: on a handheld the volume
@@ -1033,8 +1034,7 @@ class _NextUpControlsState extends ConsumerState<_NextUpControls> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Consumer(builder: (context, ref, _) {
-            ref.watch(mediaPlaybackProvider
-                .select((value) => (value.position, value.duration, value.buffer, value.buffering)));
+            ref.watch(mediaPlaybackProvider.select((value) => (value.position, value.duration, value.buffer)));
             final mediaPlayback = ref.read(mediaPlaybackProvider);
             return Column(
               mainAxisSize: MainAxisSize.min,
@@ -1047,7 +1047,7 @@ class _NextUpControlsState extends ConsumerState<_NextUpControls> {
                     duration: mediaPlayback.duration,
                     position: mediaPlayback.position,
                     buffer: mediaPlayback.buffer,
-                    buffering: mediaPlayback.buffering,
+                    buffering: ref.watch(playbackLoadingProvider),
                     // Nothing to keep awake here: the card has its own countdown and
                     // the chrome behind it is already hidden.
                     timerReset: () {},
@@ -1101,10 +1101,7 @@ class _NextUpControlsState extends ConsumerState<_NextUpControls> {
                     iconSize: 30,
                     icon: const Icon(IconsaxPlusLinear.previous),
                   ),
-                  PlayerPlayButton(
-                    playing: playing,
-                    onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-                  ),
+                  const PlaybackPlayButton(),
                   PlayerIconButton(
                     onPressed: buffering ? null : widget.playNext,
                     tooltip: context.localized.playNextVideo,

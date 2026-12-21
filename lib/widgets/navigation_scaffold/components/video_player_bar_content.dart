@@ -14,6 +14,7 @@ import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/playback_play_button.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -52,7 +53,7 @@ class VideoFloatingPlayerBarContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playbackState = ref.watch(
-      mediaPlaybackProvider.select((state) => (state: state.state, duration: state.duration, playing: state.playing)),
+      mediaPlaybackProvider.select((state) => (state: state.state, duration: state.duration)),
     );
     final player = ref.read(videoPlayerProvider);
     final nextVideo = ref.watchEveryCopy(playBackModel, (value) => value?.nextVideo);
@@ -120,7 +121,6 @@ class VideoFloatingPlayerBarContent extends ConsumerWidget {
                   child: VideoPlayerBarControls(
                     width: controlsWidth,
                     wide: constraints.maxWidth > 640,
-                    playing: playbackState.playing,
                     duration: playbackState.duration,
                     inNextUpWindow: inNextUpWindow,
                     itemActions: itemActions,
@@ -155,7 +155,6 @@ class VideoPlayerBarControls extends ConsumerWidget {
   const VideoPlayerBarControls({
     required this.width,
     required this.wide,
-    required this.playing,
     required this.duration,
     required this.inNextUpWindow,
     required this.itemActions,
@@ -166,7 +165,6 @@ class VideoPlayerBarControls extends ConsumerWidget {
 
   /// The whole bar is wide: the skip button spells out what it skips.
   final bool wide;
-  final bool playing;
   final Duration duration;
   final bool inNextUpWindow;
 
@@ -198,7 +196,6 @@ class VideoPlayerBarControls extends ConsumerWidget {
     final casting = ref.watch(castProvider.select((value) => value.isConnected));
     final skipOffered = minimizedSegmentSkipOffered(ref);
     final volume = ref.watch(videoPlayerSettingsProvider.select((value) => value.internalVolume));
-    final notifier = ref.read(videoPlayerProvider.notifier);
     final timeText = "${duration.readAbleDuration} / ${duration.readAbleDuration}";
 
     // Previous and next come as a pair, the one there is nothing for
@@ -236,7 +233,7 @@ class VideoPlayerBarControls extends ConsumerWidget {
       priority: 0,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: PlayerPlayButton(size: playSize, playing: playing, onPressed: () => notifier.userPlayOrPause()),
+        child: PlaybackPlayButton(size: playSize),
       ),
     );
     final seekForward = ShedControl(

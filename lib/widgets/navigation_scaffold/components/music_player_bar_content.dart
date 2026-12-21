@@ -12,6 +12,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/video_player/audio_player_full_screen.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/playback_play_button.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -51,7 +52,6 @@ class MusicFloatingPlayerBarContent extends ConsumerWidget {
         (state) => (
           state: state.state,
           duration: state.duration,
-          playing: state.playing,
           shuffleEnabled: state.shuffleEnabled,
           repeatMode: state.repeatMode,
         ),
@@ -195,11 +195,7 @@ class MusicFloatingPlayerBarContent extends ConsumerWidget {
                                   ),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(horizontal: 4),
-                                    child: PlayerPlayButton(
-                                      size: glass ? 40 : 44,
-                                      playing: playbackState.playing,
-                                      onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-                                    ),
+                                    child: PlaybackPlayButton(size: glass ? 40 : 44),
                                   ),
                                   MinimizedIconButton(
                                     tooltip: audioNextLabel(context),
@@ -216,13 +212,9 @@ class MusicFloatingPlayerBarContent extends ConsumerWidget {
                         // the skips, shuffle, repeat, stop and the track's
                         // menu all wait behind the ⋯, as a narrow player
                         // sheds into its own.
-                        PlayerPlayButton(
-                          size: 40,
-                          playing: playbackState.playing,
-                          // Through the group while in SyncPlay; the raw
-                          // toggle used to bypass it here.
-                          onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-                        ),
+                        // Through the group while in SyncPlay; the raw
+                        // toggle used to bypass it here.
+                        const PlaybackPlayButton(size: 40),
                         MinimizedIconButton(
                           tooltip: context.localized.options,
                           onPressed: () => _showPhoneMenu(

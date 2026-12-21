@@ -284,9 +284,10 @@ class PlayerControlGroup extends StatelessWidget {
 /// wedge to play and the Iconsax pause to pause. It reads on any picture,
 /// bright or dark, and carries no spinner ring: what is in progress is said
 /// elsewhere (the SyncPlay button, the buffering state of the picture).
-/// While an item is [loading] - opened, not yet showing a picture - the
-/// glyph is a spinner: neither play nor pause says what is going on then.
-/// It still takes a press as play/pause.
+/// While playback is [loading] - opening, set up, or stalled (see
+/// playbackLoadingProvider) - the glyph is a spinner: neither play nor pause
+/// says what is going on then. It still takes a press as play/pause. What
+/// plays has PlaybackPlayButton, which reads both.
 class PlayerPlayButton extends StatefulWidget {
   const PlayerPlayButton({
     required this.playing,
@@ -300,7 +301,7 @@ class PlayerPlayButton extends StatefulWidget {
 
   final bool playing;
 
-  /// The item is still opening (see MediaPlaybackModel.awaitingFirstFrame).
+  /// Playback waits rather than plays (see playbackLoadingProvider).
   final bool loading;
   final VoidCallback? onPressed;
 

@@ -28,6 +28,7 @@ import 'package:chudder/screens/video_player/components/audio_player_lyrics_pane
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/video_player/components/player_option_glyphs.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/playback_play_button.dart';
 import 'package:chudder/screens/video_player/components/sleep_timer_ui.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
@@ -1145,7 +1146,6 @@ class _AudioPlayerControlsState extends ConsumerState<_AudioPlayerControls> {
         (s) => (
           position: s.position,
           duration: s.duration,
-          playing: s.playing,
           shuffleEnabled: s.shuffleEnabled,
           repeatMode: s.repeatMode,
         ),
@@ -1208,13 +1208,9 @@ class _AudioPlayerControlsState extends ConsumerState<_AudioPlayerControls> {
                   onPressed: () => ref.read(videoPlayerProvider).skipToPrevious(),
                   icon: const Icon(IconsaxPlusLinear.previous),
                 ),
-                PlayerPlayButton(
-                  size: playSize,
-                  playing: playback.playing,
-                  // userPlayOrPause routes through SyncPlay so a group toggle is
-                  // broadcast rather than applied locally only.
-                  onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-                ),
+                // userPlayOrPause routes through SyncPlay so a group toggle is
+                // broadcast rather than applied locally only.
+                PlaybackPlayButton(size: playSize),
                 MinimizedIconButton(
                   tooltip: audioNextLabel(context),
                   size: buttonSize,

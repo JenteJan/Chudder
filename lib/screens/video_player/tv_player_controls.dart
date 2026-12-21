@@ -11,6 +11,7 @@ import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/player_controls_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 import 'package:chudder/screens/shared/media/components/item_logo.dart';
@@ -38,6 +39,7 @@ import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/screens/video_player/components/media_info_tag.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/playback_play_button.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -162,7 +164,9 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                   if (AdaptiveLayout.of(context).isDesktop)
                     Consumer(builder: (context, ref, child) {
                       final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
-                      final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering));
+                      // Not over a wait either: play is the play button's spinner then.
+                      final buffering = ref.watch(mediaPlaybackProvider.select((value) => value.buffering)) ||
+                          ref.watch(playbackLoadingProvider);
                       return playButton(playing, buffering);
                     }),
                   IgnorePointer(
@@ -295,8 +299,6 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
 
   Widget bottomButtons(BuildContext context) {
     return Consumer(builder: (context, ref, child) {
-      final playing = ref.watch(mediaPlaybackProvider.select((value) => value.playing));
-      final loading = ref.watch(mediaPlaybackProvider.select((value) => value.awaitingFirstFrame));
       final bitRateOptions = ref.watch(playBackModel.select((value) => value?.bitRateOptions));
       final isTvModel = ref.watch(playBackModel.select((value) => value.runtimeType == TvPlaybackModel));
       return Container(
@@ -322,8 +324,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                 // do not rebuild with every tick.
                 child: RepaintBoundary(
                   child: Consumer(builder: (context, ref, _) {
-                    ref.watch(mediaPlaybackProvider
-                        .select((value) => (value.position, value.duration, value.buffer, value.buffering)));
+                    ref.watch(mediaPlaybackProvider.select((value) => (value.position, value.duration, value.buffer)));
                     return progressBar(ref.read(mediaPlaybackProvider));
                   }),
                 ),
@@ -358,12 +359,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                     seekBackwardButton(ref),
                   ],
                   // The player's play button, round, as on every other player.
-                  PlayerPlayButton(
-                    size: 54,
-                    playing: playing,
-                    loading: loading,
-                    onPressed: () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
-                  ),
+                  const PlaybackPlayButton(size: 54),
                   if (!isTvModel) ...[
                     seekForwardButton(ref),
                     nextVideoButton,
@@ -501,7 +497,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                 duration: displayDuration,
                 position: displayPosition,
                 buffer: mediaPlayback.buffer,
-                buffering: mediaPlayback.buffering,
+                buffering: ref.watch(playbackLoadingProvider),
                 timerReset: () => timer.reset(),
                 onPositionChanged: (position) {
                   //Disable seeking for live TV for now

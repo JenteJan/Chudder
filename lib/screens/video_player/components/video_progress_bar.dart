@@ -20,6 +20,9 @@ class VideoProgressBar extends ConsumerStatefulWidget {
   final VoidCallback timerReset;
   final Duration duration;
   final Duration position;
+
+  /// Playback waits (see playbackLoadingProvider): the track runs an
+  /// indeterminate line and takes no seek.
   final bool buffering;
   final Duration buffer;
   final Function(Duration duration) onPositionChanged;
