@@ -5252,5 +5252,21 @@
   "@defaultPlayerMake": {"description": "Button: makes Chudder the default app for video files (macOS)"},
   "defaultPlayerDone": "Chudder now opens video files",
   "defaultPlayerFailed": "That did not work. Follow the steps instead.",
-  "defaultPlayerAndroidSteps": "Open a video from your file manager or downloads, choose Chudder, then Always. If another app already opens videos, clear its defaults first: Settings > Apps > that app > Open by default."
+  "defaultPlayerAndroidSteps": "Open a video from your file manager or downloads, choose Chudder, then Always. If another app already opens videos, clear its defaults first: Settings > Apps > that app > Open by default.",
+  "keyboardLayoutTitle": "Keyboard layout",
+  "@keyboardLayoutTitle": {"description": "Setting: the order of the letters on the app's on-screen keyboard (TV remote)"},
+  "keyboardLayoutDesc": "The order of the letters on the on-screen keyboard",
+  "@keyboardLayoutDesc": {"description": "Description of the keyboard layout setting"},
+  "keyboardLayoutAlphabetical": "Alphabetical",
+  "@keyboardLayoutAlphabetical": {"description": "Keyboard layout choice: the letters a to z in order"},
+  "keyboardLayoutQwerty": "QWERTY",
+  "@keyboardLayoutQwerty": {"description": "Keyboard layout choice: the rows of a typewriter keyboard"},
+  "keyboardWithArrowKeysTitle": "On-screen keyboard with arrow keys",
+  "@keyboardWithArrowKeysTitle": {"description": "Setting: open the app's on-screen keyboard when a text field is chosen with the arrow keys, not only with a controller or remote"},
+  "keyboardWithArrowKeysDesc": "Also open it when a field is chosen with the arrow keys, for a controller or remote that works as a keyboard",
+  "@keyboardWithArrowKeysDesc": {"description": "Description of the on-screen keyboard with arrow keys setting"},
+  "keyboardShowPassword": "Show",
+  "@keyboardShowPassword": {"description": "On-screen keyboard key that shows the password being typed"},
+  "keyboardHidePassword": "Hide",
+  "@keyboardHidePassword": {"description": "On-screen keyboard key that hides the password being typed again"}
 }

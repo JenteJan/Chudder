@@ -49,6 +49,8 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
+import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/routes/auto_router.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -57,6 +59,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
 import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/minimized_player_overlay.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/window_chrome_overlay.dart';
 import 'package:chudder/widgets/navigation_scaffold/persistent_navigation_chrome.dart';
@@ -85,7 +88,19 @@ enum ScreenSize {
   /// The desktop window steered with the arrow keys: a pad as the input, but
   /// a desk and no television (AdaptiveLayout.televisionOf). Only when asked
   /// for, as [wide].
-  deskKeys(Size(1600, 900), TargetPlatform.windows, InputDevice.dPad);
+  deskKeys(Size(1600, 900), TargetPlatform.windows, InputDevice.dPad),
+
+  /// A television as the app sees one: 960 x 540, a 1080p screen at twice
+  /// the density. Only when asked for, as [wide].
+  tvSmall(Size(960, 540), TargetPlatform.android, InputDevice.dPad),
+
+  /// A laptop's window steered with a pad - a keyboard's arrows or a
+  /// controller - at 1280 x 800: a desk, no television. Only when asked for,
+  /// as [wide].
+  deskPad(Size(1280, 800), TargetPlatform.windows, InputDevice.dPad),
+
+  /// The same at 1920 x 1080. Only when asked for, as [wide].
+  deskPadLarge(Size(1920, 1080), TargetPlatform.windows, InputDevice.dPad);
 
   const ScreenSize(this.size, this.platform, this.input);
 
@@ -94,20 +109,27 @@ enum ScreenSize {
   final InputDevice input;
 
   bool get isDesktop => platform == TargetPlatform.windows;
-  bool get isTv => this == ScreenSize.tv;
+  bool get isTv => this == ScreenSize.tv || this == ScreenSize.tvSmall;
 
   ViewSize get viewSize => switch (this) {
     ScreenSize.phone => ViewSize.phone,
     ScreenSize.tablet => ViewSize.tablet,
     ScreenSize.desktop => ViewSize.tablet,
-    ScreenSize.tv => ViewSize.television,
+    ScreenSize.tv || ScreenSize.tvSmall => ViewSize.television,
     ScreenSize.wide => ViewSize.desktop,
     ScreenSize.narrow => ViewSize.tablet,
-    ScreenSize.deskKeys => ViewSize.tablet,
+    ScreenSize.deskKeys || ScreenSize.deskPad => ViewSize.tablet,
+    ScreenSize.deskPadLarge => ViewSize.desktop,
   };
 
   /// Sizes a render only gets when its test names them.
-  bool get onlyWhenAsked => this == ScreenSize.wide || this == ScreenSize.narrow || this == ScreenSize.deskKeys;
+  bool get onlyWhenAsked =>
+      this == ScreenSize.wide ||
+      this == ScreenSize.narrow ||
+      this == ScreenSize.deskKeys ||
+      this == ScreenSize.tvSmall ||
+      this == ScreenSize.deskPad ||
+      this == ScreenSize.deskPadLarge;
 
   LayoutMode get layoutMode => size.width < 960 && !isTv ? LayoutMode.single : LayoutMode.dual;
 }
@@ -152,6 +174,13 @@ class _User extends User {
   final AccountModel? account;
   @override
   AccountModel? build() => account;
+}
+
+/// No live socket to the pretend server: a real one fails on its own clock
+/// and leaves a reconnect timer behind a long render.
+class _NoSocket extends JellyfinWebSocketController {
+  @override
+  WebSocketConnectionState build() => WebSocketConnectionState.disconnected;
 }
 
 class _Online extends ConnectivityStatus {
@@ -334,6 +363,7 @@ class ScreenRender {
         ),
         userProvider.overrideWith(() => _User(signedIn ? screenAccount(seerr: seerr) : null)),
         connectivityStatusProvider.overrideWith(_Online.new),
+        jellyfinWebSocketControllerProvider.overrideWith(_NoSocket.new),
         jellyApiProvider.overrideWith(() => _Api(cat)),
         imageUtilityProvider.overrideWith((ref) => FileArtImages(ref: ref)),
         videoPlayerProvider.overrideWith(player ?? _IdlePlayer.new),
@@ -552,14 +582,16 @@ class _AppState extends ConsumerState<_App> {
         locale: const Locale('en'),
         // As the app's own builder: the screensaver over everything.
         builder: (context, child) => ScreensaverHost(
-          child: Stack(
-            children: [
-              PersistentNavigationChrome(router: autoRouter, child: child ?? const SizedBox()),
-              Overlay(
-                initialEntries: [OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter))],
-              ),
-              WindowChromeOverlay(router: autoRouter),
-            ],
+          child: KeyboardHost(
+            child: Stack(
+              children: [
+                PersistentNavigationChrome(router: autoRouter, child: child ?? const SizedBox()),
+                Overlay(
+                  initialEntries: [OverlayEntry(builder: (_) => MinimizedPlayerOverlay(router: autoRouter))],
+                ),
+                WindowChromeOverlay(router: autoRouter),
+              ],
+            ),
           ),
         ),
         routerConfig: autoRouter.config(

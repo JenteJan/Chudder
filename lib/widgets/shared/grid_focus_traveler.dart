@@ -6,6 +6,7 @@ import 'package:chudder/screens/library_search/widgets/alphabet_scrubber.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
+import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
 
 class GridFocusTraveler extends ConsumerStatefulWidget {
@@ -15,7 +16,14 @@ class GridFocusTraveler extends ConsumerStatefulWidget {
   final Function(BuildContext context, int selectedIndex, int index) itemBuilder;
   final SliverGridDelegate gridDelegate;
 
+  /// What each cell shows, as a key: a cell keeps its state - its picture,
+  /// already loaded - when the items move, as when a search typed further
+  /// drops some results and the rest close up. Without it a cell belongs to
+  /// its place in the grid.
+  final Key Function(int index)? itemKey;
+
   const GridFocusTraveler({
+    this.itemKey,
     this.currentIndex = 0,
     required this.itemCount,
     required this.crossAxisCount,
@@ -67,11 +75,14 @@ class _GridFocusTravelerState extends ConsumerState<GridFocusTraveler> {
             });
           }
 
+          final keys = _keys();
           return SliverGrid.builder(
             gridDelegate: widget.gridDelegate,
             itemCount: widget.itemCount,
+            findChildIndexCallback: keys == null ? null : (key) => keys[key],
             itemBuilder: (context, index) {
               return FocusProvider(
+                key: keys == null ? null : widget.itemKey!(index),
                 child: Builder(
                   builder: (context) => widget.itemBuilder(context, selectedIndex, index),
                 ),
@@ -84,10 +95,27 @@ class _GridFocusTravelerState extends ConsumerState<GridFocusTraveler> {
   }
 }
 
+extension on _GridFocusTravelerState {
+  /// Each item's place by its key, or null without keys, or with a key twice
+  /// (the same item in two libraries), where places are all there is.
+  Map<Key, int>? _keys() {
+    final itemKey = widget.itemKey;
+    if (itemKey == null) return null;
+    final keys = <Key, int>{};
+    for (var index = 0; index < widget.itemCount; index++) {
+      if (keys.putIfAbsent(itemKey(index), () => index) != index) return null;
+    }
+    return keys;
+  }
+}
+
 /// Whether something on the grid's own page already has the selection: a
 /// live control on the same route, not the page's scope or a node that is
-/// only there to catch keys.
+/// only there to catch keys - or the app's keyboard, over every page.
 bool _selectionElsewhereOnPage(BuildContext gridContext) {
+  // The app's keyboard is being typed on: results that come in as it types
+  // stay where they are, and the keys keep the selection.
+  if (isKeyboardOpen.value) return true;
   final focused = FocusManager.instance.primaryFocus;
   final focusedContext = focused?.context;
   if (focused == null || focusedContext == null || !focusedContext.mounted) return false;

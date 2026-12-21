@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:developer';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -91,6 +93,78 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// them before the first poster could draw. 0 is no paging: the whole
   /// library in one go.
   int get pageSize => ref.read(clientSettingsProvider).libraryPageSize ?? 100;
+
+  /// How long typing has to pause before the results follow it.
+  static const Duration liveSearchDelay = Duration(milliseconds: 250);
+
+  /// The first page of a search typed live: a screen of posters, not the
+  /// whole page size, as another letter may follow in a moment. Scrolling
+  /// loads the rest a page at a time, as always.
+  static const int livePageSize = 48;
+
+  Timer? _liveSearch;
+
+  /// Set when [searchAsTyped] changed the search: the page's refresh for it
+  /// is a live one (see [takeLiveRefresh]).
+  bool _liveRefreshPending = false;
+
+  /// Whether the search changed by typing, live - for the page, which
+  /// refreshes for every change to the filters: a live one quietly and in a
+  /// small first page, not with the pull indicator. Asked once per change.
+  bool takeLiveRefresh() {
+    final live = _liveRefreshPending;
+    _liveRefreshPending = false;
+    return live;
+  }
+
+  /// The first page's size for a live search.
+  int get _livePageSize => pageSize > 0 ? math.min(pageSize, livePageSize) : pageSize;
+
+  /// Follows a search field as it is typed into - on every platform, with
+  /// any keyboard - once typing pauses for [liveSearchDelay].
+  ///
+  /// Text that is empty, or the search already shown, once trimmed, asks
+  /// nothing: an emptied field keeps its results until it is cleared or
+  /// submitted. The results on screen stay until the new ones are in, and an
+  /// answer a newer search has overtaken is dropped (see [_generation]).
+  /// Typed live, a search is not remembered as a recent one; [submitSearch]
+  /// remembers it. [stillShown] is asked as the pause ends: a page out of
+  /// sight by then asks nothing. The page loads the results, as for any
+  /// change to the filters, and [takeLiveRefresh] tells it this one is live.
+  void searchAsTyped(String text, {bool Function()? stillShown}) {
+    _liveSearch?.cancel();
+    final query = text.trim();
+    if (query.isEmpty || query == state.filters.searchQuery.trim()) return;
+    _liveSearch = Timer(liveSearchDelay, () {
+      if (!mounted || !(stillShown?.call() ?? true)) return;
+      if (query == state.filters.searchQuery.trim()) return;
+      // Only a page that is set up refreshes for a change; one setting up
+      // picks the search up as it loads.
+      _liveRefreshPending = state.initialized;
+      state = state.copyWith(filters: state.filters.copyWith(searchQuery: query));
+    });
+  }
+
+  /// Stops a search typed live that has not started yet.
+  void cancelLiveSearch() => _liveSearch?.cancel();
+
+  /// The search as it was given - the field submitted, picked from the
+  /// history - remembered as a recent one. Says whether the results have to
+  /// be loaded for it: not when typing had got there already.
+  bool submitSearch(String query) {
+    _liveSearch?.cancel();
+    _liveRefreshPending = false;
+    final changed = state.filters.searchQuery.trim() != query.trim();
+    if (changed) state = state.copyWith(filters: state.filters.copyWith(searchQuery: query));
+    ref.read(userProvider.notifier).addSearchQuery(query.trim());
+    return changed;
+  }
+
+  @override
+  void dispose() {
+    _liveSearch?.cancel();
+    super.dispose();
+  }
 
   LibraryFiltersProvider get filterProvider => libraryFiltersProvider(state.currentIds);
 
@@ -188,13 +262,16 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   bool get loading => state.loading;
 
+  /// Loads the page again from its first page. [live] is a search typed
+  /// live: a smaller first page, and the filter lists left as they are.
   Future<void> initRefresh({
     required List<String> parentIds,
     LibraryFilterModel? filters,
+    bool live = false,
   }) async {
     // Down again however the refresh ends; see [loadMore]. Not by one that a
     // newer refresh has overtaken, which is still loading.
-    final refresh = _initRefresh(parentIds: parentIds, filters: filters);
+    final refresh = _initRefresh(parentIds: parentIds, filters: filters, live: live);
     final generation = _generation;
     try {
       await refresh;
@@ -206,9 +283,15 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   Future<void> _initRefresh({
     required List<String> parentIds,
     LibraryFilterModel? filters,
+    bool live = false,
   }) async {
     loading = true;
     _generation++;
+    // Each refresh its own: one overtaken by a newer refresh still ends.
+    final livePage = live && wasInitialized;
+    // A live search's flag that no refresh took (the page was still setting
+    // up) is not this refresh's.
+    if (!live) _liveRefreshPending = false;
     _randomOrder = null;
     _languageOrder = null;
     state = state.resetLazyLoad();
@@ -254,7 +337,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     // payload up front (it seeds the type map the item query uses).
     // Everything else can fetch concurrently — the chips appear when ready.
     Future<void> filtersLoad = Future.value();
-    if (firstView != null && state.views.isNotEmpty) {
+    if (firstView != null && state.views.isNotEmpty && !livePage) {
       filtersLoad = loadFilters(activeFilter);
       if (!wasInitialized && activeFilter.types.included.isEmpty && _firstPageNeedsFilterLists(activeFilter)) {
         await filtersLoad;
@@ -271,7 +354,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     }
 
     try {
-      await loadMore(init: true);
+      await loadMore(init: true, pageSize: livePage ? _livePageSize : null);
       await filtersLoad;
     } finally {
       // Even when the page or a filter list fails: the server's list is only
@@ -327,10 +410,13 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     state = state.copyWith(views: matched(current));
   }
 
-  Future<void> loadMore({bool? init}) async {
+  /// The next page; [pageSize] in place of the usual one (a live search's
+  /// small first page).
+  Future<void> loadMore({bool? init, int? pageSize}) async {
     if ((loading && init != true) || state.allDoneFetching) return;
     loading = true;
     final generation = _generation;
+    final pageSizeNow = pageSize ?? this.pageSize;
 
     final newLastIndices = Map<String, int>.from(state.lastIndices);
     final newLibraryItemCounts = Map<String, int>.from(state.libraryItemCounts);
@@ -384,7 +470,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     /// that runs out of what it sent is asked for its next page before
     /// anything after its last item is shown.
     Future<void> handleSourcesLoading(List<(String, ViewModel?)> sources) async {
-      final limit = pageSize ~/ sources.length;
+      final limit = pageSizeNow ~/ sources.length;
       final merging = !_rankingSearch && sources.length > 1;
       if (!merging) {
         final results =
@@ -406,7 +492,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
             distinct: true);
       }
       final viewOf = {for (final source in sources) source.$1: source.$2};
-      final wanted = pageSize > 0 ? pageSize : null;
+      final wanted = pageSizeNow > 0 ? pageSizeNow : null;
       final ready = <ItemBaseModel>[];
       while (true) {
         final hungry = merge.hungry.toList();
@@ -450,7 +536,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       }
       final from = newLastIndices[_randomPagingKey] ?? 0;
       // No paging takes the rest at once.
-      final ids = order.skip(from).take(pageSize > 0 ? pageSize : order.length).toList();
+      final ids = order.skip(from).take(pageSizeNow > 0 ? pageSizeNow : order.length).toList();
       final items = await _loadByIds(ids);
       if (generation != _generation) return;
       newLastIndices[_randomPagingKey] = from + ids.length;
@@ -474,7 +560,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         _languageOrder = order;
       }
       final from = newLastIndices[_languagePagingKey] ?? 0;
-      final ids = order.skip(from).take(pageSize > 0 ? pageSize : order.length).toList();
+      final ids = order.skip(from).take(pageSizeNow > 0 ? pageSizeNow : order.length).toList();
       final items = await _loadByIds(ids);
       if (generation != _generation) return;
       newLastIndices[_languagePagingKey] = from + ids.length;
@@ -1032,11 +1118,6 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         withFavourites: true,
       ),
     );
-  }
-
-  void setSearch(String query) {
-    state = state.copyWith(filters: state.filters.copyWith(searchQuery: query));
-    ref.read(userProvider.notifier).addSearchQuery(query);
   }
 
   void setFavourites(bool? value) => state = state.copyWith(filters: state.filters.copyWith(favourites: value));

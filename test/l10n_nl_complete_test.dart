@@ -39,6 +39,7 @@ const _sameInDutch = {
   'info',
   'interval',
   'kbps',
+  'keyboardLayoutQwerty',
   'keyboardShift',
   'label',
   'links',

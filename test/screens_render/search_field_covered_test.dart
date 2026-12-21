@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/screens/shared/media/poster_widget.dart';
 
 import 'harness/screen_app.dart';
 
@@ -62,7 +63,12 @@ Future<void> _goDeeperAndBack(ScreenRender r, _Open open) async {
 
   switch (open) {
     case _Open.suggestion:
-      await r.tester.tap(find.text('The Lantern Keeper').last, warnIfMissed: false);
+      // The suggestion, not the poster of the same name: the grid follows
+      // the typing too.
+      final suggestion = find.text('The Lantern Keeper').evaluate().firstWhere(
+        (element) => element.findAncestorWidgetOfExactType<PosterWidget>() == null,
+      );
+      await r.tester.tap(find.byElementPredicate((element) => element == suggestion), warnIfMissed: false);
     case _Open.result:
       unawaited(_searchStack(r).push(DetailsRoute(id: 'movie-0')));
   }

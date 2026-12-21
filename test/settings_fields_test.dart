@@ -59,6 +59,7 @@ void main() {
         'dynamicPosterColors',
         'castServerUrl',
         'useSystemIME',
+        'keyboardLayout',
       ]),
     );
     expect(SettingFields.stayingHere(SettingsSection.subtitles), {'fontSize', 'verticalOffset'});

@@ -18,7 +18,6 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/global_hotkeys.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
-import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:chudder/widgets/navigation_scaffold/home_destinations.dart';
 import 'package:chudder/widgets/navigation_scaffold/navigation_scaffold.dart';
@@ -237,8 +236,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   final tabStack = tabsRouter.stackRouterOfIndex(tabsRouter.activeIndex);
                   return _OfflineTabRedirect(
                     child: _LaunchSessionRestore(
-                      child: CustomKeyboardWrapper(
-                        child: NavigationScaffold(
+                      child: NavigationScaffold(
                           destinations: destinations,
                           // Asked, not inferred. The active tab is a fact the tabs
                           // router holds; it used to be guessed from the current
@@ -254,7 +252,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           pageKey: (tabStack?.stack.length, tabStack?.stack.lastOrNull?.key),
                           nestedChild: child,
                         ),
-                      ),
                     ),
                   );
                 },

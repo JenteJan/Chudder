@@ -10,6 +10,7 @@ import 'package:auto_route/auto_route.dart' show DeepLink;
 
 import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/instance_slot.dart';
+import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/shared/frozen_frost.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/providers/navigation_history_provider.dart';
@@ -203,6 +204,9 @@ class _FladderApp extends ConsumerWidget {
                     onForward: () => ref.read(navigationHistoryProvider).goForward(autoRouter),
                     // Every bottom sheet closes on a pull down past its top.
                     child: SheetOverscrollDismiss(
+                      // The app's on-screen keyboard floats over all of it,
+                      // lifting it when a field would be covered.
+                      child: KeyboardHost(
                       child: Stack(
                         children: [
                           // The side bar over the pages that are not Home -
@@ -225,6 +229,7 @@ class _FladderApp extends ConsumerWidget {
                           ),
                           WindowChromeOverlay(router: autoRouter),
                         ],
+                      ),
                       ),
                     ),
                   ),

@@ -11,6 +11,7 @@ import 'package:chudder/models/settings/button_look_type.dart';
 import 'package:chudder/models/settings/episode_view_type.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
+import 'package:chudder/models/settings/keyboard_layout_style.dart';
 import 'package:chudder/models/syncing/transcode_download_model.dart';
 import 'package:chudder/models/syncing/transcode_music_download_model.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
@@ -201,6 +202,14 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     @Default(true) bool enableBlurEffects,
     @Default(true) bool checkForUpdates,
     @Default(false) bool useSystemIME,
+
+    /// The order of the letters on the app's on-screen keyboard.
+    @Default(KeyboardLayoutStyle.alphabetical) KeyboardLayoutStyle keyboardLayout,
+
+    /// The app's keyboard opens from a field chosen with the arrow keys too,
+    /// not only with a controller's or a remote's OK: for a controller that
+    /// reaches the computer as a keyboard. See OnScreenKeyboardPolicy.
+    @Default(false) bool keyboardWithArrowKeys,
     @Default(false) bool forceLeanBackMode,
     String? lastViewedUpdate,
     String? castServerUrl,

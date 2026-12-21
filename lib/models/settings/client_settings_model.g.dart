@@ -110,6 +110,13 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   enableBlurEffects: json['enableBlurEffects'] as bool? ?? true,
   checkForUpdates: json['checkForUpdates'] as bool? ?? true,
   useSystemIME: json['useSystemIME'] as bool? ?? false,
+  keyboardLayout:
+      $enumDecodeNullable(
+        _$KeyboardLayoutStyleEnumMap,
+        json['keyboardLayout'],
+      ) ??
+      KeyboardLayoutStyle.alphabetical,
+  keyboardWithArrowKeys: json['keyboardWithArrowKeys'] as bool? ?? false,
   forceLeanBackMode: json['forceLeanBackMode'] as bool? ?? false,
   lastViewedUpdate: json['lastViewedUpdate'] as String?,
   castServerUrl: json['castServerUrl'] as String?,
@@ -180,6 +187,8 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'enableBlurEffects': instance.enableBlurEffects,
   'checkForUpdates': instance.checkForUpdates,
   'useSystemIME': instance.useSystemIME,
+  'keyboardLayout': _$KeyboardLayoutStyleEnumMap[instance.keyboardLayout]!,
+  'keyboardWithArrowKeys': instance.keyboardWithArrowKeys,
   'forceLeanBackMode': instance.forceLeanBackMode,
   'lastViewedUpdate': instance.lastViewedUpdate,
   'castServerUrl': instance.castServerUrl,
@@ -288,6 +297,11 @@ const _$BackgroundTypeEnumMap = {
   BackgroundType.disabled: 'disabled',
   BackgroundType.enabled: 'enabled',
   BackgroundType.blurred: 'blurred',
+};
+
+const _$KeyboardLayoutStyleEnumMap = {
+  KeyboardLayoutStyle.alphabetical: 'alphabetical',
+  KeyboardLayoutStyle.qwerty: 'qwerty',
 };
 
 const _$GlobalHotKeysEnumMap = {

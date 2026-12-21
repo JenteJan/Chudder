@@ -3265,5 +3265,13 @@
     "defaultPlayerMake": "Als standaard instellen",
     "defaultPlayerDone": "Chudder opent nu videobestanden",
     "defaultPlayerFailed": "Dat lukte niet. Volg dan de stappen.",
-    "defaultPlayerAndroidSteps": "Open een video vanuit je bestandsbeheer of downloads, kies Chudder en dan Altijd. Opent een andere app al video's, wis dan eerst diens standaardinstellingen: Instellingen > Apps > die app > Standaard openen."
+    "defaultPlayerAndroidSteps": "Open een video vanuit je bestandsbeheer of downloads, kies Chudder en dan Altijd. Opent een andere app al video's, wis dan eerst diens standaardinstellingen: Instellingen > Apps > die app > Standaard openen.",
+    "keyboardLayoutTitle": "Toetsenbordindeling",
+    "keyboardLayoutDesc": "De volgorde van de letters op het schermtoetsenbord",
+    "keyboardLayoutAlphabetical": "Alfabetisch",
+    "keyboardLayoutQwerty": "QWERTY",
+    "keyboardWithArrowKeysTitle": "Schermtoetsenbord met pijltjestoetsen",
+    "keyboardWithArrowKeysDesc": "Open het ook als een veld met de pijltjestoetsen wordt gekozen, voor een controller of afstandsbediening die als toetsenbord werkt",
+    "keyboardShowPassword": "Tonen",
+    "keyboardHidePassword": "Verbergen"
 }

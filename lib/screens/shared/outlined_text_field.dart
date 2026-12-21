@@ -6,13 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/theme/button_look.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/util/on_screen_keyboard_policy.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
-import 'package:chudder/widgets/keyboard/slide_in_keyboard.dart';
+import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 
 /// Asks a field to take the selection again, some time after it was built.
@@ -46,16 +46,18 @@ class OutlinedTextField extends ConsumerStatefulWidget {
   final Function(String value)? onSubmitted;
   final FutureOr<List<String>> Function(String query)? searchQuery;
 
-  /// Richer lines than [searchQuery]'s for the app's keyboard: a picture, a
-  /// line under the title, and a thing to open. One with a value picked is
-  /// handed to [onKeyboardPick] once the keyboard is down.
+  /// The pills over the app's keyboard, in place of [searchQuery]'s plain
+  /// lines: asked from the empty text on, and a pill with a value is a thing
+  /// to open, handed to [onKeyboardPick] once the keyboard is down.
   final FutureOr<List<KeyboardSuggestion>> Function(String query)? keyboardSuggestions;
   final void Function(KeyboardSuggestion suggestion)? onKeyboardPick;
 
-  /// Takes the selection when right is pressed off the app's keyboard's
-  /// right edge: the page beside it. False when there was nothing to take it,
-  /// and the field has it back.
-  final bool Function()? onKeyboardLeftToPage;
+  /// Takes the selection on to what the field fills - a search's results -
+  /// and says whether there was anything to take it. Asked when a remote
+  /// goes up past the app's keyboard's suggestions (the keys step aside), and
+  /// when the keyboard is closed with its main action or back. Without it,
+  /// or when it says no, the field has the selection.
+  final bool Function()? onKeyboardUpToPage;
   final List<String>? autoFillHints;
   final List<TextInputFormatter>? inputFormatters;
   final bool autocorrect;
@@ -96,7 +98,7 @@ class OutlinedTextField extends ConsumerStatefulWidget {
     this.searchQuery,
     this.keyboardSuggestions,
     this.onKeyboardPick,
-    this.onKeyboardLeftToPage,
+    this.onKeyboardUpToPage,
     this.fillColor,
     this.style,
     this.borderWidth = 1,
@@ -152,6 +154,8 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
 
   @override
   void dispose() {
+    closeKeyboardFor(controller);
+    _obscured.dispose();
     widget.focusTrigger?.removeListener(focus);
     _textFocus.removeListener(_textFocusChanged);
     if (_ownsTextFocus) {
@@ -165,17 +169,10 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   }
 
   /// Whether Select opens the app's own on-screen keyboard rather than putting
-  /// the caret in the field: a television's remote, which has no keys to type
-  /// with, unless the system keyboard was asked for. A desk steered with the
-  /// arrow keys types on its own keyboard.
-  bool _useCustomKeyboard({required bool watch}) {
-    if (widget.typeDirectly) return false;
-    if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad || !AdaptiveLayout.televisionOf(context)) {
-      return false;
-    }
-    final systemSelector = clientSettingsProvider.select((value) => value.useSystemIME);
-    return !(watch ? ref.watch(systemSelector) : ref.read(systemSelector));
-  }
+  /// the caret in the field. [OnScreenKeyboardPolicy] decides, from what is
+  /// in hand; [event] is the key that selects, when there is one.
+  bool _useCustomKeyboard({required bool watch, KeyEvent? event}) =>
+      !widget.typeDirectly && OnScreenKeyboardPolicy.opens(context, ref, event: event, watch: watch);
 
   /// Gives the field the selection: on a pad with the app's own keyboard the
   /// wrapper that opens it on Select, otherwise the text itself, with its
@@ -194,14 +191,67 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   }
 
   void _textFocusChanged() {
+    if (!mounted) return;
+    // The device's keyboard is done with once the field lets go.
+    if (!_textFocus.hasFocus && _deviceKeyboard) _deviceKeyboard = false;
+    setState(() {});
+  }
+
+  /// A password's dots, switched off by the eye in the field or by the key
+  /// on the app's keyboard.
+  late final ValueNotifier<bool> _obscured = ValueNotifier(true)..addListener(_obscuredChanged);
+  void _obscuredChanged() {
     if (mounted) setState(() {});
   }
 
-  bool _obscureText = true;
-  void _toggle() {
-    setState(() {
-      _obscureText = !_obscureText;
-    });
+  void _toggle() => _obscured.value = !_obscured.value;
+
+  /// The device's own keyboard was asked for from the app's: the field takes
+  /// typing itself until it lets go of the selection.
+  bool _deviceKeyboard = false;
+
+  /// Opens the app's keyboard for this field, or brings its keys back when
+  /// it is up already with them stepped aside, and afterwards puts the
+  /// selection where the way it was closed says.
+  Future<void> _openKeyboard() async {
+    if (showKeyboardAgainFor(controller)) return;
+    setState(() => keyboardFocus = true);
+    final outcome = await openKeyboard(
+      context,
+      controller,
+      inputType: widget.keyboardType,
+      inputAction: widget.textInputAction,
+      searchQuery: widget.searchQuery,
+      suggestions: widget.keyboardSuggestions,
+      onUpToPage: widget.onKeyboardUpToPage,
+      obscured: widget.keyboardType == TextInputType.visiblePassword ? _obscured : null,
+      onChanged: () => widget.onChanged?.call(controller.text),
+    );
+    if (!mounted) return;
+    setState(() => keyboardFocus = false);
+    switch (outcome) {
+      case KeyboardUseDevice():
+        setState(() => _deviceKeyboard = true);
+        _textFocus.requestFocus();
+        return;
+      case null:
+        return;
+      case KeyboardPicked(:final suggestion):
+        widget.onSubmitted?.call(controller.text);
+        // Back on the field first: a page opened from the pick takes the
+        // selection from here, and coming back finds it on the field.
+        _wrapperFocus.requestFocus();
+        widget.onKeyboardPick?.call(suggestion);
+      case KeyboardLeftToPage():
+        widget.onSubmitted?.call(controller.text);
+      case KeyboardDone() || KeyboardDismissed():
+        // Back is not done: a password backed out of does not sign in, a
+        // search backed out of is not remembered.
+        if (outcome is KeyboardDone) widget.onSubmitted?.call(controller.text);
+        // On to what was typed for - the results - once they are there.
+        if (widget.onKeyboardUpToPage?.call() ?? false) return;
+        _wrapperFocus.requestFocus();
+    }
   }
 
   InputDecoration _bare(InputDecoration decoration) => decoration.copyWith(
@@ -231,8 +281,8 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     if (widget.typeDirectly) {
       // No stop on the box: the ring follows the text's own focus.
       _wrapperFocus.canRequestFocus = false;
-      _textFocus.addListener(_textFocusChanged);
     }
+    _textFocus.addListener(_textFocusChanged);
     widget.focusTrigger?.addListener(focus);
     if (widget.autoFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) => focus());
@@ -252,7 +302,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
       onChanged: widget.onChanged,
       focusNode: _textFocus,
       onTap: widget.onTap,
-      readOnly: useCustomKeyboard,
+      readOnly: useCustomKeyboard && !_deviceKeyboard,
       autofillHints: widget.autoFillHints,
       keyboardType: widget.keyboardType,
       autocorrect: widget.autocorrect,
@@ -267,7 +317,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
             }
           : null,
       textInputAction: widget.textInputAction,
-      obscureText: isPasswordField ? _obscureText : false,
+      obscureText: isPasswordField ? _obscured.value : false,
       style: widget.style,
       maxLines: widget.maxLines,
       inputFormatters: widget.inputFormatters,
@@ -297,7 +347,7 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                 ? IconButton(
                     onPressed: _toggle,
                     iconSize: 16.0,
-                    icon: Icon(_obscureText ? Icons.visibility : Icons.visibility_off),
+                    icon: Icon(_obscured.value ? Icons.visibility : Icons.visibility_off),
                   )
                 : null,
           )),
@@ -314,15 +364,23 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
     // what the field itself would have done turns into leaving it. The move
     // is asked from the field's own stop - the text inside it is kept out of
     // the traversal, and a search from there started the page over.
+    // The caret the app's keyboard types at, drawn while it is up: the text
+    // itself is not focused then, the keys are.
+    final typedField = KeyboardCaret(
+      controller: controller,
+      visible: keyboardFocus,
+      color: Theme.of(context).colorScheme.onSurface,
+      child: textField,
+    );
     final lineField = widget.maxLines != 1 || widget.typeDirectly
-        ? textField
+        ? typedField
         : Actions(
             actions: {
               ExtendSelectionVerticallyToAdjacentLineIntent: _LeaveLineAction(
                 (direction) => FocusTraversalGroup.of(context).inDirection(_wrapperFocus, direction),
               ),
             },
-            child: textField,
+            child: typedField,
           );
 
     final given = widget.decoration;
@@ -370,42 +428,34 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                 child: KeyboardListener(
                   focusNode: _wrapperFocus,
                   onKeyEvent: (KeyEvent event) async {
+                    // A controller's OK is a pad's before the layout has
+                    // heard of it.
                     if (widget.typeDirectly ||
-                        keyboardFocus ||
-                        AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) {
+                        (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad && !PadKeys.fromController(event))) {
+                      return;
+                    }
+                    // OK on the field while its keyboard is up with the keys
+                    // stepped aside brings them back.
+                    if (keyboardFocus) {
+                      if (event is KeyDownEvent && acceptKeys.contains(event.logicalKey)) {
+                        showKeyboardAgainFor(controller);
+                      }
                       return;
                     }
                     if (event is KeyDownEvent && acceptKeys.contains(event.logicalKey)) {
                       if (_textFocus.hasFocus) {
-                        _wrapperFocus.requestFocus();
-                      } else if (_wrapperFocus.hasFocus) {
-                        if (useCustomKeyboard) {
-                          final outcome = await openKeyboard(
-                            context,
-                            controller,
-                            inputType: widget.keyboardType,
-                            inputAction: widget.textInputAction,
-                            searchQuery: widget.searchQuery,
-                            suggestions: widget.keyboardSuggestions,
-                            canLeaveRight: widget.onKeyboardLeftToPage != null,
-                            onChanged: () {
-                              widget.onChanged?.call(controller.text);
-                            },
-                          );
-                          if (!mounted) return;
-                          widget.onSubmitted?.call(controller.text);
-                          setState(() {
-                            keyboardFocus = false;
-                          });
-                          // Back on the field first, then on to wherever the
-                          // keyboard was left for: a page opened from it
-                          // takes the selection from here, and coming back
-                          // finds it on the field.
-                          if (outcome is KeyboardLeftToPage && (widget.onKeyboardLeftToPage?.call() ?? false)) {
-                            return;
-                          }
+                        // A controller's OK in a field the arrows had put
+                        // the caret in: it cannot type there, so the keys.
+                        if (!_deviceKeyboard &&
+                            PadKeys.fromController(event) &&
+                            _useCustomKeyboard(watch: false, event: event)) {
+                          await _openKeyboard();
+                        } else {
                           _wrapperFocus.requestFocus();
-                          if (outcome case KeyboardPicked(:final suggestion)) widget.onKeyboardPick?.call(suggestion);
+                        }
+                      } else if (_wrapperFocus.hasFocus) {
+                        if (!_deviceKeyboard && _useCustomKeyboard(watch: false, event: event)) {
+                          await _openKeyboard();
                         } else {
                           _textFocus.requestFocus();
                         }

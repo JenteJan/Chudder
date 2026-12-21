@@ -264,6 +264,15 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   /// see [RefreshAgain].
   final RefreshAgain _refreshAgain = RefreshAgain();
 
+  /// A search typed live: the results already on screen stay until the new
+  /// ones are in, with no pull indicator over them, and an answer a newer
+  /// search has overtaken is dropped by the provider.
+  Future<void> liveRefresh() async {
+    await libraryProvider.initRefresh(parentIds: widget.parentId ?? [], live: true);
+    if (!mounted || !scrollController.hasClients) return;
+    scrollController.jumpTo(0);
+  }
+
   Future<void> refreshSearch() async {
     await _refreshAgain.show(() => refreshKey.currentState, mounted: () => mounted);
     if (!mounted) return;
@@ -290,7 +299,11 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       providerKey,
       (previous, next) {
         if (previous?.shouldRefresh(next) == true) {
-          refreshSearch();
+          if (libraryProvider.takeLiveRefresh()) {
+            liveRefresh();
+          } else {
+            refreshSearch();
+          }
         }
       },
     );
@@ -841,7 +854,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                           quickActions: generateQuickActions(true),
                                           isEmptySearchScreen: isEmptySearchScreen,
                                           fieldFocus: _fieldFocus,
-                                          onKeyboardLeftToPage: _focusFirstResult,
+                                          onKeyboardUpToPage: _focusFirstResult,
                                           refreshKey: refreshKey,
                                           uniqueKey: uniqueKey,
                                           libraryProvider: libraryProvider,
@@ -1001,8 +1014,8 @@ class LibraryAppBar extends ConsumerStatefulWidget {
   /// Fires to give the search field the selection. See [OutlinedTextField.focusTrigger].
   final Listenable? fieldFocus;
 
-  /// See [SuggestionSearchBar.onKeyboardLeftToPage].
-  final bool Function()? onKeyboardLeftToPage;
+  /// See [SuggestionSearchBar.onKeyboardUpToPage].
+  final bool Function()? onKeyboardUpToPage;
   final GlobalKey<RefreshIndicatorState> refreshKey;
   final Key uniqueKey;
   final LibrarySearchNotifier libraryProvider;
@@ -1015,7 +1028,7 @@ class LibraryAppBar extends ConsumerStatefulWidget {
     this.quickActions = const [],
     required this.isEmptySearchScreen,
     this.fieldFocus,
-    this.onKeyboardLeftToPage,
+    this.onKeyboardUpToPage,
     required this.refreshKey,
     required this.uniqueKey,
     required this.libraryProvider,
@@ -1115,7 +1128,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                           fillColor: chromeOverArtFill(context),
                           autoFocus: widget.isEmptySearchScreen,
                           focusTrigger: widget.fieldFocus,
-                          onKeyboardLeftToPage: widget.onKeyboardLeftToPage,
+                          onKeyboardUpToPage: widget.onKeyboardUpToPage,
                           key: widget.uniqueKey,
                           title: widget.librarySearchResults.searchBarTitle(context),
                           // Only the page for it. The grid under it was
@@ -1124,8 +1137,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                           // changed and only raced the page's own requests.
                           onItem: (value, heroTag) => value.navigateTo(context, tag: heroTag),
                           onSubmited: (value) async {
-                            if (widget.librarySearchResults.filters.searchQuery != value) {
-                              widget.libraryProvider.setSearch(value);
+                            if (widget.libraryProvider.submitSearch(value)) {
                               widget.refreshKey.currentState?.show();
                             }
                           },

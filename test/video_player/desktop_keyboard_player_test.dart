@@ -104,7 +104,7 @@ Future<ProviderContainer> _pumpDesk(WidgetTester tester, {bool television = fals
       child: InputDetector(
         isDesktop: true,
         htpcMode: television,
-        child: (input) => AdaptiveLayout(
+        child: (input, _) => AdaptiveLayout(
           data: AdaptiveLayoutModel(
             viewSize: ViewSize.tablet,
             layoutMode: LayoutMode.dual,
