@@ -250,7 +250,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                   label: "${context.localized.search} ${selectedView.name}...",
                                   child: LookButton(
                                     role: LookRole.secondary,
-                                    onTap: () => context.pushRoute(LibrarySearchRoute(parentId: [selectedView.id])),
+                                    // Pressing a search is asking to type: the
+                                    // field has the selection once it lands.
+                                    onTap: () => context.pushRoute(
+                                      LibrarySearchRoute(parentId: [selectedView.id], focusSearch: true),
+                                    ),
                                     icon: const Icon(IconsaxPlusLinear.search_normal_1),
                                     child: Text("${context.localized.search} ${selectedView.name}..."),
                                   ),

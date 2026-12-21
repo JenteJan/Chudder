@@ -47,7 +47,6 @@ import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
-import 'package:chudder/providers/library_index_provider.dart';
 import 'package:chudder/util/search_relevance.dart';
 import 'package:chudder/util/sorted_pages_merge.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
@@ -147,6 +146,30 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   /// Stops a search typed live that has not started yet.
   void cancelLiveSearch() => _liveSearch?.cancel();
+
+  /// The search the posters on screen are the answer to, once its first page
+  /// is in. See [resultsFor].
+  String? _resultsQuery;
+
+  /// The titles the page shows for [text], once they are in: what the
+  /// keyboard's suggestions offer, from the results rather than a search of
+  /// their own. Empty when the page moves on to another search, or none comes
+  /// within [wait] (the page out of sight runs none).
+  Future<List<ItemBaseModel>> resultsFor(String text, {Duration wait = const Duration(seconds: 10)}) async {
+    final query = text.trim();
+    if (query.isEmpty) return const [];
+    bool answered() => _resultsQuery == query && !state.loading;
+    bool overtaken() => state.filters.searchQuery.trim() != query && !(_liveSearch?.isActive ?? false);
+    if (!answered()) {
+      try {
+        await stream.firstWhere((_) => answered() || overtaken()).timeout(wait);
+      } catch (_) {
+        return const [];
+      }
+    }
+    if (!mounted || !answered()) return const [];
+    return state.posters.hideEmptyChildren(state.filters.hideEmptyShows);
+  }
 
   /// The search as it was given - the field submitted, picked from the
   /// history - remembered as a recent one. Says whether the results have to
@@ -605,7 +628,12 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         await handleViewLoading();
       }
     } finally {
-      if (mounted && generation == _generation) loading = false;
+      if (mounted && generation == _generation) {
+        // A first page in: the answer to the search now, for [resultsFor],
+        // which hears the flag come down.
+        if (init == true) _resultsQuery = state.filters.searchQuery.trim();
+        loading = false;
+      }
     }
   }
 
@@ -944,180 +972,6 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       }.toList(),
     );
     return response.body;
-  }
-
-  Future<List<ItemBaseModel>> fetchSuggestions(String searchTerm, {int limit = 25}) async {
-    if (searchTerm.trim().isEmpty) return [];
-
-    // Ask for more than we show. The server orders matches by sort name, so the
-    // first handful off the wire are whatever comes first in the alphabet, not
-    // the best matches - we need a pool wide enough to rank.
-    final poolLimit = (limit * 6).clamp(limit, 150);
-
-    // Two pools, not one. The server sorts every kind of thing into a single
-    // alphabet, so for a common letter the first hundred names back can be all
-    // people and a film that matches never reaches the ranking at all - which
-    // is how typing "j" returned nothing but actors. A second pass restricted
-    // to the things you watch keeps them in the running. Not when the types
-    // have been narrowed by hand: that is the user asking for one kind.
-    final narrowedByHand = state.filters.types.included.isNotEmpty;
-
-    // Offline the pools are models already in memory: ranked as they are.
-    if (ref.read(offlineStateProvider)) {
-      final pools = await Future.wait([
-        _suggestionPool(searchTerm, poolLimit, null),
-        if (!narrowedByHand) _suggestionPool(searchTerm, poolLimit, _watchableKinds),
-      ]);
-      final seen = <String>{};
-      final candidates = pools.expand((pool) => pool).where((item) => seen.add(item.id)).toList();
-      return candidates.rankedFor(searchTerm).take(limit).toList();
-    }
-
-    // The pools are names only - id, name, kind, favourite, read off the
-    // UI thread - and only what makes the list is fetched whole, with its
-    // pictures. Up to three hundred full items, about two megabytes, came
-    // over the wire on every keystroke to show twenty-five.
-    final results = await Future.wait([
-      // People first, so the copy that knows how much of the library someone
-      // is in wins the de-duplication below. /Items returns the same person
-      // without those counts. Already whole: there are few, and the count
-      // comes only with the whole person.
-      if (!narrowedByHand) _peoplePool(searchTerm, limit),
-      _suggestionNames(searchTerm, poolLimit, null),
-      if (!narrowedByHand) _suggestionNames(searchTerm, poolLimit, _watchableKinds),
-    ]);
-
-    final seen = <String>{};
-    final candidates = <_Suggestion>[];
-    for (final entry in results.expand((pool) => pool)) {
-      final suggestion = switch (entry) {
-        ItemBaseModel item => _Suggestion.whole(item),
-        ItemSummary summary => _Suggestion.named(summary),
-        _ => null,
-      };
-      if (suggestion != null && seen.add(suggestion.id)) candidates.add(suggestion);
-    }
-
-    if (candidates.isNotEmpty) {
-      final best = rankBySearch(candidates, searchTerm, (entry) => entry.candidate).take(limit).toList();
-      final wanted = [for (final entry in best) if (entry.whole == null) entry.id];
-      final fetched = {for (final item in await _loadByIds(wanted, childCount: _scopeHasShows)) item.id: item};
-      return [for (final entry in best) ?entry.whole ?? fetched[entry.id]];
-    }
-
-    // Nothing contains what was typed, so either the library has not got it or
-    // it is spelled differently to how you remember. Only now is the index
-    // worth building.
-    return _misspelledMatches(searchTerm, limit);
-  }
-
-  /// Titles close enough to the query to be what was meant, for a query the
-  /// server's substring search could not answer.
-  Future<List<ItemBaseModel>> _misspelledMatches(String searchTerm, int limit) async {
-    try {
-      final index = await ref.read(libraryIndexProvider.future);
-      final ids = index.bestMatches(searchTerm, limit: limit);
-      if (ids.isEmpty) return const [];
-
-      // The index holds names; the row needs the whole item.
-      final response = await api.itemsGet(ids: ids, recursive: true, fields: [ItemFields.primaryimageaspectratio]);
-      final items = response.body?.items ?? const <ItemBaseModel>[];
-
-      // Back into the order the scoring put them in — the server returns them
-      // however it likes, and here that order is the whole answer.
-      final byId = {for (final item in items) item.id: item};
-      return ids.map((id) => byId[id]).nonNulls.toList();
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  /// The things a search is usually for, as the server names them.
-  static const _watchableKinds = [
-    BaseItemKind.movie,
-    BaseItemKind.series,
-    BaseItemKind.boxset,
-    BaseItemKind.book,
-  ];
-
-  /// People, from the endpoint that can say what they are in. /Items returns
-  /// them too but never with a count, and without one there is no telling the
-  /// Jack with four films from the Jack with a single episode credit.
-  Future<List<ItemBaseModel>> _peoplePool(String searchTerm, int limit) async {
-    try {
-      final response = await api.personsGet(searchTerm: searchTerm, limit: limit * 2);
-      return response.body ?? const [];
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  /// Each of the places the search is scoped to - chosen folders, chosen
-  /// libraries, or everything - loaded by [load] (its id, and its library
-  /// when it is one), the results one after the other.
-  Future<List<T>> _overScope<T>(Future<List<T>> Function(String? parentId, ViewModel? view) load) async {
-    final List<List<T>> results;
-    if (state.folderOverwrite.isNotEmpty) {
-      results = await Future.wait(state.folderOverwrite.included.map((folder) => load(folder.id, null)));
-    } else if (state.views.hasEnabled) {
-      results = await Future.wait(state.views.included.map((view) => load(view.id, view)));
-    } else {
-      results = [await load(null, null)];
-    }
-    return [for (final result in results) ...result];
-  }
-
-  /// Whether the search covers a library of shows: its items then carry how
-  /// many seasons or episodes they hold.
-  bool get _scopeHasShows =>
-      state.folderOverwrite.isEmpty &&
-      state.views.hasEnabled &&
-      state.views.included.any((view) => view.collectionType == CollectionType.tvshows);
-
-  /// One pass over whatever the search is scoped to, optionally restricted to
-  /// certain kinds, as whole items.
-  ///
-  /// No counts: nothing reads them, and the server runs one over the whole
-  /// match for each of these on every keystroke.
-  Future<List<ItemBaseModel>> _suggestionPool(String searchTerm, int poolLimit, List<BaseItemKind>? types) =>
-      _overScope((parentId, view) async {
-        final result = await _loadLibrary(
-          viewModel: view,
-          id: view == null ? parentId : null,
-          recursive: parentId == null ? true : null,
-          limit: poolLimit,
-          searchTerm: searchTerm,
-          types: types,
-          enableTotalRecordCount: false,
-        );
-        return result?.items ?? const <ItemBaseModel>[];
-      });
-
-  /// [_suggestionPool] as names: the same request, the same matches in the
-  /// same order, without fields or pictures.
-  Future<List<ItemSummary>> _suggestionNames(String searchTerm, int poolLimit, List<BaseItemKind>? types) {
-    final query = _filterQuery(types: types);
-    return _overScope(
-      (parentId, _) => api.itemSummariesGet(
-        parentId: parentId,
-        searchTerm: searchTerm,
-        genres: query.genres,
-        tags: query.tags,
-        recursive: true,
-        officialRatings: query.officialRatings,
-        years: query.years,
-        isMissing: false,
-        limit: poolLimit,
-        collapseBoxSetItems: query.collapseBoxSetItems,
-        studioIds: query.studioIds,
-        sortBy: query.sortBy,
-        sortOrder: query.sortOrder,
-        isFavorite: query.isFavorite,
-        filters: query.filters,
-        includeItemTypes: query.includeItemTypes,
-        withFavourites: true,
-      ),
-    );
   }
 
   void setFavourites(bool? value) => state = state.copyWith(filters: state.filters.copyWith(favourites: value));
@@ -1829,19 +1683,4 @@ extension SimpleSorter on List<ItemBaseModel> {
       return this;
     }
   }
-}
-
-/// A search suggestion on its way to the list: whole already (a person), or
-/// only named until it makes the list.
-class _Suggestion {
-  _Suggestion.whole(ItemBaseModel this.whole) : id = whole.id, candidate = SearchCandidate.of(whole);
-
-  _Suggestion.named(ItemSummary summary)
-    : id = summary.id,
-      whole = null,
-      candidate = SearchCandidate.ofSummary(summary);
-
-  final String id;
-  final ItemBaseModel? whole;
-  final SearchCandidate candidate;
 }

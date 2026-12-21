@@ -1,9 +1,11 @@
 // The Search tab, empty and with results.
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/screens/shared/media/poster_widget.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 
 import 'harness/screen_app.dart';
 
@@ -31,8 +33,8 @@ void main() {
     }
     await r.tester.enterText(field.first, 'the');
     await r.settle(rounds: 16);
-    await r.capture('search_suggestions');
-    // Enter: the suggestions close and the results fill the page.
+    await r.capture('search_typing');
+    // Enter: the search is remembered; the results were already there.
     await r.tester.testTextInput.receiveAction(TextInputAction.search);
     await r.settle(rounds: 16);
     await r.capture('search_results');
@@ -52,32 +54,28 @@ void main() {
     await r.capture('search_extras');
   });
 
-  // The arrow keys and Enter open a suggestion, as a tap on it does. Enter on
-  // the highlighted one used to only close the list.
-  renderScreen('search_pick', sizes: const [ScreenSize.desktop], (r) async {
+  // Typing shows the results and nothing over them: the field has no list
+  // of suggestions of its own (it asked the server for the same search again
+  // and covered the grid it duplicated), on any size.
+  renderScreen('search_no_dropdown', sizes: const [ScreenSize.phone, ScreenSize.desktop], (r) async {
     await r.open('/search');
-    await r.tester.enterText(find.byType(TextField).first, 'the');
+    // The page's own panels, there before anything is typed.
+    final panels = find.byType(LookPanel).evaluate().length;
+    await r.tester.tap(find.byType(TextField).first);
+    for (final text in ['t', 'th', 'the']) {
+      await r.tester.enterText(find.byType(TextField).first, text);
+      await r.tester.pump(const Duration(milliseconds: 80));
+      expect(find.text('Series · 2019'), findsNothing, reason: 'no suggestion line while typing "$text"');
+      expect(find.byType(LookPanel), findsNWidgets(panels), reason: 'no panel over the results');
+    }
     await r.settle(rounds: 16);
-    expect(find.text('Series · 2019'), findsOneWidget, reason: 'the suggestions are up');
-    await press(r, LogicalKeyboardKey.arrowDown);
-    await press(r, LogicalKeyboardKey.enter);
-    await r.settle(rounds: 8);
-    expect(r.router.currentUrl, contains('details'));
-  });
-
-  // A press outside the field and its list closes the list: a click beside
-  // it on a desktop, the finger that starts a scroll on a phone.
-  renderScreen('search_suggestions_close', sizes: const [ScreenSize.phone, ScreenSize.desktop], (r) async {
-    await r.open('/search');
-    await r.tester.enterText(find.byType(TextField).first, 'the');
-    await r.settle(rounds: 16);
-    expect(find.text('Series · 2019'), findsOneWidget, reason: 'the suggestions are up');
-    final screen = r.tester.getSize(find.byType(MaterialApp));
-    // Low on the page, under the list: where a scroll of the results starts.
-    final gesture = await r.tester.startGesture(Offset(screen.width / 2, screen.height - 40));
-    await gesture.moveBy(const Offset(0, -120));
-    await gesture.up();
-    await r.settle(rounds: 8);
-    expect(find.text('Series · 2019'), findsNothing, reason: 'the list stayed over the page');
+    expect(find.text('Series · 2019'), findsNothing);
+    expect(find.byType(LookPanel), findsNWidgets(panels));
+    expect(find.byType(PosterWidget), findsWidgets, reason: 'the results are the grid');
+    expect(
+      FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>(),
+      isNotNull,
+      reason: 'still typing',
+    );
   });
 }

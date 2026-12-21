@@ -133,6 +133,7 @@ PageRouteInfo _keyedByLibrary(PageRouteInfo route) {
       recursive: args.recursive,
       isDefault: args.isDefault,
       pickForCollection: args.pickForCollection,
+      focusSearch: args.focusSearch,
       key: key,
       children: route.initialChildren,
     ),

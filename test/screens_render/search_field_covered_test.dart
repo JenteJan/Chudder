@@ -16,7 +16,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/home_screen.dart';
-import 'package:chudder/screens/shared/media/poster_widget.dart';
 
 import 'harness/screen_app.dart';
 
@@ -33,9 +32,6 @@ StackRouter _searchStack(ScreenRender r) =>
 
 /// How the item is opened, with the keyboard still up.
 enum _Open {
-  /// A suggestion under the field, picked.
-  suggestion,
-
   /// A result tapped: a finger on a poster leaves the field its focus.
   result,
 }
@@ -44,7 +40,7 @@ void main() {
   for (final open in _Open.values) {
     renderScreen(
       'search_field_covered ${open.name}',
-      sizes: [ScreenSize.phone, if (open == _Open.result) ScreenSize.desktop],
+      sizes: [ScreenSize.phone, ScreenSize.desktop],
       (r) => _goDeeperAndBack(r, open),
     );
   }
@@ -62,13 +58,6 @@ Future<void> _goDeeperAndBack(ScreenRender r, _Open open) async {
       r.tester.testTextInput.log.map((call) => call.method).where((method) => method == 'TextInput.show');
 
   switch (open) {
-    case _Open.suggestion:
-      // The suggestion, not the poster of the same name: the grid follows
-      // the typing too.
-      final suggestion = find.text('The Lantern Keeper').evaluate().firstWhere(
-        (element) => element.findAncestorWidgetOfExactType<PosterWidget>() == null,
-      );
-      await r.tester.tap(find.byElementPredicate((element) => element == suggestion), warnIfMissed: false);
     case _Open.result:
       unawaited(_searchStack(r).push(DetailsRoute(id: 'movie-0')));
   }

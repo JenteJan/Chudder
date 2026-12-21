@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/widgets/shared/adjusted_media_query.dart';
@@ -54,6 +55,8 @@ import 'package:chudder/util/debouncer.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/providers/discover_search_provider.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_row.dart';
+import 'package:chudder/screens/shared/media/poster_row.dart';
+import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/position_provider.dart';
@@ -107,6 +110,10 @@ class LibrarySearchScreen extends ConsumerStatefulWidget {
   /// Opened from a collection's "add titles": the library to pick from, with
   /// every filter, and a bar that adds what is selected to this collection.
   final ItemBaseModel? pickForCollection;
+
+  /// Opened by pressing a search - the library's search pill on the Library
+  /// tab: the field takes the selection once the page is there.
+  final bool focusSearch;
   const LibrarySearchScreen({
     @QueryParam("query") this.query,
     @QueryParam("parentId") this.parentId,
@@ -122,6 +129,7 @@ class LibrarySearchScreen extends ConsumerStatefulWidget {
     @QueryParam("recursive") this.recursive,
     @QueryParam("isDefault") this.isDefault,
     this.pickForCollection,
+    this.focusSearch = false,
     super.key,
   });
 
@@ -209,6 +217,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     scrollController.addListener(scrollPosition);
     if (isEmptySearchScreen) searchTabShown.addListener(_onSearchTabShown);
     WidgetsBinding.instance.addPostFrameCallback((value) {
+      if (widget.focusSearch) _focusFieldOnceArrived();
       initLibrary();
       // Picking for a collection is selecting from the start.
       if (widget.pickForCollection != null && !ref.read(providerKey).selecteMode) {
@@ -237,6 +246,32 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     if (tabs == null || tabs.activeIndex != HomeTabs.search.index) return;
     if (ModalRoute.isCurrentOf(context) == false) return;
     _fieldFocus.request();
+  }
+
+  /// The field takes the selection once the page has finished arriving.
+  ///
+  /// Not before: on its way in the field is the far end of the search pill's
+  /// flight (see [LibrarySearchHero]), which stands in for it until it lands -
+  /// a field focused then was taken down with the selection, and built again
+  /// without it. So once the page's opening is over, and the field is back,
+  /// a frame later.
+  void _focusFieldOnceArrived() {
+    final animation = ModalRoute.of(context)?.animation;
+    void request() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.isCurrentOf(context) != false) _fieldFocus.request();
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }
+
+    if (animation == null || animation.isCompleted) return request();
+    void arrived(AnimationStatus status) {
+      if (status.isAnimating) return;
+      animation.removeStatusListener(arrived);
+      if (mounted && status.isCompleted) request();
+    }
+
+    animation.addStatusListener(arrived);
   }
 
   Future<void> initLibrary() async {
@@ -313,6 +348,11 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     final isPhone = adaptiveLayout.viewSize == ViewSize.phone;
 
     final padding = MediaQuery.paddingOf(context);
+    // The rows under the grid start where its posters do.
+    final sectionPadding = EdgeInsets.only(left: padding.left, right: padding.right)
+        .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth))
+        .add(const EdgeInsets.symmetric(horizontal: 16))
+        .resolve(Directionality.of(context));
 
     // The letter strip: for a list long enough to need it, or one a letter
     // already narrows. Five shows under a strip of 27 letters was all strip.
@@ -898,72 +938,74 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                           groupByType: librarySearchResults.filters.groupBy,
                                         ),
                                       ),
-                                    // Straight under the grid: the things you would
-                                    // have to ask for.
-                                    SliverToBoxAdapter(
-                                      child: _DiscoverResults(
-                                        query: librarySearchResults.filters.searchQuery,
-                                        contentPadding: EdgeInsets.only(
-                                          left: padding.left,
-                                          right: padding.right,
-                                        )
-                                            .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth))
-                                            .add(const EdgeInsets.symmetric(horizontal: 16))
-                                            .resolve(Directionality.of(context)),
+                                    // Not before the first page is in: "no items"
+                                    // flashed up for the moment before the page
+                                    // had even asked for any.
+                                    if (resultsState == ContentState.empty)
+                                      SliverToBoxAdapter(
+                                        // Offline only the downloads can be searched,
+                                        // and "no items" alone read as the library
+                                        // being gone.
+                                        child: ref.watch(offlineStateProvider)
+                                            ? OfflineEmptyState(
+                                                title: context.localized.offlineSearchTitle,
+                                                body: context.localized.offlineSearchBody,
+                                              )
+                                            // What was searched for, and the way
+                                            // out of the filters when they are on.
+                                            : Padding(
+                                                padding: const EdgeInsets.only(top: 24)
+                                                    .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth)),
+                                                child: librarySearchResults.filters.searchQuery.trim().isEmpty &&
+                                                        !librarySearchResults.hasActiveFilters
+                                                    ? EmptyState(
+                                                        icon: IconsaxPlusLinear.folder_2,
+                                                        title: context.localized.noItemsToShow,
+                                                      )
+                                                    : noResultsState(
+                                                        context,
+                                                        query: librarySearchResults.filters.searchQuery,
+                                                        onClearFilters: librarySearchResults.hasActiveFilters
+                                                            ? () => disableFilters(libraryProvider)
+                                                            : null,
+                                                      ),
+                                              ),
                                       ),
-                                    ),
-                                    // Then, on the Search tab: the people
-                                    // and studios, which the server keeps out of
-                                    // the libraries and so out of the grid.
-                                    if (isEmptySearchScreen)
+                                    // Under the titles, everything else the
+                                    // search turns up, a row each and only
+                                    // with something in it: the people
+                                    // (and on the Search tab the studios),
+                                    // which the server keeps out of the
+                                    // libraries and so out of the grid;
+                                    // for a search nothing matches, the
+                                    // titles it may have meant; and last
+                                    // what Seerr can find that the server
+                                    // has not got.
+                                    if (isEmptySearchScreen || librarySearchResults.filters.types.included.isEmpty)
                                       SliverToBoxAdapter(
                                         child: _SearchExtrasRows(
                                           query: librarySearchResults.filters.searchQuery,
-                                          contentPadding: EdgeInsets.only(
-                                            left: padding.left,
-                                            right: padding.right,
-                                          )
-                                              .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth))
-                                              .add(const EdgeInsets.symmetric(horizontal: 16))
-                                              .resolve(Directionality.of(context)),
+                                          studios: isEmptySearchScreen,
+                                          people: librarySearchResults.filters.types.included.isEmpty,
+                                          contentPadding: sectionPadding,
                                         ),
                                       ),
+                                    SliverToBoxAdapter(
+                                      child: _CloseMatches(
+                                        query: librarySearchResults.filters.searchQuery,
+                                        active: resultsState == ContentState.empty,
+                                        contentPadding: sectionPadding,
+                                      ),
+                                    ),
+                                    SliverToBoxAdapter(
+                                      child: _DiscoverResults(
+                                        query: librarySearchResults.filters.searchQuery,
+                                        contentPadding: sectionPadding,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
-                              // Not before the first page is in: "no items"
-                              // flashed up for the moment before the page
-                              // had even asked for any.
-                              if (resultsState == ContentState.empty)
-                                SliverToBoxAdapter(
-                                  // Offline only the downloads can be searched,
-                                  // and "no items" alone read as the library
-                                  // being gone.
-                                  child: ref.watch(offlineStateProvider)
-                                      ? OfflineEmptyState(
-                                          title: context.localized.offlineSearchTitle,
-                                          body: context.localized.offlineSearchBody,
-                                        )
-                                      // What was searched for, and the way
-                                      // out of the filters when they are on.
-                                      : Padding(
-                                          padding: const EdgeInsets.only(top: 24)
-                                              .add(EdgeInsetsDirectional.only(start: adaptiveLayout.sideBarWidth)),
-                                          child: librarySearchResults.filters.searchQuery.trim().isEmpty &&
-                                                  !librarySearchResults.hasActiveFilters
-                                              ? EmptyState(
-                                                  icon: IconsaxPlusLinear.folder_2,
-                                                  title: context.localized.noItemsToShow,
-                                                )
-                                              : noResultsState(
-                                                  context,
-                                                  query: librarySearchResults.filters.searchQuery,
-                                                  onClearFilters: librarySearchResults.hasActiveFilters
-                                                      ? () => disableFilters(libraryProvider)
-                                                      : null,
-                                                ),
-                                        ),
-                                ),
                               // The window's height read down here, not in this
                               // builder: that rebuilt the whole grid on every
                               // step of a window resize.
@@ -1141,11 +1183,6 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                           onKeyboardUpToPage: widget.onKeyboardUpToPage,
                           key: widget.uniqueKey,
                           title: widget.librarySearchResults.searchBarTitle(context),
-                          // Only the page for it. The grid under it was
-                          // refreshed here too - as the page was pushed, not
-                          // on the way back, so it caught nothing a visit
-                          // changed and only raced the page's own requests.
-                          onItem: (value, heroTag) => value.navigateTo(context, tag: heroTag),
                           onSubmited: (value) async {
                             if (widget.libraryProvider.submitSearch(value)) {
                               widget.refreshKey.currentState?.show();
@@ -1317,79 +1354,163 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
   }
 }
 
-/// The people and the studios a search matches, a row each - nothing at all
-/// for a half with nothing in it.
-class _SearchExtrasRows extends ConsumerWidget {
-  const _SearchExtrasRows({required this.query, required this.contentPadding});
+/// A search's row that stays as it is until the next search's answer is in,
+/// rather than gone for the moment between them, and goes with the search
+/// ([active] false). Only this row is built again as its answer comes: the
+/// grid above it is not.
+class _HeldAnswer<T> extends ConsumerStatefulWidget {
+  const _HeldAnswer({required this.answer, required this.active, required this.builder});
+
+  final ProviderListenable<AsyncValue<T>> answer;
+  final bool active;
+  final Widget Function(BuildContext context, T value) builder;
+
+  @override
+  ConsumerState<_HeldAnswer<T>> createState() => _HeldAnswerState<T>();
+}
+
+class _HeldAnswerState<T> extends ConsumerState<_HeldAnswer<T>> {
+  T? _held;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.active) {
+      _held = null;
+      return const SizedBox.shrink();
+    }
+    final now = ref.watch(widget.answer).value;
+    if (now != null) _held = now;
+    final held = _held;
+    return held == null ? const SizedBox.shrink() : widget.builder(context, held);
+  }
+}
+
+/// The people a search matches - actors, directors, anyone credited - and on
+/// the Search tab the studios, a row each; nothing at all for a half with
+/// nothing in it. A person opens their page, as from a film's cast.
+class _SearchExtrasRows extends StatelessWidget {
+  const _SearchExtrasRows({
+    required this.query,
+    required this.people,
+    required this.studios,
+    required this.contentPadding,
+  });
 
   final String query;
+  final bool people;
+  final bool studios;
   final EdgeInsets contentPadding;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final extras = ref.watch(searchExtrasProvider(query)).value;
-    if (extras == null || (extras.people.isEmpty && extras.studios.isEmpty)) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (extras.people.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 24),
-            child: PeopleRow(
-              people: extras.people,
-              label: context.localized.searchPeople,
-              contentPadding: contentPadding,
-            ),
-          ),
-        if (extras.studios.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 24),
-            // A studio seldom has a picture: a row of names, each opening the
-            // studio's page.
-            child: HorizontalList<ItemBaseModel>(
-              label: context.localized.studio(extras.studios.length),
-              height: 56,
-              contentPadding: contentPadding,
-              items: extras.studios,
-              itemBuilder: (context, index) {
-                final studio = extras.studios[index];
-                return Center(
-                  child: LookButton(
-                    role: LookRole.chip,
-                    onTap: () => studio.navigateTo(context),
-                    child: Text(studio.name),
-                  ),
-                );
-              },
-            ),
-          ),
-      ],
+  Widget build(BuildContext context) {
+    return _HeldAnswer<SearchExtras>(
+      answer: searchExtrasProvider((query: query, studios: studios)),
+      active: query.trim().isNotEmpty,
+      builder: (context, extras) {
+        final shownPeople = people ? extras.people : const <Person>[];
+        final shownStudios = studios ? extras.studios : const <ItemBaseModel>[];
+        if (shownPeople.isEmpty && shownStudios.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (shownPeople.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 24),
+                child: PeopleRow(
+                  key: const Key('search-people'),
+                  people: shownPeople,
+                  label: context.localized.searchPeople,
+                  contentPadding: contentPadding,
+                ),
+              ),
+            if (shownStudios.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 24),
+                // A studio seldom has a picture: a row of names, each opening
+                // the studio's page.
+                child: HorizontalList<ItemBaseModel>(
+                  label: context.localized.studio(shownStudios.length),
+                  height: 56,
+                  contentPadding: contentPadding,
+                  items: shownStudios,
+                  itemBuilder: (context, index) {
+                    final studio = shownStudios[index];
+                    return Center(
+                      child: LookButton(
+                        role: LookRole.chip,
+                        onTap: () => studio.navigateTo(context),
+                        child: Text(studio.name),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
 
-/// The tail of a search: what Jellyseerr can find that the server has not got.
+/// For a search that found no titles: the titles it may have meant, spelled
+/// another way (see [searchCloseMatchesProvider]). Nothing while the grid has
+/// titles, and nothing asked for then.
+class _CloseMatches extends StatelessWidget {
+  const _CloseMatches({required this.query, required this.active, required this.contentPadding});
+
+  final String query;
+  final bool active;
+  final EdgeInsets contentPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    return _HeldAnswer<List<ItemBaseModel>>(
+      answer: searchCloseMatchesProvider(query),
+      active: active && query.trim().isNotEmpty,
+      builder: (context, items) {
+        if (items.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: PosterRow(
+            key: const Key('search-close-matches'),
+            label: context.localized.searchCloseMatches,
+            posters: items,
+            contentPadding: contentPadding,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The tail of a search: what Seerr can find that the server has not got,
+/// each opening its Discover page.
 ///
-/// Draws nothing at all — no heading, no gap — when there is nothing to say,
-/// which is every search on a setup without Jellyseerr.
-class _DiscoverResults extends ConsumerWidget {
+/// Draws nothing at all - no heading, no gap - when there is nothing to say,
+/// which is every search on a setup without Seerr.
+class _DiscoverResults extends StatelessWidget {
   const _DiscoverResults({required this.query, required this.contentPadding});
 
   final String query;
   final EdgeInsets contentPadding;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final posters = ref.watch(discoverSearchProvider(query)).value ?? const [];
-    if (posters.isEmpty) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 24),
-      child: SeerrPosterRow(
-        posters: posters,
-        label: context.localized.discover,
-        contentPadding: contentPadding,
-      ),
+  Widget build(BuildContext context) {
+    return _HeldAnswer<List<SeerrDashboardPosterModel>>(
+      answer: discoverSearchProvider(query),
+      active: query.trim().isNotEmpty,
+      builder: (context, posters) {
+        if (posters.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: SeerrPosterRow(
+            key: const Key('search-discover'),
+            posters: posters,
+            label: context.localized.discover,
+            contentPadding: contentPadding,
+          ),
+        );
+      },
     );
   }
 }

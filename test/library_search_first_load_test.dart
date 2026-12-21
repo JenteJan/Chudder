@@ -34,7 +34,6 @@ import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/map_bool_helper.dart';
-import 'package:chudder/util/search_relevance.dart';
 import 'package:chudder/widgets/shared/empty_state.dart';
 
 class _Call {
@@ -185,79 +184,6 @@ void main() {
     final notifier = container.read(librarySearchProvider(key).notifier);
     return (container: container, api: api, notifier: notifier, refreshes: refreshes);
   }
-
-  test('suggestions rank names, then fetch only the ones shown, in the order whole items ranked', () async {
-    final t = setUp();
-    t.api.contents['movies'] = [
-      for (final name in ['Alpha', 'Beta', 'Bob', 'Ab', 'Cab', 'Robber', 'B', 'Baby Driver', 'Zeta', 'Boba'])
-        _item('movies', name),
-    ];
-    final run = t.notifier.initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);
-    t.api.filterLists.complete();
-    if (!t.api.libraries.isCompleted) t.api.libraries.complete();
-    await run;
-    t.api.calls.clear();
-
-    final shown = await t.notifier.fetchSuggestions('b', limit: 4);
-
-    final whole = t.api.contents['movies']!.rankedFor('b').take(4).map((item) => item.id).toList();
-    expect(shown.map((item) => item.id), whole);
-    final summaries = t.api.calls.where((call) => call.name == 'itemSummariesGet').toList();
-    expect(summaries, isNotEmpty);
-    expect(summaries.every((call) => call.args[#withFavourites] == true && call.args[#searchTerm] == 'b'), isTrue);
-    final pages = t.api.calls.where((call) => call.name == 'itemsGet').toList();
-    expect(pages, hasLength(1), reason: 'only the ones shown, whole');
-    expect(pages.single.args[#ids], whole);
-  });
-
-  test('the page and the suggestions ask the server for the same filters', () async {
-    final t = setUp();
-    t.api.contents['movies'] = [for (final name in ['Bob', 'Boba', 'Baby Driver']) _item('movies', name)];
-    final run = t.notifier.initRefresh(
-      parentIds: ['movies'],
-      filters: CollectionType.movies.defaultFilters.copyWith(
-        genres: {'Drama': true, 'Comedy': false},
-        tags: {'4K': true},
-        years: {1999: true},
-        officialRatings: {'PG': true},
-        favourites: true,
-        itemFilters: {ItemFilter.isunplayed: true},
-        sortingOption: SortingOptions.dateAdded,
-        sortOrder: SortingOrder.descending,
-      ),
-    );
-    t.api.filterLists.complete();
-    if (!t.api.libraries.isCompleted) t.api.libraries.complete();
-    await run;
-    // Once the filter lists are in: they drop picks the server no longer lists.
-    t.api.calls.clear();
-    await t.notifier.refreshInPlace();
-    final page = t.api.calls.firstWhere((call) => call.name == 'itemsGet');
-    t.api.calls.clear();
-
-    await t.notifier.fetchSuggestions('b');
-    final summaries = t.api.calls.where((call) => call.name == 'itemSummariesGet').toList();
-    expect(summaries, isNotEmpty);
-    const shared = [
-      #genres,
-      #tags,
-      #officialRatings,
-      #years,
-      #collapseBoxSetItems,
-      #studioIds,
-      #sortBy,
-      #sortOrder,
-      #isFavorite,
-      #filters,
-    ];
-    expect(page.args[#genres], ['Drama']);
-    for (final call in summaries) {
-      for (final name in shared) {
-        expect(call.args[name], page.args[name], reason: '$name');
-      }
-    }
-    expect(summaries.first.args[#includeItemTypes], page.args[#includeItemTypes]);
-  });
 
   test('the first load asks for its first page once, and nothing asks for it again', () async {
     final t = setUp();

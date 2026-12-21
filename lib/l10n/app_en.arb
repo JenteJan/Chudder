@@ -4841,6 +4841,8 @@
   "@screensaverAfter": {"placeholders": {"minutes": {"type": "int"}}},
   "searchPeople": "People",
   "@searchPeople": {"description": "Search results: the row of actors, directors and other people whose name matches"},
+  "searchCloseMatches": "Did you mean",
+  "@searchCloseMatches": {"description": "Search results: the row of titles spelled close to a search that matched nothing"},
   "favouritesEmptyTitle": "No favourites yet",
   "@favouritesEmptyTitle": {},
   "favouritesEmptyBody": "Mark films, shows and people with the heart and they gather here.",

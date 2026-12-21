@@ -422,6 +422,7 @@ class LibrarySearchRoute extends _i32.PageRouteInfo<LibrarySearchRouteArgs> {
     bool? recursive,
     bool? isDefault,
     _i34.ItemBaseModel? pickForCollection,
+    bool focusSearch = false,
     _i35.Key? key,
     List<_i32.PageRouteInfo>? children,
   }) : super(
@@ -441,6 +442,7 @@ class LibrarySearchRoute extends _i32.PageRouteInfo<LibrarySearchRouteArgs> {
            recursive: recursive,
            isDefault: isDefault,
            pickForCollection: pickForCollection,
+           focusSearch: focusSearch,
            key: key,
          ),
          rawQueryParams: {
@@ -499,6 +501,7 @@ class LibrarySearchRoute extends _i32.PageRouteInfo<LibrarySearchRouteArgs> {
         recursive: args.recursive,
         isDefault: args.isDefault,
         pickForCollection: args.pickForCollection,
+        focusSearch: args.focusSearch,
         key: args.key,
       );
     },
@@ -521,6 +524,7 @@ class LibrarySearchRouteArgs {
     this.recursive,
     this.isDefault,
     this.pickForCollection,
+    this.focusSearch = false,
     this.key,
   });
 
@@ -552,11 +556,13 @@ class LibrarySearchRouteArgs {
 
   final _i34.ItemBaseModel? pickForCollection;
 
+  final bool focusSearch;
+
   final _i35.Key? key;
 
   @override
   String toString() {
-    return 'LibrarySearchRouteArgs{query: $query, parentId: $parentId, favourites: $favourites, sortOrder: $sortOrder, sortingOptions: $sortingOptions, types: $types, genres: $genres, studios: $studios, itemFilters: $itemFilters, tags: $tags, years: $years, recursive: $recursive, isDefault: $isDefault, pickForCollection: $pickForCollection, key: $key}';
+    return 'LibrarySearchRouteArgs{query: $query, parentId: $parentId, favourites: $favourites, sortOrder: $sortOrder, sortingOptions: $sortingOptions, types: $types, genres: $genres, studios: $studios, itemFilters: $itemFilters, tags: $tags, years: $years, recursive: $recursive, isDefault: $isDefault, pickForCollection: $pickForCollection, focusSearch: $focusSearch, key: $key}';
   }
 
   @override
@@ -586,6 +592,7 @@ class LibrarySearchRouteArgs {
         recursive == other.recursive &&
         isDefault == other.isDefault &&
         pickForCollection == other.pickForCollection &&
+        focusSearch == other.focusSearch &&
         key == other.key;
   }
 
@@ -605,6 +612,7 @@ class LibrarySearchRouteArgs {
       recursive.hashCode ^
       isDefault.hashCode ^
       pickForCollection.hashCode ^
+      focusSearch.hashCode ^
       key.hashCode;
 }
 
