@@ -4,10 +4,11 @@ import 'dart:io' as io;
 import 'package:flutter/foundation.dart';
 
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+import 'package:chudder/util/cache_database.dart';
 
 /// The index of an artwork cache, kept in SQLite on every platform.
 ///
@@ -65,11 +66,7 @@ class ArtworkCacheRepository extends CacheInfoRepository {
     _folder = folder.path;
     final file = await _databaseFile();
     final isNew = !await file.exists();
-    _db = _ArtworkCacheDatabase(openDatabase?.call(file) ??
-        driftDatabase(
-          name: databaseName,
-          native: DriftNativeOptions(databasePath: () async => file.path),
-        ));
+    _db = _ArtworkCacheDatabase(openDatabase?.call(file) ?? openCacheDatabase(databaseName, () async => file));
     if (isNew && legacy != null) await _carryOver(legacy!());
     return true;
   }
@@ -115,7 +112,7 @@ class ArtworkCacheRepository extends CacheInfoRepository {
   @override
   Future<void> deleteDataFile() async {
     final file = await _databaseFile();
-    for (final path in [file.path, '${file.path}-wal', '${file.path}-shm']) {
+    for (final path in cacheDatabaseFiles(file.path)) {
       try {
         await io.File(path).delete();
       } on io.FileSystemException {
