@@ -116,6 +116,7 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
         json['keyboardLayout'],
       ) ??
       KeyboardLayoutStyle.alphabetical,
+  keyboardWithArrowKeys: json['keyboardWithArrowKeys'] as bool? ?? false,
   forceLeanBackMode: json['forceLeanBackMode'] as bool? ?? false,
   lastViewedUpdate: json['lastViewedUpdate'] as String?,
   castServerUrl: json['castServerUrl'] as String?,
@@ -187,6 +188,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'checkForUpdates': instance.checkForUpdates,
   'useSystemIME': instance.useSystemIME,
   'keyboardLayout': _$KeyboardLayoutStyleEnumMap[instance.keyboardLayout]!,
+  'keyboardWithArrowKeys': instance.keyboardWithArrowKeys,
   'forceLeanBackMode': instance.forceLeanBackMode,
   'lastViewedUpdate': instance.lastViewedUpdate,
   'castServerUrl': instance.castServerUrl,

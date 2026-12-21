@@ -6,11 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/theme/button_look.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/util/on_screen_keyboard_policy.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
@@ -169,17 +169,10 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
   }
 
   /// Whether Select opens the app's own on-screen keyboard rather than putting
-  /// the caret in the field: a television's remote, which has no keys to type
-  /// with, unless the system keyboard was asked for. A desk steered with the
-  /// arrow keys types on its own keyboard.
-  bool _useCustomKeyboard({required bool watch}) {
-    if (widget.typeDirectly) return false;
-    if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad || !AdaptiveLayout.televisionOf(context)) {
-      return false;
-    }
-    final systemSelector = clientSettingsProvider.select((value) => value.useSystemIME);
-    return !(watch ? ref.watch(systemSelector) : ref.read(systemSelector));
-  }
+  /// the caret in the field. [OnScreenKeyboardPolicy] decides, from what is
+  /// in hand; [event] is the key that selects, when there is one.
+  bool _useCustomKeyboard({required bool watch, KeyEvent? event}) =>
+      !widget.typeDirectly && OnScreenKeyboardPolicy.opens(context, ref, event: event, watch: watch);
 
   /// Gives the field the selection: on a pad with the app's own keyboard the
   /// wrapper that opens it on Select, otherwise the text itself, with its
@@ -435,7 +428,12 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                 child: KeyboardListener(
                   focusNode: _wrapperFocus,
                   onKeyEvent: (KeyEvent event) async {
-                    if (widget.typeDirectly || AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) return;
+                    // A controller's OK is a pad's before the layout has
+                    // heard of it.
+                    if (widget.typeDirectly ||
+                        (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad && !PadKeys.fromController(event))) {
+                      return;
+                    }
                     // OK on the field while its keyboard is up with the keys
                     // stepped aside brings them back.
                     if (keyboardFocus) {
@@ -446,9 +444,17 @@ class _OutlinedTextFieldState extends ConsumerState<OutlinedTextField> {
                     }
                     if (event is KeyDownEvent && acceptKeys.contains(event.logicalKey)) {
                       if (_textFocus.hasFocus) {
-                        _wrapperFocus.requestFocus();
+                        // A controller's OK in a field the arrows had put
+                        // the caret in: it cannot type there, so the keys.
+                        if (!_deviceKeyboard &&
+                            PadKeys.fromController(event) &&
+                            _useCustomKeyboard(watch: false, event: event)) {
+                          await _openKeyboard();
+                        } else {
+                          _wrapperFocus.requestFocus();
+                        }
                       } else if (_wrapperFocus.hasFocus) {
-                        if (useCustomKeyboard && !_deviceKeyboard) {
+                        if (!_deviceKeyboard && _useCustomKeyboard(watch: false, event: event)) {
                           await _openKeyboard();
                         } else {
                           _textFocus.requestFocus();

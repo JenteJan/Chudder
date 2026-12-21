@@ -8,19 +8,23 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/keyboard/keyboard_layouts.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 
 /// The keyboard's measures at a screen's size: a key is 72 x 46 on a
 /// 1280 x 720 screen and grows and shrinks with it, the gaps and the panel's
-/// edge stay as they are.
+/// edge stay as they are. On a computer they grow no bigger than that.
 class KeyboardMetrics {
   const KeyboardMetrics._(this.scale);
 
   factory KeyboardMetrics.of(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final scale = (size.width / 1280 < size.height / 720 ? size.width / 1280 : size.height / 720).clamp(0.7, 1.6);
+    // A desk is seen from arm's length: the keys keep their 1280 x 720 size
+    // on a bigger window, where a television's grow for the sofa.
+    final largest = AdaptiveLayout.televisionOf(context) ? 1.6 : 1.0;
+    final scale = (size.width / 1280 < size.height / 720 ? size.width / 1280 : size.height / 720).clamp(0.7, largest);
     return KeyboardMetrics._(scale.toDouble());
   }
 

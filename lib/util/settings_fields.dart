@@ -84,6 +84,16 @@ bool _desktopApp() =>
       _ => false,
     };
 
+/// Where a controller or a remote can steer the app: a television, a
+/// computer, an Android phone or tablet with a pad. Not an iPhone or a
+/// browser, where Flutter hears none.
+bool _padCanSteer() =>
+    !kIsWeb &&
+    switch (defaultTargetPlatform) {
+      TargetPlatform.android || TargetPlatform.windows || TargetPlatform.linux || TargetPlatform.macOS => true,
+      _ => false,
+    };
+
 /// Where a card's preview can start: on a pointer's hover or a remote's
 /// focus. A phone or tablet has only a finger, which opens the card instead,
 /// and the browser has no player for it.
@@ -334,8 +344,26 @@ abstract final class SettingFields {
     scope: SettingScope.device,
     appliesWhere: _dlnaFromHere,
   );
-  static const systemKeyboard = SettingField(SettingsSection.app, 'useSystemIME', scope: SettingScope.device);
-  static const keyboardLayout = SettingField(SettingsSection.app, 'keyboardLayout', scope: SettingScope.device);
+  /// The app's own keyboard, where a controller or a remote can steer (see
+  /// OnScreenKeyboardPolicy).
+  static const systemKeyboard = SettingField(
+    SettingsSection.app,
+    'useSystemIME',
+    scope: SettingScope.device,
+    appliesWhere: _padCanSteer,
+  );
+  static const keyboardLayout = SettingField(
+    SettingsSection.app,
+    'keyboardLayout',
+    scope: SettingScope.device,
+    appliesWhere: _padCanSteer,
+  );
+  static const keyboardWithArrowKeys = SettingField(
+    SettingsSection.app,
+    'keyboardWithArrowKeys',
+    scope: SettingScope.device,
+    appliesWhere: _padCanSteer,
+  );
 
   /// Whether other apps may play on and control this device: a choice about
   /// this screen (the living-room TV yes, a phone in a pocket maybe not),
@@ -455,6 +483,7 @@ abstract final class SettingFields {
     castServerUrl,
     systemKeyboard,
     keyboardLayout,
+    keyboardWithArrowKeys,
     remoteControl,
     speedBoost,
     speedBoostRate,

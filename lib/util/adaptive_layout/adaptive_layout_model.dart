@@ -45,6 +45,10 @@ class AdaptiveLayoutModel {
   final LayoutMode layoutMode;
   final InputDevice inputDevice;
 
+  /// What the last pad input came from - a keyboard or a controller - or
+  /// null while no pad has been used. See OnScreenKeyboardPolicy.
+  final PadSource? padSource;
+
   /// Whether this is a television: a lean-back device, or a computer started
   /// as a media centre (--htpc). Not the same as [inputDevice] being a pad: a
   /// desktop driven with the arrow keys is still a desk. See
@@ -62,6 +66,7 @@ class AdaptiveLayoutModel {
     required this.viewSize,
     required this.layoutMode,
     required this.inputDevice,
+    this.padSource,
     this.television = false,
     required this.platform,
     required this.isDesktop,
@@ -76,6 +81,7 @@ class AdaptiveLayoutModel {
     ViewSize? viewSize,
     LayoutMode? layoutMode,
     InputDevice? inputDevice,
+    PadSource? padSource,
     bool? television,
     TargetPlatform? platform,
     bool? isDesktop,
@@ -89,6 +95,7 @@ class AdaptiveLayoutModel {
       viewSize: viewSize ?? this.viewSize,
       layoutMode: layoutMode ?? this.layoutMode,
       inputDevice: inputDevice ?? this.inputDevice,
+      padSource: padSource ?? this.padSource,
       television: television ?? this.television,
       platform: platform ?? this.platform,
       isDesktop: isDesktop ?? this.isDesktop,
@@ -109,9 +116,19 @@ class AdaptiveLayoutModel {
         other.topBarHeight == topBarHeight &&
         other.statusBarHeight == statusBarHeight &&
         other.inputDevice == inputDevice &&
+        other.padSource == padSource &&
         other.television == television;
   }
 
   @override
-  int get hashCode => Object.hash(viewSize, layoutMode, sideBarWidth, topBarHeight, statusBarHeight, inputDevice, television);
+  int get hashCode => Object.hash(
+        viewSize,
+        layoutMode,
+        sideBarWidth,
+        topBarHeight,
+        statusBarHeight,
+        inputDevice,
+        padSource,
+        television,
+      );
 }

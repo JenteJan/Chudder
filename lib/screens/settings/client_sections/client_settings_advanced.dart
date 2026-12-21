@@ -10,40 +10,51 @@ import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/settings/widgets/settings_message_box.dart';
-import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/on_screen_keyboard_policy.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
 List<Widget> buildClientSettingsAdvanced(BuildContext context, WidgetRef ref) {
+  final systemKeyboard = ref.watch(clientSettingsProvider.select((value) => value.useSystemIME));
   return settingsListGroup(
     context,
     SettingsLabelDivider(label: context.localized.advanced),
     [
-      // The app's own keyboard is a television's (see OutlinedTextField).
-      if (AdaptiveLayout.televisionOf(context))
+      // The app's own keyboard, wherever a controller or a remote can steer
+      // (OnScreenKeyboardPolicy) - with a mouse in hand too.
+      if (OnScreenKeyboardPolicy.settingsApply(context)) ...[
         SettingsListTile(
           label: Text(context.localized.clientSettingsUseSystemIMETitle),
           subLabel: Text(context.localized.clientSettingsUseSystemIMEDesc),
-          onTap: () => ref
-              .read(clientSettingsProvider.notifier)
-              .useSystemIME(!ref.read(clientSettingsProvider.select((value) => value.useSystemIME))),
-          trailing: LookStateMark(kind: LookMarkKind.toggle, value: ref.watch(clientSettingsProvider.select((value) => value.useSystemIME))),
+          onTap: () => ref.read(clientSettingsProvider.notifier).useSystemIME(!systemKeyboard),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: systemKeyboard),
         ),
-      // Only where the app's own keys are what a remote types with.
-      if (AdaptiveLayout.televisionOf(context) &&
-          AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad &&
-          !ref.watch(clientSettingsProvider.select((value) => value.useSystemIME)))
-        SettingsListTileEnum.choice(
-          context,
-          label: Text(context.localized.keyboardLayoutTitle),
-          subLabel: Text(context.localized.keyboardLayoutDesc),
-          value: ref.watch(clientSettingsProvider.select((value) => value.keyboardLayout)),
-          choices: KeyboardLayoutStyle.values,
-          labelOf: (context, style) => style.label(context),
-          onChanged: (style) =>
-              ref.read(clientSettingsProvider.notifier).update((current) => current.copyWith(keyboardLayout: style)),
-        ),
+        if (!systemKeyboard) ...[
+          if (OnScreenKeyboardPolicy.arrowKeysChoiceApplies(context))
+            SettingsListTile(
+              label: Text(context.localized.keyboardWithArrowKeysTitle),
+              subLabel: Text(context.localized.keyboardWithArrowKeysDesc),
+              onTap: () => ref
+                  .read(clientSettingsProvider.notifier)
+                  .update((current) => current.copyWith(keyboardWithArrowKeys: !current.keyboardWithArrowKeys)),
+              trailing: LookStateMark(
+                kind: LookMarkKind.toggle,
+                value: ref.watch(clientSettingsProvider.select((value) => value.keyboardWithArrowKeys)),
+              ),
+            ),
+          SettingsListTileEnum.choice(
+            context,
+            label: Text(context.localized.keyboardLayoutTitle),
+            subLabel: Text(context.localized.keyboardLayoutDesc),
+            value: ref.watch(clientSettingsProvider.select((value) => value.keyboardLayout)),
+            choices: KeyboardLayoutStyle.values,
+            labelOf: (context, style) => style.label(context),
+            onChanged: (style) =>
+                ref.read(clientSettingsProvider.notifier).update((current) => current.copyWith(keyboardLayout: style)),
+          ),
+        ],
+      ],
       if (defaultTargetPlatform == TargetPlatform.android)
         Column(
           children: [

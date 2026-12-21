@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_helper.dart';
+import 'package:chudder/util/on_screen_keyboard_policy.dart';
 
 /// Decides what is in the user's hand - a pad, a pointer or a finger - from
 /// what they last used, and builds the app with it.
@@ -21,7 +22,10 @@ import 'package:chudder/util/focus_helper.dart';
 class InputDetector extends StatefulWidget {
   final bool isDesktop;
   final bool htpcMode;
-  final Widget Function(InputDevice input) child;
+
+  /// Built with what is in hand, and what the last pad input came from
+  /// (null until a pad has been used; see [PadKeys]).
+  final Widget Function(InputDevice input, PadSource? pad) child;
 
   const InputDetector({super.key, required this.isDesktop, required this.htpcMode, required this.child});
 
@@ -35,6 +39,10 @@ class _InputDetectorState extends State<InputDetector> {
       : (widget.isDesktop || kIsWeb)
       ? InputDevice.pointer
       : InputDevice.touch;
+
+  /// A media centre starts on its pad; which kind is not known yet, and its
+  /// television layout does not ask.
+  late PadSource? _pad = widget.htpcMode ? PadSource.keyboard : null;
 
   /// The gate that keeps the pointer out while a pad is in use.
   final GlobalKey _gateKey = GlobalKey(debugLabel: 'padPointerGate');
@@ -63,10 +71,27 @@ class _InputDetectorState extends State<InputDetector> {
   bool _handleKeyPress(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
     final arrow = _arrowKeys.contains(event.logicalKey);
-    // The caret's own keys in a text field.
+    // The caret's own keys in a text field, whatever sent them.
     if (arrow && isEditableTextFocused()) return false;
-    if (arrow || event.logicalKey == LogicalKeyboardKey.select) _updateInputDevice(InputDevice.dPad);
+    // A controller's button or a remote's OK: a pad, and one that cannot
+    // type. Only a key no controller has turns it back into a keyboard; the
+    // arrows are on both and leave it as it was.
+    if (PadKeys.fromController(event)) {
+      _updatePad(PadSource.controller);
+      _updateInputDevice(InputDevice.dPad);
+      return false;
+    }
+    if (_pad != null && PadKeys.fromKeyboard(event)) _updatePad(PadSource.keyboard);
+    if (arrow) {
+      _updatePad(_pad ?? PadSource.keyboard);
+      _updateInputDevice(InputDevice.dPad);
+    }
     return false;
+  }
+
+  void _updatePad(PadSource pad) {
+    if (_pad == pad) return;
+    setState(() => _pad = pad);
   }
 
   /// Every pointer event, as it is routed.
@@ -139,7 +164,7 @@ class _InputDetectorState extends State<InputDetector> {
     return IgnorePointer(
       key: _gateKey,
       ignoring: _currentInput == InputDevice.dPad,
-      child: Builder(builder: (context) => widget.child(_currentInput)),
+      child: Builder(builder: (context) => widget.child(_currentInput, _pad)),
     );
   }
 }

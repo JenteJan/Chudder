@@ -17,7 +17,7 @@ Future<List<InputDevice>> _pump(WidgetTester tester, {required VoidCallback onPr
     InputDetector(
       isDesktop: true,
       htpcMode: false,
-      child: (input) {
+      child: (input, _) {
         seen.add(input);
         return MaterialApp(
           home: Scaffold(

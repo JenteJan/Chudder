@@ -12,7 +12,7 @@ Widget _app({required VoidCallback onTap, required List<String> inputs, bool cov
       home: InputDetector(
         isDesktop: true,
         htpcMode: false,
-        child: (input) {
+        child: (input, _) {
           inputs.add(input.name);
           return Scaffold(
             body: Center(

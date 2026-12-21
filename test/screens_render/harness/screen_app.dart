@@ -92,7 +92,15 @@ enum ScreenSize {
 
   /// A television as the app sees one: 960 x 540, a 1080p screen at twice
   /// the density. Only when asked for, as [wide].
-  tvSmall(Size(960, 540), TargetPlatform.android, InputDevice.dPad);
+  tvSmall(Size(960, 540), TargetPlatform.android, InputDevice.dPad),
+
+  /// A laptop's window steered with a pad - a keyboard's arrows or a
+  /// controller - at 1280 x 800: a desk, no television. Only when asked for,
+  /// as [wide].
+  deskPad(Size(1280, 800), TargetPlatform.windows, InputDevice.dPad),
+
+  /// The same at 1920 x 1080. Only when asked for, as [wide].
+  deskPadLarge(Size(1920, 1080), TargetPlatform.windows, InputDevice.dPad);
 
   const ScreenSize(this.size, this.platform, this.input);
 
@@ -110,12 +118,18 @@ enum ScreenSize {
     ScreenSize.tv || ScreenSize.tvSmall => ViewSize.television,
     ScreenSize.wide => ViewSize.desktop,
     ScreenSize.narrow => ViewSize.tablet,
-    ScreenSize.deskKeys => ViewSize.tablet,
+    ScreenSize.deskKeys || ScreenSize.deskPad => ViewSize.tablet,
+    ScreenSize.deskPadLarge => ViewSize.desktop,
   };
 
   /// Sizes a render only gets when its test names them.
   bool get onlyWhenAsked =>
-      this == ScreenSize.wide || this == ScreenSize.narrow || this == ScreenSize.deskKeys || this == ScreenSize.tvSmall;
+      this == ScreenSize.wide ||
+      this == ScreenSize.narrow ||
+      this == ScreenSize.deskKeys ||
+      this == ScreenSize.tvSmall ||
+      this == ScreenSize.deskPad ||
+      this == ScreenSize.deskPadLarge;
 
   LayoutMode get layoutMode => size.width < 960 && !isTv ? LayoutMode.single : LayoutMode.dual;
 }

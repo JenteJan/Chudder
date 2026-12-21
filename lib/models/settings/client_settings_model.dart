@@ -205,6 +205,11 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
 
     /// The order of the letters on the app's on-screen keyboard.
     @Default(KeyboardLayoutStyle.alphabetical) KeyboardLayoutStyle keyboardLayout,
+
+    /// The app's keyboard opens from a field chosen with the arrow keys too,
+    /// not only with a controller's or a remote's OK: for a controller that
+    /// reaches the computer as a keyboard. See OnScreenKeyboardPolicy.
+    @Default(false) bool keyboardWithArrowKeys,
     @Default(false) bool forceLeanBackMode,
     String? lastViewedUpdate,
     String? castServerUrl,

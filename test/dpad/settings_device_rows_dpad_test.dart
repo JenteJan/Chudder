@@ -89,18 +89,23 @@ Future<List<Override>> _overrides() async {
 
 late WidgetRef _ref;
 
-/// [build]'s rows in a list; with a mouse in hand when [pointer].
+/// [build]'s rows in a list; with a mouse in hand when [pointer], as a phone
+/// in hand when [phone].
 Future<void> _rows(
   WidgetTester tester,
   List<Widget> Function(BuildContext, WidgetRef) build, {
   bool pointer = false,
+  bool phone = false,
+  PadSource? pad,
 }) async {
   await pumpDpad(
     tester,
     overrides: await _overrides(),
     child: Builder(
       builder: (context) => AdaptiveLayout(
-        data: pointer
+        data: phone
+            ? dpadLayout(tvSize).copyWith(inputDevice: InputDevice.touch, television: false, padSource: pad)
+            : pointer
             ? dpadLayout(tvSize).copyWith(inputDevice: InputDevice.pointer, television: false, isDesktop: true)
             : dpadLayout(tvSize),
         child: Material(
@@ -260,14 +265,67 @@ void main() {
       await _saved(tester);
     });
 
-    testWidgets('no keyboard layout with a mouse, or with the device keyboard', (tester) async {
-      await _rows(tester, buildClientSettingsAdvanced, pointer: true);
-      expect(find.text(_english.keyboardLayoutTitle), findsNothing);
+    testWidgets('no keyboard layout with the device keyboard', (tester) async {
       await _rows(tester, buildClientSettingsAdvanced);
       expect(find.text(_english.keyboardLayoutTitle), findsOneWidget);
       _ref.read(clientSettingsProvider.notifier).useSystemIME(true);
       await tester.pumpAndSettle();
       expect(find.text(_english.keyboardLayoutTitle), findsNothing);
+      expect(find.text(_english.clientSettingsUseSystemIMETitle), findsOneWidget, reason: 'the switch back stays');
+      await _saved(tester);
+    });
+
+    // A computer is steered by a controller as well, and keeps the keyboard's
+    // settings with the mouse in hand.
+    testWidgets('a computer offers the on-screen keyboard\'s settings with a mouse', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced, pointer: true);
+      expect(find.text(_english.clientSettingsUseSystemIMETitle), findsOneWidget);
+      expect(find.text(_english.keyboardLayoutTitle), findsOneWidget);
+      expect(find.text(_english.keyboardWithArrowKeysTitle), findsOneWidget);
+      await tester.tap(find.widgetWithText(SettingsListTile, _english.keyboardWithArrowKeysTitle));
+      await tester.pumpAndSettle();
+      expect(_ref.read(clientSettingsProvider).keyboardWithArrowKeys, isTrue);
+      await _saved(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('a Mac offers them too', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced, pointer: true);
+      expect(find.text(_english.keyboardLayoutTitle), findsOneWidget);
+      expect(find.text(_english.clientSettingsUseSystemIMETitle), findsOneWidget);
+      await _saved(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('a phone without a pad has none of them', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced, pointer: true, phone: true);
+      expect(find.text(_english.keyboardLayoutTitle), findsNothing);
+      expect(find.text(_english.clientSettingsUseSystemIMETitle), findsNothing);
+      expect(find.text(_english.keyboardWithArrowKeysTitle), findsNothing);
+      await _saved(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a phone a controller has been used on has them', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced, pointer: true, phone: true, pad: PadSource.controller);
+      expect(find.text(_english.keyboardLayoutTitle), findsOneWidget);
+      expect(find.text(_english.clientSettingsUseSystemIMETitle), findsOneWidget);
+      await _saved(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a phone steered by a keyboard\'s arrows has none: it types', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced, pointer: true, phone: true, pad: PadSource.keyboard);
+      expect(find.text(_english.keyboardLayoutTitle), findsNothing);
+      await _saved(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('an iPhone has none, even with a controller', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced, pointer: true, phone: true, pad: PadSource.controller);
+      expect(find.text(_english.keyboardLayoutTitle), findsNothing);
+      expect(find.text(_english.clientSettingsUseSystemIMETitle), findsNothing);
+      await _saved(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('a television has no arrow-keys choice: its remote opens the keys anyway', (tester) async {
+      await _rows(tester, buildClientSettingsAdvanced);
+      expect(find.text(_english.keyboardWithArrowKeysTitle), findsNothing);
       await _saved(tester);
     });
 

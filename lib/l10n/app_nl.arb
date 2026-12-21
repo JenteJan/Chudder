@@ -3256,6 +3256,8 @@
     "keyboardLayoutDesc": "De volgorde van de letters op het schermtoetsenbord",
     "keyboardLayoutAlphabetical": "Alfabetisch",
     "keyboardLayoutQwerty": "QWERTY",
+    "keyboardWithArrowKeysTitle": "Schermtoetsenbord met pijltjestoetsen",
+    "keyboardWithArrowKeysDesc": "Open het ook als een veld met de pijltjestoetsen wordt gekozen, voor een controller of afstandsbediening die als toetsenbord werkt",
     "keyboardShowPassword": "Tonen",
     "keyboardHidePassword": "Verbergen"
 }

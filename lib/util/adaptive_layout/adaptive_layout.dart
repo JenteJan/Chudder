@@ -25,6 +25,11 @@ enum InputDevice {
   dPad,
 }
 
+/// What the arrows and OK came from, once a pad has been used: a keyboard's
+/// keys, which can type, or a controller or a remote, which cannot. See
+/// PadKeys in util/on_screen_keyboard_policy.dart.
+enum PadSource { keyboard, controller }
+
 enum ViewSize {
   phone,
   tablet,
@@ -290,7 +295,7 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
     return InputDetector(
       isDesktop: isDesktop,
       htpcMode: htpcMode,
-      child: (input) => MediaQuery(
+      child: (input, pad) => MediaQuery(
         data: mediaQuery.copyWith(
           navigationMode: input == InputDevice.dPad ? NavigationMode.directional : NavigationMode.traditional,
           padding: (useAdditionalPadding
@@ -309,6 +314,7 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
             viewSize: selectedViewSize,
             layoutMode: selectedLayoutMode,
             inputDevice: input,
+            padSource: pad,
             television: television,
             platform: currentPlatform,
             isDesktop: isDesktop,
