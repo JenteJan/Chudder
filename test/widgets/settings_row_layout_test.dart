@@ -218,6 +218,23 @@ void main() {
     expect(line, findsOneWidget, reason: 'the line at the start of the dependents');
   });
 
+  testWidgets('a dependent on a wide row stands in further, with the same line', (tester) async {
+    await pumpRow(
+      tester,
+      SettingsWithDependents(parent: picker('Off'), show: true, dependents: [picker('On')]),
+      width: 900,
+    );
+    final titles = find.text('Banner information');
+    expect(rectOf(tester, titles.last).left - rectOf(tester, titles.first).left, SettingsWithDependents.indent);
+    final line = find.descendant(
+      of: find.byType(SettingsWithDependents),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is CustomPaint && widget.painter.runtimeType.toString() == '_DependentsLine',
+      ),
+    );
+    expect(line, findsOneWidget, reason: 'wide rows show the line too');
+  });
+
   for (final light in [false, true]) {
     testWidgets('spotlight: the value box on a lit row turns over and stays readable${light ? ' (light)' : ''}', (
       tester,

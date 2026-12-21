@@ -368,9 +368,9 @@ class SettingsWithDependents extends StatelessWidget {
   /// row.
   static const indent = 24.0;
 
-  /// On a narrow row: a small step in, with a thin line at the start that
-  /// ties the dependents to their setting. The wide step cost the words of
-  /// a phone's row another 24 points, and they wrapped the most.
+  /// On a narrow row: a smaller step in. The wide step cost the words of a
+  /// phone's row another 24 points, and they wrapped the most. At every
+  /// width a thin line at the start ties the dependents to their setting.
   static const narrowIndent = 14.0;
   static const lineWidth = 2.0;
 
@@ -394,12 +394,6 @@ class SettingsWithDependents extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: dependents,
                     );
-                    if (!narrow) {
-                      return Padding(
-                        padding: const EdgeInsetsDirectional.only(start: indent),
-                        child: dependentsColumn,
-                      );
-                    }
                     // The rows' divider, a little stronger: two points
                     // wide at the divider's strength it hardly showed.
                     final divider = settingsGroupDivider(context);
@@ -409,7 +403,7 @@ class SettingsWithDependents extends StatelessWidget {
                         textDirection: Directionality.of(context),
                       ),
                       child: Padding(
-                        padding: const EdgeInsetsDirectional.only(start: narrowIndent),
+                        padding: EdgeInsetsDirectional.only(start: narrow ? narrowIndent : indent),
                         child: dependentsColumn,
                       ),
                     );
