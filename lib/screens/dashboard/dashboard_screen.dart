@@ -471,22 +471,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         posters: row.posters,
                       ),
                     ),
-                    ...dashboardData.genres.map(
-                      (row) => PosterRow(
-                        key: ValueKey('row-genre-${row.name.label(context.localized)}'),
+                    ...dashboardData.genres.indexed.map(
+                      (entry) => PosterRow(
+                        key: ValueKey(_genreRowKey(dashboardData.genres, entry.$1, context)),
                         contentPadding: padding,
-                        label: row.name.label(context.localized),
-                        onLabelClick: row.name is Other
+                        label: entry.$2.name.label(context.localized),
+                        onLabelClick: entry.$2.name is Other
                             ? () => context.router.push(
                                   LibrarySearchRoute().withFilter(
                                     LibraryFilterModel(
                                       recursive: true,
-                                      genres: {(row.name as Other).customLabel: true},
+                                      genres: {(entry.$2.name as Other).customLabel: true},
                                     ),
                                   ),
                                 )
                             : null,
-                        posters: row.posters,
+                        posters: entry.$2.posters,
                       ),
                     ),
                   ],
@@ -523,6 +523,15 @@ const _revealHold = Duration(seconds: 3);
 
 /// What was added last across the libraries on the home page, newest first:
 /// what their Recently added rows hold, as one list.
+/// The key of the genre row at [index]: by its name, and for a second row of
+/// the same name - films and shows can both have a Drama row - its count, so
+/// no two rows share a key.
+String _genreRowKey(List<RecommendedModel> rows, int index, BuildContext context) {
+  final name = rows[index].name.label(context.localized);
+  final before = rows.take(index).where((row) => row.name.label(context.localized) == name).length;
+  return before == 0 ? 'row-genre-$name' : 'row-genre-$name-$before';
+}
+
 List<ItemBaseModel> _recentlyAdded(List<ViewModel> views) {
   final items = views
       .where((view) => view.collectionType != CollectionType.livetv)

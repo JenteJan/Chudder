@@ -15,6 +15,7 @@ import 'package:chudder/models/settings/language_preferences_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/film_collection_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/items/movie_details_prefetch_provider.dart';
 import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/related_provider.dart';
@@ -73,6 +74,13 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
         // done; the page paints its own copy of the item until then.
         await Future<void>.microtask(() {});
         state ??= item;
+      }
+      // More like this as the device guesses it from the film's library, kept
+      // whole, until the server's own list replaces it below.
+      final shown = state;
+      if (shown != null && shown.id == item.id && shown.related.isEmpty) {
+        final guess = ref.read(libraryCacheProvider).similarTo(item.id, ref);
+        if (guess != null) state = shown.copyWith(related: guess);
       }
       // The item, its extras and its related row share nothing, so they are
       // asked for together. The page paints the item the moment it lands and

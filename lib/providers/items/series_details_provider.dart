@@ -16,6 +16,7 @@ import 'package:chudder/models/items/special_feature_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/items/series_next_up_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
@@ -80,6 +81,15 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
   /// dedups its own callers too, but two pages cannot see each other's.
   Future<Response?>? _fetchInFlight;
 
+  /// More like this as the device guesses it from the show's library, kept
+  /// whole, until the server's own list replaces it.
+  void _guessRelated(String seriesId) {
+    final shown = state;
+    if (shown == null || shown.id != seriesId || shown.related.isNotEmpty) return;
+    final guess = ref.read(libraryCacheProvider).similarTo(seriesId, ref);
+    if (guess != null) state = shown.copyWith(related: guess);
+  }
+
   /// [seed] paints something while the request is in flight; it is only ever
   /// used when there is nothing on screen yet.
   Future<Response?> fetchDetails(String seriesId, {SeriesModel? seed}) {
@@ -102,6 +112,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
         if (!mounted) return null;
         state ??= seed;
       }
+      _guessRelated(seriesId);
       // Carried across the refetch and folded back in below, so a refresh does
       // not blank what is already on screen while it re-asks for it.
       final carried = Map<String, EpisodeModel>.from(_detailedById);
@@ -132,7 +143,10 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
       // move anything.
       itemRequest.then((value) {
         final model = value.body;
-        if (mounted && state == null && model is SeriesModel) state = model;
+        if (mounted && state == null && model is SeriesModel) {
+          state = model;
+          _guessRelated(seriesId);
+        }
       }).ignore();
 
       // Already here if the poster was hovered on the way in - see
@@ -222,6 +236,9 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
       SeriesModel newState = (response.bodyOrThrow as SeriesModel).copyWith(
         seerrRelated: state?.seerrRelated ?? const [],
         seerrRecommended: state?.seerrRecommended ?? const [],
+        // The device's guess, or the server's from before a refresh, until the
+        // server's answer is in below.
+        related: state?.related ?? const [],
         // Kept as a fallback for the moment between this landing and anything
         // reading the list; the list itself carries the same copy now.
         selectedEpisode: state?.selectedEpisode,

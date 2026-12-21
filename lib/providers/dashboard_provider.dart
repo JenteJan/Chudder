@@ -22,6 +22,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/live_tv_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
@@ -800,6 +801,18 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
   Future<List<RecommendedModel>> _fetchGenreRowsOf(LibraryKey view) async {
     final rows = <RecommendedModel>[];
+    // A library kept whole on the device deals its own, from the genres
+    // watched most - the same rows as its Library tab - without a request.
+    // The snapshot still puts last session's up first: reading a whole
+    // library off the disk takes longer than reading that one small file.
+    final list = await ref.read(libraryCacheProvider).loadListOf(view.id, view.type);
+    if (list != null && list.complete) {
+      for (final row in list.storeRows(view.type).genres) {
+        _snapshot.remember(list.dtosOf(row.ids.take(kHomeSnapshotBrowseRowItems)));
+        rows.add(RecommendedModel(name: Other(row.genre), posters: list.modelsOf(row.ids, ref)));
+      }
+      return rows;
+    }
     try {
       final response = await api.genresGet(
         sortBy: [ItemSortBy.sortname],
