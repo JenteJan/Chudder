@@ -70,6 +70,21 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
 
   static const Duration _longOk = Duration(milliseconds: 500);
 
+  static FocusNode? _nodeOf(NavigationButton button) =>
+      button.focusNode ?? (button.navFocusNode ? homeNavBarNode : null);
+
+  /// A library's entry takes the bar's node as it becomes the open one, and
+  /// a node swapped is not told of as focus lost: the entry kept its ring
+  /// with the selection long on the page.
+  @override
+  void didUpdateWidget(NavigationButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final node = _nodeOf(widget);
+    if (identical(node, _nodeOf(oldWidget))) return;
+    hasFocus = node?.hasFocus ?? false;
+    if (!hasFocus) _letGoOfOk();
+  }
+
   @override
   void dispose() {
     _okHold?.cancel();
@@ -167,7 +182,7 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
     final icon = widget.selected ? widget.selectedIcon : widget.icon;
 
     final Widget entry = InkWell(
-      focusNode: widget.focusNode ?? (widget.navFocusNode ? homeNavBarNode : null),
+      focusNode: _nodeOf(widget),
       // The entry draws its own ground and focus mark; the ink well only
       // ripples, in the entry's own rounded shape - its wash used to be a
       // square under the rounded ground.
