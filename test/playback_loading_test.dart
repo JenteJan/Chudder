@@ -56,6 +56,21 @@ void main() {
     });
   });
 
+  test('opened and held paused is not loading, and playing it is not either', () {
+    fakeAsync((async) {
+      start(playing: false);
+      update((state) => state.copyWith(awaitingFirstFrame: true, buffering: true));
+      async.elapse(const Duration(seconds: 5));
+      expect(loading(), isTrue, reason: 'still opening');
+      update((state) => state.copyWith(buffering: false, duration: const Duration(minutes: 90)));
+      expect(loading(), isTrue, reason: 'between the open and the play');
+      async.elapse(PlaybackLoading.heldAfter + const Duration(milliseconds: 10));
+      expect(loading(), isFalse, reason: 'it waits for a play');
+      update((state) => state.copyWith(playing: true, awaitingFirstFrame: false));
+      expect(loading(), isFalse);
+    });
+  });
+
   test('setting up what plays next shows at once', () {
     fakeAsync((async) {
       start();

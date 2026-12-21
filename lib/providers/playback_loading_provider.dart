@@ -16,17 +16,20 @@ import 'package:chudder/providers/video_player_provider.dart';
 /// ([MediaPlaybackModel.preparing]). A stall while playing - buffering mid
 /// film, after a seek, a reconnect - only once it has lasted
 /// [PlaybackLoading.stallHoldOff], so a blip does not flash a spinner. Never
-/// over an error.
+/// over an error - nor over an item opened and held paused, by a pause while
+/// it opened or by a group that is not playing: it waits for a play, not to
+/// load ([PlaybackLoading.heldAfter]).
 final playbackLoadingProvider = NotifierProvider<PlaybackLoading, bool>(PlaybackLoading.new);
 
 /// What [playbackLoadingProvider] reads of the playback: nothing that ticks.
-typedef _LoadingFacts = ({bool opening, bool preparing, bool buffering, bool playing, bool error});
+typedef _LoadingFacts = ({bool opening, bool preparing, bool buffering, bool playing, bool known, bool error});
 
 _LoadingFacts _factsOf(MediaPlaybackModel value) => (
   opening: value.awaitingFirstFrame,
   preparing: value.preparing,
   buffering: value.buffering,
   playing: value.playing,
+  known: value.duration > Duration.zero,
   error: value.errorPlaying,
 );
 
@@ -35,7 +38,16 @@ class PlaybackLoading extends Notifier<bool> {
   @visibleForTesting
   static Duration stallHoldOff = const Duration(milliseconds: 300);
 
+  /// How long an item opening stands ready and paused before it is taken to
+  /// be held there, rather than between its open and its play.
+  @visibleForTesting
+  static Duration heldAfter = const Duration(seconds: 1);
+
   Timer? _stallTimer;
+  Timer? _heldTimer;
+
+  /// The item opening is ready, and paused.
+  bool _held = false;
 
   /// A stall has outlasted [stallHoldOff] and goes on.
   bool _stallShown = false;
@@ -44,20 +56,45 @@ class PlaybackLoading extends Notifier<bool> {
 
   @override
   bool build() {
-    ref.onDispose(() => _stallTimer?.cancel());
+    ref.onDispose(() {
+      _stallTimer?.cancel();
+      _heldTimer?.cancel();
+    });
     ref.listen(mediaPlaybackProvider.select(_factsOf), (_, next) => _apply(next));
     _stallTimer?.cancel();
     _stallTimer = null;
     _stallShown = false;
+    _heldTimer?.cancel();
+    _heldTimer = null;
+    _held = false;
     _facts = _factsOf(ref.read(mediaPlaybackProvider));
     _watchStall();
+    _watchHeld();
     return _rule();
   }
 
   void _apply(_LoadingFacts facts) {
     _facts = facts;
     _watchStall();
+    _watchHeld();
     state = _rule();
+  }
+
+  bool get _readyAndPaused => _facts.opening && !_facts.playing && !_facts.buffering && _facts.known;
+
+  void _watchHeld() {
+    if (!_readyAndPaused) {
+      _heldTimer?.cancel();
+      _heldTimer = null;
+      _held = false;
+    } else if (!_held && _heldTimer == null) {
+      _heldTimer = Timer(heldAfter, () {
+        _heldTimer = null;
+        if (!_readyAndPaused) return;
+        _held = true;
+        state = _rule();
+      });
+    }
   }
 
   bool get _stalling => !_facts.error && _facts.buffering && _facts.playing;
@@ -77,5 +114,5 @@ class PlaybackLoading extends Notifier<bool> {
     }
   }
 
-  bool _rule() => !_facts.error && (_facts.opening || _facts.preparing || _stallShown);
+  bool _rule() => !_facts.error && ((_facts.opening && !_held) || _facts.preparing || _stallShown);
 }
