@@ -282,6 +282,7 @@ FocusNode? verticalNeighbour(FocusNode from, TraversalDirection direction, {Iter
         ? rect.center.dy > origin.center.dy
         : rect.center.dy < origin.center.dy;
     if (gap < -math.max(4.0, rect.height * 0.5) || (gap < -4 && !past)) continue;
+    if (candidates == null && DpadPane.isBeside(node, from)) continue;
     beyond.add((node, rect, gap));
   }
   if (beyond.isEmpty) return null;
@@ -328,9 +329,23 @@ FocusNode? verticalNeighbour(FocusNode from, TraversalDirection direction, {Iter
 /// could be reached. Left and right still cross between panes; at the end of
 /// a pane, up and down scroll it or stop.
 class DpadPane extends StatelessWidget {
-  const DpadPane({required this.child, super.key});
+  const DpadPane({required this.child, super.key}) : beside = false;
+
+  /// A strip down the side of a page, which up and down do not enter either:
+  /// left and right are the way in. The letters beside a grid run its whole
+  /// height, so one of them was always the nearest thing under the last line
+  /// of results, and the people below could not be reached.
+  const DpadPane.beside({required this.child, super.key}) : beside = true;
 
   final Widget child;
+  final bool beside;
+
+  /// Whether [node] is in a strip beside the page (see [DpadPane.beside])
+  /// that [from] is not in.
+  static bool isBeside(FocusNode node, FocusNode from) {
+    final pane = of(node);
+    return pane != null && (pane.widget as DpadPane).beside && !identical(pane, of(from));
+  }
 
   /// The pane element [node] sits in, if any.
   static Element? of(FocusNode node) {
