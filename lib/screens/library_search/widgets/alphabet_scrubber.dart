@@ -257,7 +257,7 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
                     child: Column(children: AlphabetScrubber.letters.map(letterLabel).toList()),
                   )
                 else
-                  FocusTraversalGroup(
+                  DpadPane.beside(child: FocusTraversalGroup(
                     policy: _ScrubberFocusPolicy(_stripNode),
                     child: Focus(
                       focusNode: _stripNode,
@@ -282,7 +282,7 @@ class _AlphabetScrubberState extends State<AlphabetScrubber> {
                             .toList(),
                       ),
                     ),
-                  ),
+                  )),
               ],
             ),
           ),

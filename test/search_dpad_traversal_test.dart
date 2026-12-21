@@ -223,6 +223,38 @@ void main() {
       expect(identical(FocusManager.instance.primaryFocus, card), isTrue, reason: 'was on ${_focused()}');
     });
 
+    testWidgets('is not on the way down from the last line of results, or back up', (tester) async {
+      final result = FocusNode();
+      final person = FocusNode();
+      addTearDown(() {
+        result.dispose();
+        person.dispose();
+      });
+      Widget card(FocusNode node, double top) => Positioned(
+        left: 20,
+        top: top,
+        width: 120,
+        height: 150,
+        child: TextButton(focusNode: node, onPressed: () {}, child: const SizedBox()),
+      );
+      // A heading's room between the two, and letters level with it.
+      await _pump(
+        tester,
+        Scaffold(
+          body: Stack(
+            children: [
+              card(result, 120),
+              card(person, 340),
+              Positioned(top: 20, bottom: 20, right: 8, child: AlphabetScrubber(selected: null, onSelected: (_) {})),
+            ],
+          ),
+        ),
+      );
+      expect(identical(verticalNeighbour(result, TraversalDirection.down), person), isTrue);
+      expect(identical(verticalNeighbour(person, TraversalDirection.up), result), isTrue);
+      expect(alphabetScrubberNodeFor(result), isNotNull, reason: 'right still leads to the letters');
+    });
+
     testWidgets('a grid finds the strip on its own page, not another tab\'s', (tester) async {
       final cardA = FocusNode();
       final decoyA = FocusNode();
