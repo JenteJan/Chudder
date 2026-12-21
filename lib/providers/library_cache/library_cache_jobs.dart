@@ -231,6 +231,7 @@ class LibraryWrite {
     this.rows,
     this.complete,
     this.synced,
+    this.syncedBelow,
     this.checked,
     this.tooBig,
     this.folds,
@@ -271,6 +272,11 @@ class LibraryWrite {
 
   final bool? complete;
   final DateTime? synced;
+
+  /// [synced] holds only with fewer things than this in the write: a full
+  /// page has more behind it, and a sync that stops before those are in has
+  /// to ask for them again.
+  final int? syncedBelow;
   final DateTime? checked;
   final DateTime? tooBig;
   final bool? folds;
@@ -302,6 +308,8 @@ class LibraryWriteResult {
   final int? total;
 }
 
+/// The things in [body]. Throws where it is no list of things: taken for an
+/// empty one, it would empty the library, or end its fetch halfway.
 List<Map<String, dynamic>> _itemsOf(Uint8List? body, {void Function(int? total)? total}) {
   if (body == null) return const [];
   Object? decoded;
@@ -310,10 +318,9 @@ List<Map<String, dynamic>> _itemsOf(Uint8List? body, {void Function(int? total)?
   } on FormatException {
     decoded = json.decode(utf8.decode(body, allowMalformed: true));
   }
-  if (decoded is! Map) return const [];
+  final items = decoded is Map ? decoded['Items'] : null;
+  if (decoded is! Map || items is! List) throw const FormatException('not a list of things');
   total?.call(decoded['TotalRecordCount'] is int ? decoded['TotalRecordCount'] as int : null);
-  final items = decoded['Items'];
-  if (items is! List) return const [];
   return [
     for (final item in items)
       if (item is Map<String, dynamic> && item['Id'] is String && (item['Id'] as String).isNotEmpty) item,
@@ -325,6 +332,8 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
   int? total;
   final items = [...write.items, ..._itemsOf(write.body, total: (value) => total = value)];
   final listing = [...?write.listingItems, ..._itemsOf(write.listing)];
+  // A listing of nothing counts too: the library was emptied.
+  final listed = write.listing != null || write.listingItems != null;
   final changed = <LibraryEntry>[];
   final removed = <String>[];
   final missing = <String>[];
@@ -357,7 +366,7 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
     }
 
     final gone = {...write.remove};
-    if (write.keepOnly != null || listing.isNotEmpty) {
+    if (write.keepOnly != null || listed) {
       final keep = write.keepOnly ?? {for (final item in listing) item['Id'] as String};
       final stored = await db
           .customSelect(
@@ -436,7 +445,10 @@ Future<LibraryWriteResult> writeJob(LibraryCacheDatabase db, LibraryWrite write)
     if (write.serverId != null) set('server_id', write.serverId);
     if (rowsLayout != null) set('rows', rowsLayout);
     if (write.complete != null) set('complete', write.complete! ? 1 : 0);
-    if (write.synced != null) set('synced', write.synced!.millisecondsSinceEpoch);
+    final syncedBelow = write.syncedBelow;
+    if (write.synced != null && (syncedBelow == null || items.length < syncedBelow)) {
+      set('synced', write.synced!.millisecondsSinceEpoch);
+    }
     if (write.checked != null) set('checked', write.checked!.millisecondsSinceEpoch);
     if (write.tooBig != null) set('too_big', write.tooBig!.millisecondsSinceEpoch);
     if (write.folds != null) set('folds', write.folds! ? 1 : 0);

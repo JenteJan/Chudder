@@ -384,6 +384,41 @@ void main() {
     await db.close();
   });
 
+  test('a listing of nothing empties the library, an answer that is no listing changes nothing', () async {
+    final db = _database(fileNamed('emptied'));
+    await keep(db, 'o', 'films', 5);
+    final broken = utf8.encode('{"error": "busy"}');
+    await expectLater(
+      writeJob(db, LibraryWrite(owner: 'o', library: 'films', listing: broken)),
+      throwsFormatException,
+    );
+    expect((await loadLibraryJob(db, 'o', 'films'))!.entries, hasLength(5));
+    final result = await writeJob(db, LibraryWrite(owner: 'o', library: 'films', listing: _body(const [])));
+    expect(result.removed, hasLength(5));
+    expect((await loadLibraryJob(db, 'o', 'films'))!.entries, isEmpty);
+    await db.close();
+  });
+
+  test('a sync is only noted once its last page is in', () async {
+    final db = _database(fileNamed('synced'));
+    await keep(db, 'o', 'films', 3);
+    final before = DateTime.utc(2026, 12, 1), now = DateTime.utc(2026, 12, 2);
+    await writeJob(db, LibraryWrite(owner: 'o', library: 'films', synced: before));
+    Future<DateTime?> page(int count) async => (await writeJob(
+      db,
+      LibraryWrite(
+        owner: 'o',
+        library: 'films',
+        body: _body([for (var i = 0; i < count; i++) _film(i)]),
+        synced: now,
+        syncedBelow: 2,
+      ),
+    )).meta.synced;
+    expect(await page(2), before, reason: 'a full page has more behind it');
+    expect(await page(1), now);
+    await db.close();
+  });
+
   test('a file of another version starts again', () async {
     final file = fileNamed('migration');
     var db = _database(file);
@@ -438,6 +473,15 @@ void main() {
       await cache().forget(_alex);
       expect(await kept(_alex), isFalse);
       expect(await kept(_sam), isTrue);
+    });
+
+    test('signing out before the deletion had its turn does not call it off', () async {
+      cache();
+      await keepFor(_alex);
+      final forgotten = cache().forget(_alex);
+      (container.read(userProvider.notifier) as _Accounts).become(null);
+      await forgotten;
+      expect(await kept(_alex), isFalse);
     });
 
     test('moving to another server deletes the last server\'s', () async {

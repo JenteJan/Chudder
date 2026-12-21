@@ -5,6 +5,7 @@
 // selection staying on its poster. What the device cannot answer exactly
 // goes to the server alone. The Library tab's rows come from the same store.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -13,10 +14,12 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/library_cache/library_cache_database.dart';
 import 'package:chudder/providers/library_search_provider.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library/library_screen.dart';
 import 'package:chudder/screens/library_search/library_search_screen.dart';
@@ -41,6 +44,10 @@ bool get _spinnerShown =>
     find.byWidgetPredicate((w) => w is LookSpinnerOverlay && w.loading).evaluate().isNotEmpty;
 
 /// Frames, with the disk and the isolates given their turn between them.
+/// A request for every id of a library, rather than for a page of it.
+bool _isListing((String, Map<Symbol, dynamic>) request) =>
+    request.$1 == 'usersUserIdItemsGet' && request.$2[#enableImages] == false && request.$2[#limit] == null;
+
 Future<void> _frames(ScreenRender r, int count) async {
   for (var i = 0; i < count; i++) {
     await r.tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
@@ -181,6 +188,60 @@ void main() {
       await _close(r, db);
     }
     expect(r.problems, isEmpty);
+  });
+
+  testWidgets('a film marked while the library is listed keeps its mark', (tester) async {
+    final file = await _databaseFile(tester);
+    final r = _render(tester, ScreenSize.desktop);
+    final db = await _open(r, file);
+    try {
+      await _openFilmsKept(r);
+      final film = r.cat.get('movie-1');
+      final marked = !(film.userData?.isFavorite ?? false);
+      final view = _page(r).state.views.keys.firstWhere((view) => view.id == 'lib-movies');
+      // The listing is answered from before the mark, and arrives after it.
+      r.cat.requests.clear();
+      r.cat.responseDelay = (name, args) => _isListing((name, args)) ? const Duration(seconds: 2) : null;
+      _cache(r).opened(view, differs: true);
+      for (var i = 0; i < 100 && !r.cat.requests.any(_isListing); i++) {
+        await _frames(r, 1);
+      }
+      expect(r.cat.requests.where(_isListing), hasLength(1), reason: 'asked for, and on its way');
+      r.cat.save(film.copyWith(userData: UserItemDataDto(isFavorite: marked)));
+      r.container.read(userDataUpdatesProvider.notifier).note('movie-1', UserData(isFavourite: marked));
+      await _frames(r, 2);
+      expect(_cache(r).peekList('lib-movies')!['movie-1']!.userData.favourite, marked);
+      await r.settle(rounds: 60);
+      await _frames(r, 20);
+      expect(_cache(r).peekList('lib-movies')!['movie-1']!.userData.favourite, marked, reason: 'in memory');
+      final stored = await tester.runAsync(() async {
+        await _cache(r).idle;
+        return db.customSelect("SELECT data FROM library_item WHERE id = 'movie-1' AND member = 1").getSingle();
+      });
+      final fields = jsonDecode(stored!.read<String>('data')) as Map;
+      expect((fields['u'] as Map?)?['f'] == 1, marked, reason: 'on disk');
+    } finally {
+      await _close(r, db);
+    }
+  });
+
+  testWidgets('an answer that keeps differing lists the library again once, not each time', (tester) async {
+    final file = await _databaseFile(tester);
+    final r = _render(tester, ScreenSize.desktop);
+    final db = await _open(r, file);
+    try {
+      await _openFilmsKept(r);
+      final view = _page(r).state.views.keys.firstWhere((view) => view.id == 'lib-movies');
+      r.cat.requests.clear();
+      for (var i = 0; i < 4; i++) {
+        _cache(r).opened(view, differs: true);
+        await r.settle(rounds: 10);
+        await _frames(r, 20);
+      }
+      expect(r.cat.requests.where(_isListing), hasLength(1));
+    } finally {
+      await _close(r, db);
+    }
   });
 
   testWidgets('a later visit asks only for what changed', (tester) async {
