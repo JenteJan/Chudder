@@ -457,8 +457,8 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
 
   void _measureFirstItem() {
     if (_firstItemWidth != null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final box = mounted ? _firstItemBox() : null;
+    _afterLayout(() {
+      final box = _firstItemBox();
       if (box != null) {
         _firstItemWidth = box.size.width;
         _measureArtwork(box);
