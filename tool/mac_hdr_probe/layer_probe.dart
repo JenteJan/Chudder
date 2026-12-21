@@ -16,6 +16,13 @@
 //                          and drag it about, while it plays (default 1)
 //   CHUDDER_PROBE_WINDOW   1 = resize, move and full-screen the window during
 //                          the first file (default 0)
+//   CHUDDER_PROBE_HDR_STEPS 1 = log the HDR model (DisplayHdr) and step every
+//                          file through the HDR brightness steps and the HDR
+//                          switch off and on, 7 s each
+//   CHUDDER_PROBE_FORCE_EDR 1 = take the window's screen as one with EDR
+//   CHUDDER_PROBE_HDR_PAUSED 1 = the film paused during those steps
+//   CHUDDER_PROBE_SHOTS    a folder: mpv's own picture (screenshot window)
+//                          after each HDR step
 //   CHUDDER_MAC_VIDEO_LAYER 1 = the layer (read by the host and VideoSurface)
 //   CHUDDER_MAC_VIDEO_LAYER_PROBE 1 = the host reads the layer's frames back
 //   CHUDDER_MPV_RENDERER   gpu | gpu-next for the texture (read by LibMPV)
@@ -34,6 +41,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 
 final _env = Platform.environment;
@@ -42,9 +50,41 @@ final _sw = Stopwatch()..start();
 void say(String line) => stdout.writeln('probe: [${_sw.elapsedMilliseconds}] $line');
 void sayJson(Map<String, Object?> data) => stdout.writeln('probe: json ${jsonEncode(data)}');
 
+/// The runner's HDR facts, with the screen taken as one that shows HDR
+/// (CHUDDER_PROBE_FORCE_EDR=1): for the HDR path on a screen without EDR,
+/// where the layer still goes PQ and can be read back.
+class _ForcedEdrScreen extends HdrPlatform {
+  final _runner = ChannelHdrPlatform();
+
+  @override
+  bool get mayOffer => true;
+
+  @override
+  Future<bool> supported() => _runner.supported();
+
+  @override
+  Future<HdrDisplayState> display() async =>
+      HdrDisplayState(hdr: true, name: '${(await _runner.display()).name} (taken as EDR)');
+
+  @override
+  Future<bool> reportsPicture() => _runner.reportsPicture();
+
+  @override
+  Future<bool> setWindowHdr(bool enabled) => _runner.setWindowHdr(enabled);
+
+  @override
+  void listen({required ValueChanged<HdrDisplayState> onDisplay, required ValueChanged<bool> onPicture}) =>
+      _runner.listen(
+        onDisplay: (state) => onDisplay(HdrDisplayState(hdr: true, name: '${state.name} (taken as EDR)')),
+        onPicture: onPicture,
+      );
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  // ignore: invalid_use_of_visible_for_testing_member
+  if (_env['CHUDDER_PROBE_FORCE_EDR'] == '1') DisplayHdr.debugUsePlatform(_ForcedEdrScreen());
   runApp(const LayerProbe());
 }
 
@@ -63,12 +103,14 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
   late final bool windowPhase = _env['CHUDDER_PROBE_WINDOW'] == '1';
   late final int startSeconds = int.tryParse(_env['CHUDDER_PROBE_START'] ?? '') ?? 2;
   late final bool stopBetween = _env['CHUDDER_PROBE_STOP'] == '1';
+  late final bool hdrSteps = _env['CHUDDER_PROBE_HDR_STEPS'] == '1';
 
   /// 0: the whole area, 1: a mini player in the bottom right corner.
   late final AnimationController shrink = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
   Offset drag = Offset.zero;
   bool ready = false;
   int generation = 0;
+  int fileIndex = 0;
   String label = '';
 
   @override
@@ -132,6 +174,7 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
     await Future<void>.delayed(const Duration(seconds: 1));
     for (var i = 0; i < files.length; i++) {
       final file = files[i];
+      fileIndex = i;
       label = file.split('/').last.split('?').first;
       if (stopBetween && i > 0) await player.stop();
       final t0 = _sw.elapsedMilliseconds;
@@ -192,6 +235,7 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
         sayJson({'event': 'motion', 'file': label, ...await _state(_frames)});
       }
       if (windowPhase && i == 0) await _window();
+      if (hdrSteps) await _hdrSteps();
       await Future<void>.delayed(Duration(seconds: rest > 0 ? rest : 1));
       sayJson({'event': 'played', 'file': label, ...await _state(_frames)});
     }
@@ -199,6 +243,61 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
     say('done');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     exit(0);
+  }
+
+  static const _hdrProps = [
+    'target-colorspace-hint',
+    'hdr-compute-peak',
+    'glsl-shaders',
+    'glsl-shader-opts',
+    'video-params/gamma',
+    'video-target-params/gamma',
+    'video-target-params/max-luma',
+  ];
+
+  String _hdrState() =>
+      'display=${DisplayHdr.display.value} name=${DisplayHdr.displayName.value} '
+      'available=${DisplayHdr.available.value} active=${DisplayHdr.active.value} '
+      'enabled=${DisplayHdr.enabled.value} paperWhite=${DisplayHdr.paperWhiteNits.value.round()}';
+
+  /// The HDR model's state, then every brightness step and the HDR switch
+  /// off and on again, each held for seven seconds (the host reads the layer
+  /// back every 5 s), with mpv's HDR options after each.
+  Future<void> _hdrSteps() async {
+    const hold = Duration(seconds: 7);
+    final shots = _env['CHUDDER_PROBE_SHOTS'];
+    var shot = 0;
+    Future<void> step(String what) async {
+      await Future<void>.delayed(hold);
+      say('hdr $what: ${_hdrState()}');
+      sayJson({'event': 'hdr', 'step': what, 'file': label, ...await _state(_hdrProps)});
+      if (shots != null && shots.isNotEmpty) {
+        // mpv draws the frame afresh with the options as they are now
+        // (tone-mapped to 8-bit sRGB): a stalled presentation cannot hide a
+        // step there.
+        final path = '$shots/file${fileIndex}_${shot++}.png';
+        try {
+          await native.command(['screenshot-to-file', path, 'window']);
+          say('hdr shot $what: $path');
+        } catch (error) {
+          say('hdr shot $what failed: $error');
+        }
+      }
+    }
+
+    await step('start');
+    if (_env['CHUDDER_PROBE_HDR_PAUSED'] == '1') {
+      await native.setProperty('pause', 'yes');
+      say('hdr paused for the steps');
+    }
+    for (final nits in [300.0, 400.0, 800.0, 203.0]) {
+      DisplayHdr.paperWhiteNits.value = nits;
+      await step('paper white $nits');
+    }
+    DisplayHdr.enabled.value = false;
+    await step('switched off');
+    DisplayHdr.enabled.value = true;
+    await step('switched on');
   }
 
   /// The window resized and moved a step a frame, then full screen and back:
