@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
 
+import 'package:chudder/routes/auto_router.gr.dart' show LibraryRoute;
 import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/routes/zoom_opening.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -73,7 +74,25 @@ Widget appPageTransition(
   final isCompact = modal == null ? compactNow : (_compactWhenOpened[modal] ??= compactNow);
 
   if (modal is PageRoute<dynamic> && (_inPlaceWhenOpened[modal] ??= _opensInPlace(modal))) {
-    return _inPlaceTransition(context, modal, animation, secondaryAnimation, child, compact: isCompact);
+    return _inPlaceTransition(
+      context,
+      modal,
+      _arrivalOf[modal] ??= _arrival(modal, animation),
+      secondaryAnimation,
+      child,
+      compact: isCompact,
+    );
+  }
+
+  // The Library tab's own page, not drawn while a library arrives over it
+  // whole (see [libraryPagesArrivingStill]). Always in the same Offstage, on
+  // or off, so the page is never moved to a new parent and built again.
+  if (modal?.settings case AutoRoutePage(:final routeData) when routeData.name == LibraryRoute.name) {
+    child = ValueListenableBuilder<Set<Key>>(
+      valueListenable: libraryPagesArrivingStill,
+      child: child,
+      builder: (context, arriving, page) => Offstage(offstage: arriving.isNotEmpty, child: page),
+    );
   }
 
   if (!isCompact) {
@@ -127,6 +146,27 @@ Widget appPageTransition(
 /// Whether each page opened in place, as it was when first built. See
 /// [_inPlaceTransition].
 final Expando<bool> _inPlaceWhenOpened = Expando<bool>('inPlaceWhenOpened');
+
+/// Each in-place page's opening, as [_arrival] made it.
+final Expando<Animation<double>> _arrivalOf = Expando<Animation<double>>('arrival');
+
+/// [animation], or for a library arriving whole (see
+/// [libraryPagesArrivingStill]) a complete one until its own opening is over:
+/// it is on screen from its first frame, and its way back out still plays.
+Animation<double> _arrival(PageRoute<dynamic> route, Animation<double> animation) {
+  final page = route.settings;
+  if (page is! AutoRoutePage || !libraryPageArrivesStill(page.routeData)) return animation;
+  final arrival = ProxyAnimation(kAlwaysCompleteAnimation);
+  void settled(AnimationStatus status) {
+    if (status.isAnimating) return;
+    animation.removeStatusListener(settled);
+    arrival.parent = animation;
+    libraryPageArrived(page.routeData);
+  }
+
+  animation.addStatusListener(settled);
+  return arrival;
+}
 
 bool _opensInPlace(PageRoute<dynamic> route) {
   final page = route.settings;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 
@@ -28,9 +29,13 @@ class LibrarySearchHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final id = libraryId;
     if (id == null) return child;
-    return HeroMode(
-      // Motion turned off in the system: the pages only fade.
-      enabled: !(MediaQuery.maybeDisableAnimationsOf(context) ?? false),
+    // Motion turned off in the system: the pages only fade. A library shown
+    // from another tab arrives whole, with the tab's page never seen, so no
+    // pill comes up out of it either (see [libraryPagesArrivingStill]).
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return ValueListenableBuilder<Set<Key>>(
+      valueListenable: libraryPagesArrivingStill,
+      builder: (context, arriving, hero) => HeroMode(enabled: !still && arriving.isEmpty, child: hero!),
       child: Hero(
         tag: _tagFor(id),
         // A drawing of the pill rather than either end itself: the field is

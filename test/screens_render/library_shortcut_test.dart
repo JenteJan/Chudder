@@ -18,6 +18,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/providers/library_screen_provider.dart' show libraryScreenProvider;
+import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/routes/library_pages.dart';
@@ -26,6 +27,8 @@ import 'package:chudder/screens/dashboard/dashboard_screen.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/library/library_screen.dart';
 import 'package:chudder/screens/library_search/library_search_screen.dart';
+import 'package:chudder/screens/library_search/widgets/library_filter_chips.dart';
+import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 
 import 'harness/screen_app.dart';
@@ -169,6 +172,101 @@ void main() {
       findsNothing,
       reason: 'no stray library page left behind',
     );
+  });
+
+  // Library to library from the bar: the grid, its filters and the Library
+  // tab's own page all follow the library pressed. The navigator updated the
+  // shown page in place with the new library's arguments, and the page kept
+  // the first library's search and chips.
+  renderScreen('library shortcut switches library', sizes: [ScreenSize.desktop], (r) async {
+    await r.open('/dashboard');
+
+    /// The libraries the grid on screen searches, as its own provider has them.
+    List<String> gridLibraries() {
+      final chips = find.byType(LibraryFilterChips, skipOffstage: true).evaluate().toList();
+      expect(chips, hasLength(1), reason: 'one library grid on screen');
+      final provider = r.container.read(librarySearchProvider(chips.single.widget.key!));
+      return provider.views.included.map((view) => view.id).toList();
+    }
+
+    String? tabLibrary() => r.container.read(libraryScreenProvider).selectedViewModel?.id;
+
+    Future<void> expectShows(String library, String label) async {
+      expect(_libraryShown(r), [library]);
+      expect(gridLibraries(), [library], reason: 'the grid searches $label, not the library before');
+      expect(tabLibrary(), library, reason: "the Library tab's page is on $label");
+      expect(_lit(), unorderedEquals(['Libraries', label]));
+    }
+
+    // A then B, from the dashboard.
+    await _tapEntry(r, 'Movies');
+    await expectShows('lib-movies', 'Movies');
+    await _tapEntry(r, 'Shows');
+    await expectShows('lib-shows', 'Shows');
+
+    // B then A, from the dashboard again.
+    await _showTab(r, HomeTabs.dashboard);
+    await _tapEntry(r, 'Movies');
+    await expectShows('lib-movies', 'Movies');
+    await _tapEntry(r, 'Shows');
+    await expectShows('lib-shows', 'Shows');
+    await _tapEntry(r, 'Movies');
+    await expectShows('lib-movies', 'Movies');
+
+    // Back: the tab's page, with the last one picked.
+    await r.tester.binding.handlePopRoute();
+    await r.settle();
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name]);
+    expect(tabLibrary(), 'lib-movies');
+    final row = r.tester.widget<LibraryRow>(find.byType(LibraryRow));
+    expect(row.selectedView?.id, 'lib-movies', reason: 'its card is the one marked');
+  });
+
+  // From another tab the library is on screen from the Library tab's first
+  // frame: the tab's own page never shows on the way. It came up first, and
+  // the library faded in over it.
+  renderScreen('library shortcut from another tab skips the overview', sizes: [ScreenSize.desktop, ScreenSize.phone], (
+    r,
+  ) async {
+    await r.open('/dashboard');
+    // The tab has been seen once, so its stack is there with its own page.
+    await _showTab(r, HomeTabs.library);
+    expect(find.byType(LibraryScreen), findsOneWidget);
+    await _showTab(r, HomeTabs.dashboard);
+
+    for (final library in ['lib-movies', 'lib-shows']) {
+      showLibraryOn(r, library);
+      var gridSeen = false;
+      for (var frame = 0; frame < 40; frame++) {
+        await r.tester.pump(const Duration(milliseconds: 16));
+        expect(
+          find.byType(LibraryScreen, skipOffstage: true),
+          findsNothing,
+          reason: "the Library tab's own page is never drawn on the way ($library, frame $frame)",
+        );
+        if (_grid(library).evaluate().isNotEmpty && _tabs(r).activeIndex == HomeTabs.library.index) {
+          gridSeen = true;
+          final grid = _grid(library);
+          final route = ModalRoute.of(r.tester.element(grid))!;
+          for (final fade in find.ancestor(of: grid, matching: find.byType(FadeTransition)).evaluate()) {
+            if (ModalRoute.of(fade) != route) continue;
+            expect((fade.widget as FadeTransition).opacity.value, 1, reason: 'whole from its first frame');
+          }
+        }
+      }
+      expect(gridSeen, isTrue);
+      await r.settle();
+      expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+      expect(_libraryShown(r), [library]);
+      // Back: the tab's page, drawn again.
+      await r.tester.binding.handlePopRoute();
+      await r.settle();
+      expect(find.byType(LibraryScreen, skipOffstage: true), findsOneWidget);
+      await _showTab(r, HomeTabs.dashboard);
+    }
+
+    // On the tab's own page it still opens in place, with its fade: see
+    // 'library shortcut opens in place'.
   });
 
   renderScreen('library shortcut comes off the bar', sizes: [ScreenSize.desktop], (r) async {

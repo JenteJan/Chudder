@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
 import 'package:auto_route/auto_route.dart';
 
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/routes/page_transition.dart' show appPageDuration;
 import 'package:chudder/screens/home_screen.dart';
 
 /// The pages that show one library, or a saved filter on libraries: what the
@@ -34,6 +39,7 @@ String? _identityOf(RouteData page) => libraryPageIdentity(page.name, page.args,
 /// from it. Another library takes the place of the one shown, with whatever
 /// was opened from it; the library already shown is gone back to.
 void showLibraryPage(StackRouter root, PageRouteInfo route) {
+  route = _keyedByLibrary(route);
   final tabs = root.innerRouterOf<TabsRouter>(HomeRoute.name);
   if (tabs == null) {
     root.navigate(
@@ -53,11 +59,93 @@ void showLibraryPage(StackRouter root, PageRouteInfo route) {
     tabs.navigate(PageRouteInfo(HomeTabs.library.stackName, initialChildren: [const LibraryRoute(), route]));
     return;
   }
+  // Opened in place, with its fade, only over the tab's own page on screen.
+  // From anywhere else - another tab, a page opened from a library - the tab's
+  // page was seen for the length of that fade on the way to the library.
+  final overviewShown = tabs.activeIndex == HomeTabs.library.index && stack.stackData.length == 1;
+  _showOn(stack, route, still: !overviewShown);
   tabs.setActiveIndex(HomeTabs.library.index);
-  _showOn(stack, route);
 }
 
-void _showOn(StackRouter stack, PageRouteInfo route) {
+/// The keys of the library pages arriving on the Library tab whole, with no
+/// opening of their own and the tab's own page not drawn under them (see
+/// [libraryPageArrivesStill]): shown from another tab, the tab's page came up
+/// first and the library faded in over it.
+final ValueNotifier<Set<Key>> libraryPagesArrivingStill = ValueNotifier(const {});
+
+Key? _pageKeyOf(Object? args) => switch (args) {
+  LibrarySearchRouteArgs(:final key) => key,
+  LiveTvRouteArgs(:final key) => key,
+  _ => null,
+};
+
+/// Whether the library page [data] holds is arriving whole: see
+/// [libraryPagesArrivingStill]. Asked by the page's transition.
+bool libraryPageArrivesStill(RouteData data) {
+  final key = _pageKeyOf(data.args);
+  return key != null && libraryPagesArrivingStill.value.contains(key);
+}
+
+/// Done arriving: the page is there, and its opening - had it played - over.
+void libraryPageArrived(RouteData data) {
+  final key = _pageKeyOf(data.args);
+  if (key == null || !libraryPagesArrivingStill.value.contains(key)) return;
+  libraryPagesArrivingStill.value = {...libraryPagesArrivingStill.value}..remove(key);
+}
+
+void _markArrivingStill(PageRouteInfo route) {
+  final key = _pageKeyOf(route.args);
+  if (key == null) return;
+  libraryPagesArrivingStill.value = {...libraryPagesArrivingStill.value, key};
+  // However the page's opening ends - or if it never plays, replaced before
+  // its first frame - the tab's own page is not left undrawn.
+  Timer(appPageDuration * 2, () {
+    if (!libraryPagesArrivingStill.value.contains(key)) return;
+    libraryPagesArrivingStill.value = {...libraryPagesArrivingStill.value}..remove(key);
+  });
+}
+
+/// [route] with its page keyed by the library it shows.
+///
+/// Another library takes the shown one's place in one go (see [_showOn]),
+/// and the navigator, seeing a page of the same kind in the same place,
+/// updates the old one rather than building a new one: the library page kept
+/// its state - the first library's search, filters and chips - under the
+/// second library's arguments, and the grid stayed on the library the tab was
+/// first opened on. Keyed by its library, the page is built anew for another.
+PageRouteInfo _keyedByLibrary(PageRouteInfo route) {
+  final identity = libraryPageIdentity(route.routeName, route.args);
+  if (identity == null) return route;
+  final key = ValueKey('library-page:$identity');
+  return switch (route.args) {
+    final LibrarySearchRouteArgs args when args.key == null => LibrarySearchRoute(
+      query: args.query,
+      parentId: args.parentId,
+      favourites: args.favourites,
+      sortOrder: args.sortOrder,
+      sortingOptions: args.sortingOptions,
+      types: args.types,
+      genres: args.genres,
+      studios: args.studios,
+      itemFilters: args.itemFilters,
+      tags: args.tags,
+      years: args.years,
+      recursive: args.recursive,
+      isDefault: args.isDefault,
+      pickForCollection: args.pickForCollection,
+      key: key,
+      children: route.initialChildren,
+    ),
+    final LiveTvRouteArgs args when args.key == null => LiveTvRoute(
+      viewId: args.viewId,
+      key: key,
+      children: route.initialChildren,
+    ),
+    _ => route,
+  };
+}
+
+void _showOn(StackRouter stack, PageRouteInfo route, {bool still = false}) {
   final pages = stack.stackData;
   final shown = pages.length > 1 && libraryPageNames.contains(pages[1].name) ? pages[1] : null;
   final wanted = libraryPageIdentity(route.routeName, route.args);
@@ -72,6 +160,9 @@ void _showOn(StackRouter stack, PageRouteInfo route) {
   }
   // In one go, so the navigator sees the old library and the new one swap
   // rather than the tab's page come back between them.
+  // A library page in the place of another is the same page told so, with
+  // nothing to open; anything else opens, and [still] whole.
+  if (still && (shown == null || shown.name != route.routeName)) _markArrivingStill(route);
   stack.removeWhere((page) => page.matchId != pages.first.matchId, notify: false);
   stack.push(route);
 }
