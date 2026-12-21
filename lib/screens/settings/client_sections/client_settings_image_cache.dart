@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/providers/library_snapshot_provider.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -79,6 +80,9 @@ List<Widget> buildClientSettingsImageCache(BuildContext context, WidgetRef ref) 
         ].join(' · ')),
         onTap: () async {
           await CustomCacheManager.clear();
+          // And the libraries kept to show at once: they come again with the
+          // server's next answer.
+          await ref.read(librarySnapshotProvider).clearAll();
           ref.invalidate(imageCacheUsageProvider);
           if (context.mounted) FladderSnack.show(context.localized.imageCacheCleared, context: context);
         },

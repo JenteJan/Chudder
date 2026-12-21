@@ -274,8 +274,9 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
   Future<void> initLibrary() async {
     // Started now rather than after the indicator's snap, and without the
-    // spinner unless it takes a while - see [RefreshIndicatorLoad.load].
-    await refreshKey.load();
+    // spinner unless it takes a while - see [RefreshIndicatorLoad.load] - and
+    // none over last time's posters, shown while the server is asked.
+    await refreshKey.load(indicatorWanted: () => mounted && ref.read(providerKey).posters.isEmpty);
     SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.edgeToEdge,
       overlays: [],

@@ -65,6 +65,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
   bool _showLibrarySpinner = false;
   Timer? _librarySpinnerTimer;
 
+  /// The library [_loadPickedLibrary] is loading.
+  ViewModel? _picking;
+
   @override
   void dispose() {
     _librarySpinnerTimer?.cancel();
@@ -78,11 +81,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
   /// made on. Nobody pulled: the page dims as for a refresh, and the app's
   /// spinner shows in the middle of it, once the load has taken long enough
   /// to be worth saying so.
-  Future<void> _loadPickedLibrary() async {
+  ///
+  /// Not once its rows from last time are on screen (see
+  /// [LibraryScreen.showsRowsOf]): there is something to look at.
+  Future<void> _loadPickedLibrary(ViewModel view) async {
     if (refreshing) return;
-    setState(() => refreshing = true);
+    setState(() {
+      refreshing = true;
+      _picking = view;
+    });
     _librarySpinnerTimer = Timer(kRefreshIndicatorDelay, () {
-      if (mounted && refreshing) setState(() => _showLibrarySpinner = true);
+      if (mounted && refreshing && !ref.read(libraryScreenProvider.notifier).showsRowsOf(view)) {
+        setState(() => _showLibrarySpinner = true);
+      }
     });
     try {
       await ref.read(libraryScreenProvider.notifier).fetchAllLibraries();
@@ -92,6 +103,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
       if (mounted) {
         setState(() {
           refreshing = false;
+          _picking = null;
           _showLibrarySpinner = false;
         });
       }
@@ -121,6 +133,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
   @override
   Widget build(BuildContext context) {
     final libraryScreenState = ref.watch(libraryScreenProvider);
+    final library = ref.read(libraryScreenProvider.notifier);
     final views = libraryScreenState.views;
     final combineContinue = ref.watch(homeSettingsProvider.select((value) => value.nextUp == HomeNextUp.combined));
     final continueWide =
@@ -180,7 +193,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
         child: (context) => LookSpinnerOverlay(
           loading: _showLibrarySpinner,
           child: AnimatedOpacity(
-            opacity: refreshing ? 0.75 : 1.0,
+            opacity: refreshing && !(_picking != null && library.showsRowsOf(_picking!)) ? 0.75 : 1.0,
             duration: const Duration(milliseconds: 175),
             child: SizedBox.expand(
               child: CustomScrollView(
@@ -212,7 +225,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                           if (remembered) {
                             library.fetchAllLibraries().ignore();
                           } else {
-                            _loadPickedLibrary();
+                            _loadPickedLibrary(view);
                           }
                         },
                       ),

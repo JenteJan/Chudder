@@ -359,8 +359,9 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     }
     if (state.genres.isEmpty && state.suggestions.isEmpty) {
       next = next.copyWith(
-        genres: snapshot.genres.map((row) => row.toModel(snapshot, made, ref)).nonNulls.toList(),
-        suggestions: snapshot.suggestions.map((row) => row.toModel(snapshot, made, ref)).nonNulls.toList(),
+        genres: snapshot.genres.map((row) => row.toModel((ids) => snapshot.models(ids, made, ref))).nonNulls.toList(),
+        suggestions:
+            snapshot.suggestions.map((row) => row.toModel((ids) => snapshot.models(ids, made, ref))).nonNulls.toList(),
       );
     }
     state = next;

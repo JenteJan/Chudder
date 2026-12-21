@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer';
 import 'dart:math' as math;
 
@@ -36,6 +37,7 @@ import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_filters_provider.dart';
+import 'package:chudder/providers/library_snapshot_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
@@ -398,7 +400,13 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         filters: state.filters.loadModel(activeFilter),
         initialized: true,
       );
+      // Opened on the library's own view - not on a genre, favourites or a
+      // search handed in - this is the query whose first page is kept.
+      if (filters == null || filters.isDefault) _openingQuery = _query();
     }
+
+    // Last time's first page while the server is asked for this one's.
+    if (!livePage && state.posters.isEmpty) _showKeptFirstPage();
 
     try {
       await loadMore(init: true, pageSize: livePage ? _livePageSize : null);
@@ -408,6 +416,74 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       // asked for once in the page's life, and a pull would not ask again.
       if (viewsCheck != null) await _matchServerViews(viewsCheck);
     }
+  }
+
+  LibrarySnapshotStore get _snapshots => ref.read(librarySnapshotProvider);
+
+  /// The query the page opened on, where it opened on a library's own view:
+  /// the one whose first page is kept (see [LibrarySnapshotStore]). Null for
+  /// a page opened on anything else.
+  String? _openingQuery;
+
+  /// What the page asks the server for, as text: two queries that ask for the
+  /// same first page read the same.
+  String _query() {
+    final query = _filterQuery();
+    return jsonEncode([
+      query.genres,
+      query.tags,
+      query.officialRatings,
+      query.years,
+      query.collapseBoxSetItems,
+      query.studioIds,
+      query.sortBy.map((sort) => sort.value).toList(),
+      query.sortOrder.map((order) => order.value).toList(),
+      query.isFavorite,
+      query.filters.map((filter) => filter.value).toList(),
+      query.includeItemTypes.map((type) => type.value).toList(),
+      state.filters.recursive,
+    ]);
+  }
+
+  /// The library whose kept first page the page asks for now: one library,
+  /// as it opened - none typed, no letter, no filter changed since. Null for
+  /// anything else, which is never kept.
+  String? get _keptLibrary {
+    final opening = _openingQuery;
+    if (opening == null || state.folderOverwrite.isNotEmpty || !_titlesWanted) return null;
+    final libraries = state.views.included.toList();
+    if (libraries.length != 1) return null;
+    final filters = state.filters;
+    if (filters.searchQuery.trim().isNotEmpty ||
+        filters.nameStartsWith != null ||
+        filters.sortingOption == SortingOptions.random ||
+        filters.hasLanguageFilters) {
+      return null;
+    }
+    return _query() == opening ? libraries.single.id : null;
+  }
+
+  /// Puts the library's first page from last time on screen, if it has one
+  /// kept and nothing fresher has landed by the time it is read: at once
+  /// when it is in memory, a moment later when it comes off the disk.
+  void _showKeptFirstPage() {
+    final library = _keptLibrary;
+    if (library == null) return;
+    final generation = _generation;
+    final query = _openingQuery;
+    void show(LibrarySnapshot? snapshot) {
+      final grid = snapshot?.grid;
+      if (snapshot == null || grid == null || grid.signature != query) return;
+      // The server's answer is in, or the page has moved on.
+      if (!mounted || generation != _generation || state.lastIndices.isNotEmpty || state.posters.isNotEmpty) return;
+      final posters = snapshot.models(grid.ids, {}, ref);
+      if (posters.isEmpty) return;
+      state = state.copyWith(posters: posters, libraryItemCounts: {library: grid.total});
+    }
+
+    final kept = _snapshots.peek(library);
+    if (kept != null) return show(kept);
+    _snapshots.read(library).then(show).ignore();
   }
 
   /// Whether the first page of [filter] comes out different once the filter
@@ -538,6 +614,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
           lastIndices: newLastIndices,
           libraryItemCounts: newLibraryItemCounts,
         );
+        // A fresh first page of the library as it opens: kept for next time.
+        final kept = isEmpty ? _keptLibrary : null;
+        final query = _openingQuery;
+        if (kept != null && query != null && sources.length == 1 && sources.single.$1 == kept) {
+          _snapshots.remember(results.nonNulls.expand((result) => result.sources));
+          _snapshots.saveGrid(
+            kept,
+            signature: query,
+            total: newLibraryItemCounts[kept] ?? newPosters.length,
+            ids: newPosters.map((poster) => poster.id),
+          );
+        }
         return;
       }
 

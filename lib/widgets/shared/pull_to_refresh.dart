@@ -83,10 +83,14 @@ extension RefreshIndicatorLoad on GlobalKey<RefreshIndicatorState> {
   /// For a page's first load. A refresh somebody asked for - a pull, F5, a
   /// changed filter - should still [RefreshIndicatorState.show], so they see
   /// it happen.
-  Future<void> load() {
+  ///
+  /// [indicatorWanted] is asked when the indicator would show: a page that
+  /// has something on screen by then - last time's content, say - is not
+  /// waiting, and shows none.
+  Future<void> load({bool Function()? indicatorWanted}) {
     final pullToRefresh = currentContext?.findAncestorStateOfType<_PullToRefreshState>();
     if (pullToRefresh == null) return currentState?.show() ?? Future<void>.value();
-    return pullToRefresh.load();
+    return pullToRefresh.load(indicatorWanted: indicatorWanted);
   }
 }
 
@@ -203,7 +207,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     });
   }
 
-  Future<void> load() {
+  Future<void> load({bool Function()? indicatorWanted}) {
     final existing = _load;
     if (existing != null) return existing;
     if (widget.onRefresh == null) return Future<void>.value();
@@ -221,6 +225,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     _indicatorTimer?.cancel();
     _indicatorTimer = Timer(kRefreshIndicatorDelay, () {
       if (!mounted || !identical(_load, future)) return;
+      if (indicatorWanted?.call() == false) return;
       final indicator = refreshKey.currentState;
       if (indicator == null) return;
       // Covered by another page or on a tab out of sight: nobody to tell, and

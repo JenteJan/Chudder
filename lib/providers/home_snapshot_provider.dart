@@ -107,7 +107,7 @@ String _fnv(String text) {
 
 /// Home as it was last time: which things each row held, and what the server
 /// said about each of them. What [HomeSnapshotStore.restore] hands back.
-class HomeSnapshot {
+class HomeSnapshot with SnapshotItems {
   HomeSnapshot({
     required this.owner,
     required this.items,
@@ -123,7 +123,7 @@ class HomeSnapshot {
 
   final String owner;
 
-  /// What the server said about each thing, by id.
+  @override
   final Map<String, BaseItemDto> items;
 
   /// The same, as it was stored, so a thing that is still on Home when the
@@ -143,18 +143,6 @@ class HomeSnapshot {
 
   /// Each library's Latest row.
   final Map<String, List<String>> latest;
-
-  /// The models of the things [ids] names, made once each however many rows
-  /// share them, and leaving out any the snapshot has nothing for.
-  List<ItemBaseModel> models(
-    Iterable<String> ids,
-    Map<String, ItemBaseModel> made,
-    Ref ref,
-  ) => [
-    for (final id in ids)
-      if (items[id] case final dto?)
-        made[id] ??= ItemBaseModel.fromBaseDto(dto, ref),
-  ];
 
   static HomeSnapshot? decode(String text, {String? owner}) {
     try {
@@ -219,35 +207,113 @@ class HomeSnapshot {
   static List<String> _ids(Object? value) =>
       value is List ? value.whereType<String>().toList() : const [];
 
-  static List<HomeSnapshotRow> _rows(Object? value) => [
+  static List<HomeSnapshotRow> _rows(Object? value) =>
+      HomeSnapshotRow.decodeAll(value);
+}
+
+/// The things a snapshot keeps, by id, and the models made of them.
+mixin SnapshotItems {
+  /// What the server said about each thing, by id.
+  Map<String, BaseItemDto> get items;
+
+  /// The models of the things [ids] names, made once each however many rows
+  /// share them, and leaving out any the snapshot has nothing for.
+  List<ItemBaseModel> models(
+    Iterable<String> ids,
+    Map<String, ItemBaseModel> made,
+    Ref ref,
+  ) => [
+    for (final id in ids)
+      if (items[id] case final dto?)
+        made[id] ??= ItemBaseModel.fromBaseDto(dto, ref),
+  ];
+}
+
+/// A row of things as a snapshot keeps it: which row it is - one of its own
+/// name, a browse row, or Continue, Next up or Latest - what kind of
+/// suggestion it is, and what it held. Home's browse rows and the Library
+/// tab's rows alike.
+class HomeSnapshotRow {
+  const HomeSnapshotRow({
+    required this.name,
+    required this.ids,
+    this.type,
+    this.kind = _otherRow,
+  });
+
+  /// The row as it is on screen, cut to [limit] things that [known] has
+  /// something to write for. Null when none are left.
+  static HomeSnapshotRow? of(
+    RecommendedModel row, {
+    required int limit,
+    required bool Function(String id) known,
+  }) {
+    final ids = <String>[];
+    for (final poster in row.posters) {
+      if (ids.length >= limit) break;
+      if (known(poster.id)) ids.add(poster.id);
+    }
+    if (ids.isEmpty) return null;
+    final (kind, name) = switch (row.name) {
+      Continue() => ('continue', ''),
+      NextUp() => ('nextUp', ''),
+      Latest() => ('latest', ''),
+      Other(:final customLabel) => (_otherRow, customLabel),
+    };
+    return HomeSnapshotRow(
+      name: name,
+      ids: ids,
+      type: row.type?.value,
+      kind: kind,
+    );
+  }
+
+  static const _otherRow = 'other';
+
+  final String name;
+  final String? type;
+  final List<String> ids;
+
+  /// Which row: 'continue', 'nextUp', 'latest', or 'other' for one with a
+  /// [name] of its own.
+  final String kind;
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'type': type,
+    if (kind != _otherRow) 'kind': kind,
+    'ids': ids,
+  };
+
+  static List<HomeSnapshotRow> decodeAll(Object? value) => [
     if (value is List)
       for (final row in value.whereType<Map<String, dynamic>>())
         if (row['name'] is String)
           HomeSnapshotRow(
             name: row['name'] as String,
             type: row['type'] is String ? row['type'] as String : null,
-            ids: _ids(row['ids']),
+            kind: row['kind'] is String ? row['kind'] as String : _otherRow,
+            ids: HomeSnapshot._ids(row['ids']),
           ),
   ];
-}
 
-/// A browse row: its name, what kind of suggestion it is, and what it held.
-class HomeSnapshotRow {
-  const HomeSnapshotRow({required this.name, required this.ids, this.type});
-
-  final String name;
-  final String? type;
-  final List<String> ids;
-
+  /// The row again, of the things [models] has for its ids. Null when it has
+  /// none of them, or the row is of a kind this version does not know.
   RecommendedModel? toModel(
-    HomeSnapshot snapshot,
-    Map<String, ItemBaseModel> made,
-    Ref ref,
+    List<ItemBaseModel> Function(Iterable<String> ids) models,
   ) {
-    final posters = snapshot.models(ids, made, ref);
+    final NameSwitch? label = switch (kind) {
+      'continue' => const Continue(),
+      'nextUp' => const NextUp(),
+      'latest' => const Latest(),
+      _otherRow => Other(name),
+      _ => null,
+    };
+    if (label == null) return null;
+    final posters = models(ids);
     if (posters.isEmpty) return null;
     return RecommendedModel(
-      name: Other(name),
+      name: label,
       posters: posters,
       type: RecommendationType.values.firstWhereOrNull(
         (kind) => kind.value != null && kind.value == type,
@@ -278,6 +344,45 @@ HomeSnapshot? _readSnapshot((String path, String owner) request) {
     return null;
   }
 }
+
+/// Makes [ids]' stored forms with [encode], a few at a time between frames:
+/// a launch's worth is a few hundred, and written in one go that was a
+/// dropped frame on a television. False when [stillWanted] says to stop.
+Future<bool> encodeSnapshotItemsBetweenFrames(
+  Iterable<String> ids,
+  void Function(String id) encode, {
+  required bool Function() stillWanted,
+}) async {
+  final pending = ids.toList();
+  for (var start = 0; start < pending.length; start += 25) {
+    final chunk = pending.sublist(start, math.min(start + 25, pending.length));
+    await SchedulerBinding.instance.scheduleTask(() {
+      chunk.forEach(encode);
+    }, Priority.animation);
+    if (!stillWanted()) return false;
+  }
+  return true;
+}
+
+/// Writes a snapshot [file] whole: beside it and then over it, so a second
+/// copy of the app reading it meanwhile never sees half a file. Never fails:
+/// a snapshot not written is a page that waits for the server, as it always
+/// did.
+Future<bool> writeSnapshotFile(File file, String content) async {
+  try {
+    await file.parent.create(recursive: true);
+    final partial = File('${file.path}.$pid.part');
+    await partial.writeAsString(content, flush: true);
+    await partial.rename(file.path);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// [name] as a part of a file name: nothing but letters, digits and `_.-`.
+String snapshotFileName(String name) =>
+    name.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
 
 /// Home's rows as they were the last time the server answered, kept on disk
 /// per account so a launch can show them at once and refresh behind them.
@@ -335,12 +440,7 @@ class HomeSnapshotStore {
   Future<File?> _fileFor(String owner) async {
     final folder = await resolveFolder();
     if (folder == null) return null;
-    return File(
-      p.join(
-        folder.path,
-        'home-${owner.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_')}.json',
-      ),
-    );
+    return File(p.join(folder.path, 'home-${snapshotFileName(owner)}.json'));
   }
 
   /// What the server said about things that may be on Home.
@@ -435,21 +535,12 @@ class HomeSnapshotStore {
     );
     final described = layout.describe(home, views);
 
-    // The new ones, a few at a time between frames: a launch's worth is a few
-    // hundred, and written in one go that was a dropped frame on a television.
-    final pending = layout.used.where(fresh.containsKey).toList();
-    for (var start = 0; start < pending.length; start += 25) {
-      final chunk = pending.sublist(
-        start,
-        math.min(start + 25, pending.length),
-      );
-      await SchedulerBinding.instance.scheduleTask(() {
-        for (final id in chunk) {
-          _encoded[id] = encodeItem(fresh[id]!);
-        }
-      }, Priority.animation);
-      if (_disposed || epoch != _epoch) return;
-    }
+    final encoded = await encodeSnapshotItemsBetweenFrames(
+      layout.used.where(fresh.containsKey),
+      (id) => _encoded[id] = encodeItem(fresh[id]!),
+      stillWanted: () => !_disposed && epoch == _epoch,
+    );
+    if (!encoded) return;
     _encoded.removeWhere((id, _) => !layout.used.contains(id));
 
     final body = StringBuffer()
@@ -474,20 +565,11 @@ class HomeSnapshotStore {
     if (hash == _lastContent) return;
 
     if (_disposed || epoch != _epoch || _owner != owner) return;
-    try {
-      await file.parent.create(recursive: true);
-      // Beside it and then over it, so a second copy of the app reading it
-      // meanwhile never sees half a file.
-      final partial = File('${file.path}.$pid.part');
-      await partial.writeAsString(
-        '$content,"savedAt":"${DateTime.now().toUtc().toIso8601String()}"}',
-        flush: true,
-      );
-      await partial.rename(file.path);
+    if (await writeSnapshotFile(
+      file,
+      '$content,"savedAt":"${DateTime.now().toUtc().toIso8601String()}"}',
+    )) {
       _lastContent = hash;
-    } catch (_) {
-      // A snapshot not written is a launch that waits for the server, as it
-      // always did.
     }
   }
 
@@ -529,10 +611,14 @@ class _Layout {
 
   List<Map<String, Object?>> _rows(List<RecommendedModel> rows) => [
     for (final row in rows)
-      if (row.name case Other(:final customLabel))
+      if (row.name is Other)
         if (_take(row.posters, kHomeSnapshotBrowseRowItems) case final ids
             when ids.isNotEmpty)
-          {'name': customLabel, 'type': row.type?.value, 'ids': ids},
+          HomeSnapshotRow(
+            name: (row.name as Other).customLabel,
+            type: row.type?.value,
+            ids: ids,
+          ).toJson(),
   ];
 
   Map<String, Object?> describe(HomeModel home, ViewsModel views) {

@@ -4,6 +4,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' show RecommendationDto;
 import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/book_model.dart';
@@ -17,6 +18,7 @@ import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
+import 'package:chudder/providers/library_snapshot_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
@@ -72,6 +74,7 @@ class LibraryScreen extends _$LibraryScreen {
     // every switch. Asking again for the library already shown still does.
     final selected = state.selectedViewModel;
     if (_rowsLoadedFor != null && selected != null && selected.id != _rowsLoadedFor && state.views.contains(selected)) {
+      if (_rowsShownFor != selected.id) _showKeptRows(selected);
       await loadLibrary(selected);
       return;
     }
@@ -85,7 +88,32 @@ class LibraryScreen extends _$LibraryScreen {
     final viewModel = state.selectedViewModel ?? _defaultView(state.views);
     if (viewModel == null) return;
     selectLibrary(viewModel);
+    // Not in memory yet: last time's rows come off the disk while the server
+    // is asked, and the other libraries' after them, so picking one shows its
+    // rows at once - and so does its grid.
+    if (_rowsShownFor != viewModel.id) _showKeptRows(viewModel);
+    _snapshots.warm([viewModel.id, ...state.views.map((view) => view.id)]).ignore();
     await loadLibrary(viewModel);
+  }
+
+  LibrarySnapshotStore get _snapshots => ref.read(librarySnapshotProvider);
+
+  /// [viewModel]'s rows as they were the last time the server answered, if
+  /// they are in memory. See [LibrarySnapshotStore].
+  _LibraryRows? _keptRows(String libraryId) => _snapshots.peek(libraryId)?.rowModels(ref);
+
+  /// Puts [viewModel]'s rows from last time on screen once they are read,
+  /// unless the server has answered for it first or another library has been
+  /// picked meanwhile.
+  void _showKeptRows(ViewModel viewModel) {
+    _snapshots.read(viewModel.id).then((snapshot) {
+      final rows = snapshot?.rowModels(ref);
+      if (rows == null || _rowsShownFor == viewModel.id || state.selectedViewModel?.id != viewModel.id) return;
+      if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
+      _remember(viewModel.id, rows);
+      state = state.copyWith(recommendations: rows.recommendations, favourites: rows.favourites, genres: rows.genres);
+      _rowsShownFor = viewModel.id;
+    }).ignore();
   }
 
   /// The libraries that say least about what there is to watch, so the tab
@@ -175,7 +203,7 @@ class LibraryScreen extends _$LibraryScreen {
   /// Picks [viewModel]. Its rows from the last time it was shown come with
   /// it, where there are some; see [remembers].
   Future<void> selectLibrary(ViewModel viewModel) async {
-    final remembered = _rowsShownFor == viewModel.id ? null : _remembered.peek(viewModel.id);
+    final remembered = _rowsShownFor == viewModel.id ? null : _remembered.peek(viewModel.id) ?? _keptRows(viewModel.id);
     if (remembered == null) {
       state = state.copyWith(selectedViewModel: viewModel);
       return;
@@ -187,6 +215,7 @@ class LibraryScreen extends _$LibraryScreen {
       genres: remembered.genres,
     );
     _rowsShownFor = viewModel.id;
+    _remember(viewModel.id, remembered);
   }
 
   /// [viewModel] opened from the side bar, which shows it on the Library tab:
@@ -215,7 +244,19 @@ class LibraryScreen extends _$LibraryScreen {
   /// behind stayed on screen, dimmed under a spinner, until the server had
   /// answered for the new one - going back and forth between two libraries
   /// waited the whole round trip every time, and dealt their genre rows anew.
-  bool remembers(ViewModel viewModel) => _remembered.containsKey(viewModel.id);
+  ///
+  /// Or the ones it had the last time the server answered for it, in an
+  /// earlier session, once they have been read (see [LibrarySnapshotStore]).
+  bool remembers(ViewModel viewModel) =>
+      _remembered.containsKey(viewModel.id) || (_snapshots.peek(viewModel.id)?.rows != null);
+
+  /// Whether the rows on screen are [viewModel]'s: its own from this
+  /// session, from last time, or fresh.
+  bool showsRowsOf(ViewModel viewModel) => _rowsShownFor == viewModel.id;
+
+  /// The libraries whose genre rows have been dealt by the server this
+  /// session. Last session's, shown from the snapshot, are dealt again.
+  final Set<String> _genresDealt = {};
 
   /// The rows of the libraries shown this session, the most recent last.
   final _remembered = RecentCache<String, _LibraryRows>(_rememberedLibraries);
@@ -246,6 +287,14 @@ class LibraryScreen extends _$LibraryScreen {
     state = state.copyWith(recommendations: rows.recommendations, favourites: rows.favourites, genres: rows.genres);
     _rowsShownFor = view.id;
     _remember(view.id, rows);
+    if (genres != null) _genresDealt.add(view.id);
+    // A fresh answer among them: kept for next time.
+    _snapshots.saveRows(
+      view.id,
+      recommendations: rows.recommendations,
+      favourites: rows.favourites,
+      genres: rows.genres,
+    );
   }
 
   Future<Response?> loadLibrary(ViewModel viewModel) async {
@@ -367,6 +416,7 @@ class LibraryScreen extends _$LibraryScreen {
     // through the same filter.
     final hidden = ref.read(hiddenSeriesIdsProvider);
     final resume = await resumeRequest;
+    _snapshots.remember(resume.body?.items);
     final resumed = resume.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [];
     continueRecommendations = RecommendedModel(
       name: const Continue(),
@@ -376,6 +426,9 @@ class LibraryScreen extends _$LibraryScreen {
 
     if (moviesRequest != null) {
       final response = await moviesRequest;
+      for (final recommendation in response.body ?? const <RecommendationDto>[]) {
+        _snapshots.remember(recommendation.items);
+      }
       otherRecommendations = (response.body?.map(
                 (e) => RecommendedModel.fromBaseDto(e, ref),
               ) ??
@@ -385,6 +438,9 @@ class LibraryScreen extends _$LibraryScreen {
 
     final nextUp = await nextUpRequest;
     final latest = await latestRequest;
+    _snapshots
+      ..remember(nextUp.body?.items)
+      ..remember(latest.body?.items);
     latestRecommendations = RecommendedModel(
       name: const Latest(),
       posters: latest.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [],
@@ -431,6 +487,7 @@ class LibraryScreen extends _$LibraryScreen {
       ],
       enableTotalRecordCount: false,
     );
+    _snapshots.remember(response.body?.sources);
 
     return response.body?.items ?? [];
   }
@@ -443,7 +500,9 @@ class LibraryScreen extends _$LibraryScreen {
     // having been swapped for someone else's. It is also the most expensive
     // thing here - one request per genre, and a library can have forty. Once
     // per library and session - going back to a library keeps its hand too.
-    if (_remembered.peek(viewModel.id)?.genres.isNotEmpty ?? false) return null;
+    if (_genresDealt.contains(viewModel.id) && (_remembered.peek(viewModel.id)?.genres.isNotEmpty ?? false)) {
+      return null;
+    }
 
     final genres = await api.genresGet(
       sortBy: [ItemSortBy.sortname],
@@ -482,6 +541,7 @@ class LibraryScreen extends _$LibraryScreen {
       )
           .then((response) {
         final items = response.body?.items;
+        _snapshots.remember(response.body?.sources);
         if (items != null && items.isNotEmpty) {
           return RecommendedModel(name: Other(genre.name), posters: items);
         }
@@ -502,6 +562,7 @@ class LibraryScreen extends _$LibraryScreen {
   void clear() {
     state = LibraryScreenModel();
     _remembered.clear();
+    _genresDealt.clear();
     _rowsShownFor = null;
     _rowsLoadedFor = null;
   }
