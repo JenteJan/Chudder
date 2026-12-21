@@ -1,0 +1,474 @@
+// The libraries kept on the device: what a kept thing costs on disk and to
+// write, that the in-memory filters agree with the server's rules, that each
+// account's libraries stay under the cap with the least recently used going
+// first, that they go with signing out, moving to another server and
+// clearing the cache, and that a file of another version starts again.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/account_model.dart';
+import 'package:chudder/models/credentials_model.dart';
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/library_filter_model.dart';
+import 'package:chudder/models/library_search/library_search_options.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
+import 'package:chudder/providers/library_cache/library_cache_database.dart';
+import 'package:chudder/providers/library_cache/library_cache_jobs.dart';
+import 'package:chudder/providers/library_cache/library_entry.dart';
+import 'package:chudder/providers/library_cache/library_query.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
+import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
+
+AccountModel _account(String id, {String server = 'server'}) => AccountModel(
+  name: id,
+  id: id,
+  avatar: '',
+  lastUsed: DateTime(2026),
+  credentials: CredentialsModel(serverId: server, url: 'https://media.example.com', token: 'secret'),
+);
+
+final _alex = _account('alex');
+final _sam = _account('sam');
+final _alexElsewhere = _account('alex', server: 'other-server');
+
+class _Accounts extends User {
+  @override
+  AccountModel? build() => _alex;
+
+  void become(AccountModel? account) => state = account;
+}
+
+class _Online extends ConnectivityStatus {
+  @override
+  ConnectionState build() => ConnectionState.wifi;
+}
+
+class _NoSocket extends JellyfinWebSocketController {
+  @override
+  WebSocketConnectionState build() => WebSocketConnectionState.disconnected;
+}
+
+/// A film as a library's sync gets it from a real server: the fields it asks
+/// for, a primary, logo and backdrop with their blurs, the account's data.
+Map<String, dynamic> _film(int index) {
+  final id = 'f3a9c1d2e4b5a6978${index.toString().padLeft(15, '0')}';
+  return BaseItemDto(
+    id: id,
+    name: 'A Film With A Title Of Ordinary Length $index',
+    originalTitle: 'A Film With A Title Of Ordinary Length $index',
+    sortName: 'film with title of ordinary length ${index.toString().padLeft(10, '0')}',
+    serverId: '4e1c2a9b7d8f4a1e9c3b5d7f2a4c6e8b',
+    type: BaseItemKind.movie,
+    mediaType: MediaType.video,
+    isFolder: false,
+    parentId: 'c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6',
+    productionYear: 2000 + index % 25,
+    premiereDate: DateTime.utc(2000 + index % 25, 1 + index % 12, 1 + index % 28),
+    dateCreated: DateTime.utc(2026, 1 + index % 12, 1 + index % 28),
+    officialRating: 'PG-13',
+    communityRating: 7.4,
+    criticRating: 81,
+    runTimeTicks: 71000000000,
+    primaryImageAspectRatio: 0.6666666666666666,
+    genres: [
+      const ['Drama', 'Thriller', 'Comedy', 'Action', 'Horror'][index % 5],
+      'Adventure',
+    ],
+    studios: [NameGuidPair(name: 'Studio ${index % 40}', id: 'studio-${index % 40}')],
+    tags: const ['based on novel', 'heist'],
+    imageTags: {'Primary': '8d3e9a1f4c7b2e6d5a0f9c8b7a6e5d4c', 'Logo': '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d'},
+    backdropImageTags: const ['9f8e7d6c5b4a39281706f5e4d3c2b1a0'],
+    imageBlurHashes: const BaseItemDto$ImageBlurHashes(
+      primary: {'8d3e9a1f4c7b2e6d5a0f9c8b7a6e5d4c': 'dQGu*9xu~qxuWBt7j[WBt7WBofj[-;WBofayM{ofayof'},
+      backdrop: {'9f8e7d6c5b4a39281706f5e4d3c2b1a0': 'WJE{L7~q9F%MM{xu%Mt7WBWBRjt7-;xuIUWBRjofxuWBfQj['},
+      logo: {'1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d': 'H~I#}{ofWBWBj[ay~qfQfQ00fQfQfQ'},
+    ),
+    userData: UserItemDataDto(
+      playbackPositionTicks: index.isEven ? 0 : 1200000000,
+      playedPercentage: index.isEven ? null : 18.5,
+      played: index % 5 == 0,
+      isFavorite: index % 7 == 0,
+      playCount: index % 3,
+      key: '${100000 + index}',
+      itemId: id,
+    ),
+  ).toJson();
+}
+
+/// An `/Items` answer of [items] as the server sends it, in bytes.
+Uint8List _body(List<Map<String, dynamic>> items) =>
+    utf8.encode(jsonEncode({'Items': items, 'TotalRecordCount': items.length, 'StartIndex': 0}));
+
+LibraryCacheDatabase _database(File file) => LibraryCacheDatabase(NativeDatabase(file));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory folder;
+  setUp(() async => folder = await Directory.systemTemp.createTemp('library_cache_'));
+  tearDown(() async {
+    try {
+      await folder.delete(recursive: true);
+    } catch (_) {}
+  });
+
+  File fileNamed(String name) => File('${folder.path}/$name.sqlite');
+
+  /// Keeps [count] films as [library] of [owner], the way a whole fetch does:
+  /// pages of [kLibrarySyncPageSize], then the library marked complete.
+  Future<Duration> keep(LibraryCacheDatabase db, String owner, String library, int count, {int from = 0}) async {
+    final clock = Stopwatch()..start();
+    for (var start = 0; start < count; start += kLibrarySyncPageSize) {
+      final page = [for (var i = start; i < count && i < start + kLibrarySyncPageSize; i++) _film(from + i)];
+      await db.computeWithDatabase(
+        computation: writeTask(LibraryWrite(owner: owner, library: library, body: _body(page))),
+        connect: LibraryCacheDatabase.new,
+      );
+    }
+    await writeJob(db, LibraryWrite(owner: owner, library: library, complete: true, types: const {'Movie'}));
+    return clock.elapsed;
+  }
+
+  test('a kept film costs a few hundred bytes, and the measures', () async {
+    for (final count in [2000, 10000]) {
+      final file = fileNamed('size_$count');
+      final db = _database(file);
+      final full = await keep(db, 'o', 'films', count);
+      // A delta: twenty changed films.
+      final clock = Stopwatch()..start();
+      await db.computeWithDatabase(
+        computation: writeTask(
+          LibraryWrite(owner: 'o', library: 'films', body: _body([for (var i = 0; i < 20; i++) _film(i)])),
+        ),
+        connect: LibraryCacheDatabase.new,
+      );
+      final delta = clock.elapsed;
+
+      clock.reset();
+      final loaded = (await loadLibraryJob(db, 'o', 'films'))!;
+      final load = clock.elapsed;
+      expect(loaded.entries, hasLength(count));
+
+      // One filter pass and a typed title over the whole library.
+      final filter = LocalLibraryQuery(
+        const LibraryFilterModel(
+          recursive: true,
+          types: {FladderItemType.movie: true},
+          genres: {'Drama': true},
+          sortingOption: SortingOptions.communityRating,
+        ),
+      );
+      filter.run(loaded.entries);
+      clock.reset();
+      final dramas = filter.run(loaded.entries);
+      final filterTime = clock.elapsed;
+      expect(dramas, hasLength(count ~/ 5));
+      final search = LocalLibraryQuery(
+        const LibraryFilterModel(recursive: true, types: {FladderItemType.movie: true}, searchQuery: 'length 12'),
+      );
+      clock.reset();
+      search.run(loaded.entries);
+      final searchTime = clock.elapsed;
+
+      final stored = await db.customSelect('SELECT AVG(length(data) + length(id)) AS a FROM library_item').getSingle();
+      await db.customStatement('VACUUM');
+      await db.close();
+      final bytes = file.lengthSync();
+      // ignore: avoid_print
+      print(
+        'library cache, $count films: ${bytes ~/ count} bytes each on disk ($bytes in all), '
+        '${stored.read<double>('a').round()} of id and data; '
+        'whole fetch written in ${full.inMilliseconds} ms, a delta of 20 in ${delta.inMilliseconds} ms, '
+        'read back in ${load.inMilliseconds} ms; a genre filter sorted by rating in ${filterTime.inMicroseconds} µs, '
+        'a typed title in ${searchTime.inMicroseconds} µs',
+      );
+      expect(bytes / count, lessThan(520), reason: 'a few hundred bytes a film');
+    }
+  });
+
+  test('what is kept reads back as the server sent it, for a card, the filters and the sorts', () {
+    final terms = LibraryTerms();
+    final server = _film(3);
+    final entry = LibraryEntry.fromServer(server, terms, libraryId: 'films');
+    final dto = entry.toDto(terms, serverId: 'server', libraryId: 'films');
+    expect(dto.name, server['Name']);
+    expect(dto.sortName, server['SortName']);
+    expect(dto.genres, server['Genres']);
+    expect(dto.studios?.single.name, 'Studio 3');
+    expect(dto.imageTags?['Primary'], '8d3e9a1f4c7b2e6d5a0f9c8b7a6e5d4c');
+    expect(dto.backdropImageTags, ['9f8e7d6c5b4a39281706f5e4d3c2b1a0']);
+    expect(dto.imageBlurHashes?.primary?.values.single, 'dQGu*9xu~qxuWBt7j[WBt7WBofj[-;WBofayM{ofayof');
+    expect(dto.userData?.playedPercentage, 18.5);
+    expect(dto.userData?.isFavorite, false);
+    expect(dto.runTimeTicks, 71000000000);
+    expect(dto.premiereDate, DateTime.utc(2003, 4, 4));
+    expect(entry.genres, ['Action', 'Adventure']);
+    expect(entry.userData.positionTicks, 1200000000);
+  });
+
+  group('the device answers as the server does', () {
+    LibraryEntry film(String name, {String? sortName, String? originalTitle, int year = 2020}) =>
+        LibraryEntry.fromServer({
+          'Id': name,
+          'Name': name,
+          'SortName': ?sortName,
+          'OriginalTitle': ?originalTitle,
+          'Type': 'Movie',
+          'ProductionYear': year,
+        }, LibraryTerms());
+
+    LocalLibraryQuery query({String search = '', String? letter, SortingOptions sort = SortingOptions.sortName}) =>
+        LocalLibraryQuery(
+          LibraryFilterModel(
+            recursive: true,
+            types: const {FladderItemType.movie: true},
+            searchQuery: search,
+            nameStartsWith: letter,
+            sortingOption: sort,
+          ),
+        );
+
+    final films = [
+      film('The Lantern Keeper', sortName: 'lantern keeper'),
+      film('Amélie', sortName: 'amelie'),
+      film('2001: A Space Odyssey', sortName: '0000002001 space odyssey'),
+      film('Les Misérables', sortName: 'les miserables', originalTitle: 'Les Misérables (Original)'),
+      film('Spider-Man', sortName: 'spiderman'),
+    ];
+
+    List<String> names(List<LibraryEntry> entries) => [for (final entry in entries) entry.name];
+
+    test('titles match without accents, case or punctuation, and the original title too', () {
+      expect(names(query(search: 'amelie').run(films)), ['Amélie']);
+      expect(names(query(search: 'spiderman').run(films)), ['Spider-Man']);
+      expect(names(query(search: 'Spider Man').run(films)), isEmpty, reason: 'the server strips, it does not split');
+      expect(names(query(search: 'original').run(films)), ['Les Misérables']);
+    });
+
+    test('a letter goes by the sort name, a number without its padding, # ahead of A', () {
+      expect(names(query(letter: 'L').run(films)), ['The Lantern Keeper', 'Les Misérables']);
+      expect(names(query(letter: 'T').run(films)), isEmpty, reason: 'sorted under L, as on the server');
+      expect(names(query(letter: '2').run(films)), ['2001: A Space Odyssey']);
+      expect(names(query(letter: '#').run(films)), ['2001: A Space Odyssey']);
+    });
+
+    test('sorted by sort name', () {
+      expect(names(query().run(films)), [
+        '2001: A Space Odyssey',
+        'Amélie',
+        'The Lantern Keeper',
+        'Les Misérables',
+        'Spider-Man',
+      ]);
+    });
+
+    test('what it cannot answer exactly it leaves to the server', () {
+      bool answerable(LibraryFilterModel filters, {bool? folds = false}) =>
+          LocalLibraryQuery(filters).answerable(keptTypes: const {'Movie', 'Series'}, folds: folds);
+      const films = LibraryFilterModel(recursive: true, types: {FladderItemType.movie: true});
+      expect(answerable(films), isTrue);
+      expect(answerable(films.copyWith(sortingOption: SortingOptions.random)), isFalse);
+      expect(answerable(films.copyWith(recursive: false)), isFalse);
+      expect(answerable(films.copyWith(audioLanguages: const {'eng': true})), isFalse);
+      expect(answerable(films.copyWith(types: const {FladderItemType.episode: true})), isFalse, reason: 'not kept');
+      expect(answerable(films.copyWith(types: const {})), isFalse);
+      // Collections that may stand in for their films: only where the server
+      // is known not to.
+      const withCollections = LibraryFilterModel(
+        recursive: true,
+        types: {FladderItemType.movie: true, FladderItemType.boxset: true},
+      );
+      expect(answerable(withCollections), isTrue);
+      expect(answerable(withCollections, folds: true), isFalse);
+      expect(answerable(withCollections, folds: null), isFalse);
+      expect(
+        answerable(withCollections.copyWith(genres: const {'Drama': true}), folds: true),
+        isTrue,
+        reason: 'a genre stops the server folding',
+      );
+      // Watched, in progress or rated: a show's comes from its episodes.
+      const shows = LibraryFilterModel(recursive: true, types: {FladderItemType.series: true});
+      expect(answerable(shows), isTrue);
+      expect(answerable(shows.copyWith(itemFilters: const {ItemFilter.isplayed: true})), isFalse);
+      expect(answerable(films.copyWith(itemFilters: const {ItemFilter.isplayed: true})), isTrue);
+    });
+  });
+
+  test('past the cap the libraries used least recently go, never the one in use', () async {
+    final db = _database(fileNamed('cap'));
+    await keep(db, 'o', 'a', 300);
+    await keep(db, 'o', 'b', 300);
+    await keep(db, 'o', 'c', 300);
+    await keep(db, 'other', 'd', 300);
+    // b opened last.
+    await loadLibraryJob(db, 'o', 'a');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await loadLibraryJob(db, 'o', 'b');
+    final one = (await loadLibraryJob(db, 'o', 'c'))!.meta.bytes;
+    expect(one, greaterThan(0));
+
+    // Room for two: the oldest goes, unless it is the one in use.
+    expect(await evictJob(db, 'o', one * 2 + one ~/ 2, 'c'), ['a']);
+    expect(await loadLibraryJob(db, 'o', 'a'), isNull);
+    expect(await evictJob(db, 'o', one, 'b'), ['c']);
+    expect(await loadLibraryJob(db, 'o', 'b'), isNotNull);
+    expect(await loadLibraryJob(db, 'other', 'd'), isNotNull, reason: 'another account\'s cap is its own');
+    await db.close();
+  });
+
+  test('a library too large to keep is dropped, its rows kept, and left to the server', () async {
+    final db = _database(fileNamed('too_big'));
+    await keep(db, 'o', 'big', 50);
+    await writeJob(
+      db,
+      LibraryWrite(
+        owner: 'o',
+        library: 'big',
+        member: false,
+        items: [_film(9000)],
+        rows: jsonEncode({
+          'recommendations': [
+            {
+              'name': '',
+              'kind': 'latest',
+              'ids': [_film(9000)['Id']],
+            },
+          ],
+        }),
+      ),
+    );
+    await dropTooBigJob(db, 'o', 'big', DateTime.utc(2026, 12, 1));
+    final loaded = (await loadLibraryJob(db, 'o', 'big'))!;
+    expect(loaded.entries, isEmpty);
+    expect(loaded.meta.complete, isFalse);
+    expect(loaded.meta.tooBig, DateTime.utc(2026, 12, 1));
+    expect((await loadRowsJob(db, 'o', 'big'))!.entries, hasLength(1));
+    await db.close();
+  });
+
+  test('a listing takes away what is gone and takes in what other apps marked', () async {
+    final db = _database(fileNamed('listing'));
+    await keep(db, 'o', 'films', 5);
+    final listing = [
+      for (var i = 0; i < 5; i++)
+        if (i != 2)
+          {
+            'Id': _film(i)['Id'],
+            'UserData': {'Played': i == 1, 'IsFavorite': false, 'PlayCount': 0, 'PlaybackPositionTicks': 0},
+          },
+      {
+        'Id': 'brand-new',
+        'UserData': {'Played': false},
+      },
+    ];
+    final result = await writeJob(db, LibraryWrite(owner: 'o', library: 'films', listing: _body(listing)));
+    expect(result.removed, [_film(2)['Id']]);
+    expect(result.missing, ['brand-new'], reason: 'fetched after it');
+    final loaded = (await loadLibraryJob(db, 'o', 'films'))!;
+    expect(loaded.entries, hasLength(4));
+    final one = loaded.entries.firstWhere((entry) => entry.id == _film(1)['Id']);
+    expect(one.userData.played, isTrue);
+    expect(one.userData.positionTicks, 0);
+    await db.close();
+  });
+
+  test('a file of another version starts again', () async {
+    final file = fileNamed('migration');
+    var db = _database(file);
+    await keep(db, 'o', 'films', 3);
+    await db.customStatement('PRAGMA user_version = ${LibraryCacheDatabase.version + 4}');
+    await db.close();
+
+    db = _database(file);
+    expect(await loadLibraryJob(db, 'o', 'films'), isNull, reason: 'emptied, not misread');
+    await keep(db, 'o', 'films', 3);
+    expect((await loadLibraryJob(db, 'o', 'films'))!.entries, hasLength(3));
+    final version = await db.customSelect('PRAGMA user_version').getSingle();
+    expect(version.read<int>('user_version'), LibraryCacheDatabase.version);
+    await db.close();
+  });
+
+  group('the account', () {
+    late LibraryCacheDatabase db;
+    late ProviderContainer container;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      db = _database(fileNamed('accounts'));
+      container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          userProvider.overrideWith(_Accounts.new),
+          connectivityStatusProvider.overrideWith(_Online.new),
+          jellyfinWebSocketControllerProvider.overrideWith(_NoSocket.new),
+          libraryCacheDatabaseProvider.overrideWithValue(db),
+        ],
+      );
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    LibraryCache cache() => container.read(libraryCacheProvider);
+    Future<bool> kept(AccountModel account) async =>
+        await loadLibraryJob(db, homeSnapshotOwner(account)!, 'films') != null;
+
+    Future<void> keepFor(AccountModel account) => keep(db, homeSnapshotOwner(account)!, 'films', 3);
+
+    test('signing out deletes the account\'s libraries, and only its', () async {
+      cache();
+      await keepFor(_alex);
+      await keepFor(_sam);
+      await cache().forget(_alex);
+      expect(await kept(_alex), isFalse);
+      expect(await kept(_sam), isTrue);
+    });
+
+    test('moving to another server deletes the last server\'s', () async {
+      cache();
+      await keepFor(_alex);
+      await keepFor(_sam);
+      final accounts = container.read(userProvider.notifier) as _Accounts;
+      // Through nobody signed in, as switching goes.
+      accounts.become(null);
+      accounts.become(_sam);
+      await cache().idle;
+      expect(await kept(_alex), isTrue, reason: 'another account on the same server');
+      accounts.become(_alexElsewhere);
+      await cache().idle;
+      expect(await kept(_sam), isFalse, reason: 'the last server\'s went');
+      expect(await kept(_alex), isFalse, reason: 'every account of it');
+    });
+
+    test('Clear cache deletes every account\'s', () async {
+      await keepFor(_alex);
+      await keepFor(_sam);
+      await cache().clearAll();
+      expect(await kept(_alex), isFalse);
+      expect(await kept(_sam), isFalse);
+    });
+
+    test('offline nothing is read', () async {
+      await keepFor(_alex);
+      container.read(connectivityStatusProvider.notifier).state = ConnectionState.offline;
+      expect(cache().peekList('films'), isNull);
+      expect(await cache().readRows('films'), isNull);
+    });
+  });
+}

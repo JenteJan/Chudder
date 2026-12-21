@@ -275,7 +275,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   Future<void> initLibrary() async {
     // Started now rather than after the indicator's snap, and without the
     // spinner unless it takes a while - see [RefreshIndicatorLoad.load] - and
-    // none over last time's posters, shown while the server is asked.
+    // none over the posters the device had, shown while the server is asked.
     await refreshKey.load(indicatorWanted: () => mounted && ref.read(providerKey).posters.isEmpty);
     SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.edgeToEdge,
@@ -314,7 +314,16 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     scrollController.jumpTo(0);
   }
 
+  /// A change to the filters. Answered from the library kept on the device
+  /// (see [LibrarySearchNotifier.answersLocally]) the new posters are there
+  /// at once, so the server is asked behind them without the pull indicator.
   Future<void> refreshSearch() async {
+    if (libraryProvider.answersLocally) {
+      final refresh = libraryProvider.initRefresh(parentIds: widget.parentId ?? []);
+      if (scrollController.hasClients) scrollController.jumpTo(0);
+      await refresh;
+      return;
+    }
     await _refreshAgain.show(() => refreshKey.currentState, mounted: () => mounted);
     if (!mounted) return;
     scrollController.jumpTo(0);

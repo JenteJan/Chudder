@@ -1,0 +1,924 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'package:chopper/chopper.dart' as chopper;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/account_model.dart';
+import 'package:chudder/models/collection_types.dart';
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/recommended_model.dart';
+import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache_database.dart';
+import 'package:chudder/providers/library_cache/library_cache_jobs.dart';
+import 'package:chudder/providers/library_cache/library_entry.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/util/cache_database.dart';
+import 'package:chudder/util/recent_cache.dart';
+
+/// What one account's libraries may take on the device together. Past it
+/// the libraries opened least recently go; one larger than this alone is
+/// never kept, and stays the server's to answer.
+const kLibraryCacheMaxBytes = 8 * 1024 * 1024;
+
+/// How many things one request of a library's whole fetch asks for: a few
+/// large pages, not a hundred small ones.
+const kLibrarySyncPageSize = 1500;
+
+/// How long after a library's last sync opening it asks what has changed.
+const _deltaAfter = Duration(minutes: 2);
+
+/// How long after a library was last listed whole it is listed again, to find
+/// what has gone and what other apps marked watched or favourite.
+const _checkAfter = Duration(minutes: 15);
+
+/// How long a library found too large to keep is left to the server.
+const _tooBigRetry = Duration(days: 7);
+
+/// How far before the server's clock at the start of a sync the next one
+/// asks from: whatever was being saved as it began is asked for again.
+const _syncMargin = Duration(minutes: 1);
+
+/// How many libraries' things are held in memory at once.
+const _keptLists = 3;
+
+/// How many libraries' rows are held in memory.
+const _keptRows = 8;
+
+/// How long after the last fresh answer for the Library tab's rows they are
+/// written: the rows arrive one after another, and are written once.
+const _rowsWriteDelay = Duration(seconds: 2);
+
+/// The Library tab's rows kept for a library: how many of each.
+const kLibraryRowsRowItems = 12;
+const kLibraryRowsGenreRows = 4;
+const kLibraryRowsGenreRowItems = 10;
+
+/// The library cache's database, or null where nothing is kept: on the web,
+/// and under the tests, which hand one in.
+final libraryCacheDatabaseProvider = Provider<LibraryCacheDatabase?>((ref) {
+  if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) return null;
+  final db = LibraryCacheDatabase(
+    openCacheDatabase(
+      'library_cache',
+      () async => File(p.join((await getApplicationCacheDirectory()).path, 'library_cache.sqlite')),
+    ),
+  );
+  ref.onDispose(db.close);
+  return db;
+});
+
+final libraryCacheProvider = Provider<LibraryCache>((ref) {
+  final cache = LibraryCache(ref, ref.watch(libraryCacheDatabaseProvider));
+  cache._lastOwner = homeSnapshotOwner(ref.read(userProvider));
+  ref.listen(userProvider.select(homeSnapshotOwner), (previous, next) => cache._ownerChanged(previous, next));
+  if (cache._db != null) {
+    ref.listen(userDataUpdatesProvider, (_, next) {
+      if (next != null) cache._userDataChanged(next.byId);
+    });
+    ref.listen(libraryChangesProvider, (_, next) {
+      if (next != null) cache._libraryChanged(next);
+    });
+  }
+  ref.onDispose(cache.dispose);
+  return cache;
+});
+
+/// The server's kinds of thing a library of [type] is kept with: what it
+/// opens on, but collections, which the server lists with their films only by
+/// folding the films away. Null for the kinds of library that are not kept.
+Set<String>? keptTypesFor(CollectionType type) => switch (type) {
+  CollectionType.movies || CollectionType.tvshows || CollectionType.music => {
+    for (final kind in type.defaultTypes)
+      if (kind != FladderItemType.boxset)
+        for (final dto in kind.dtoKind) ?dto.value,
+  },
+  _ => null,
+};
+
+/// One library's things, held in memory to be filtered and sorted there.
+class LibraryList {
+  LibraryList._(this.libraryId, LoadedLibrary loaded)
+    : serverId = loaded.meta.serverId,
+      terms = loaded.terms,
+      meta = loaded.meta,
+      _byId = {for (final entry in loaded.entries) entry.id: entry};
+
+  final String libraryId;
+  String? serverId;
+  LibraryTerms terms;
+  LibraryMeta meta;
+  final Map<String, LibraryEntry> _byId;
+  List<LibraryEntry>? _entries;
+
+  /// Moved on by every change, so an answer worked out from an older list
+  /// can tell.
+  int version = 0;
+
+  /// Whether every thing of the library is here: only then can it answer.
+  bool get complete => meta.complete;
+  bool? get folds => meta.folds;
+  Set<String> get types => meta.types;
+
+  List<LibraryEntry> get entries => _entries ??= _byId.values.toList(growable: false);
+  int get length => _byId.length;
+  LibraryEntry? operator [](String id) => _byId[id];
+
+  final Expando<ItemBaseModel> _models = Expando();
+
+  /// [entry]'s model, as the server's answer would make it, made once.
+  ItemBaseModel modelOf(LibraryEntry entry, Ref ref) =>
+      _models[entry] ??= ItemBaseModel.fromBaseDto(entry.toDto(terms, serverId: serverId, libraryId: libraryId), ref);
+
+  void _apply(LibraryWriteResult result) {
+    meta = result.meta;
+    terms = result.terms;
+    serverId = result.meta.serverId ?? serverId;
+    if (result.changed.isEmpty && result.removed.isEmpty) return;
+    for (final entry in result.changed) {
+      _byId[entry.id] = entry;
+    }
+    result.removed.forEach(_byId.remove);
+    _entries = null;
+    version++;
+  }
+
+  void _replace(LibraryEntry entry) {
+    _byId[entry.id] = entry;
+    _entries = null;
+    version++;
+  }
+}
+
+/// The Library tab's rows of a library: their layout and their things.
+class LibraryRowsSnapshot {
+  LibraryRowsSnapshot._(this.rows, this._items, this._terms, this._serverId);
+
+  final LibraryRowsLayout rows;
+  final Map<String, LibraryEntry> _items;
+  final LibraryTerms _terms;
+  final String? _serverId;
+
+  /// The rows as the Library tab shows them, each thing made once however
+  /// many rows it is in.
+  ({List<RecommendedModel> recommendations, List<ItemBaseModel> favourites, List<RecommendedModel> genres}) rowModels(
+    Ref ref,
+  ) {
+    final made = <String, ItemBaseModel>{};
+    List<ItemBaseModel> models(Iterable<String> ids) => [
+      for (final id in ids)
+        if (_items[id] case final entry?)
+          made[id] ??= ItemBaseModel.fromBaseDto(entry.toDto(_terms, serverId: _serverId), ref),
+    ];
+    return (
+      recommendations: rows.recommendations.map((row) => row.toModel(models)).nonNulls.toList(),
+      favourites: models(rows.favourites),
+      genres: rows.genres.map((row) => row.toModel(models)).nonNulls.toList(),
+    );
+  }
+}
+
+/// The Library tab's rows of one library, as kept: the top rows, the
+/// favourites and the genre rows.
+class LibraryRowsLayout {
+  const LibraryRowsLayout({required this.recommendations, required this.favourites, required this.genres});
+
+  final List<HomeSnapshotRow> recommendations;
+  final List<String> favourites;
+  final List<HomeSnapshotRow> genres;
+
+  Iterable<String> get ids => [
+    for (final row in recommendations) ...row.ids,
+    ...favourites,
+    for (final row in genres) ...row.ids,
+  ];
+
+  /// The rows with only the things [keep] says yes to, and no row left empty.
+  LibraryRowsLayout narrowedTo(bool Function(String id) keep) {
+    List<HomeSnapshotRow> narrow(List<HomeSnapshotRow> rows) => [
+      for (final row in rows)
+        if (row.ids.where(keep).toList() case final ids when ids.isNotEmpty)
+          HomeSnapshotRow(name: row.name, type: row.type, kind: row.kind, ids: ids),
+    ];
+    return LibraryRowsLayout(
+      recommendations: narrow(recommendations),
+      favourites: favourites.where(keep).toList(),
+      genres: narrow(genres),
+    );
+  }
+
+  String encode() => jsonEncode({
+    'recommendations': [for (final row in recommendations) row.toJson()],
+    'favourites': favourites,
+    'genres': [for (final row in genres) row.toJson()],
+  });
+
+  static LibraryRowsLayout? decode(String text) {
+    try {
+      final value = jsonDecode(text);
+      if (value is! Map<String, dynamic>) return null;
+      final favourites = value['favourites'];
+      return LibraryRowsLayout(
+        recommendations: HomeSnapshotRow.decodeAll(value['recommendations']),
+        favourites: favourites is List ? favourites.whereType<String>().toList() : const [],
+        genres: HomeSnapshotRow.decodeAll(value['genres']),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Each library's things kept on the device - per account, in drift (see
+/// [LibraryCacheDatabase]) - so its grid filters, sorts, jumps to a letter
+/// and searches its titles in memory, at once, while the server is asked the
+/// same and its answer replaces what was shown.
+///
+/// A library opened for the first time is fetched whole in the background,
+/// in a few large pages, once its first page is on screen. After that each
+/// opening asks only for what changed since the last sync - the server's
+/// MinDateLastSaved, on its own clock - and every so often for a listing of
+/// every id with what the account has done with it, nothing else: what is
+/// not in it is gone, and what other apps marked watched comes with it.
+/// Changes this app makes, and those the server pushes, are taken in as they
+/// happen.
+///
+/// The Library tab's rows are kept here too, the things in them in the same
+/// form as the library's own.
+///
+/// Up to [kLibraryCacheMaxBytes] per account, the libraries opened least
+/// recently going first; deleted on signing out, on moving to another server
+/// and by the settings' Clear cache; nothing read or written offline.
+class LibraryCache {
+  LibraryCache(this.ref, this._db);
+
+  final Ref ref;
+  final LibraryCacheDatabase? _db;
+
+  final RecentCache<String, LibraryList> _lists = RecentCache(_keptLists);
+  final Map<String, Future<LibraryList?>> _loading = {};
+  final RecentCache<String, LibraryRowsSnapshot> _rows = RecentCache(_keptRows);
+  final Map<String, Future<LibraryRowsSnapshot?>> _readingRows = {};
+
+  /// One write at a time, in order.
+  Future<void> _queue = Future.value();
+
+  /// The libraries a sync is under way or waiting for.
+  final Set<String> _syncing = {};
+
+  /// What the server said of things that may be in the rows, by id, since
+  /// the last write of them.
+  final Map<String, BaseItemDto> _fresh = {};
+  final Map<String, LibraryRowsLayout> _pendingRows = {};
+  Timer? _rowsDebounce;
+
+  /// Moved on by [reset]: what is under way for another account stops.
+  int _epoch = 0;
+  bool _disposed = false;
+
+  String? get _owner => homeSnapshotOwner(ref.read(userProvider));
+  bool get _offline => ref.read(offlineStateProvider);
+  bool get _nowhere => _db == null || _disposed;
+
+  /// Runs [job] on an isolate of its own with the database, after every job
+  /// before it. Null when it failed or the account changed meanwhile.
+  ///
+  /// [here]: on this isolate instead, the database still answering on its
+  /// own - for a job too small to be worth starting an isolate for.
+  Future<T?> _run<T>(LibraryCacheTask<T> job, {int? epoch, bool here = false}) {
+    final db = _db;
+    if (db == null) return Future.value(null);
+    final started = epoch ?? _epoch;
+    final result = _queue.then((_) async {
+      if (_disposed || started != _epoch) return null;
+      try {
+        if (here) return await job(db);
+        return await db.computeWithDatabase(computation: job, connect: LibraryCacheDatabase.new);
+      } catch (e) {
+        debugPrint('Library cache: $e');
+        return null;
+      }
+    });
+    _queue = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  // ---------------------------------------------------------------- lists
+
+  /// [libraryId]'s things if they are in memory, and could answer for it.
+  LibraryList? peekList(String libraryId) {
+    if (_nowhere || _offline) return null;
+    return _lists.peek(libraryId);
+  }
+
+  /// [view]'s things, from memory or the disk; null for a library not kept.
+  /// Never fails.
+  Future<LibraryList?> loadList(ViewModel view) {
+    if (_nowhere || _offline || keptTypesFor(view.collectionType) == null) return Future.value(null);
+    final kept = _lists.get(view.id);
+    if (kept != null) return Future.value(kept);
+    // A block, not an arrow: the future [remove] hands back is this one, and
+    // whenComplete would wait on it.
+    return _loading[view.id] ??= _load(view.id).whenComplete(() {
+      _loading.remove(view.id);
+    });
+  }
+
+  Future<LibraryList?> _load(String libraryId) async {
+    final owner = _owner;
+    if (owner == null) return null;
+    final epoch = _epoch;
+    final loaded = await _run(loadLibraryTask(owner, libraryId));
+    if (loaded == null || epoch != _epoch || _owner != owner) return null;
+    final kept = _lists.get(libraryId);
+    if (kept != null) return kept;
+    final list = LibraryList._(libraryId, loaded);
+    _lists[libraryId] = list;
+    return list;
+  }
+
+  /// [view] is on screen and its first page in: brings what is kept of it up
+  /// to date, behind the page - fetched whole the first time, its changes
+  /// after that.
+  ///
+  /// [differs]: the server's answer did not match the one from the device -
+  /// another count, things the device did not have - so the library is
+  /// listed again now, not in a while: what went goes, what came is fetched.
+  void opened(ViewModel view, {bool differs = false}) {
+    if (_nowhere || _offline || keptTypesFor(view.collectionType) == null) return;
+    if (differs) _listAgain.add(view.id);
+    if (!_syncing.add(view.id)) return;
+    final epoch = _epoch;
+    _sync(view, epoch).whenComplete(() {
+      _syncing.remove(view.id);
+      // Asked for while this one was under way.
+      if (_listAgain.contains(view.id) && epoch == _epoch) opened(view);
+    }).ignore();
+  }
+
+  /// The libraries to be listed again at their next sync: see [opened].
+  final Set<String> _listAgain = {};
+
+  /// What the server answered for things of [libraryId] that is on screen:
+  /// the same things, in their newest form, kept so. Only those already
+  /// kept as its own, and only what the account has done with them - an
+  /// answer of the grid carries every field the library keeps, but a row's
+  /// does not.
+  void confirm(String libraryId, Iterable<BaseItemDto> items) {
+    final list = peekList(libraryId);
+    if (list == null) return;
+    final changed = <String, Map<String, Object?>>{};
+    for (final item in items) {
+      final id = item.id;
+      final data = item.userData;
+      final entry = id == null ? null : list[id];
+      if (entry == null || data == null) continue;
+      final fresh = compactUserData(data);
+      final kept = entry.withUserData(data, list.terms);
+      if (kept.data == entry.data) continue;
+      list._replace(kept);
+      changed[id!] = fresh;
+    }
+    final owner = _owner;
+    if (changed.isNotEmpty && owner != null) _run(userDataTask(owner, changed)).ignore();
+  }
+
+  /// What the server says of collections in [libraryId] under a query that
+  /// may show them in place of their films: whether it does.
+  void noteFolding(String libraryId, bool folds) {
+    final list = peekList(libraryId);
+    final owner = _owner;
+    if (list == null || owner == null || list.folds == folds) return;
+    _write(list, LibraryWrite(owner: owner, library: libraryId, folds: folds)).ignore();
+  }
+
+  Future<LibraryWriteResult?> _write(LibraryList? list, LibraryWrite write, {int? epoch}) async {
+    final result = await _run(writeTask(write), epoch: epoch);
+    if (result != null && list != null && identical(_lists.peek(list.libraryId), list)) list._apply(result);
+    return result;
+  }
+
+  JellyfinOpenApi get _api => ref.read(jellyApiProvider).api;
+
+  static const _fields = [
+    ItemFields.sortname,
+    ItemFields.originaltitle,
+    ItemFields.genres,
+    ItemFields.studios,
+    ItemFields.tags,
+    ItemFields.datecreated,
+    ItemFields.datelastmediaadded,
+    ItemFields.primaryimageaspectratio,
+    ItemFields.childcount,
+  ];
+
+  static const _imageTypes = [ImageType.primary, ImageType.thumb, ImageType.backdrop, ImageType.logo];
+
+  /// One page of [view]'s things as the library keeps them: [types], every
+  /// level down, collections never folded over their films.
+  Future<(chopper.Response<BaseItemDtoQueryResult>, Uint8List?)> _page(
+    ViewModel view,
+    Set<String> types, {
+    int? startIndex,
+    int? limit,
+    DateTime? since,
+    List<String>? ids,
+    bool listing = false,
+    bool count = false,
+  }) => withRawBody(
+    () => _api.usersUserIdItemsGet(
+      userId: ref.read(userProvider)?.id,
+      parentId: ids == null ? view.id : null,
+      ids: ids,
+      recursive: true,
+      includeItemTypes: ids == null
+          ? [for (final type in types) BaseItemKind.values.firstWhere((kind) => kind.value == type)]
+          : null,
+      collapseBoxSetItems: false,
+      isMissing: false,
+      sortBy: const [ItemSortBy.datecreated, ItemSortBy.sortname],
+      sortOrder: const [SortOrder.ascending],
+      startIndex: startIndex,
+      limit: limit,
+      minDateLastSaved: since,
+      fields: listing ? const [] : _fields,
+      enableImages: !listing,
+      imageTypeLimit: listing ? null : 1,
+      enableImageTypes: listing ? null : _imageTypes,
+      enableUserData: true,
+      enableTotalRecordCount: count,
+    ),
+  );
+
+  /// The server's clock as it answered, a little early: see [_syncMargin].
+  static DateTime _serverTime(chopper.Response<dynamic> response) {
+    final header = response.base.headers['date'];
+    DateTime? date;
+    if (header != null) {
+      try {
+        date = HttpDate.parse(header);
+      } catch (_) {}
+    }
+    // Without the server's own, this device's clock, with room for the two
+    // to disagree.
+    return (date ?? DateTime.now().toUtc().subtract(const Duration(minutes: 10))).subtract(_syncMargin);
+  }
+
+  static List<Map<String, dynamic>> _decoded(chopper.Response<BaseItemDtoQueryResult> response, Uint8List? bytes) {
+    if (bytes != null) return const [];
+    // A client that decoded the body itself, like the fake one.
+    return [
+      for (final item in response.body?.items ?? const <BaseItemDto>[])
+        if (item.id?.isNotEmpty == true) item.toJson(),
+    ];
+  }
+
+  bool _stillWanted(int epoch, String owner) => !_disposed && epoch == _epoch && _owner == owner && !_offline;
+
+  Future<void> _sync(ViewModel view, int epoch) async {
+    final owner = _owner;
+    final types = keptTypesFor(view.collectionType);
+    if (owner == null || types == null) return;
+    final list = await loadList(view) ?? await _create(view, owner, types, epoch);
+    if (list == null || !_stillWanted(epoch, owner)) return;
+    final now = DateTime.now().toUtc();
+    final tooBig = list.meta.tooBig;
+    if (tooBig != null && now.difference(tooBig) < _tooBigRetry) return;
+    try {
+      if (!list.complete || !setEquals(list.types, types)) {
+        await _fetchWhole(view, list, owner, types, epoch);
+        return;
+      }
+      final synced = list.meta.synced;
+      if (synced == null || now.difference(synced) > _deltaAfter) await _fetchChanged(view, list, owner, epoch);
+      final checked = list.meta.checked;
+      if (_listAgain.remove(view.id) || checked == null || now.difference(checked) > _checkAfter) {
+        await _check(view, list, owner, epoch);
+      }
+    } catch (e) {
+      // The next opening tries again; the server answers meanwhile.
+      debugPrint('Library cache: sync of ${view.id} stopped: $e');
+    }
+  }
+
+  /// An empty list for a library never kept, to be filled.
+  Future<LibraryList?> _create(ViewModel view, String owner, Set<String> types, int epoch) async {
+    final result = await _run(
+      writeTask(LibraryWrite(owner: owner, library: view.id, serverId: view.serverId)),
+      epoch: epoch,
+    );
+    if (result == null || !_stillWanted(epoch, owner)) return null;
+    final list = LibraryList._(view.id, LoadedLibrary(result.meta, result.terms, const []));
+    _lists[view.id] = list;
+    return list;
+  }
+
+  /// Every thing of the library, a page at a time.
+  Future<void> _fetchWhole(ViewModel view, LibraryList list, String owner, Set<String> types, int epoch) async {
+    final seen = <String>{};
+    DateTime? synced;
+    var start = 0;
+    int? total;
+    while (true) {
+      final (response, bytes) = await _page(
+        view,
+        types,
+        startIndex: start,
+        limit: kLibrarySyncPageSize,
+        count: start == 0,
+      );
+      if (!_stillWanted(epoch, owner)) return;
+      if (!response.isSuccessful) throw StateError('HTTP ${response.statusCode}');
+      synced ??= _serverTime(response);
+      final result = await _write(
+        list,
+        LibraryWrite(
+          owner: owner,
+          library: view.id,
+          serverId: view.serverId,
+          body: bytes,
+          items: _decoded(response, bytes),
+          types: types,
+        ),
+        epoch: epoch,
+      );
+      if (result == null || !_stillWanted(epoch, owner)) return;
+      total ??= result.total ?? response.body?.totalRecordCount;
+      final count = result.changed.length;
+      seen.addAll(result.changed.map((entry) => entry.id));
+      // Too large to keep, by the first page's measure or the bytes written:
+      // the server answers for it, as before.
+      if (count > 0 && start == 0 && total != null && total > count) {
+        final estimate = result.meta.bytes / count * total;
+        if (estimate > kLibraryCacheMaxBytes) return _dropTooBig(list, owner, epoch);
+      }
+      if (result.meta.bytes > kLibraryCacheMaxBytes) return _dropTooBig(list, owner, epoch);
+      if (count < kLibrarySyncPageSize) break;
+      start += count;
+    }
+    final folds = await _probeFolding(view, types, seen.length);
+    if (!_stillWanted(epoch, owner)) return;
+    await _write(
+      list,
+      LibraryWrite(
+        owner: owner,
+        library: view.id,
+        keepOnly: seen,
+        complete: true,
+        synced: synced,
+        checked: DateTime.now().toUtc(),
+        folds: folds,
+      ),
+      epoch: epoch,
+    );
+    await _evict(owner, keep: view.id, epoch: epoch);
+  }
+
+  /// Whether the server shows collections in place of their films in this
+  /// library, as the page asks by default: its count of things that way
+  /// against [kept], the count without. One count, no things. Null when it
+  /// cannot say.
+  Future<bool?> _probeFolding(ViewModel view, Set<String> types, int kept) async {
+    try {
+      final response = await _api.usersUserIdItemsGet(
+        userId: ref.read(userProvider)?.id,
+        parentId: view.id,
+        recursive: true,
+        includeItemTypes: [
+          for (final type in {...types, 'BoxSet'}) BaseItemKind.values.firstWhere((kind) => kind.value == type),
+        ],
+        isMissing: false,
+        limit: 0,
+        enableImages: false,
+        enableUserData: false,
+        fields: const [],
+        enableTotalRecordCount: true,
+      );
+      final total = response.body?.totalRecordCount;
+      if (!response.isSuccessful || total == null) return null;
+      return total != kept;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// What changed since the last sync.
+  Future<void> _fetchChanged(ViewModel view, LibraryList list, String owner, int epoch) async {
+    final since = list.meta.synced;
+    if (since == null) return;
+    DateTime? synced;
+    var start = 0;
+    while (true) {
+      final (response, bytes) = await _page(
+        view,
+        list.types,
+        since: since,
+        startIndex: start,
+        limit: kLibrarySyncPageSize,
+      );
+      if (!_stillWanted(epoch, owner)) return;
+      if (!response.isSuccessful) throw StateError('HTTP ${response.statusCode}');
+      synced ??= _serverTime(response);
+      final result = await _write(
+        list,
+        LibraryWrite(owner: owner, library: view.id, body: bytes, items: _decoded(response, bytes), synced: synced),
+        epoch: epoch,
+      );
+      if (result == null || !_stillWanted(epoch, owner)) return;
+      if (result.changed.length < kLibrarySyncPageSize) break;
+      start += result.changed.length;
+    }
+    if (list.meta.bytes > kLibraryCacheMaxBytes) return _dropTooBig(list, owner, epoch);
+    await _evict(owner, keep: view.id, epoch: epoch);
+  }
+
+  /// Every id of the library, with what the account has done with each and
+  /// nothing else: what is not in it goes, what other apps marked comes in,
+  /// and anything new it names that the last sync missed is fetched.
+  Future<void> _check(ViewModel view, LibraryList list, String owner, int epoch) async {
+    final (response, bytes) = await _page(view, list.types, listing: true);
+    if (!_stillWanted(epoch, owner)) return;
+    if (!response.isSuccessful) throw StateError('HTTP ${response.statusCode}');
+    final result = await _write(
+      list,
+      LibraryWrite(
+        owner: owner,
+        library: view.id,
+        listing: bytes,
+        listingItems: bytes == null ? _decoded(response, bytes) : null,
+        checked: DateTime.now().toUtc(),
+      ),
+      epoch: epoch,
+    );
+    if (result == null || result.missing.isEmpty || !_stillWanted(epoch, owner)) return;
+    for (var start = 0; start < result.missing.length; start += 200) {
+      final ids = result.missing.skip(start).take(200).toList();
+      final (page, pageBytes) = await _page(view, list.types, ids: ids);
+      if (!_stillWanted(epoch, owner) || !page.isSuccessful) return;
+      await _write(
+        list,
+        LibraryWrite(owner: owner, library: view.id, body: pageBytes, items: _decoded(page, pageBytes)),
+        epoch: epoch,
+      );
+    }
+  }
+
+  Future<void> _dropTooBig(LibraryList list, String owner, int epoch) async {
+    final when = DateTime.now().toUtc();
+    await _run(dropTooBigTask(owner, list.libraryId, when), epoch: epoch);
+    _lists.remove(list.libraryId);
+  }
+
+  Future<void> _evict(String owner, {String? keep, int? epoch}) async {
+    final evicted = await _run(evictTask(owner, kLibraryCacheMaxBytes, keep), epoch: epoch);
+    if (evicted == null || _owner != owner) return;
+    for (final library in evicted) {
+      _lists.remove(library);
+      _rows.remove(library);
+    }
+  }
+
+  /// Things marked watched, unwatched or favourite - here or, through the
+  /// server, anywhere - taken into every library that keeps them.
+  void _userDataChanged(Map<String, UserData> byId) {
+    final owner = _owner;
+    if (_nowhere || _offline || owner == null || byId.isEmpty) return;
+    final compact = <String, Map<String, Object?>>{};
+    for (final MapEntry(key: id, value: data) in byId.entries) {
+      final dto = UserData.toDto(data);
+      compact[id] = compactUserData(dto);
+      for (final library in _lists.keys.toList()) {
+        final list = _lists.peek(library)!;
+        final entry = list[id];
+        if (entry != null) list._replace(entry.withUserData(dto, list.terms));
+      }
+    }
+    _run(userDataTask(owner, compact)).ignore();
+  }
+
+  /// What the server says was removed goes at once; for what was added or
+  /// changed, the libraries in memory ask what changed when next opened.
+  void _libraryChanged(LibraryChange change) {
+    final owner = _owner;
+    if (_nowhere || _offline || owner == null) return;
+    for (final library in _lists.keys.toList()) {
+      final list = _lists.peek(library)!;
+      if (change.overflow || change.addsOrRemoves || change.updatedAny(list._byId.keys)) {
+        list.meta = LibraryMeta(
+          key: list.meta.key,
+          serverId: list.meta.serverId,
+          synced: list.meta.synced?.subtract(_deltaAfter),
+          checked: change.overflow ? null : list.meta.checked,
+          complete: list.meta.complete,
+          tooBig: list.meta.tooBig,
+          folds: list.meta.folds,
+          types: list.meta.types,
+          bytes: list.meta.bytes,
+        );
+      }
+      final gone = [
+        for (final id in change.removed)
+          if (list[id] != null) id,
+      ];
+      if (gone.isNotEmpty) _write(list, LibraryWrite(owner: owner, library: library, remove: gone)).ignore();
+    }
+  }
+
+  // ---------------------------------------------------------------- rows
+
+  /// [libraryId]'s rows on the Library tab if they are in memory.
+  LibraryRowsSnapshot? peekRows(String libraryId) {
+    if (_nowhere || _offline) return null;
+    return _rows.peek(libraryId);
+  }
+
+  /// [libraryId]'s rows on the Library tab as last kept, from memory or the
+  /// disk; null when there are none to use. Never fails.
+  Future<LibraryRowsSnapshot?> readRows(String libraryId) {
+    if (_nowhere || _offline) return Future.value(null);
+    final kept = _rows.get(libraryId);
+    if (kept != null) return Future.value(kept);
+    return _readingRows[libraryId] ??= _readRows(libraryId).whenComplete(() {
+      _readingRows.remove(libraryId);
+    });
+  }
+
+  Future<LibraryRowsSnapshot?> _readRows(String libraryId) async {
+    final owner = _owner;
+    if (owner == null) return null;
+    final epoch = _epoch;
+    final loaded = await _run(loadRowsTask(owner, libraryId), here: true);
+    if (loaded == null || epoch != _epoch || _owner != owner) return null;
+    final layout = LibraryRowsLayout.decode(loaded.layout);
+    if (layout == null) return null;
+    final kept = _rows.get(libraryId);
+    if (kept != null) return kept;
+    final snapshot = LibraryRowsSnapshot._(
+      layout.narrowedTo(loaded.entries.containsKey),
+      loaded.entries,
+      loaded.terms,
+      loaded.serverId,
+    );
+    _rows[libraryId] = snapshot;
+    return snapshot;
+  }
+
+  /// Reads [libraryIds]' rows into memory, one after another, so they show
+  /// on the first frame of the tab that opens them.
+  Future<void> warmRows(Iterable<String> libraryIds) async {
+    for (final id in libraryIds.toList()) {
+      if (_nowhere || _offline) return;
+      if (_rows.containsKey(id)) continue;
+      await readRows(id);
+    }
+  }
+
+  /// What the server said about things that may be in a library's rows.
+  void remember(Iterable<BaseItemDto>? items) {
+    if (items == null || _nowhere) return;
+    for (final item in items) {
+      final id = item.id;
+      if (id != null && id.isNotEmpty) _fresh[id] = item;
+    }
+  }
+
+  /// [libraryId]'s rows on the Library tab as they are now, with a fresh
+  /// answer among them.
+  void saveRows(
+    String libraryId, {
+    required List<RecommendedModel> recommendations,
+    required List<ItemBaseModel> favourites,
+    required List<RecommendedModel> genres,
+  }) {
+    if (_nowhere || _offline) return;
+    bool any(String _) => true;
+    _pendingRows[libraryId] = LibraryRowsLayout(
+      recommendations: [
+        for (final row in recommendations) ?HomeSnapshotRow.of(row, limit: kLibraryRowsRowItems, known: any),
+      ],
+      favourites: favourites.take(kLibraryRowsRowItems).map((item) => item.id).toList(),
+      genres: [
+        for (final row in genres) ?HomeSnapshotRow.of(row, limit: kLibraryRowsGenreRowItems, known: any),
+      ].take(kLibraryRowsGenreRows).toList(),
+    );
+    _rowsDebounce?.cancel();
+    final epoch = _epoch;
+    _rowsDebounce = Timer(_rowsWriteDelay, () => _flushRows(epoch));
+  }
+
+  Future<void> _flushRows(int epoch) async {
+    final owner = _owner;
+    if (owner == null || _disposed || epoch != _epoch || _offline) return;
+    final pending = Map.of(_pendingRows);
+    _pendingRows.clear();
+    final fresh = Map.of(_fresh);
+    _fresh.clear();
+    for (final MapEntry(key: libraryId, value: layout) in pending.entries) {
+      final before = await readRows(libraryId);
+      if (_disposed || epoch != _epoch) return;
+      bool known(String id) => fresh.containsKey(id) || (before?._items.containsKey(id) ?? false);
+      final narrowed = layout.narrowedTo(known);
+      final used = narrowed.ids.toSet();
+      final result = await _run(
+        writeTask(
+          LibraryWrite(
+            owner: owner,
+            library: libraryId,
+            member: false,
+            items: [
+              for (final id in used)
+                if (fresh[id] case final item?) item.toJson(),
+            ],
+            rows: narrowed.encode(),
+          ),
+        ),
+        epoch: epoch,
+      );
+      if (result == null || epoch != _epoch) return;
+      _rows.remove(libraryId);
+      await readRows(libraryId);
+    }
+    await _evict(owner, epoch: epoch);
+  }
+
+  // ---------------------------------------------------------------- accounts
+
+  /// Another account is signing in, or none: drops what this one had in
+  /// memory and stops what is under way.
+  void reset() {
+    _rowsDebounce?.cancel();
+    _rowsDebounce = null;
+    _fresh.clear();
+    _pendingRows.clear();
+    _lists.clear();
+    _loading.clear();
+    _rows.clear();
+    _readingRows.clear();
+    _syncing.clear();
+    _listAgain.clear();
+    _epoch++;
+  }
+
+  /// The account signed in last, kept while nobody is.
+  String? _lastOwner;
+
+  /// Signed in as someone else. On another server, every other server's
+  /// libraries are taken off the disk: nothing of one server is kept once the
+  /// app has moved to another.
+  ///
+  /// By the last account signed in, not the one just before: switching goes
+  /// through nobody signed in.
+  void _ownerChanged(String? previous, String? next) {
+    if (previous == next) return;
+    reset();
+    final last = _lastOwner ?? previous;
+    if (next == null) {
+      _lastOwner = last;
+      return;
+    }
+    _lastOwner = next;
+    if (last != null && _serverOf(last) != _serverOf(next)) {
+      _run(keepOnlyServerTask(_serverOf(next))).ignore();
+    }
+  }
+
+  static String _serverOf(String owner) => owner.substring(0, owner.lastIndexOf('.').clamp(0, owner.length));
+
+  /// Deletes [user]'s libraries: signing out leaves nothing of them behind.
+  Future<void> forget(AccountModel? user) async {
+    final owner = homeSnapshotOwner(user);
+    if (owner == null || _nowhere) return;
+    if (owner == _owner) reset();
+    final epoch = _epoch;
+    await _run(deleteOwnerTask(owner), epoch: epoch);
+  }
+
+  /// Deletes every account's libraries: the cache cleared from the settings.
+  Future<void> clearAll() async {
+    if (_nowhere) return;
+    reset();
+    await _run(deleteOwnerTask(null));
+  }
+
+  /// Every write asked for so far, done: for the tests.
+  @visibleForTesting
+  Future<void> get idle => _queue;
+
+  void dispose() {
+    _disposed = true;
+    _rowsDebounce?.cancel();
+  }
+}

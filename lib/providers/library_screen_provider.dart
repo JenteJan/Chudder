@@ -18,7 +18,7 @@ import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
-import 'package:chudder/providers/library_snapshot_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
@@ -75,6 +75,7 @@ class LibraryScreen extends _$LibraryScreen {
     final selected = state.selectedViewModel;
     if (_rowsLoadedFor != null && selected != null && selected.id != _rowsLoadedFor && state.views.contains(selected)) {
       if (_rowsShownFor != selected.id) _showKeptRows(selected);
+      _snapshots.loadList(selected).ignore();
       await loadLibrary(selected);
       return;
     }
@@ -92,21 +93,23 @@ class LibraryScreen extends _$LibraryScreen {
     // is asked, and the other libraries' after them, so picking one shows its
     // rows at once - and so does its grid.
     if (_rowsShownFor != viewModel.id) _showKeptRows(viewModel);
-    _snapshots.warm([viewModel.id, ...state.views.map((view) => view.id)]).ignore();
+    // And its whole library, so its grid opens on it.
+    _snapshots.loadList(viewModel).ignore();
+    _snapshots.warmRows([viewModel.id, ...state.views.map((view) => view.id)]).ignore();
     await loadLibrary(viewModel);
   }
 
-  LibrarySnapshotStore get _snapshots => ref.read(librarySnapshotProvider);
+  LibraryCache get _snapshots => ref.read(libraryCacheProvider);
 
   /// [viewModel]'s rows as they were the last time the server answered, if
-  /// they are in memory. See [LibrarySnapshotStore].
-  _LibraryRows? _keptRows(String libraryId) => _snapshots.peek(libraryId)?.rowModels(ref);
+  /// they are in memory. See [LibraryCache].
+  _LibraryRows? _keptRows(String libraryId) => _snapshots.peekRows(libraryId)?.rowModels(ref);
 
   /// Puts [viewModel]'s rows from last time on screen once they are read,
   /// unless the server has answered for it first or another library has been
   /// picked meanwhile.
   void _showKeptRows(ViewModel viewModel) {
-    _snapshots.read(viewModel.id).then((snapshot) {
+    _snapshots.readRows(viewModel.id).then((snapshot) {
       final rows = snapshot?.rowModels(ref);
       if (rows == null || _rowsShownFor == viewModel.id || state.selectedViewModel?.id != viewModel.id) return;
       if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
@@ -246,9 +249,9 @@ class LibraryScreen extends _$LibraryScreen {
   /// waited the whole round trip every time, and dealt their genre rows anew.
   ///
   /// Or the ones it had the last time the server answered for it, in an
-  /// earlier session, once they have been read (see [LibrarySnapshotStore]).
+  /// earlier session, once they have been read (see [LibraryCache]).
   bool remembers(ViewModel viewModel) =>
-      _remembered.containsKey(viewModel.id) || (_snapshots.peek(viewModel.id)?.rows != null);
+      _remembered.containsKey(viewModel.id) || (_snapshots.peekRows(viewModel.id) != null);
 
   /// Whether the rows on screen are [viewModel]'s: its own from this
   /// session, from last time, or fresh.

@@ -14,7 +14,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/favourites_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
-import 'package:chudder/providers/library_snapshot_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/image_provider.dart';
 import 'package:chudder/providers/library_screen_provider.dart';
 import 'package:chudder/providers/music_dashboard_provider.dart';
@@ -215,7 +215,7 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
     // Nothing of the account's Home is left on the device once it is gone.
     await ref.container.read(homeSnapshotProvider).forget(currentUser);
     // Nor of its libraries.
-    await ref.container.read(librarySnapshotProvider).forget(currentUser);
+    await ref.container.read(libraryCacheProvider).forget(currentUser);
 
     try {
       await ref.read(seerrApiProvider).logout();

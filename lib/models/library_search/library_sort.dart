@@ -68,25 +68,62 @@ class LibrarySorter {
 LibrarySortKey sortKeyFor(ItemBaseModel item, SortingOptions option) {
   final overview = item.overview;
   final userData = item.userData;
+  return librarySortKey(
+    option,
+    name: item.name,
+    sortName: sortNameOf(item),
+    communityRating: overview.communityRating,
+    parentalRating: overview.parentalRating,
+    dateAdded: overview.dateAdded,
+    dateLastContentAdded: overview.dateLastContentAdded,
+    favourite: userData.isFavourite,
+    lastPlayed: userData.lastPlayed,
+    folder: _folderTypes.contains(item.type),
+    playCount: _hasUserData(item) ? userData.playCount : null,
+    productionYear: overview.productionYear,
+    premiere: overview.premiereDate,
+    runTime: overview.runTime,
+  );
+}
+
+/// The key for [option] of a thing with these values, wherever they were read
+/// from - a model, or a library kept on the device. [sortName] as
+/// [sortNameFrom] makes it; [playCount] null for a thing never touched.
+LibrarySortKey librarySortKey(
+  SortingOptions option, {
+  required String name,
+  required String sortName,
+  double? communityRating,
+  String? parentalRating,
+  DateTime? dateAdded,
+  DateTime? dateLastContentAdded,
+  bool favourite = false,
+  DateTime? lastPlayed,
+  bool folder = false,
+  int? playCount,
+  int? productionYear,
+  DateTime? premiere,
+  Duration? runTime,
+}) {
   int? time(DateTime? date) => date?.microsecondsSinceEpoch;
   final (num? first, num? second) = switch (option) {
     SortingOptions.sortName || SortingOptions.random => (null, null),
-    SortingOptions.communityRating => (overview.communityRating, null),
-    SortingOptions.parentalRating => (parentalRatingScore(overview.parentalRating), null),
-    SortingOptions.dateAdded => (time(overview.dateAdded), null),
+    SortingOptions.communityRating => (communityRating, null),
+    SortingOptions.parentalRating => (parentalRatingScore(parentalRating), null),
+    SortingOptions.dateAdded => (time(dateAdded), null),
     // The server keeps "never" as the first day of year 1 and leaves it out of
     // what it sends for a film: the two sort together.
-    SortingOptions.dateLastContentAdded => (time(overview.dateLastContentAdded) ?? _yearOne, null),
-    SortingOptions.favorite => (userData.isFavourite ? 1 : 0, null),
-    SortingOptions.datePlayed => (time(userData.lastPlayed), null),
-    SortingOptions.folders => (_folderTypes.contains(item.type) ? 1 : 0, null),
+    SortingOptions.dateLastContentAdded => (time(dateLastContentAdded) ?? _yearOne, null),
+    SortingOptions.favorite => (favourite ? 1 : 0, null),
+    SortingOptions.datePlayed => (time(lastPlayed), null),
+    SortingOptions.folders => (folder ? 1 : 0, null),
     // Something never touched has no play count at all on the server, and
     // goes ahead of things played and then marked unplayed, which have 0.
-    SortingOptions.playCount => (_hasUserData(item) ? userData.playCount : null, null),
-    SortingOptions.releaseDate => (overview.productionYear, time(overview.premiereDate)),
-    SortingOptions.runTime => (overview.runTime?.inMicroseconds, null),
+    SortingOptions.playCount => (playCount, null),
+    SortingOptions.releaseDate => (productionYear, time(premiere)),
+    SortingOptions.runTime => (runTime?.inMicroseconds, null),
   };
-  return LibrarySortKey(first, second, sortNameOf(item), item.name.toLowerCase());
+  return LibrarySortKey(first, second, sortName, name.toLowerCase());
 }
 
 final int _yearOne = DateTime.utc(1).microsecondsSinceEpoch;
@@ -116,16 +153,20 @@ bool _hasUserData(ItemBaseModel item) {
 /// - with numbers padded, so 9 comes before 10 - or, where it sent none, the
 /// name made into one the way Jellyfin makes them: lower case, without a
 /// leading "the", "a" or "an".
-String sortNameOf(ItemBaseModel item) {
-  final server =
-      item.overview.sortName ??
+String sortNameOf(ItemBaseModel item) => sortNameFrom(
+  item.overview.sortName ??
       switch (item) {
         MovieModel(:final sortName) => sortName,
         SeriesModel(:final sortName) => sortName,
-        _ => '',
-      };
-  if (server.isNotEmpty) return server.toLowerCase();
-  final name = item.name.toLowerCase().trimLeft();
+        _ => null,
+      },
+  item.name,
+);
+
+/// [sortNameOf] for a thing the server sent [serverSortName] and [name] for.
+String sortNameFrom(String? serverSortName, String itemName) {
+  if (serverSortName != null && serverSortName.isNotEmpty) return serverSortName.toLowerCase();
+  final name = itemName.toLowerCase().trimLeft();
   for (final article in const ['the ', 'a ', 'an ']) {
     if (name.startsWith(article)) return name.substring(article.length).trimLeft();
   }

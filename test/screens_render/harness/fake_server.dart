@@ -42,6 +42,20 @@ class Catalogue {
 
   final List<BaseItemDto> views = [];
 
+  /// When each thing was last saved on the server, for MinDateLastSaved: a
+  /// thing with none was saved long ago. Set by a render that changes one.
+  final Map<String, DateTime> savedAt = {};
+
+  /// Every request answered, with its arguments, for renders that count
+  /// what was asked.
+  final List<(String, Map<Symbol, dynamic>)> requests = [];
+
+  /// Saves [item] as the server would after a change: replaced, and saved now.
+  void save(BaseItemDto item) {
+    byId[item.id!] = item;
+    savedAt[item.id!] = DateTime.now().toUtc();
+  }
+
   /// What the collection holds. Four films; a render that needs a collection
   /// of several rows hands it more.
   List<String> collectionMembers = const ['movie-0', 'movie-4', 'movie-8', 'movie-12'];
@@ -882,6 +896,22 @@ class ScreenFakeApi implements JellyfinOpenApi {
     if (a[#isPlayed] == false || filters.contains(ItemFilter.isunplayed)) {
       items = items.where((i) => i.userData?.played != true).toList();
     }
+    final savedSince = a[#minDateLastSaved] as DateTime?;
+    if (savedSince != null) {
+      items = items.where((i) => !(cat.savedAt[i.id] ?? DateTime.utc(2000)).isBefore(savedSince)).toList();
+    }
+    final years = a[#years] as List<int>?;
+    if (years != null && years.isNotEmpty) items = items.where((i) => years.contains(i.productionYear)).toList();
+    final tags = a[#tags] as List<String>?;
+    if (tags != null && tags.isNotEmpty) items = items.where((i) => i.tags?.any(tags.contains) ?? false).toList();
+    final studioIds = a[#studioIds] as List<String>?;
+    if (studioIds != null && studioIds.isNotEmpty) {
+      items = items.where((i) => i.studios?.any((s) => studioIds.contains(s.id)) ?? false).toList();
+    }
+    final ratings = a[#officialRatings] as List<String>?;
+    if (ratings != null && ratings.isNotEmpty) {
+      items = items.where((i) => ratings.contains(i.officialRating)).toList();
+    }
     final search = (a[#searchTerm] as String?)?.toLowerCase();
     if (search != null && search.isNotEmpty) {
       items = items.where((i) => (i.name ?? '').toLowerCase().contains(search)).toList();
@@ -945,6 +975,7 @@ class ScreenFakeApi implements JellyfinOpenApi {
     final name = invocation.memberName.toString().replaceAll('Symbol("', '').replaceAll('")', '');
     final a = invocation.namedArguments;
     _answerDelay = cat.responseDelay?.call(name, a);
+    cat.requests.add((name, a));
     try {
       return _answer(name, a, invocation);
     } finally {

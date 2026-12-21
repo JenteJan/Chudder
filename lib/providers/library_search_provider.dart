@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:developer';
 import 'dart:math' as math;
 
@@ -37,7 +36,8 @@ import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_filters_provider.dart';
-import 'package:chudder/providers/library_snapshot_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
+import 'package:chudder/providers/library_cache/library_query.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
@@ -137,7 +137,10 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     _liveSearch?.cancel();
     final query = text.trim();
     if (query == state.filters.searchQuery.trim()) return;
-    _liveSearch = Timer(liveSearchDelay, () {
+    // The device has the library: its answer at once, every letter, and the
+    // server's once typing pauses (see [_initRefresh]).
+    final delay = _localFor(state.filters.copyWith(searchQuery: query)) != null ? Duration.zero : liveSearchDelay;
+    _liveSearch = Timer(delay, () {
       if (!mounted || !(stillShown?.call() ?? true)) return;
       if (query == state.filters.searchQuery.trim()) return;
       // Only a page that is set up refreshes for a change; one setting up
@@ -400,13 +403,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         filters: state.filters.loadModel(activeFilter),
         initialized: true,
       );
-      // Opened on the library's own view - not on a genre, favourites or a
-      // search handed in - this is the query whose first page is kept.
-      if (filters == null || filters.isDefault) _openingQuery = _query();
     }
 
-    // Last time's first page while the server is asked for this one's.
-    if (!livePage && state.posters.isEmpty) _showKeptFirstPage();
+    // The answer from the library kept on the device, while the server is
+    // asked for its own - see [LibraryCache].
+    final generation = _generation;
+    final shownLocally = _showLocal(live: livePage);
+    if (!shownLocally) _showLocalOnceRead(generation, live: livePage);
+    if (shownLocally && livePage) {
+      // Typed: the server is asked once typing pauses.
+      await Future<void>.delayed(liveSearchDelay);
+      if (!mounted || generation != _generation) return;
+    }
 
     try {
       await loadMore(init: true, pageSize: livePage ? _livePageSize : null);
@@ -418,72 +426,90 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     }
   }
 
-  LibrarySnapshotStore get _snapshots => ref.read(librarySnapshotProvider);
+  LibraryCache get _cache => ref.read(libraryCacheProvider);
 
-  /// The query the page opened on, where it opened on a library's own view:
-  /// the one whose first page is kept (see [LibrarySnapshotStore]). Null for
-  /// a page opened on anything else.
-  String? _openingQuery;
-
-  /// What the page asks the server for, as text: two queries that ask for the
-  /// same first page read the same.
-  String _query() {
-    final query = _filterQuery();
-    return jsonEncode([
-      query.genres,
-      query.tags,
-      query.officialRatings,
-      query.years,
-      query.collapseBoxSetItems,
-      query.studioIds,
-      query.sortBy.map((sort) => sort.value).toList(),
-      query.sortOrder.map((order) => order.value).toList(),
-      query.isFavorite,
-      query.filters.map((filter) => filter.value).toList(),
-      query.includeItemTypes.map((type) => type.value).toList(),
-      state.filters.recursive,
-    ]);
-  }
-
-  /// The library whose kept first page the page asks for now: one library,
-  /// as it opened - none typed, no letter, no filter changed since. Null for
-  /// anything else, which is never kept.
-  String? get _keptLibrary {
-    final opening = _openingQuery;
-    if (opening == null || state.folderOverwrite.isNotEmpty || !_titlesWanted) return null;
+  /// The one library the page lists, where it lists one library's titles and
+  /// not a folder's.
+  ViewModel? get _singleLibrary {
+    if (state.folderOverwrite.isNotEmpty || !_titlesWanted) return null;
     final libraries = state.views.included.toList();
-    if (libraries.length != 1) return null;
-    final filters = state.filters;
-    if (filters.searchQuery.trim().isNotEmpty ||
-        filters.nameStartsWith != null ||
-        filters.sortingOption == SortingOptions.random ||
-        filters.hasLanguageFilters) {
-      return null;
-    }
-    return _query() == opening ? libraries.single.id : null;
+    return libraries.length == 1 ? libraries.single : null;
   }
 
-  /// Puts the library's first page from last time on screen, if it has one
-  /// kept and nothing fresher has landed by the time it is read: at once
-  /// when it is in memory, a moment later when it comes off the disk.
-  void _showKeptFirstPage() {
-    final library = _keptLibrary;
-    if (library == null) return;
-    final generation = _generation;
-    final query = _openingQuery;
-    void show(LibrarySnapshot? snapshot) {
-      final grid = snapshot?.grid;
-      if (snapshot == null || grid == null || grid.signature != query) return;
-      // The server's answer is in, or the page has moved on.
-      if (!mounted || generation != _generation || state.lastIndices.isNotEmpty || state.posters.isNotEmpty) return;
-      final posters = snapshot.models(grid.ids, {}, ref);
-      if (posters.isEmpty) return;
-      state = state.copyWith(posters: posters, libraryItemCounts: {library: grid.total});
-    }
+  /// The library kept on the device and the query, when [filters] can be
+  /// answered from it exactly. Null for everything else, which the server
+  /// alone answers: see [LocalLibraryQuery.answerable].
+  ({ViewModel view, LibraryList list, LocalLibraryQuery query})? _localFor(LibraryFilterModel filters) {
+    final view = _singleLibrary;
+    if (view == null) return null;
+    final list = _cache.peekList(view.id);
+    if (list == null || !list.complete) return null;
+    final query = LocalLibraryQuery(filters);
+    if (!query.answerable(keptTypes: list.types, folds: list.folds)) return null;
+    return (view: view, list: list, query: query);
+  }
 
-    final kept = _snapshots.peek(library);
-    if (kept != null) return show(kept);
-    _snapshots.read(library).then(show).ignore();
+  /// Whether a refresh for the filters as they are now shows its answer at
+  /// once, from the device: the page then refreshes without the pull
+  /// indicator, as nothing waits on the server.
+  bool get answersLocally => _localFor(state.filters) != null;
+
+  /// With no paging, how many of a local answer are put on screen before the
+  /// server's whole answer is in.
+  static const _localUnpagedLimit = 200;
+
+  /// Puts the answer from the device on screen, its first page as the
+  /// server's would be: [live] a typed search's smaller one. False when there
+  /// is none.
+  bool _showLocal({required bool live}) {
+    final local = _localFor(state.filters);
+    if (local == null) return false;
+    final matches = local.query.run(local.list.entries);
+    final size = live ? _livePageSize : pageSize;
+    final page = matches.take(size > 0 ? size : _localUnpagedLimit);
+    final posters = [for (final entry in page) local.list.modelOf(entry, ref)];
+    state = state.copyWith(
+      posters: _rankedForSearch(posters),
+      libraryItemCounts: {local.view.id: matches.length},
+    );
+    _localAnswer = (generation: _generation, total: matches.length, ids: {for (final entry in page) entry.id});
+    return true;
+  }
+
+  /// The answer from the device last shown: for which refresh, how many it
+  /// found, and the ones it put on screen.
+  ({int generation, int total, Set<String> ids})? _localAnswer;
+
+  /// Reads the library off the disk, and shows its answer once it is in -
+  /// unless the server has answered, or the page has moved on, by then.
+  void _showLocalOnceRead(int generation, {required bool live}) {
+    final view = _singleLibrary;
+    if (view == null || _cache.peekList(view.id) != null) return;
+    _cache.loadList(view).then((list) {
+      if (list == null || !mounted || generation != _generation || state.lastIndices.isNotEmpty) return;
+      _showLocal(live: live);
+    }).ignore();
+  }
+
+  /// The server's first page of [view] is in: what it said of the things on
+  /// it is kept, and what is kept of the library brought up to date behind
+  /// it.
+  void _confirmLocal(ViewModel view, Iterable<BaseItemDto> served, {required bool firstPage, int? total}) {
+    _cache.confirm(view.id, served);
+    if (!firstPage) return;
+    if (LocalLibraryQuery(state.filters).mayFoldCollections && served.any((item) => item.type == BaseItemKind.boxset)) {
+      _cache.noteFolding(view.id, true);
+    }
+    // Put beside the device's own answer to the same query: a count or a
+    // thing that differs means the device is behind the server.
+    final local = _localAnswer;
+    var differs = false;
+    if (local != null && local.generation == _generation) {
+      final list = _cache.peekList(view.id);
+      differs = (total != null && total != local.total) ||
+          served.any((item) => item.id != null && list?[item.id!] == null);
+    }
+    _cache.opened(view, differs: differs);
   }
 
   /// Whether the first page of [filter] comes out different once the filter
@@ -614,16 +640,14 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
           lastIndices: newLastIndices,
           libraryItemCounts: newLibraryItemCounts,
         );
-        // A fresh first page of the library as it opens: kept for next time.
-        final kept = isEmpty ? _keptLibrary : null;
-        final query = _openingQuery;
-        if (kept != null && query != null && sources.length == 1 && sources.single.$1 == kept) {
-          _snapshots.remember(results.nonNulls.expand((result) => result.sources));
-          _snapshots.saveGrid(
-            kept,
-            signature: query,
-            total: newLibraryItemCounts[kept] ?? newPosters.length,
-            ids: newPosters.map((poster) => poster.id),
+        // One library's page: kept on the device as the server has it now.
+        final view = sources.length == 1 ? sources.single.$2 : null;
+        if (view != null) {
+          _confirmLocal(
+            view,
+            results.nonNulls.expand((result) => result.sources),
+            firstPage: isEmpty,
+            total: newLibraryItemCounts[view.id],
           );
         }
         return;
