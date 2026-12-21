@@ -50,8 +50,10 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
   /// pushed - and post-frame callbacks run before microtasks do. A page that
   /// arrives one microtask late has no Hero in it yet when that search happens,
   /// so no flight is ever started. Only a bare link, with an id and nothing
-  /// else, has to wait.
-  late Widget currentWidget = widget.item?.detailScreenWidget ??
+  /// else, has to wait - and only where the device does not keep the thing.
+  late final ItemBaseModel? _item = widget.item ?? ref.read(itemDetailsProvider.notifier).known(widget.id);
+
+  late Widget currentWidget = _item?.detailScreenWidget ??
       const Center(
         key: Key("progress-indicator"),
         child: LookSpinner(),
@@ -70,7 +72,7 @@ class _DetailsScreenState extends ConsumerState<DetailsScreen> {
     super.initState();
     // With an item in hand the page is already built above; only a bare link
     // has to go and find out what it points at.
-    if (widget.item == null) updateWidget();
+    if (_item == null) updateWidget();
   }
 
   Future<void> updateWidget() async {
