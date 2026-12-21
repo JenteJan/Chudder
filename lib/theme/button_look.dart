@@ -289,6 +289,37 @@ class ButtonLookData extends ThemeExtension<ButtonLookData> {
   @override
   ButtonLookData copyWith() => this;
 
+  /// The look with its resting and chosen panes laid on [base], for controls
+  /// that stand over pictures with nothing between.
+  ButtonLookData onBase(Color base) => ButtonLookData(
+    look: look,
+    buttonRadius: buttonRadius,
+    rowRadius: rowRadius,
+    tileRadius: tileRadius,
+    cardRadius: cardRadius,
+    primaryFill: primaryFill,
+    primaryContent: primaryContent,
+    secondaryFill: Color.alphaBlend(secondaryFill, base),
+    secondaryContent: secondaryContent,
+    secondaryBorder: secondaryBorder,
+    restContent: restContent,
+    hoverWash: hoverWash,
+    pressWash: pressWash,
+    selectedFill: Color.alphaBlend(selectedFill, base),
+    selectedContent: selectedContent,
+    rowSelectedFill: rowSelectedFill,
+    rowSelectedContent: rowSelectedContent,
+    focusMark: focusMark,
+    focusScale: focusScale,
+    focusFill: focusFill,
+    focusContent: focusContent,
+    ringColor: ringColor,
+    ringEdge: ringEdge,
+    dangerFill: dangerFill,
+    dangerContent: dangerContent,
+    blur: blur,
+  );
+
   @override
   ButtonLookData lerp(covariant ButtonLookData? other, double t) {
     if (other == null) return this;

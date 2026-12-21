@@ -922,24 +922,26 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                         // down past a phone's taller bar and
                                         // read as a slab over the grid.
                                         const Positioned(top: 0, left: 0, right: 0, child: ChromeVeil.top()),
-                                        LibraryAppBar(
-                                          toolbarHeight: toolbarHeight,
-                                          menuActions: menuActions,
-                                          librarySearchResults: librarySearchResults,
-                                          quickActions: generateQuickActions(true),
-                                          isEmptySearchScreen: isEmptySearchScreen,
-                                          searchScope: searchScope,
-                                          // On the Search tab from the start; in a
-                                          // library once something is searched.
-                                          searchKinds: isEmptySearchScreen || searchQuery.trim().isNotEmpty
-                                              ? searchKinds
-                                              : const [],
-                                          fieldFocus: _fieldFocus,
-                                          onKeyboardUpToPage: _focusFirstResult,
-                                          refreshKey: refreshKey,
-                                          uniqueKey: uniqueKey,
-                                          libraryProvider: libraryProvider,
-                                          scrollController: scrollController,
+                                        ChromeOverArt(
+                                          child: LibraryAppBar(
+                                            toolbarHeight: toolbarHeight,
+                                            menuActions: menuActions,
+                                            librarySearchResults: librarySearchResults,
+                                            quickActions: generateQuickActions(true),
+                                            isEmptySearchScreen: isEmptySearchScreen,
+                                            searchScope: searchScope,
+                                            // On the Search tab from the start; in a
+                                            // library once something is searched.
+                                            searchKinds: isEmptySearchScreen || searchQuery.trim().isNotEmpty
+                                                ? searchKinds
+                                                : const [],
+                                            fieldFocus: _fieldFocus,
+                                            onKeyboardUpToPage: _focusFirstResult,
+                                            refreshKey: refreshKey,
+                                            uniqueKey: uniqueKey,
+                                            libraryProvider: libraryProvider,
+                                            scrollController: scrollController,
+                                          ),
                                         ),
                                       ],
                                     ),
