@@ -38,7 +38,6 @@ import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/collections/add_to_collection.dart';
 import 'package:chudder/screens/home_screen.dart';
-import 'package:chudder/screens/library/library_search_hero.dart';
 import 'package:chudder/screens/library_search/widgets/alphabet_scrubber.dart';
 import 'package:chudder/screens/library_search/widgets/library_filter_chips.dart';
 import 'package:chudder/screens/library_search/widgets/library_play_options_.dart';
@@ -252,11 +251,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
   /// The field takes the selection once the page has finished arriving.
   ///
-  /// Not before: on its way in the field is the far end of the search pill's
-  /// flight (see [LibrarySearchHero]), which stands in for it until it lands -
-  /// a field focused then was taken down with the selection, and built again
-  /// without it. So once the page's opening is over, and the field is back,
-  /// a frame later.
+  /// Not before: a field focused while its page was still opening lost the
+  /// selection again. So once the page's opening is over, a frame later.
   void _focusFieldOnceArrived() {
     final animation = ModalRoute.of(context)?.animation;
     void request() {
@@ -916,7 +912,6 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                         // read as a slab over the grid.
                                         const Positioned(top: 0, left: 0, right: 0, child: ChromeVeil.top()),
                                         LibraryAppBar(
-                                          libraryId: widget.parentId?.length == 1 ? widget.parentId!.first : null,
                                           toolbarHeight: toolbarHeight,
                                           menuActions: menuActions,
                                           librarySearchResults: librarySearchResults,
@@ -1123,12 +1118,7 @@ class LibraryAppBar extends ConsumerStatefulWidget {
   final LibrarySearchNotifier libraryProvider;
   final ScrollController scrollController;
 
-  /// The one library this page shows, whose search pill on the Library tab
-  /// moves into this field (see [LibrarySearchHero]); null for any other.
-  final String? libraryId;
-
   const LibraryAppBar({
-    this.libraryId,
     required this.toolbarHeight,
     required this.menuActions,
     required this.librarySearchResults,
@@ -1233,23 +1223,19 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                       // is see-through, and the titles of posters scrolled up
                       // under it read through its words. A soft shade round
                       // it instead darkened the whole bar on a phone.
-                      child: LibrarySearchHero(
-                        libraryId: widget.libraryId,
-                        label: widget.librarySearchResults.searchBarTitle(context),
-                        child: SuggestionSearchBar(
-                          fillColor: chromeOverArtFill(context),
-                          autoFocus: widget.isEmptySearchScreen,
-                          focusTrigger: widget.fieldFocus,
-                          onKeyboardUpToPage: widget.onKeyboardUpToPage,
-                          scope: widget.searchScope,
-                          key: widget.uniqueKey,
-                          title: widget.librarySearchResults.searchBarTitle(context),
-                          onSubmited: (value) async {
-                            if (widget.libraryProvider.submitSearch(value)) {
-                              widget.refreshKey.currentState?.show();
-                            }
-                          },
-                        ),
+                      child: SuggestionSearchBar(
+                        fillColor: chromeOverArtFill(context),
+                        autoFocus: widget.isEmptySearchScreen,
+                        focusTrigger: widget.fieldFocus,
+                        onKeyboardUpToPage: widget.onKeyboardUpToPage,
+                        scope: widget.searchScope,
+                        key: widget.uniqueKey,
+                        title: widget.librarySearchResults.searchBarTitle(context),
+                        onSubmited: (value) async {
+                          if (widget.libraryProvider.submitSearch(value)) {
+                            widget.refreshKey.currentState?.show();
+                          }
+                        },
                       ),
                     ),
                   ),

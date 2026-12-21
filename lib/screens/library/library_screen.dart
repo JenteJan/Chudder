@@ -20,7 +20,6 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/dashboard/dashboard_rows.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/home_screen.dart';
-import 'package:chudder/screens/library/library_search_hero.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
@@ -236,20 +235,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                             children: [
                               if (!offline) ...[
                                 // The library's own page opens in place over
-                                // this one, and the pill moves into its field.
-                                LibrarySearchHero(
-                                  libraryId: selectedView.id,
-                                  label: "${context.localized.search} ${selectedView.name}...",
-                                  child: LookButton(
-                                    role: LookRole.secondary,
-                                    // Pressing a search is asking to type: the
-                                    // field has the selection once it lands.
-                                    onTap: () => context.pushRoute(
-                                      LibrarySearchRoute(parentId: [selectedView.id], focusSearch: true),
-                                    ),
-                                    icon: const Icon(IconsaxPlusLinear.search_normal_1),
-                                    child: Text("${context.localized.search} ${selectedView.name}..."),
+                                // this one.
+                                LookButton(
+                                  role: LookRole.secondary,
+                                  // Pressing a search is asking to type: the
+                                  // field has the selection once it lands.
+                                  onTap: () => context.pushRoute(
+                                    LibrarySearchRoute(parentId: [selectedView.id], focusSearch: true),
                                   ),
+                                  icon: const Icon(IconsaxPlusLinear.search_normal_1),
+                                  child: Text("${context.localized.search} ${selectedView.name}..."),
                                 ),
                                 const SizedBox(width: 8),
                                 // The same page, opened to look through rather
