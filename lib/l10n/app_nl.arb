@@ -443,6 +443,7 @@
     "saved": "Opgeslagen",
     "scanBiometricHint": "Identiteit verifiëren",
     "scanLibrary": "Scan bibliotheek",
+    "showFullLibrary": "Hele bibliotheek tonen",
     "scanYourFingerprintToAuthenticate": "Scan je vingerafdruk om {user} te verifiëren",
     "@scanYourFingerprintToAuthenticate": {
         "placeholders": {

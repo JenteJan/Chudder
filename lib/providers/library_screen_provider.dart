@@ -1,9 +1,6 @@
-import 'package:flutter/material.dart' hide ConnectionState;
-
 import 'package:chopper/chopper.dart';
 import 'package:collection/collection.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
-import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
@@ -24,46 +21,17 @@ import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/hidden_series.dart';
-import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/recent_cache.dart';
 import 'package:chudder/util/row_limits.dart';
 
 part 'library_screen_provider.freezed.dart';
 part 'library_screen_provider.g.dart';
 
-enum LibraryViewType {
-  recommended,
-  favourites,
-  genres;
-
-  const LibraryViewType();
-
-  String label(BuildContext context) => switch (this) {
-        LibraryViewType.recommended => context.localized.recommended,
-        LibraryViewType.favourites => context.localized.favorites,
-        LibraryViewType.genres => context.localized.genre(2),
-      };
-
-  IconData get icon => switch (this) {
-        LibraryViewType.recommended => IconsaxPlusLinear.star,
-        LibraryViewType.favourites => IconsaxPlusLinear.heart,
-        LibraryViewType.genres => IconsaxPlusLinear.hierarchy_3,
-      };
-
-  IconData get iconSelected => switch (this) {
-        LibraryViewType.recommended => IconsaxPlusBold.star,
-        LibraryViewType.favourites => IconsaxPlusBold.heart,
-        LibraryViewType.genres => IconsaxPlusBold.hierarchy_3,
-      };
-}
-
 @Freezed(fromJson: false, toJson: false, copyWith: true)
 abstract class LibraryScreenModel with _$LibraryScreenModel {
   factory LibraryScreenModel({
     @Default([]) List<ViewModel> views,
     ViewModel? selectedViewModel,
-    @Default({LibraryViewType.recommended, LibraryViewType.favourites, LibraryViewType.genres})
-    Set<LibraryViewType> viewType,
     @Default([]) List<RecommendedModel> recommendations,
     @Default([]) List<RecommendedModel> genres,
     @Default([]) List<ItemBaseModel> favourites,
@@ -280,10 +248,6 @@ class LibraryScreen extends _$LibraryScreen {
     _remember(view.id, rows);
   }
 
-  Future<void> setViewType(Set<LibraryViewType> type) async {
-    state = state.copyWith(viewType: type);
-  }
-
   Future<Response?> loadLibrary(ViewModel viewModel) async {
     // Offline the views already carry their items in memory, so the rows are
     // rebuilt from those rather than going back to the database - re-reading
@@ -293,15 +257,13 @@ class LibraryScreen extends _$LibraryScreen {
       return null;
     }
     _rowsLoadedFor = viewModel.id;
-    final types = state.viewType;
     // All asked for at once, so none waits for another to go out, and put on
     // screen from the top down: the favourites are often back before the
     // recommendations, and a row that landed first was pushed down the page
     // by the ones arriving over it.
-    final recommendations =
-        types.contains(LibraryViewType.recommended) ? _settled(_recommendationsOf(viewModel)) : null;
-    final favourites = types.contains(LibraryViewType.favourites) ? _settled(_favouritesOf(viewModel)) : null;
-    final genres = types.contains(LibraryViewType.genres) ? _settled(_genresOf(viewModel)) : null;
+    final recommendations = _settled(_recommendationsOf(viewModel));
+    final favourites = _settled(_favouritesOf(viewModel));
+    final genres = _settled(_genresOf(viewModel));
 
     // One part failing is that part missing; the failure is still the load's.
     (Object, StackTrace)? failure;
@@ -311,19 +273,17 @@ class LibraryScreen extends _$LibraryScreen {
       return value;
     }
 
-    if (recommendations != null) _show(viewModel, recommendations: take(await recommendations));
-    if (favourites != null) _show(viewModel, favourites: take(await favourites));
+    _show(viewModel, recommendations: take(await recommendations));
+    _show(viewModel, favourites: take(await favourites));
     // Not waited for. The genre rows are the slowest part by far - a request
     // per genre, six at a time - and the bottom of the page. Waiting for them
     // kept the spinner up and the page dimmed for seconds after the rows
     // above were in, and another library could not be picked until then.
     // They arrive under what is there, and a missing one is a row missing.
-    if (genres != null) {
-      genres.then((result) {
-        // Unless the rows have been let go of meanwhile (signed out).
-        if (_rowsLoadedFor != null) _show(viewModel, genres: result.$1);
-      }).ignore();
-    }
+    genres.then((result) {
+      // Unless the rows have been let go of meanwhile (signed out).
+      if (_rowsLoadedFor != null) _show(viewModel, genres: result.$1);
+    }).ignore();
     if (failure case (final error, final stackTrace)) Error.throwWithStackTrace(error, stackTrace);
     return null;
   }

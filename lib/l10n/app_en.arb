@@ -882,6 +882,8 @@
   "@scanBiometricHint": {},
   "scanLibrary": "Scan library",
   "@scanLibrary": {},
+  "showFullLibrary": "Show full library",
+  "@showFullLibrary": {"description": "Button on the Library tab that opens the selected library's grid of everything in it"},
   "authenticateWithBiometrics": "Use biometrics to authenticate {user}",
   "@authenticateWithBiometrics": {
     "description": "Prompt shown to the user when biometric authentication is requested",

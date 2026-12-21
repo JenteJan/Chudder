@@ -35,7 +35,6 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/sliver_list_padding.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
-import 'package:chudder/widgets/shared/button_group.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -44,7 +43,6 @@ import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
-import 'package:chudder/widgets/shared/empty_state.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/focus_mark_clip.dart';
 
@@ -123,11 +121,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(libraryScreenProvider, (previous, next) {
-      if ((previous?.viewType.length ?? 0) < next.viewType.length) {
-        refreshKey?.currentState?.show();
-      }
-    });
     final libraryScreenState = ref.watch(libraryScreenProvider);
     final views = libraryScreenState.views;
     final combineContinue = ref.watch(homeSettingsProvider.select((value) => value.nextUp == HomeNextUp.combined));
@@ -141,7 +134,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
     );
     final favourites = libraryScreenState.favourites;
     final selectedView = libraryScreenState.selectedViewModel;
-    final viewTypes = libraryScreenState.viewType;
     final genres = libraryScreenState.genres;
     final padding = AdaptiveLayout.adaptivePadding(context);
     // Offline the libraries are stand-ins built from the downloads (see
@@ -259,25 +251,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                     child: Text("${context.localized.search} ${selectedView.name}..."),
                                   ),
                                 ),
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 4.0),
-                                  child: VerticalDivider(),
+                                const SizedBox(width: 8),
+                                // The same page, opened to look through rather
+                                // than to type: the field is left alone. Its
+                                // favourites and genres are the grid's own
+                                // filter chips.
+                                LookButton(
+                                  role: LookRole.secondary,
+                                  onTap: () => context.pushRoute(LibrarySearchRoute(parentId: [selectedView.id])),
+                                  icon: const Icon(IconsaxPlusLinear.grid_2),
+                                  child: Text(context.localized.showFullLibrary),
                                 ),
                               ],
-                              ExpressiveButtonGroup(
-                                multiSelection: true,
-                                options: LibraryViewType.values
-                                    .map((element) => ButtonGroupOption(
-                                        value: element,
-                                        icon: Icon(element.icon),
-                                        selected: Icon(element.iconSelected),
-                                        child: Text(
-                                          element.label(context),
-                                        )))
-                                    .toList(),
-                                selectedValues: viewTypes,
-                                onSelected: (value) => ref.read(libraryScreenProvider.notifier).setViewType(value),
-                              ),
                               if (!offline && canScan) ...[
                                 const Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 4.0),
@@ -315,11 +300,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                       hasScrollBody: false,
                       child: OfflineEmptyState(body: context.localized.offlineLibraryBody),
                     )
-                  else if (viewTypes.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: EmptyState(icon: IconsaxPlusLinear.folder_2, title: context.localized.noItemsToShow),
-                    )
                   else
                     // Built as they come into view. Each row was its own
                     // SliverToBoxAdapter, which is not lazy: a library with forty
@@ -332,8 +312,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                       // would drop the pad down the page on arrival.
                       autoFocusFirst: false,
                       rows: [
-                        if (viewTypes.contains(LibraryViewType.recommended))
-                          ...recommendations.where((element) => element.posters.isNotEmpty).map(
+                        ...recommendations.where((element) => element.posters.isNotEmpty).map(
                                 (element) => PosterRow(
                                   key: ValueKey('lib-rec-${element.name.label(context.localized)}-${element.type}'),
                                   contentPadding: padding,
@@ -353,7 +332,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                           : element.name.label(context.localized),
                                 ),
                               ),
-                        if (viewTypes.contains(LibraryViewType.favourites) && favourites.isNotEmpty)
+                        if (favourites.isNotEmpty)
                           PosterRow(
                             key: const ValueKey('lib-favourites'),
                             contentPadding: padding,
@@ -370,8 +349,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                             posters: favourites,
                             label: context.localized.favorites,
                           ),
-                        if (viewTypes.contains(LibraryViewType.genres))
-                          ...genres.where((element) => element.posters.isNotEmpty).map(
+                        ...genres.where((element) => element.posters.isNotEmpty).map(
                                 (element) => PosterRow(
                                   key: ValueKey('lib-genre-${element.name.label(context.localized)}'),
                                   contentPadding: padding,
