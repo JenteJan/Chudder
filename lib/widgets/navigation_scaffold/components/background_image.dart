@@ -76,6 +76,10 @@ class _BackgroundImageState extends ConsumerState<BackgroundImage> {
     });
   }
 
+  /// The picture on screen, and how many there have been.
+  String? _shownKey;
+  int _shown = 0;
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(clientSettingsProvider.select((value) => value.backgroundImage));
@@ -85,12 +89,19 @@ class _BackgroundImageState extends ConsumerState<BackgroundImage> {
     if (!enabled || image == null) return const SizedBox.shrink();
 
     final backgroundOpacity = ref.watch(clientSettingsProvider.select((value) => value.backgroundImage.opacityValues));
+    // A picture of its own each time it changes, even back to one still
+    // fading out: keyed by the picture, A to B and back to A within the fade
+    // had two children with one key.
+    if (image.key != _shownKey) {
+      _shownKey = image.key;
+      _shown++;
+    }
 
     return RepaintBoundary(
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 250),
         child: Container(
-          key: ValueKey(image.key),
+          key: ValueKey(_shown),
           foregroundDecoration: BoxDecoration(
             color: Theme.of(context).scaffoldBackgroundColor.withValues(alpha: backgroundOpacity),
           ),
