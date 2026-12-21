@@ -24,7 +24,7 @@ class GappedContainerShape extends StatelessWidget {
         inActiveColor: inActiveColor ??
             Theme.of(context).sliderTheme.inactiveTrackColor ??
             Theme.of(context).colorScheme.secondaryContainer,
-        trackGapWidth: trackGapWidth ?? 18,
+        trackGapWidth: trackGapWidth ?? 0,
         thumbCenterDxFraction: thumbPosition,
       ),
       child: Container(),
@@ -61,7 +61,8 @@ class _GappedContainerPainter extends CustomPainter {
         thumbCenterDxFraction.isFinite ? thumbCenterDxFraction * size.width : 0.0; // Default to 0 if invalid fraction
 
     final Radius trackCornerRadius = Radius.circular(trackRect.shortestSide / 2);
-    final Radius trackInsideCornerRadius = const Radius.circular(2.0);
+    // Without a gap the two parts meet edge to edge under the thumb.
+    final Radius trackInsideCornerRadius = trackGapWidth > 0 ? const Radius.circular(2.0) : Radius.zero;
 
     final RRect trackRRect = RRect.fromRectAndCorners(
       trackRect,
@@ -102,7 +103,9 @@ class _GappedContainerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return false;
-  }
+  bool shouldRepaint(covariant _GappedContainerPainter oldDelegate) =>
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.inActiveColor != inActiveColor ||
+      oldDelegate.trackGapWidth != trackGapWidth ||
+      oldDelegate.thumbCenterDxFraction != thumbCenterDxFraction;
 }
