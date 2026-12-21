@@ -503,7 +503,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             if (!kIsWeb &&
                 mpvDrawsPicture(videoSettings) &&
                 SettingFields.hdrVideo.appliesHere &&
-                ref.watch(windowsHdrSupportedProvider).value == true)
+                ref.watch(hdrSupportedProvider).value == true)
               SettingsListTile(
                 label: Text(context.localized.hdrVideoTitle),
                 subLabel: Text(context.localized.hdrVideoDesc),

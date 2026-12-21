@@ -19,11 +19,16 @@ class VideoOutputPlan {
     this.hwdecFallback,
     this.layerOptions = const {},
     this.layerSizeProperty = 'android-surface-size',
+    this.hdrTexture = false,
   });
 
   /// Anything but Android, and macOS without its layer: media_kit's own
   /// choices, no layer.
   static const plain = VideoOutputPlan();
+
+  /// Windows: media_kit's own choices, its texture able to go HDR for the
+  /// window's HDR swap chain (Chudder's media_kit fork).
+  static const windowsTexture = VideoOutputPlan(hdrTexture: true);
 
   /// mpv's output into the macOS layer (VideoLayerHost): gpu-next through
   /// Vulkan (MoltenVK) into the CAMetalLayer given as `wid`, whose swapchain
@@ -47,7 +52,9 @@ class VideoOutputPlan {
     required bool layerActive,
     bool layerFollowsMoves = true,
     bool macos = false,
+    bool windows = false,
   }) {
+    if (windows) return windowsTexture;
     if (macos) {
       // The texture (media_kit's OpenGL render API) stays the default; the
       // layer only while its switch is on.
@@ -104,6 +111,7 @@ class VideoOutputPlan {
     layerActive: layerActive,
     layerFollowsMoves: layerFollowsMoves,
     macos: !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS,
+    windows: !kIsWeb && defaultTargetPlatform == TargetPlatform.windows,
   );
 
   /// Whether the picture is in its own layer under the app (see
@@ -131,6 +139,16 @@ class VideoOutputPlan {
   /// The mpv property the layer's buffer size goes to, null where the layer
   /// carries its own size.
   final String? layerSizeProperty;
+
+  /// Whether media_kit's texture can go HDR (see [windowsTexture]).
+  final bool hdrTexture;
+
+  /// How the picture can reach the screen in HDR, if at all.
+  HdrRoute get hdr {
+    if (!layer) return hdrTexture ? HdrRoute.texture : HdrRoute.none;
+    if (!mpvDraws) return HdrRoute.decoderLayer;
+    return layerOptions['target-colorspace-hint'] == 'yes' ? HdrRoute.colourSpace : HdrRoute.none;
+  }
 
   /// Whether mpv draws the picture itself - subtitles, libass, dithering -
   /// rather than the decoder handing frames straight to the screen.
@@ -182,7 +200,8 @@ class VideoOutputPlan {
       other.layerVo == layerVo &&
       other.hwdecFallback == hwdecFallback &&
       mapEquals(other.layerOptions, layerOptions) &&
-      other.layerSizeProperty == layerSizeProperty;
+      other.layerSizeProperty == layerSizeProperty &&
+      other.hdrTexture == hdrTexture;
 
   @override
   int get hashCode => Object.hash(
@@ -193,11 +212,29 @@ class VideoOutputPlan {
     hwdecFallback,
     Object.hashAllUnordered(layerOptions.entries.map((e) => Object.hash(e.key, e.value))),
     layerSizeProperty,
+    hdrTexture,
   );
 
   @override
   String toString() =>
       'VideoOutputPlan(layer: $layer, textureVo: $textureVo, hwdec: $hwdec, layerVo: $layerVo, fallback: $hwdecFallback, layerOptions: $layerOptions)';
+}
+
+/// How a plan's picture reaches the screen in HDR (see VideoOutputPlan.hdr).
+enum HdrRoute {
+  /// Not at all: HDR films are tone-mapped to SDR.
+  none,
+
+  /// media_kit's texture, switched to HDR with the window (Windows).
+  texture,
+
+  /// mpv's own swapchain in a layer, in the film's colour space
+  /// (`target-colorspace-hint`; the macOS layer).
+  colourSpace,
+
+  /// The decoder hands its frames to the screen in a layer of their own,
+  /// which carries the stream's colour space by itself (a television's).
+  decoderLayer,
 }
 
 /// Whether a file asked to decode with [requested] has to go back to

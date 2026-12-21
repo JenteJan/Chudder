@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/util/settings_transfer.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 
 /// Whose a stored setting is.
 enum SettingScope {
@@ -74,6 +75,9 @@ bool _notWeb() => !kIsWeb;
 /// The Windows app: where mpv draws through Direct3D 11 and its user
 /// shaders were measured (see mpvScalingOptions).
 bool _windowsApp() => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+/// Where the platform may have an HDR switch at all (see HdrPlatform).
+bool _hdrSwitchable() => DisplayHdr.mayOffer;
 
 /// The app on a computer, a television box running it (`--htpc`) included:
 /// where mpv can be pointed at one sound device or another.
@@ -208,11 +212,12 @@ abstract final class SettingFields {
   );
   static const volumeLimit = SettingField(SettingsSection.player, 'volumeLimit', scope: SettingScope.device);
   /// Whether this machine's display shows HDR films in HDR, and how bright.
+  /// Where the platform may have an HDR switch at all (DisplayHdr.mayOffer).
   static const hdrVideo = SettingField(
     SettingsSection.player,
     'hdrVideo',
     scope: SettingScope.device,
-    appliesWhere: _windowsApp,
+    appliesWhere: _hdrSwitchable,
   );
   static const hdrBrightness = SettingField(SettingsSection.player, 'hdrBrightness', scope: SettingScope.device);
 

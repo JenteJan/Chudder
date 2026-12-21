@@ -9,6 +9,7 @@ import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart' show Logger;
 import 'package:punycoder/punycoder.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -248,6 +249,7 @@ Future<String?> probeJellyfinUrl(String baseUrl) => _probeUrl(baseUrl, '/System/
 /// server was down read as "online". Offline detection needs the real thing:
 /// a 200 from the anonymous /System/Info/Public endpoint.
 Future<bool> probeJellyfinReachable(String baseUrl) async {
+  final timer = Stopwatch()..start();
   try {
     await LocalNetworkPermission.ensureForUrl(baseUrl);
     final response =
@@ -259,9 +261,24 @@ Future<bool> probeJellyfinReachable(String baseUrl) async {
     return body is Map && (body.containsKey('Id') || body.containsKey('Version'));
   } catch (e) {
     log('Reachability probe failed for $baseUrl: $e');
+    // Why, in the diagnostics file: a probe that timed out on a slow name
+    // lookup or a lossy wifi reads the same as a server that is gone.
+    Logger('Connectivity').info('Probe failed after ${timer.elapsedMilliseconds}ms: ${probeFailureReason(e)}');
     return false;
   }
 }
+
+/// What made a reachability probe fail, in a few words and without the
+/// address it was for.
+String probeFailureReason(Object error) => switch (error) {
+      TimeoutException() => 'timed out',
+      HandshakeException() => 'TLS handshake failed',
+      SocketException(:final osError) when osError != null => 'socket error ${osError.errorCode}',
+      SocketException() => 'socket error',
+      http.ClientException() => 'connection closed',
+      FormatException() => 'not a Jellyfin answer',
+      _ => '${error.runtimeType}',
+    };
 
 /// Result of [probeAndNormalizeUrl]: the resolved URL, whether a probe
 /// succeeded, and whether the server only answered over plain http at an

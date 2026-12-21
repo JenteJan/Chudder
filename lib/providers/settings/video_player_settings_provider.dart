@@ -17,7 +17,7 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 
 final videoPlayerSettingsProvider =
     StateNotifierProvider<VideoPlayerSettingsProviderNotifier, VideoPlayerSettingsModel>((ref) {
@@ -26,10 +26,9 @@ final videoPlayerSettingsProvider =
 
 final playbackRateProvider = StateProvider<double>((ref) => 1.0);
 
-/// Whether the window can show HDR at all (an engine built with HDR support,
-/// on Windows; see [WindowsHdr.supported]): the HDR setting is only offered
-/// where it does something.
-final windowsHdrSupportedProvider = FutureProvider<bool>((ref) => WindowsHdr.supported());
+/// Whether the app can show HDR video here at all ([DisplayHdr.supported]):
+/// the HDR setting is only offered where it does something.
+final hdrSupportedProvider = FutureProvider<bool>((ref) => DisplayHdr.supported());
 
 /// What the film playing is upscaled as (see [UpscalingSubject]): set anew
 /// for each item the player opens.
@@ -97,8 +96,8 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     final oldState = super.state;
     super.state = value;
     ref.read(sharedUtilityProvider).videoPlayerSettings = value;
-    WindowsHdr.paperWhiteNits.value = value.hdrBrightness.paperWhiteNits;
-    WindowsHdr.enabled.value = value.hdrVideo;
+    DisplayHdr.paperWhiteNits.value = value.hdrBrightness.paperWhiteNits;
+    DisplayHdr.enabled.value = value.hdrVideo;
     if (!oldState.playerSame(value)) {
       ref.read(videoPlayerProvider.notifier).init();
     }

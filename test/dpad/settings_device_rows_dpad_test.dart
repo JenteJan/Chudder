@@ -40,7 +40,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -301,10 +301,10 @@ void main() {
     }, variant: _windows);
 
     testWidgets('a Windows computer whose engine shows HDR switches HDR films off by remote', (tester) async {
-      addTearDown(() => WindowsHdr.enabled.value = true);
+      addTearDown(() => DisplayHdr.enabled.value = true);
       final container = await _playerSettings(
         tester,
-        more: [windowsHdrSupportedProvider.overrideWith((ref) async => true)],
+        more: [hdrSupportedProvider.overrideWith((ref) async => true)],
       );
       final row = find.widgetWithText(SettingsListTile, _english.hdrVideoTitle);
       await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
@@ -314,7 +314,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(container.read(videoPlayerSettingsProvider).hdrVideo, isFalse);
-      expect(WindowsHdr.enabled.value, isFalse, reason: 'a film playing follows at once');
+      expect(DisplayHdr.enabled.value, isFalse, reason: 'a film playing follows at once');
       await _saved(tester);
       expect(
         (container.read(sharedPreferencesProvider).getString('videoPlayerSettings') ?? '').contains('"hdrVideo":false'),
@@ -324,16 +324,23 @@ void main() {
     }, variant: _windows);
 
     testWidgets('no HDR setting on an engine that cannot show HDR', (tester) async {
-      await _playerSettings(tester, more: [windowsHdrSupportedProvider.overrideWith((ref) async => false)]);
+      await _playerSettings(tester, more: [hdrSupportedProvider.overrideWith((ref) async => false)]);
       expect((await _everything(tester)).contains(_english.hdrVideoTitle), isFalse);
     }, variant: _windows);
 
-    for (final platform in [TargetPlatform.android, TargetPlatform.macOS, TargetPlatform.linux]) {
+    testWidgets('a Mac whose video layer shows HDR has the HDR setting', (tester) async {
+      await _playerSettings(tester, more: [hdrSupportedProvider.overrideWith((ref) async => true)]);
+      expect((await _everything(tester)).contains(_english.hdrVideoTitle), isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.linux]) {
       testWidgets('no HDR setting on ${platform.name}', (tester) async {
-        await _playerSettings(tester, more: [windowsHdrSupportedProvider.overrideWith((ref) async => true)]);
+        await _playerSettings(tester, more: [hdrSupportedProvider.overrideWith((ref) async => true)]);
         expect((await _everything(tester)).contains(_english.hdrVideoTitle), isFalse);
       }, variant: TargetPlatformVariant.only(platform));
+    }
 
+    for (final platform in [TargetPlatform.android, TargetPlatform.macOS, TargetPlatform.linux]) {
       testWidgets('no sharper scaling on ${platform.name}', (tester) async {
         await _playerSettings(tester);
         expect((await _everything(tester)).contains(_english.upscalingTitle), isFalse);

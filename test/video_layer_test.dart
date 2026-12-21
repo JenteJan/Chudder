@@ -189,6 +189,8 @@ void main() {
         vo: 'gpu-next',
         options: VideoOutputPlan.macosLayerOptions,
         sizeProperty: null,
+        // The player's HDR switch, off: it has the last word on the hint.
+        beforeOutput: () async => set.add('target-colorspace-hint=no'),
         onRestarted: () async => set.add('seek'),
       );
       await VideoSurface.followsMoves();
@@ -200,6 +202,7 @@ void main() {
         'gpu-api=vulkan',
         'gpu-context=moltenvk',
         'target-colorspace-hint=yes',
+        'target-colorspace-hint=no',
         'wid=7',
         'vo=gpu-next',
         'vid=auto',
@@ -239,6 +242,27 @@ void main() {
   });
 
   group('a hole', () {
+    testWidgets('before mpv knows the film\'s size the layer is made for the size the server gave', (tester) async {
+      // Made at the screen's shape and changed once mpv knew the film's, the
+      // swapchain was made twice before the first picture on macOS.
+      final calls = _fakeSurfaceHost(tester);
+      await _mpvInLayer(tester);
+      VideoSurface.expectedVideoSize = const Size(1920, 800);
+      final size = ValueNotifier<Size?>(null);
+      await tester.pumpWidget(_framed(VideoHole(key: const Key('hole'), videoSize: size, fit: BoxFit.contain)));
+      await tester.pump();
+      final display = tester.view.display.size;
+      final expected = layerBufferSize(const Size(1920, 800), display);
+      expect(_lastLayout(calls).skip(4), [expected.width.round(), expected.height.round()]);
+      expect(expected, isNot(layerBufferSize(null, display)));
+
+      size.value = const Size(1920, 1080);
+      await tester.pump();
+      await tester.pump();
+      final own = layerBufferSize(const Size(1920, 1080), display);
+      expect(_lastLayout(calls).skip(4), [own.width.round(), own.height.round()], reason: 'mpv\'s own size wins');
+    });
+
     testWidgets('nothing at all until mpv has a picture in the layer', (tester) async {
       _fakeSurfaceHost(tester);
       await VideoSurface.followsMoves();

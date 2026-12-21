@@ -36,6 +36,16 @@ final class VideoLayerHost: NSObject {
   static let probe = ProcessInfo.processInfo.environment["CHUDDER_MAC_VIDEO_LAYER_PROBE"] == "1"
 
   private let channel: FlutterMethodChannel
+
+  /// The macOS side of Dart's HDR model (DisplayHdr, `chudder/hdr`): facts
+  /// only - whether the window's screen can show extended dynamic range and
+  /// its name, and whether the picture in the layer is in it now.
+  private let hdrChannel: FlutterMethodChannel
+
+  /// What Dart last heard of the screen and the picture: told only changes.
+  private var toldScreen: (hdr: Bool, name: String)?
+  private var toldPicture = false
+
   private weak var view: NSView?
   private var layer: CAMetalLayer?
 
@@ -60,8 +70,18 @@ final class VideoLayerHost: NSObject {
     channel = FlutterMethodChannel(
       name: "uk.jentejan.chudder/video_surface",
       binaryMessenger: controller.engine.binaryMessenger)
+    hdrChannel = FlutterMethodChannel(
+      name: "chudder/hdr",
+      binaryMessenger: controller.engine.binaryMessenger)
     view = controller.view
     super.init()
+    hdrChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(nil)
+        return
+      }
+      self.handleHdr(call, result)
+    }
     if Self.enabled {
       // See-through where the app draws nothing: the layer under it shows.
       controller.backgroundColor = .clear
@@ -117,6 +137,54 @@ final class VideoLayerHost: NSObject {
     }
   }
 
+  /// `chudder/hdr`, as Windows' runner answers it (hdr_channel.cpp). HDR
+  /// video needs the layer: through the texture it is SDR.
+  private func handleHdr(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    switch call.method {
+    case "supported":
+      result(Self.enabled)
+    case "displayHdr":
+      let screen = screenState
+      toldScreen = screen
+      result(["hdr": screen.hdr, "name": screen.name])
+    case "reportsPicture":
+      result(Self.enabled)
+    case "setHdr":
+      // Nothing to switch on the window: the layer's swapchain takes the
+      // film's colour space, and mpv sets it (target-colorspace-hint).
+      result(true)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// The window's screen: whether it can show extended dynamic range at
+  /// all (its potential headroom; the headroom it has now moves with the
+  /// brightness and the room, and is 1 until something asks for EDR), and
+  /// its name.
+  private var screenState: (hdr: Bool, name: String) {
+    let screen = view?.window?.screen ?? NSScreen.main
+    return ((screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1, screen?.localizedName ?? "")
+  }
+
+  /// Tells Dart of a change of screen, or of what the screen can show.
+  private func tellScreen() {
+    guard Self.enabled else { return }
+    let screen = screenState
+    if let told = toldScreen, told == screen { return }
+    toldScreen = screen
+    NSLog("VideoLayerHost: HDR screen %@ edr=%d", screen.name, screen.hdr ? 1 : 0)
+    hdrChannel.invokeMethod("displayHdrChanged", arguments: ["hdr": screen.hdr, "name": screen.name])
+  }
+
+  /// Tells Dart whether the picture in the layer is in extended dynamic
+  /// range now.
+  private func tellPicture(_ hdr: Bool) {
+    if hdr == toldPicture { return }
+    toldPicture = hdr
+    hdrChannel.invokeMethod("pictureHdrChanged", arguments: hdr)
+  }
+
   /// Makes the layer, out of sight until placed, and hands it to Dart.
   private func attach() -> Bool {
     guard Self.enabled, let view = view, let host = view.layer else { return false }
@@ -147,7 +215,7 @@ final class VideoLayerHost: NSObject {
         String(describing: type(of: view)), view.subviews.count,
         host.isGeometryFlipped ? 1 : 0, view.isFlipped ? 1 : 0, scale, buffer.width, buffer.height)
       startReport()
-      watchEdr()
+      watchEdr(made)
     }
     guard let made = layer else { return false }
     let wid = Int64(Int(bitPattern: Unmanaged.passUnretained(made).toOpaque()))
@@ -219,6 +287,7 @@ final class VideoLayerHost: NSObject {
   /// Whether the layer asked for extended dynamic range when last looked at.
   private var edrOn = false
   private var edrWatch: Timer?
+  private var edrObservation: NSKeyValueObservation?
 
   /// Whether Dart has the layer out of sight (hidden, or placed nowhere).
   private var hiddenByDart = true
@@ -227,12 +296,20 @@ final class VideoLayerHost: NSObject {
   /// makes an HDR swapchain, and the screen never hears of it: on the
   /// built-in XDR the headroom stayed at 1.2 and PQ was tone-mapped to SDR
   /// until the window happened to change screens. A change the main thread
-  /// commits is heard: the headroom rises at once (16 on the XDR). Looked at
-  /// four times a second while the layer is there - one property.
-  private func watchEdr() {
+  /// commits is heard: the headroom rises at once (16 on the XDR).
+  ///
+  /// Heard as MoltenVK sets it (key-value observing, on mpv's thread, handed
+  /// to the main thread): the first HDR picture is shown again as HDR at
+  /// once. Looked at only four times a second, it came up to 250 ms late,
+  /// the film's first moments tone-mapped to SDR. The timer stays as a
+  /// fallback for a change made without the setter.
+  private func watchEdr(_ layer: CAMetalLayer) {
     edrWatch?.invalidate()
     edrWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
       self?.followEdr()
+    }
+    edrObservation = layer.observe(\.wantsExtendedDynamicRangeContent) { [weak self] _, _ in
+      DispatchQueue.main.async { self?.followEdr() }
     }
   }
 
@@ -242,6 +319,7 @@ final class VideoLayerHost: NSObject {
     if on == edrOn { return }
     edrOn = on
     NSLog("VideoLayerHost: EDR %@", on ? "on" : "off")
+    tellPicture(on)
     if on { showAgain("EDR on") }
   }
 
@@ -270,7 +348,10 @@ final class VideoLayerHost: NSObject {
   private func detach() {
     edrWatch?.invalidate()
     edrWatch = nil
+    edrObservation?.invalidate()
+    edrObservation = nil
     edrOn = false
+    tellPicture(false)
     hiddenByDart = true
     report?.invalidate()
     report = nil
@@ -331,6 +412,11 @@ final class VideoLayerHost: NSObject {
       return
     }
     withoutAnimation { updateBacking() }
+    // Another screen, or this one changed (an external display's HDR
+    // switched in System Settings): Dart's HDR model hears it, layer or not.
+    if name == NSWindow.didChangeScreenNotification || name == NSApplication.didChangeScreenParametersNotification {
+      tellScreen()
+    }
     guard let layer = layer else { return }
     let scale = windowScale
     let now = view?.window?.screen

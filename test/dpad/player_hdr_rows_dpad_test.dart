@@ -17,13 +17,14 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
 
 final _english = AppLocalizationsEn();
-final _windows = TargetPlatformVariant.only(TargetPlatform.windows);
+/// The computers with an HDR switch: Windows and macOS (DisplayHdr).
+const _computers = TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.macOS});
 
 late ProviderContainer _container;
 
@@ -47,15 +48,15 @@ Future<void> _open(WidgetTester tester, {bool supported = true}) async {
     overrides: [
       videoPlayerProvider.overrideWith(IdlePlayer.new),
       sharedPreferencesProvider.overrideWithValue(preferences),
-      windowsHdrSupportedProvider.overrideWith((ref) async => supported),
+      hdrSupportedProvider.overrideWith((ref) async => supported),
     ],
   );
 }
 
 /// What the HDR state is: shown as a [PlayerHdr] reports it.
 void _hdr({bool display = false, bool available = false, bool active = false}) {
-  WindowsHdr.display.value = display;
-  WindowsHdr.debugShow(available: available, active: active);
+  DisplayHdr.display.value = display;
+  DisplayHdr.debugShow(available: available, active: active);
 }
 
 Finder _row(String title) => find.widgetWithText(LookActionRow, title);
@@ -65,7 +66,7 @@ LookActionRow _rowOf(WidgetTester tester, String title) => tester.widget<LookAct
 void main() {
   tearDown(() {
     _hdr();
-    WindowsHdr.enabled.value = true;
+    DisplayHdr.enabled.value = true;
   });
 
   testWidgets('an SDR film on a display in HDR: both rows greyed out, the film the reason', (tester) async {
@@ -99,14 +100,14 @@ void main() {
       before,
       reason: 'a greyed-out switch does not switch',
     );
-  }, variant: _windows);
+  }, variant: _computers);
 
   testWidgets('a display not in HDR is the reason, before the film', (tester) async {
     _hdr();
     await _open(tester);
     expect(_rowOf(tester, _english.hdrVideoTitle).subtitle, _english.hdrUnavailableDisplay);
     expect(_rowOf(tester, _english.hdrBrightnessTitle).subtitle, _english.hdrUnavailableDisplay);
-  }, variant: _windows);
+  }, variant: _computers);
 
   testWidgets('HDR switched off: the switch switches it back on, brightness says why it waits', (tester) async {
     _hdr(display: true, available: true);
@@ -125,7 +126,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(_container.read(videoPlayerSettingsProvider).hdrVideo, isTrue);
-  }, variant: _windows);
+  }, variant: _computers);
 
   testWidgets('an HDR film in HDR: both rows work, no reason under them', (tester) async {
     _hdr(display: true, available: true, active: true);
@@ -136,12 +137,12 @@ void main() {
     }
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(VideoOptions));
-  }, variant: _windows);
+  }, variant: _computers);
 
   testWidgets('no HDR rows where the computer cannot show HDR', (tester) async {
     _hdr(display: true);
     await _open(tester, supported: false);
     expect(_row(_english.hdrVideoTitle), findsNothing);
     expect(_row(_english.hdrBrightnessTitle), findsNothing);
-  }, variant: _windows);
+  }, variant: _computers);
 }

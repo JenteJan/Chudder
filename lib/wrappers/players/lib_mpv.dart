@@ -45,7 +45,8 @@ import 'package:chudder/wrappers/players/mpv_properties.dart'
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/scrub_seeker.dart';
 import 'package:chudder/wrappers/players/seek_stall_judge.dart';
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
+import 'package:chudder/wrappers/players/mpv_colour_space_hdr_output.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
 import 'package:chudder/wrappers/players/video_texture_size.dart';
 import 'package:chudder/wrappers/players/mpv_layer_output.dart';
@@ -54,6 +55,7 @@ import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
+import 'package:chudder/wrappers/players/mpv_shader_cache.dart';
 import 'package:chudder/wrappers/players/playback_diagnostics.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
@@ -577,9 +579,23 @@ class LibMPV extends BasePlayer {
       );
     }
     if (_player != null) {
-      _hdr.outputReplaced();
-      // A new context: mpv's own scaling, whatever the last one had.
+      final native = _player!.platform;
+      _colourSpaceHdr = _plan.hdr == HdrRoute.colourSpace && native is mpv.NativePlayer
+          ? MpvColourSpaceHdrOutput(
+              setProperty: (name, value) async => await (native as dynamic).setProperty(name, value),
+              onGain: _onHdrGain,
+              // As the settings are now: the switch (set on each new
+              // surface, see MpvLayerOutput.beforeOutput) and the brightness.
+              hdr: DisplayHdr.enabled.value,
+              paperWhiteNits: DisplayHdr.paperWhiteNits.value,
+            )
+          : null;
+      _hdr.outputReplaced(startsInHdr: _colourSpaceHdr?.hdr ?? false);
+      // A new context: mpv's own scaling, whatever the last one had, and
+      // the brightness its HDR output starts with.
       _scalingApplied = null;
+      _hdrGain = _colourSpaceHdr?.gain ?? 1;
+      _videoGamma = null;
       _hdr.attach();
       GameInFront.notifier.removeListener(_onGameInFront);
       GameInFront.notifier.addListener(_onGameInFront);
@@ -614,6 +630,12 @@ class LibMPV extends BasePlayer {
         vo: _plan.layerVo,
         options: _plan.layerOptions,
         sizeProperty: _plan.layerSizeProperty,
+        // The HDR switch, as the player last set it: the plan's options
+        // have the hint on.
+        beforeOutput: () async {
+          final hdr = _colourSpaceHdr;
+          if (hdr != null) await nativePlayer.setProperty('target-colorspace-hint', hdr.hintValue);
+        },
         onRestarted: () async {
           final position = _player?.state.position;
           if (position != null && _player?.state.duration != Duration.zero) await _player?.seek(position);
@@ -663,6 +685,18 @@ class LibMPV extends BasePlayer {
     await nativePlayer.setProperty('prefetch-playlist', 'yes');
     // Audio track switches from the cache where the libmpv can (see [mpvOptionalOptions]).
     await setOptionalMpvOptions(mpvOptionalOptions, (name, value) async => await nativePlayer.setProperty(name, value));
+    // The renderer's shaders kept between outputs (see MpvShaderCache), where
+    // it is gpu-next, whose cache stays within a size. Optional: an older
+    // libmpv without the options plays as before.
+    final shaderCache = _plan.vo == 'gpu-next' || mpvRendererOverride == 'gpu-next'
+        ? await MpvShaderCache.directory()
+        : null;
+    if (shaderCache != null) {
+      await setOptionalMpvOptions(
+        MpvShaderCache.options(shaderCache),
+        (name, value) async => await nativePlayer.setProperty(name, value),
+      );
+    }
 
     // The frames' timing steadied against a jumpy audio clock where they go
     // straight to the screen (see VideoOutputPlan.audioClockSmoothing).
@@ -733,13 +767,22 @@ class LibMPV extends BasePlayer {
   /// Sets what the scaling tier asks for, only the properties that change:
   /// with sharper scaling never switched on, mpv is not touched at all.
   Future<void> _applyScaling() => _scalingUpdates = _scalingUpdates.then((_) async {
-        if (_player?.platform is! mpv.NativePlayer || !SettingFields.upscaling.appliesHere) return;
-        final wanted = mpvScalingOptions(
-          GameInFront.value ? VideoUpscaling.off : _settings.upscaling,
-          animation: _upscaleAnimation,
-          hdr: _hdrContent,
-          large: _largeVideo,
-          shaderDir: mpvShaderDir(),
+        if (_player?.platform is! mpv.NativePlayer) return;
+        final scaling = SettingFields.upscaling.appliesHere
+            ? mpvScalingOptions(
+                GameInFront.value ? VideoUpscaling.off : _settings.upscaling,
+                animation: _upscaleAnimation,
+                hdr: _hdrContent,
+                large: _largeVideo,
+                shaderDir: mpvShaderDir(),
+              )
+            : mpvDefaultScaling;
+        // The HDR brightness shader rides with the scaling shaders: one
+        // glsl-shaders list for both.
+        final wanted = mpvPictureShaders(
+          scaling,
+          await _wantedHdrGain(),
+          separator: Platform.isWindows ? ';' : ':',
         );
         final native = _player!.platform as dynamic;
         try {
@@ -985,12 +1028,28 @@ class LibMPV extends BasePlayer {
     }
   }
 
-  /// This player's HDR: the window and the video output (Windows, on an
-  /// engine with HDR support), or the badge for a television's layer.
+  /// This player's HDR (see [PlayerHdr]), through the output its plan has
+  /// ([VideoOutputPlan.hdr]): media_kit's texture with the window (Windows),
+  /// mpv's own swapchain in the layer (macOS), or the badge for a
+  /// television's layer.
   late final _hdr = PlayerHdr(
-    output: () => _controller?.platform.future.then(_MpvHdrOutput.new),
+    output: () => switch (_plan.hdr) {
+      HdrRoute.texture => _controller?.platform.future.then(_MpvHdrOutput.new),
+      HdrRoute.colourSpace => _colourSpaceHdr == null ? null : Future.value(_colourSpaceHdr!),
+      HdrRoute.none || HdrRoute.decoderLayer => null,
+    },
     inLayer: () => _layerHdr,
   );
+
+  /// The HDR output of mpv's own swapchain, for this context, while the plan
+  /// has one ([HdrRoute.colourSpace]).
+  MpvColourSpaceHdrOutput? _colourSpaceHdr;
+
+  /// The brightness gain HDR films are drawn with there (1: as mastered).
+  double _hdrGain = 1;
+
+  /// The film's coding as mpv last reported it (`pq`, `hlg`, `bt.1886`...).
+  String? _videoGamma;
 
   /// Whether the file is HDR video (PQ or HLG, as mpv reads it).
   bool get _hdrContent => _hdr.content;
@@ -1023,16 +1082,38 @@ class LibMPV extends BasePlayer {
     final gamma = params.gamma;
     if (gamma == null || gamma.isEmpty) return;
     final hdrContent = gamma == 'pq' || gamma == 'hlg';
+    final gammaChanged = gamma != _videoGamma;
+    _videoGamma = gamma;
     if (hdrContent != _hdrContent) {
       _hdr.content = hdrContent;
-      // HDR films get no shader (see mpvScalingOptions).
+      // HDR films get no scaling shader (see mpvScalingOptions), and only
+      // they the brightness one.
+      unawaited(_applyScaling());
+    } else if (gammaChanged && _hdrGain != 1) {
+      // PQ to HLG: the brightness shader's curve.
       unawaited(_applyScaling());
     }
     if (_layerHdr) {
-      unawaited(_updateLayerHdr(gamma));
+      unawaited(_hdr.followLayer(gamma));
       return;
     }
     _hdr.update();
+  }
+
+  /// The HDR brightness gain for mpv's own swapchain changed.
+  void _onHdrGain(double gain) {
+    if (gain == _hdrGain) return;
+    _hdrGain = gain;
+    unawaited(_applyScaling());
+  }
+
+  /// The brightness shader as it is wanted now: only on an HDR film, while
+  /// brighter than mastered.
+  Future<MpvHdrGain?> _wantedHdrGain() async {
+    if (_hdrGain <= 1 || !_hdrContent) return null;
+    final path = await hdrGainShaderPath();
+    if (path == null) return null;
+    return MpvHdrGain(path: path, gain: _hdrGain, hlg: _videoGamma == 'hlg');
   }
 
   static const _displayMode = MethodChannel('uk.jentejan.chudder/display_mode');
@@ -1180,27 +1261,11 @@ class LibMPV extends BasePlayer {
     clear: () => VideoSurface.setFrameRate(0),
   );
 
-  /// In the video's own layer on Android the picture reaches the TV in HDR
-  /// by itself - the layer carries the stream's colour space - when the
-  /// screen takes the film's format. Nothing to switch: only the badge to
-  /// light. (Through the app's texture it never does: that is SDR.)
-  Future<void> _updateLayerHdr(String gamma) async {
-    var onScreen = false;
-    if (_hdrContent) {
-      try {
-        final types = await _displayMode.invokeListMethod<String>('hdrTypes') ?? const [];
-        onScreen = gamma == 'hlg' ? types.contains('hlg') : types.any((type) => type != 'hlg');
-      } catch (error) {
-        log('LibMPV: could not ask the screen for its HDR formats: $error');
-      }
-    }
-    _hdr.showLayer(onScreen);
-  }
-
   /// Whether the decoder hands the picture to the screen in the layer, which
   /// carries the stream's colour space (a television's mediacodec_embed):
-  /// HDR reaches the screen by itself. mpv drawing a phone's layer is SDR.
-  bool get _layerHdr => _plan.layer && !_plan.mpvDraws;
+  /// HDR reaches the screen by itself, when the screen takes the film's
+  /// format (PlayerHdr.followLayer). mpv drawing a phone's layer is SDR.
+  bool get _layerHdr => _plan.hdr == HdrRoute.decoderLayer;
 
   void _onAudioFilters() => unawaited(_applySound());
 
@@ -1240,12 +1305,21 @@ class LibMPV extends BasePlayer {
     _retryTimer?.cancel();
     _retryTimer = null;
     _opening.release();
+    _openTiming.cancel();
     _audioReturn.dispose();
   }
 
   /// Whether mpv has opened the file being loaded; the track picks wait for
   /// it (see [MpvFileOpening]).
   final _opening = MpvFileOpening();
+
+  /// How long each file took to open and to start playing (see
+  /// [MpvOpenTiming]), for the log.
+  final _openTiming = MpvOpenTiming();
+
+  /// The last line [_openTiming] wrote, for test probes.
+  @visibleForTesting
+  final ValueNotifier<String?> debugStartTiming = ValueNotifier(null);
 
   /// Marks the players whose `start-file` and `file-loaded` reach
   /// [_opening]. On one that is not marked (the web's) nothing waits.
@@ -1264,7 +1338,17 @@ class LibMPV extends BasePlayer {
         }
       });
       await native.observeEvent(mpvEventFileLoaded, (_) async {
-        if (identical(player, _player)) _opening.fileLoaded();
+        if (identical(player, _player)) {
+          _opening.fileLoaded();
+          _openTiming.fileLoaded();
+        }
+      });
+      await native.observeEvent(mpvEventPlaybackRestart, (_) async {
+        if (!identical(player, _player)) return;
+        final line = _openTiming.playbackRestarted(output: _plan.layer ? 'layer' : _plan.textureVo ?? 'texture');
+        if (line == null) return;
+        _log.info(line);
+        debugStartTiming.value = line;
       });
       _openingWatched[player] = true;
     } catch (error) {
@@ -1565,6 +1649,7 @@ class LibMPV extends BasePlayer {
     // once it is open).
     await setSubtitleTiming(SubtitleTimeMap.identity);
     _firstLoadAttempt = DateTime.now();
+    _openTiming.begin();
     _tracksAfterStep = null;
     _audioPick++;
     _subtitlePick++;
@@ -1594,6 +1679,7 @@ class LibMPV extends BasePlayer {
     // The surface under the app, while the picture goes there: for as long
     // as something plays, let go of at [stop] - it is one layer fewer over
     // every page after.
+    _expectVideoSize();
     await _layer?.attach();
     await _applyPassthrough();
     // Before the file opens: a filter left on for a track that is passed
@@ -2648,6 +2734,21 @@ class LibMPV extends BasePlayer {
     }
   }
 
+  /// The layer's buffer made at the film's shape from the start where mpv
+  /// draws into it itself (macOS), from [videoSizeHint]. Made at the screen's
+  /// shape until mpv knew the film's, its swapchain was made twice before
+  /// the first picture, and that picture went out at the wrong shape.
+  /// Set before the layer is attached: the host keeps the last buffer size it
+  /// was given and makes the layer at it. A frame is asked for so the hole
+  /// sends it even while nothing on the page moves. Cleared at [stop].
+  void _expectVideoSize() {
+    if (!_plan.layer || !_plan.mpvDraws || defaultTargetPlatform != TargetPlatform.macOS) return;
+    final hint = videoSizeHint;
+    VideoSurface.expectedVideoSize =
+        hint == null || hint.$1 <= 0 || hint.$2 <= 0 ? null : Size(hint.$1.toDouble(), hint.$2.toDouble());
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
   /// On Android the video surface is made at the video's size. Made once the
   /// file shows its size, it restarted the decoder - a second seek and decode
   /// on a resume, about a second and a half on a phone before the picture.
@@ -2869,6 +2970,10 @@ class LibMPV extends BasePlayer {
     unawaited(_audioSession?.setActive(false));
     _seekStallPoll?.cancel();
     await dropPreopenedNext();
+    // The screen keeps the film's rate for what plays next: the player
+    // session gives it back (see releaseScreenRate).
+    _openTiming.cancel();
+    if (_layer != null) VideoSurface.expectedVideoSize = null;
     await _layer?.detach();
     _hdr.stop();
     final player = _player;
@@ -3134,8 +3239,9 @@ class _VideoSubtitlesState extends ConsumerState<_VideoSubtitles> {
 }
 
 /// media_kit's video output on Windows, as [PlayerHdr] drives it (methods of
-/// Chudder's media_kit fork).
-class _MpvHdrOutput implements HdrVideoOutput {
+/// Chudder's media_kit fork): an scRGB texture for the window's HDR swap
+/// chain, brightened by its own encode pass and mpv's target-peak.
+class _MpvHdrOutput extends HdrVideoOutput {
   _MpvHdrOutput(this._platform);
 
   final dynamic _platform;

@@ -30,7 +30,7 @@ import 'package:chudder/screens/video_player/components/video_player_options_she
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 
 import 'package:chudder/util/focus_provider.dart';
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
@@ -353,10 +353,10 @@ void main() {
   });
 
   testWidgets('the options sheet in HDR: the brightness row too, and it takes', (tester) async {
-    WindowsHdr.debugShow(active: true, available: true);
+    DisplayHdr.debugShow(active: true, available: true);
     addTearDown(() {
-      WindowsHdr.debugShow();
-      WindowsHdr.paperWhiteNits.value = HdrBrightness.asMastered.paperWhiteNits;
+      DisplayHdr.debugShow();
+      DisplayHdr.paperWhiteNits.value = HdrBrightness.asMastered.paperWhiteNits;
     });
     late WidgetRef widgetRef;
     await _openOptions(tester, onRef: (ref) => widgetRef = ref);
@@ -368,7 +368,7 @@ void main() {
     widgetRef.read(videoPlayerSettingsProvider.notifier).setHdrBrightness(HdrBrightness.brighter);
     await tester.pump();
     expect(find.text('Brighter'), findsOneWidget);
-    expect(WindowsHdr.paperWhiteNits.value, 300, reason: 'the player follows the setting');
+    expect(DisplayHdr.paperWhiteNits.value, 300, reason: 'the player follows the setting');
   });
 
   testWidgets('the options sheet in SDR has no HDR row', (tester) async {
@@ -378,10 +378,10 @@ void main() {
   });
 
   testWidgets('an HDR film on an HDR display: the HDR switch above the brightness, by remote', (tester) async {
-    WindowsHdr.debugShow(active: true, available: true);
+    DisplayHdr.debugShow(active: true, available: true);
     addTearDown(() {
-      WindowsHdr.debugShow();
-      WindowsHdr.enabled.value = true;
+      DisplayHdr.debugShow();
+      DisplayHdr.enabled.value = true;
     });
     late WidgetRef widgetRef;
     await _openOptions(tester, onRef: (ref) => widgetRef = ref);
@@ -403,11 +403,11 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(widgetRef.read(videoPlayerSettingsProvider).hdrVideo, isFalse);
-    expect(WindowsHdr.enabled.value, isFalse, reason: 'the player hears it at once');
+    expect(DisplayHdr.enabled.value, isFalse, reason: 'the player hears it at once');
     expect(tester.widget<Switch>(find.descendant(of: hdr, matching: find.byType(Switch))).value, isFalse);
 
     // The picture leaves HDR: the brightness goes, the switch stays to go back.
-    WindowsHdr.debugShow(available: true);
+    DisplayHdr.debugShow(available: true);
     await tester.pumpAndSettle();
     expect(brightness, findsNothing);
     expect(hdr, findsOneWidget);
@@ -415,7 +415,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(widgetRef.read(videoPlayerSettingsProvider).hdrVideo, isTrue);
-    expect(WindowsHdr.enabled.value, isTrue);
+    expect(DisplayHdr.enabled.value, isTrue);
   });
 
   testWidgets('the options sheet: the debanding switch by remote, OK flips it, ? explains it', (tester) async {

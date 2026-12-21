@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 
 /// A video output that records what it is asked, like media_kit's on Windows.
 class _FakeOutput implements HdrVideoOutput {
@@ -27,6 +27,9 @@ class _FakeOutput implements HdrVideoOutput {
 
   @override
   Future<void> setHdrPaperWhite(double nits) async => calls.add('paperWhite($nits)');
+
+  @override
+  bool followsContent = false;
 }
 
 /// One film player's HDR (see [PlayerHdr]): the window and its own output go
@@ -70,8 +73,8 @@ void main() {
 
   /// The switch is there whenever the picture is in HDR.
   void expectConsistent() {
-    if (WindowsHdr.active.value) {
-      expect(WindowsHdr.available.value, isTrue, reason: 'HDR on, so the HDR switch shows');
+    if (DisplayHdr.active.value) {
+      expect(DisplayHdr.available.value, isTrue, reason: 'HDR on, so the HDR switch shows');
     }
   }
 
@@ -79,9 +82,9 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     displayHdr = true;
     // As heard last: no change to follow when the first film asks.
-    WindowsHdr.display.value = true;
+    DisplayHdr.display.value = true;
     window.clear();
-    WindowsHdr.enabled.value = true;
+    DisplayHdr.enabled.value = true;
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
         case 'supported':
@@ -105,9 +108,9 @@ void main() {
       hdr.detach();
     }
     players.clear();
-    WindowsHdr.debugShow();
-    WindowsHdr.enabled.value = true;
-    WindowsHdr.display.value = false;
+    DisplayHdr.debugShow();
+    DisplayHdr.enabled.value = true;
+    DisplayHdr.display.value = false;
     messenger.setMockMethodCallHandler(channel, null);
     debugDefaultTargetPlatformOverride = null;
   });
@@ -120,8 +123,8 @@ void main() {
 
     expect(window.last, isTrue);
     expect(output.hdr, isTrue);
-    expect(WindowsHdr.active.value, isTrue);
-    expect(WindowsHdr.available.value, isTrue);
+    expect(DisplayHdr.active.value, isTrue);
+    expect(DisplayHdr.available.value, isTrue);
   });
 
   test('the HDR switch takes the picture to SDR and back while it plays', () async {
@@ -130,19 +133,19 @@ void main() {
     film.update();
     await settle();
 
-    WindowsHdr.enabled.value = false;
+    DisplayHdr.enabled.value = false;
     await settle();
     expect(output.hdr, isFalse, reason: 'tone-mapped to SDR');
     expect(window.last, isFalse);
-    expect(WindowsHdr.active.value, isFalse);
-    expect(WindowsHdr.available.value, isTrue, reason: 'the switch stays, to turn HDR back on');
+    expect(DisplayHdr.active.value, isFalse);
+    expect(DisplayHdr.available.value, isTrue, reason: 'the switch stays, to turn HDR back on');
 
-    WindowsHdr.enabled.value = true;
+    DisplayHdr.enabled.value = true;
     await settle();
     expect(output.hdr, isTrue);
     expect(window.last, isTrue);
-    expect(WindowsHdr.active.value, isTrue);
-    expect(WindowsHdr.available.value, isTrue);
+    expect(DisplayHdr.active.value, isTrue);
+    expect(DisplayHdr.available.value, isTrue);
   });
 
   test('another player stopping leaves the film in HDR, with its switch', () async {
@@ -156,8 +159,8 @@ void main() {
     other.stop();
     await settle();
 
-    expect(WindowsHdr.active.value, isTrue);
-    expect(WindowsHdr.available.value, isTrue, reason: 'the film is still in HDR');
+    expect(DisplayHdr.active.value, isTrue);
+    expect(DisplayHdr.available.value, isTrue, reason: 'the film is still in HDR');
     expect(window.last, isTrue);
     expectConsistent();
   });
@@ -178,8 +181,8 @@ void main() {
 
     expect(second.hdr, isTrue);
     expect(window.last, isTrue, reason: 'the window stays HDR for the film playing');
-    expect(WindowsHdr.active.value, isTrue);
-    expect(WindowsHdr.available.value, isTrue);
+    expect(DisplayHdr.active.value, isTrue);
+    expect(DisplayHdr.available.value, isTrue);
   });
 
   test('an output that refused HDR is asked again on the next change', () async {
@@ -187,14 +190,14 @@ void main() {
     final film = player(output)..content = true;
     film.update();
     await settle();
-    expect(WindowsHdr.active.value, isFalse);
+    expect(DisplayHdr.active.value, isFalse);
     expect(window.last, isFalse, reason: 'the window goes back to SDR with its output');
 
     // The next video params for the same film.
     film.update();
     await settle();
     expect(output.hdr, isTrue);
-    expect(WindowsHdr.active.value, isTrue);
+    expect(DisplayHdr.active.value, isTrue);
     expectConsistent();
   });
 
@@ -208,8 +211,8 @@ void main() {
     await displayChanges(false);
 
     expect(window.last, isFalse, reason: 'the window still leaves HDR');
-    expect(WindowsHdr.active.value, isFalse);
-    expect(WindowsHdr.available.value, isFalse);
+    expect(DisplayHdr.active.value, isFalse);
+    expect(DisplayHdr.available.value, isFalse);
     expectConsistent();
   });
 
@@ -235,8 +238,8 @@ void main() {
     expect(first.calls, isNot(contains('setHdr(false)')), reason: 'gone with its context');
     expect(second.hdr, isTrue);
     expect(window.last, isTrue);
-    expect(WindowsHdr.active.value, isTrue);
-    expect(WindowsHdr.available.value, isTrue);
+    expect(DisplayHdr.active.value, isTrue);
+    expect(DisplayHdr.available.value, isTrue);
   });
 
   test('an SDR film, or none, leaves everything SDR without a switch', () async {
@@ -246,23 +249,44 @@ void main() {
     await settle();
     expect(output.calls, isEmpty);
     expect(window, isEmpty);
-    expect(WindowsHdr.available.value, isFalse);
+    expect(DisplayHdr.available.value, isFalse);
 
     final noTexture = player(null)..content = true;
     noTexture.update();
     await settle();
-    expect(WindowsHdr.available.value, isFalse);
-    expect(WindowsHdr.active.value, isFalse);
+    expect(DisplayHdr.available.value, isFalse);
+    expect(DisplayHdr.active.value, isFalse);
   });
 
   test('HDR in the video layer of a television lights the badge, with no switch', () async {
+    final screen = _Television({'hdr10', 'hlg'});
+    DisplayHdr.debugUsePlatform(screen);
+    addTearDown(() => DisplayHdr.debugUsePlatform(null));
     final tv = PlayerHdr(output: () => null, inLayer: () => true)..attach();
     players.add(tv);
-    tv.showLayer(true);
-    expect(WindowsHdr.active.value, isTrue);
-    expect(WindowsHdr.available.value, isFalse, reason: 'the television decides; nothing to switch');
+    tv.content = true;
+    await tv.followLayer('pq');
+    expect(DisplayHdr.active.value, isTrue);
+    expect(DisplayHdr.available.value, isFalse, reason: 'the television decides; nothing to switch');
     tv.stop();
     await settle();
-    expect(WindowsHdr.active.value, isFalse);
+    expect(DisplayHdr.active.value, isFalse);
+
+    // A screen without HLG: an HLG film is not HDR on it.
+    screen.formats.remove('hlg');
+    tv.content = true;
+    await tv.followLayer('hlg');
+    expect(DisplayHdr.active.value, isFalse);
   });
+}
+
+/// A television's screen and the HDR formats it takes (as Android says).
+class _Television extends HdrPlatform {
+  _Television(this.formats);
+
+  final Set<String> formats;
+
+  @override
+  Future<bool> takesFormat(String gamma) async =>
+      gamma == 'hlg' ? formats.contains('hlg') : formats.any((format) => format != 'hlg');
 }

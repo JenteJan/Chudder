@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 
 /// HDR video only switches the window to HDR while its display is in HDR: an
 /// HDR swap chain anywhere else is clipped at SDR white.
@@ -34,26 +34,26 @@ void main() {
 
   test('passes on what the runner says about the display', () async {
     displayHdr = true;
-    expect(await WindowsHdr.displayHdr(), isTrue);
+    expect(await DisplayHdr.displayHdr(), isTrue);
     displayHdr = false;
-    expect(await WindowsHdr.displayHdr(), isFalse);
+    expect(await DisplayHdr.displayHdr(), isFalse);
     expect(calls, contains('displayHdr'));
   });
 
   test('a runner without the method counts as a display that is not in HDR', () async {
     displayHdr = null;
-    expect(await WindowsHdr.displayHdr(), isFalse);
+    expect(await DisplayHdr.displayHdr(), isFalse);
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'supported') return true;
       throw MissingPluginException();
     });
-    expect(await WindowsHdr.displayHdr(), isFalse);
+    expect(await DisplayHdr.displayHdr(), isFalse);
   });
 
   test('the runner tells when the display goes in or out of HDR', () async {
     displayHdr = false;
-    expect(await WindowsHdr.displayHdr(), isFalse);
-    expect(WindowsHdr.display.value, isFalse);
+    expect(await DisplayHdr.displayHdr(), isFalse);
+    expect(DisplayHdr.display.value, isFalse);
 
     Future<void> push(bool hdr) => messenger.handlePlatformMessage(
           'chudder/hdr',
@@ -63,13 +63,13 @@ void main() {
 
     var heard = 0;
     void listener() => heard++;
-    WindowsHdr.display.addListener(listener);
+    DisplayHdr.display.addListener(listener);
     await push(true);
-    expect(WindowsHdr.display.value, isTrue);
+    expect(DisplayHdr.display.value, isTrue);
     await push(false);
-    expect(WindowsHdr.display.value, isFalse);
+    expect(DisplayHdr.display.value, isFalse);
     expect(heard, 2);
-    WindowsHdr.display.removeListener(listener);
+    DisplayHdr.display.removeListener(listener);
   });
 
   test('asks for HDR frames while browsing only when the wish changes, and gives up on an old runner', () async {
@@ -82,16 +82,16 @@ void main() {
       }
       return null;
     });
-    await WindowsHdr.setBrowse(true);
-    await WindowsHdr.setBrowse(true);
-    await WindowsHdr.setBrowse(false);
+    await DisplayHdr.setBrowse(true);
+    await DisplayHdr.setBrowse(true);
+    await DisplayHdr.setBrowse(false);
     expect(asked, [true, false]);
 
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'supported') return true;
       throw MissingPluginException();
     });
-    await WindowsHdr.setBrowse(true);
+    await DisplayHdr.setBrowse(true);
   });
 
   test('asks for HDR frames while browsing again after the runner failed to take them', () async {
@@ -107,15 +107,15 @@ void main() {
       return null;
     });
     // Starts from a known wish, whatever an earlier test left.
-    await WindowsHdr.setBrowse(false);
-    await WindowsHdr.setBrowse(true);
+    await DisplayHdr.setBrowse(false);
+    await DisplayHdr.setBrowse(true);
     asked.clear();
 
     fail = true;
-    await WindowsHdr.setBrowse(false);
+    await DisplayHdr.setBrowse(false);
     fail = false;
-    await WindowsHdr.setBrowse(false);
-    await WindowsHdr.setBrowse(false);
+    await DisplayHdr.setBrowse(false);
+    await DisplayHdr.setBrowse(false);
     expect(asked, [false, false]);
   });
 }

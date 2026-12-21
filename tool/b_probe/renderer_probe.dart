@@ -28,7 +28,7 @@ import 'package:media_kit/media_kit.dart';
 
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 
 final _env = Platform.environment;
 final _sw = Stopwatch()..start();
@@ -66,7 +66,7 @@ class _RendererProbeState extends State<RendererProbe> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
-    if (_env['CHUDDER_PROBE_HDR'] == '0') WindowsHdr.enabled.value = false;
+    if (_env['CHUDDER_PROBE_HDR'] == '0') DisplayHdr.enabled.value = false;
     say('mode $mode renderer $rendererName');
     unawaited(_run().catchError((Object error, StackTrace stack) {
       say('error $error\n$stack');
@@ -91,8 +91,8 @@ class _RendererProbeState extends State<RendererProbe> {
 
   void _relabel() {
     final file = files[index % files.length].split(RegExp(r'[\\/]')).last;
-    label = 'asked $rendererName | paper white ${WindowsHdr.paperWhiteNits.value.round()} | '
-        'HDR ${WindowsHdr.active.value ? 'on' : 'off'} | $file';
+    label = 'asked $rendererName | paper white ${DisplayHdr.paperWhiteNits.value.round()} | '
+        'HDR ${DisplayHdr.active.value ? 'on' : 'off'} | $file';
     if (mounted) setState(() {});
   }
 
@@ -166,8 +166,8 @@ class _RendererProbeState extends State<RendererProbe> {
     for (final n in names) {
       out[n] = await prop(n);
     }
-    out['paperWhite'] = WindowsHdr.paperWhiteNits.value;
-    out['hdrActive'] = WindowsHdr.active.value;
+    out['paperWhite'] = DisplayHdr.paperWhiteNits.value;
+    out['hdrActive'] = DisplayHdr.active.value;
     return out;
   }
 
@@ -193,7 +193,7 @@ class _RendererProbeState extends State<RendererProbe> {
   }
 
   Future<void> _run() async {
-    WindowsHdr.paperWhiteNits.value = steps.first;
+    DisplayHdr.paperWhiteNits.value = steps.first;
     if (mode == 'manual') {
       final r = await _open(files[0], play: false);
       sayJson({'event': 'open', ...r, ...await _state()});
@@ -204,7 +204,7 @@ class _RendererProbeState extends State<RendererProbe> {
     if (mode == 'capture') {
       for (index = 0; index < files.length; index++) {
         final file = files[index];
-        WindowsHdr.paperWhiteNits.value = steps.first;
+        DisplayHdr.paperWhiteNits.value = steps.first;
         final r = await _open(file, play: false);
         if (file.contains('+sub')) {
           // mpv draws the text (the libass setting, and every bitmap
@@ -217,7 +217,7 @@ class _RendererProbeState extends State<RendererProbe> {
         final st = await _state();
         final hdr = st['video-params/gamma'] == 'pq' || st['video-params/gamma'] == 'hlg';
         for (final step in hdr ? steps : steps.take(1)) {
-          WindowsHdr.paperWhiteNits.value = step;
+          DisplayHdr.paperWhiteNits.value = step;
           _relabel();
           await Future<void>.delayed(const Duration(milliseconds: 600));
           await _settle();
@@ -319,8 +319,8 @@ class _RendererProbeState extends State<RendererProbe> {
     if (event is! KeyDownEvent || mode != 'manual') return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.keyB) {
-      final next = steps[(steps.indexOf(WindowsHdr.paperWhiteNits.value) + 1) % steps.length];
-      WindowsHdr.paperWhiteNits.value = next;
+      final next = steps[(steps.indexOf(DisplayHdr.paperWhiteNits.value) + 1) % steps.length];
+      DisplayHdr.paperWhiteNits.value = next;
       say('brightness $next');
       _relabel();
       return true;
