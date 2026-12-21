@@ -244,7 +244,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
   /// True while a corrective SkipToSync seek is in progress. The seek forces a
   /// fresh buffer fill (expensive on a remote/transcoded stream); reporting
-  /// that rebuffer would pause the whole group, so we suppress it — SyncPlay's
+  /// that rebuffer would pause the whole group, so we suppress it â€” SyncPlay's
   /// own cooldown re-enables correction once the seek settles.
   bool get _isCorrectionSeekActive => _groupNow.correctionState.activeStrategy == SyncCorrectionStrategy.skipToSync;
 
@@ -274,7 +274,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     // alive and let loadPlaybackItem route the new item to the receiver
     // instead of resetting to a local player. SyncPlay must stay wired
     // through this (a group-driven item start calls init() too): re-register
-    // its callbacks — idempotent — and make sure the state-stream feed
+    // its callbacks â€” idempotent â€” and make sure the state-stream feed
     // exists, which it won't be when the cast session was adopted without a
     // local playback ever having run.
     if (state.isCasting) {
@@ -619,7 +619,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
           // no buffering) instead of falling back to SkipToSync, which on
           // ExoPlayer triggers STATE_BUFFERING and amplifies into a
           // post-Unpause buffer-cycle on Android-TV. Remote players without a
-          // rate command (Jellyfin Cast receiver, DLNA) report false —
+          // rate command (Jellyfin Cast receiver, DLNA) report false â€”
           // otherwise correction loops on a silent no-op and never seeks.
           hasPlaybackRate: () => state.playbackRateSupported,
         );
@@ -752,7 +752,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     );
     if (!state.remoteReportsProgress) {
       // `currentState` was captured before the mediaState update above, so
-      // report `event` — its `playing` still holds the superseded value.
+      // report `event` â€” its `playing` still holds the superseded value.
       // Not the 0:00 of a stream just loaded; see [MediaControlsWrapper.reloadPosition].
       ref.read(playBackModel)?.updatePlaybackPosition(state.reloadPosition(currentState.position), event, ref);
     }
@@ -762,7 +762,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (!state.hasPlayer) return;
     // The local player can emit stale/jittery positions while paused, so ignore
     // them. Remote players report an authoritative position even while paused
-    // (e.g. adopting a paused cast session), so let those through — otherwise
+    // (e.g. adopting a paused cast session), so let those through â€” otherwise
     // the scrubber sticks at 0:00 until the first play (#6).
     if (playbackState.playing == false && !state.isCasting) return;
     final currentState = playbackState;
@@ -873,7 +873,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // POST is a session-lifecycle event Jellyfin broadcasts to the
       // SyncPlay group, which causes other clients (and ourselves via
       // the "pause locally on Buffer" handler) to pause. media-kit's
-      // open() in loadVideo replaces the current media in place — no
+      // open() in loadVideo replaces the current media in place â€” no
       // explicit stop is needed for an in-route reload (track switch,
       // queue change while route is already open).
       ref.read(playBackModel.notifier).update((_) => null);
@@ -886,7 +886,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final loadTimer = clock.stopwatch()..start();
 
     final reportingForSyncPlay = _isSyncPlayActive && waitForSyncPlayCommand;
-    // Position we're loading at — the local player's position is 0
+    // Position we're loading at â€” the local player's position is 0
     // here (the player just got reset), so we must pass this
     // explicitly to the SyncPlay reports. Otherwise the server reads
     // 0 from the buffering/ready payloads and broadcasts it as the
@@ -958,7 +958,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
 
       // Publish the new model BEFORE loadVideo: remote players (DLNA/AirPlay/
       // universal cast) resolve their stream URL through the cast provider,
-      // which reads playBackModel — publishing after the load made it resolve
+      // which reads playBackModel â€” publishing after the load made it resolve
       // null when connected idle, or the *previous* item's stream on a
       // mid-cast episode switch.
       ref.read(playBackModel.notifier).update((state) => newPlaybackModel);
@@ -1023,7 +1023,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
         // Tell the server we're loaded and intend to play. The
         // buffering listener stayed silent thanks to
         // _isLoadingForSyncPlay, so this is the only Ready that
-        // reaches the server for this load — server broadcasts
+        // reaches the server for this load â€” server broadcasts
         // Unpause and onPlay drives the actual playback. We send
         // the load position explicitly so the server knows where
         // we'll be when playback resumes.
