@@ -85,6 +85,34 @@ bool ListingIsThisCopy() {
                                 TRUE) == CSTR_EQUAL;
 }
 
+// Set by "Remove from Windows", cleared by a listing: a copy started after a
+// removal does not list itself again. Outside the Capabilities key, which the
+// removal deletes.
+constexpr wchar_t kChudderKey[] = L"Software\\Chudder";
+constexpr wchar_t kRemovedValue[] = L"VideoListingRemoved";
+
+bool ListingRemovedByUser() {
+  return !ReadString(HKEY_CURRENT_USER, kChudderKey, kRemovedValue).empty();
+}
+
+// The account's listing opens a copy that is no longer there (a zip moved
+// or deleted, an old build folder).
+bool ListingIsGone() {
+  const std::wstring command = ReadString(
+      HKEY_CURRENT_USER,
+      std::wstring(kClasses) + kProgId + L"\\shell\\open\\command", nullptr);
+  if (command.size() < 2 || command[0] != L'"') {
+    return false;
+  }
+  const auto end = command.find(L'"', 1);
+  if (end == std::wstring::npos) {
+    return false;
+  }
+  const DWORD attributes =
+      ::GetFileAttributesW(command.substr(1, end - 1).c_str());
+  return attributes == INVALID_FILE_ATTRIBUTES;
+}
+
 // Installed with the installer, whose uninstaller takes its listing away
 // (Inno names it unins000.exe, or a later number).
 bool Installed() {
@@ -168,8 +196,27 @@ bool ListForVideo() {
   }
   ok = ok && SetString(HKEY_CURRENT_USER, kRegisteredApplications, kAppName,
                        kCapabilities);
+  ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kChudderKey, kRemovedValue);
   ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
   return ok;
+}
+
+// Once, at start: a copy nothing lists yet (no installer ran, and no copy
+// listed itself for the account) or whose account listing opens a copy that
+// is gone lists itself, so it is under "Open with" and in Default apps
+// without a trip to its settings. It takes no default from anyone, and it
+// stays away after "Remove from Windows".
+void ListForVideoIfUnlisted() {
+  if (ListingRemovedByUser()) {
+    return;
+  }
+  const bool user_listed = Listed(HKEY_CURRENT_USER);
+  const bool needs_listing =
+      user_listed ? (!ListingIsThisCopy() && ListingIsGone())
+                  : !Listed(HKEY_LOCAL_MACHINE);
+  if (needs_listing) {
+    ListForVideo();
+  }
 }
 
 // Everything ListForVideo wrote, and nothing else: a type's own default and
@@ -188,6 +235,7 @@ bool UnlistForVideo() {
   }
   ::RegDeleteTreeW(HKEY_CURRENT_USER,
                    (classes + L"Applications\\" + kExeName).c_str());
+  SetString(HKEY_CURRENT_USER, kChudderKey, kRemovedValue, L"1");
   const LSTATUS status =
       ::RegDeleteTreeW(HKEY_CURRENT_USER, (classes + kProgId).c_str());
   ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
@@ -214,6 +262,7 @@ ExternalOpenChannel::ExternalOpenChannel(flutter::FlutterEngine* engine,
                                          HWND window)
     : window_(window) {
   ::SetPropW(window_, kTargetProperty, reinterpret_cast<HANDLE>(1));
+  ListForVideoIfUnlisted();
   channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       engine->messenger(), "uk.jentejan.chudder/external_open",
       &flutter::StandardMethodCodec::GetInstance());
