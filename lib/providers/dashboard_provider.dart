@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:chopper/chopper.dart' show ChopperHttpException;
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:logging/logging.dart';
 
 import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/items/episode_model.dart';
@@ -22,6 +26,7 @@ import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/live_tv_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
@@ -49,13 +54,36 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     // turned every other caller away - often the one the dashboard asked for
     // itself thrown out with it. Which kind of network carries the server
     // says nothing about what is on it.
+    //
+    // Offline only turns the rows into the downloads once it has lasted
+    // [kOfflineLayoutDelay]: a probe that calls the server gone for a few
+    // seconds on a lossy network, or the server restarting, used to swap the
+    // row to carry on with for the downloads - often none at all - and back.
+    // Until then the server's rows stay up, and nothing is asked for (offline
+    // every request answers "nothing" at once, see [JellyService]).
     ref.listen(connectivityStatusProvider, (previous, next) {
       if ((previous == ConnectionState.offline) == (next == ConnectionState.offline)) return;
       // What is under way was asked for on the other side of the change; its
       // answer is no longer wanted, and nobody should have to wait for it.
       _generation++;
       _inFlight = null;
-      fetchNextUpAndResume();
+      if (next == ConnectionState.offline) {
+        // With nothing of the server's up to keep - a start with no server -
+        // the downloads need not wait.
+        if (!_serverRowsUp) fetchNextUpAndResume().ignore();
+        return;
+      }
+      // Back online, the server's last rows go up again at once rather than
+      // after the round trip, and are then asked for again.
+      _putBackServerRows();
+      fetchNextUpAndResume().ignore();
+    });
+    ref.listen(settledOfflineProvider, (previous, offline) {
+      if (!offline) return;
+      _keepServerRows();
+      _generation++;
+      _inFlight = null;
+      fetchNextUpAndResume().ignore();
     });
 
     // The rows were built for the libraries known when they were fetched, and
@@ -74,7 +102,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       if (builtFor == null || builtFor == _rowKindsOf(next.map((view) => view.collectionType))) return;
       _generation++;
       _inFlight = null;
-      fetchNextUpAndResume();
+      fetchNextUpAndResume().ignore();
     });
 
     ref.listen(userDataUpdatesProvider, (previous, next) => _applyUserData(next));
@@ -86,7 +114,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       if (previous != null && next.containsAll(previous)) {
         state = state;
       } else {
-        refetchContinue();
+        refetchContinue().ignore();
       }
     });
 
@@ -366,8 +394,17 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
   Future<void> _fetchNextUpAndResume(int generation) async {
     bool current() => mounted && generation == _generation;
+    final builtFor = _rowsBuiltFor;
     try {
       await _fetchContinueRows(current);
+    } catch (error) {
+      // The rows stay as they were: a refused or failed answer says nothing
+      // about what there is to carry on with.
+      if (current()) {
+        _rowsBuiltFor ??= builtFor;
+        _homeLog.info('Continue rows kept: the server did not answer (${_describe(error)})');
+      }
+      rethrow;
     } finally {
       // Failed or not, the top of the page has had its answer, and the rows
       // under it no longer wait for it - see [HomeModel.continueLoaded].
@@ -380,9 +417,10 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
     // Every request below needs the server, and each one fails on its own
     // timeout offline, leaving a dashboard of empty rows and a spinner. Build
-    // the same rows out of what is downloaded instead.
+    // the same rows out of what is downloaded instead - once offline has
+    // lasted; until then what is up stays, and coming back asks again.
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) {
-      await _fetchOfflineDashboard(current);
+      if (ref.read(settledOfflineProvider) || !_serverRowsUp) await _fetchOfflineDashboard(current);
       return;
     }
 
@@ -427,8 +465,12 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
             enableTotalRecordCount: false,
             limit: limit,
           );
-          _snapshot.remember(response.body?.items);
-          return response.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();
+          // Only an answer is a row. The client does not throw on an error
+          // status, and a 500 or a proxy's 502 has no body: read as "nothing
+          // to resume", it emptied the row on an idle refresh until the next.
+          final items = response.bodyOrThrow.items;
+          _snapshot.remember(items);
+          return items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();
         }());
 
     bool wantsVideoOf(Set<CollectionType> types) =>
@@ -512,8 +554,10 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     final resumeVideo = (wantsVideo ? videoResult?.value : null) ?? const <ItemBaseModel>[];
     final resumeAudio = (wantsAudio ? audioResult?.value : null) ?? const <ItemBaseModel>[];
     final resumeBooks = (wantsBooks ? booksResult?.value : null) ?? const <ItemBaseModel>[];
-    final next = nextUpResult.value.body?.items?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [];
-    _snapshot.remember(nextUpResult.value.body?.items);
+    // As for the resume rows: a refusal fails the fetch, it is not an empty row.
+    final nextUpItems = nextUpResult.value.bodyOrThrow.items;
+    final next = nextUpItems?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList() ?? [];
+    _snapshot.remember(nextUpItems);
 
     final resumed = [
       ...resumeVideo,
@@ -545,15 +589,62 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       fromSnapshot: false,
     );
     _continueAnswered = true;
+    _offlineRows = false;
     _snapshot.scheduleWrite();
   }
+
+  /// The server's rows as they were when the app went offline, kept while the
+  /// downloads stand in for them; see [_putBackServerRows].
+  _ServerRows? _serverRows;
+
+  /// Whether the rows up are the server's answer - this session's or, from
+  /// the snapshot, last one's - even if that answer was "nothing".
+  bool get _serverRowsUp => !_offlineRows && (_continueAnswered || state.fromSnapshot);
+
+  void _keepServerRows() {
+    if (!_serverRowsUp) return;
+    _serverRows = (
+      resumeVideo: state.resumeVideo,
+      resumeAudio: state.resumeAudio,
+      resumeBooks: state.resumeBooks,
+      nextUp: state.nextUp,
+      showsPlayedAt: _showsPlayedAt,
+    );
+  }
+
+  /// Puts the server's last rows back up on coming online, rebuilt with the
+  /// settings and hidden shows of now. Not when nothing came from the server
+  /// yet, nor over rows that already are the server's.
+  void _putBackServerRows() {
+    final rows = _serverRows;
+    _serverRows = null;
+    if (rows == null || !_offlineRows) return;
+    _offlineRows = false;
+    _showsPlayedAt = rows.showsPlayedAt;
+    state = state.copyWith(
+      resumeVideo: rows.resumeVideo,
+      resumeAudio: rows.resumeAudio,
+      resumeBooks: rows.resumeBooks,
+      nextUp: rows.nextUp,
+      continueWatching: combineContinueRow(
+        rows.nextUp,
+        [...rows.resumeVideo, ...rows.resumeAudio, ...rows.resumeBooks],
+        episodes: _continueEpisodes,
+        showsPlayedAt: rows.showsPlayedAt,
+      ),
+    );
+  }
+
+  /// Whether the rows on screen are the downloads', put up while offline.
+  bool _offlineRows = false;
 
   /// The live TV row: the channels, each with what is on it now.
   Future<void> _fetchChannels(bool Function() current, int limit) async {
     try {
+      // A refusal keeps the row as it was, like any failure here.
       final channels = (await api.liveTvChannelsGet(limit: limit))
-              .body
-              ?.items
+              .bodyOrThrow
+              .items
               ?.map((e) => ChannelModel.fromBaseDto(e, ref))
               .toList() ??
           [];
@@ -598,6 +689,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       fromSnapshot: false,
     );
     _continueAnswered = true;
+    _offlineRows = true;
   }
 
   /// Rows to browse once there is nothing left to carry on with: a row per
@@ -831,6 +923,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     _inFlight = null;
     _refreshing = null;
     _rowsBuiltFor = null;
+    _serverRows = null;
+    _offlineRows = false;
     state = HomeModel();
     _browseLoaded = false;
     // The next account's snapshot, not this one's, on its first refresh.
@@ -854,6 +948,26 @@ const _dashboardGenreRows = 6;
 
 /// How many libraries' genre rows are asked for at the same time.
 const _genreLibrariesAtOnce = 2;
+
+/// Lands in cast_log.txt: why the rows to carry on with were left as they
+/// were, for a row that seemed to come and go by itself.
+final _homeLog = Logger('Home');
+
+/// A failure in words, without the address it was asked of.
+String _describe(Object error) => switch (error) {
+  ChopperHttpException(:final response) => 'status ${response.statusCode}',
+  TimeoutException() => 'timed out',
+  _ => error.runtimeType.toString(),
+};
+
+/// The server's rows to carry on with, as last shown.
+typedef _ServerRows = ({
+  List<ItemBaseModel> resumeVideo,
+  List<ItemBaseModel> resumeAudio,
+  List<ItemBaseModel> resumeBooks,
+  List<ItemBaseModel> nextUp,
+  Map<String, DateTime> showsPlayedAt,
+});
 
 /// The kinds of rows a set of libraries calls for.
 typedef _RowKinds = ({bool video, bool audio, bool books, bool liveTv});

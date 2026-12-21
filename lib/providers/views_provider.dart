@@ -18,6 +18,7 @@ import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/row_limits.dart';
@@ -68,6 +69,31 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
       },
     );
   }
+
+  /// Offline, every request answers "nothing" at once. A fetch that saw the
+  /// app go offline or come back on its way holds some of those answers, so
+  /// it is not written (see [_fetchViews]); one written while offline is asked
+  /// for again once the server is back. Listened to from the first fetch on,
+  /// which needs the connectivity state anyway.
+  void _followConnectivity() {
+    if (_followingConnectivity) return;
+    _followingConnectivity = true;
+    ref.listen(connectivityStatusProvider.select((value) => value == ConnectionState.offline), (_, offline) {
+      _connectivityChanges++;
+      if (offline || !_writtenOffline) return;
+      // Not the fetch under way: it saw the change, and is not written.
+      final running = _inFlight;
+      (running == null ? fetchViews() : running.then((_) => fetchViews())).ignore();
+    });
+  }
+
+  bool _followingConnectivity = false;
+
+  /// Moves on whenever the app goes offline or comes back.
+  int _connectivityChanges = 0;
+
+  /// Whether the libraries on hand were written while offline.
+  bool _writtenOffline = false;
 
   final Ref ref;
 
@@ -228,6 +254,12 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
   }
 
   Future<ViewsModel?> _fetchViews() async {
+    // Offline every request answers "nothing" at once, and for a moment
+    // offline that would empty the libraries and their rows; see
+    // [kOfflineLayoutDelay].
+    _followConnectivity();
+    if (inOfflineBlip(ref)) return state;
+    final changes = _connectivityChanges;
     final listed = _listed = Completer<List<ViewModel>>();
     try {
       final showAllCollections = ref.read(clientSettingsProvider.select((value) => value.showAllCollectionTypes));
@@ -244,9 +276,11 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
             if (!_excludedFromLatest(library.id))
               library.id: (library.type, _guarded(_fetchLatest(library, showAllCollections))),
       };
-      final response = await api.usersUserIdViewsGet();
-      _snapshot.remember(response.body?.items);
-      final createdViews = response.body?.items?.map((e) => ViewModel.fromBodyDto(e, ref)).where((element) {
+      // A refusal is not "no libraries": read that way, an error status
+      // emptied every Latest row. It fails the fetch and keeps them instead.
+      final listedItems = (await api.usersUserIdViewsGet()).bodyOrThrow.items;
+      _snapshot.remember(listedItems);
+      final createdViews = listedItems?.map((e) => ViewModel.fromBodyDto(e, ref)).where((element) {
         return showAllCollections ? true : enableCollectionTypes.contains(element.collectionType);
       }).toList();
 
@@ -283,6 +317,14 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         await ref.read(userProvider.notifier).informationSettled;
       }
 
+      // Gone offline or back on the way: some of what came back is that
+      // "nothing".
+      if (changes != _connectivityChanges) {
+        if (!listed.isCompleted) listed.complete(state.dashboardViews);
+        if (mounted && !state.loaded) state = state.copyWith(loaded: true);
+        return state;
+      }
+
       state = state.copyWith(
           views: _applyLibraryOrdering(newList),
           dashboardViews: _dashboardViewsOf(newList),
@@ -290,6 +332,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
           loaded: true,
           fromSnapshot: false);
       _answered = true;
+      _writtenOffline = ref.read(connectivityStatusProvider) == ConnectionState.offline;
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
       if (createdViews != null) {
         _rememberDashboardLibraries(state.dashboardViews);
@@ -343,9 +386,12 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         ItemFields.genres,
       ]),
     );
-    _snapshot.remember(recents.body);
-    var recentModels = recents.body?.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();
-    if (e.type == CollectionType.tvshows && recentModels != null) {
+    // A refusal fails like a dropped connection does, rather than standing
+    // for a library with nothing new in it.
+    final recentItems = recents.bodyOrThrow;
+    _snapshot.remember(recentItems);
+    var recentModels = recentItems.map((e) => ItemBaseModel.fromBaseDto(e, ref)).toList();
+    if (e.type == CollectionType.tvshows) {
       recentModels = await _collapseEpisodesToSeries(recentModels);
     }
     return recentModels;

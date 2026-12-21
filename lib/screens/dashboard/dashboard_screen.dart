@@ -16,7 +16,7 @@ import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
-import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -240,7 +240,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     // from the bottom up: the rows to carry on with and the banner landing on
     // top of them a moment later, taking the selection's place with them.
     // Not for ever: after [_revealHold] whatever is there is shown.
-    final offline = ref.watch(offlineStateProvider);
+    // The offline layout only once offline has lasted: a moment of it leaves
+    // the page as it is. See [kOfflineLayoutDelay].
+    final offline = ref.watch(settledOfflineProvider);
     final viewsLoaded = ref.watch(viewsProvider.select((value) => value.loaded));
     final bannerSettled = offline ||
         !homeBanner ||
