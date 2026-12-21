@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/providers/auth_provider.dart';
-import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -88,8 +87,9 @@ class LoginEditUser extends ConsumerWidget {
                 role: LookRole.danger,
                 height: null,
                 onTap: () async {
-                  await ref.read(sharedUtilityProvider).removeAccount(user);
-                  ref.read(authProvider.notifier).getSavedAccounts();
+                  final auth = ref.read(authProvider.notifier);
+                  await auth.forgetAccount(user);
+                  auth.getSavedAccounts();
                   if (context.mounted) {
                     Navigator.of(context).pop();
                   }

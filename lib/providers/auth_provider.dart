@@ -211,11 +211,7 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
   Future<Response?> logOutUser() async {
     final currentUser = ref.read(userProvider);
     state = state.copyWith(serverLoginModel: null);
-    await ref.read(sharedUtilityProvider).removeAccount(currentUser);
-    // Nothing of the account's Home is left on the device once it is gone.
-    await ref.container.read(homeSnapshotProvider).forget(currentUser);
-    // Nor of its libraries.
-    await ref.container.read(libraryCacheProvider).forget(currentUser);
+    await forgetAccount(currentUser);
 
     try {
       await ref.read(seerrApiProvider).logout();
@@ -224,6 +220,14 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
     }
     clearAllProviders();
     return null;
+  }
+
+  /// Takes [account] off this device, signed in or picked on the sign-in
+  /// page: the account itself, and what was kept of its Home and libraries.
+  Future<void> forgetAccount(AccountModel? account) async {
+    await ref.read(sharedUtilityProvider).removeAccount(account);
+    await ref.container.read(homeSnapshotProvider).forget(account);
+    await ref.container.read(libraryCacheProvider).forget(account);
   }
 
   Future<void> switchUser() async => clearAllProviders();
