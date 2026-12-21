@@ -7,6 +7,10 @@ void main() {
     expect(mpvOptionalOptions['demuxer-cache-unselected-audio'], 'yes');
   });
 
+  test('gpu-next keeps black at zero instead of lifting it to a 1000:1 floor', () {
+    expect(mpvOptionalOptions['target-contrast'], 'inf');
+  });
+
   test('a libmpv that refuses an option leaves the others set and plays on', () async {
     final set = <String, String>{};
     await setOptionalMpvOptions(

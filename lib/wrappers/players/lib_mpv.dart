@@ -310,7 +310,15 @@ Future<String?> subtitleTrackIdByTitle(Future<String> Function(String name) prop
 /// in the Android libmpv) keeps the other audio tracks' packets in the
 /// cache, so switching audio tracks continues from memory instead of a
 /// refresh seek that reads the file again over the network.
-const mpvOptionalOptions = {'demuxer-cache-unselected-audio': 'yes'};
+///
+/// `target-contrast=inf` keeps black black under gpu-next. Its `auto`
+/// takes a target that is not PQ or HLG - Windows' linear scRGB texture -
+/// for a 1000:1 panel, and lifts the film's black to target-peak / 1000:
+/// 1 nit at a target-peak of 1000, which greys out dark scenes. With `inf`
+/// black stays 0, shadows match the compatibility renderer (which ignores
+/// the option), and mid-tones and highlights are unchanged. Measured with
+/// PQ steps through the shipped libmpv.
+const mpvOptionalOptions = {'demuxer-cache-unselected-audio': 'yes', 'target-contrast': 'inf'};
 
 /// Sets each of [options] through [setProperty], carrying on past one the
 /// libmpv refuses.
