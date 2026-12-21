@@ -184,6 +184,8 @@ void main() {
         vo: 'gpu-next',
         options: VideoOutputPlan.macosLayerOptions,
         sizeProperty: null,
+        // The player's HDR switch, off: it has the last word on the hint.
+        beforeOutput: () async => set.add('target-colorspace-hint=no'),
         onRestarted: () async => set.add('seek'),
       );
       await VideoSurface.followsMoves();
@@ -195,6 +197,7 @@ void main() {
         'gpu-api=vulkan',
         'gpu-context=moltenvk',
         'target-colorspace-hint=yes',
+        'target-colorspace-hint=no',
         'wid=7',
         'vo=gpu-next',
         'vid=auto',

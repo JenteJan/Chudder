@@ -87,7 +87,7 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsPicture;
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 import 'package:chudder/routes/opened_from_player.dart';
 
 /// The player's ⋯ menu (spec "The ⋯ menu"): a grid of the settings that have
@@ -181,10 +181,10 @@ class VideoOptions extends ConsumerStatefulWidget {
 class _VideoOptionsState extends ConsumerState<VideoOptions> {
   bool _debandHelp = false;
 
-  /// Whether this computer can show HDR at all: Windows, on an engine built
-  /// for it. The HDR rows are offered here only.
+  /// Whether this machine can show HDR video at all ([DisplayHdr.supported]).
+  /// The HDR rows are offered here only.
   bool get _hdrHere =>
-      SettingFields.hdrVideo.appliesHere && ref.watch(windowsHdrSupportedProvider).value == true;
+      SettingFields.hdrVideo.appliesHere && ref.watch(hdrSupportedProvider).value == true;
 
   @override
   void initState() {
@@ -192,7 +192,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
     // The display's HDR is only asked while an HDR video plays; an SDR one
     // left it unasked, and the reason under the HDR rows said the display
     // was not in HDR when it was. Asked afresh as the sheet opens.
-    if (SettingFields.hdrVideo.appliesHere) unawaited(WindowsHdr.displayHdr());
+    if (SettingFields.hdrVideo.appliesHere) unawaited(DisplayHdr.displayHdr());
   }
 
   /// The Download row's lookup, asked once per item rather than on every
@@ -496,14 +496,14 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         // Greyed out they are no stops for the remote, as every row here
         // with nothing to do.
         ListenableBuilder(
-          listenable: Listenable.merge([WindowsHdr.available, WindowsHdr.active, WindowsHdr.display]),
+          listenable: Listenable.merge([DisplayHdr.available, DisplayHdr.active, DisplayHdr.display]),
           builder: (context, _) {
             final hdr = PlayerHdrRows.of(
               context,
               supported: _hdrHere,
-              available: WindowsHdr.available.value,
-              active: WindowsHdr.active.value,
-              display: WindowsHdr.display.value,
+              available: DisplayHdr.available.value,
+              active: DisplayHdr.active.value,
+              display: DisplayHdr.display.value,
               switchedOn: videoSettings.hdrVideo,
             );
             return Column(
@@ -627,8 +627,8 @@ const double _besideSlot = 40;
 /// What the player's two HDR rows - the HDR switch and HDR brightness - show,
 /// and why they are greyed out when they are.
 ///
-/// On a computer that can show HDR at all ([supported]: Windows, on an engine
-/// built for it) both are always there, so they do not come and go with the
+/// On a machine that can show HDR at all ([supported], DisplayHdr.supported)
+/// both are always there, so they do not come and go with the
 /// film: greyed out with the reason under them while they can do nothing.
 /// Elsewhere only what does something shows - the brightness of a picture
 /// already in HDR - as before.
@@ -649,9 +649,10 @@ class PlayerHdrRows {
   final bool brightnessEnabled;
   final String? brightnessReason;
 
-  /// [available]: an HDR video on a display in HDR (WindowsHdr.available).
-  /// [active]: the picture is in HDR now (WindowsHdr.active). [display]: the
-  /// window's display is in HDR. [switchedOn]: the HDR setting.
+  /// [available]: an HDR video on a display that shows HDR
+  /// (DisplayHdr.available). [active]: the picture is in HDR now
+  /// (DisplayHdr.active). [display]: the window's display shows HDR.
+  /// [switchedOn]: the HDR setting.
   static PlayerHdrRows of(
     BuildContext context, {
     required bool supported,

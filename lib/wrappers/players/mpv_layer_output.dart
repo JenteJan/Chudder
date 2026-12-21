@@ -17,6 +17,7 @@ class MpvLayerOutput {
     required this.vo,
     required this.onRestarted,
     this.options = const {},
+    this.beforeOutput,
     this.sizeProperty = 'android-surface-size',
   });
 
@@ -35,6 +36,10 @@ class MpvLayerOutput {
 
   /// After mpv has a new surface: the picture sought back to where the sound is.
   final Future<void> Function() onRestarted;
+
+  /// After [options], before the output starts on a new surface: what the
+  /// player has changed since (its HDR, see MpvColourSpaceHdrOutput).
+  final Future<void> Function()? beforeOutput;
 
   /// Whether the video track is wanted (see BasePlayer.setVideoOutputEnabled).
   bool videoWanted = true;
@@ -75,6 +80,7 @@ class MpvLayerOutput {
     for (final option in options.entries) {
       await setProperty(option.key, option.value);
     }
+    await beforeOutput?.call();
     await setProperty('wid', '$wid');
     await setProperty('vo', vo);
     await setProperty('vid', videoWanted ? 'auto' : 'no');

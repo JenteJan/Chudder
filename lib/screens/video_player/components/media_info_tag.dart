@@ -2,15 +2,13 @@ import 'package:flutter/material.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/util/video_properties.dart';
-import 'package:chudder/wrappers/players/windows_hdr.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
 
 /// The film's resolution and format ("4K HDR10") as the player's info card
-/// shows them. While the picture is really shown in HDR - on Windows the
-/// window is on an HDR swap chain (see [WindowsHdr]), on Android the film is
-/// in its own layer on a screen that takes its format - the format is drawn
-/// in a rainbow: not just an HDR file, but HDR on screen. An HDR file shown
-/// in SDR (stock engine, a display without HDR, the app's texture) keeps the
-/// plain text.
+/// shows them. While the picture is really shown in HDR ([DisplayHdr.active],
+/// whatever the platform) the format is drawn in a rainbow: not just an HDR
+/// file, but HDR on screen. An HDR file shown in SDR (a display without HDR,
+/// HDR switched off, an output that cannot) keeps the plain text.
 ///
 /// Information only: it takes no focus, so remote navigation passes it by.
 class MediaInfoTag extends StatelessWidget {
@@ -37,7 +35,7 @@ class MediaInfoTag extends StatelessWidget {
     final profile = streams.displayProfile;
     final resolution = streams.resolution;
     return ValueListenableBuilder<bool>(
-      valueListenable: WindowsHdr.active,
+      valueListenable: DisplayHdr.active,
       builder: (context, active, _) {
         if (!active || profile == null || profile == DisplayProfile.sdr) {
           return Text(textOf(streams) ?? '');
