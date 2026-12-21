@@ -27,6 +27,15 @@ String? libraryPageIdentity(String name, Object? args, [Parameters? query]) => s
 
 String? _identityOf(RouteData page) => libraryPageIdentity(page.name, page.args, page.queryParams);
 
+/// Whether [page] was opened on a part of its library - its favourites or one
+/// genre, from a row's name on the Library tab - rather than from the bar:
+/// the library's own entry shows the whole of it, not that part.
+bool _opensOnPart(RouteData page) => switch (page.args) {
+  LibrarySearchRouteArgs(key: null, :final favourites, :final genres) =>
+    favourites != null || (genres?.containsValue(true) ?? false),
+  _ => false,
+};
+
 /// Opens [route], a library page from one of the bar's library entries, on the
 /// Library tab: the one place that decides where a library opens.
 ///
@@ -150,13 +159,12 @@ void _showOn(StackRouter stack, PageRouteInfo route, {bool still = false}) {
   final pages = stack.stackData;
   final shown = pages.length > 1 && libraryPageNames.contains(pages[1].name) ? pages[1] : null;
   final wanted = libraryPageIdentity(route.routeName, route.args);
-  if (shown != null && _identityOf(shown) == wanted) {
-    // Already the one shown: back to it, past anything opened from it.
-    if (pages.length > 2) {
-      stack.popUntil(
-        (page) => page.settings is AutoRoutePage && (page.settings as AutoRoutePage).routeData.matchId == shown.matchId,
-      );
-    }
+  if (shown != null && _identityOf(shown) == wanted && !_opensOnPart(shown)) {
+    // Already the one shown: back to it, past anything opened from it -
+    // whatever the stack counts, as a person's page is not on it.
+    stack.popUntil(
+      (page) => page.settings is AutoRoutePage && (page.settings as AutoRoutePage).routeData.matchId == shown.matchId,
+    );
     return;
   }
   // In one go, so the navigator sees the old library and the new one swap

@@ -94,19 +94,33 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
         _okDown = true;
         _okHeld = false;
         _okHold?.cancel();
+        // The menu takes the selection with OK still down, and its release
+        // with it: the press is over here, or the next one would be taken
+        // for its end.
         _okHold = Timer(_longOk, () {
+          _okDown = false;
           _okHeld = true;
           if (mounted) onLongPress();
         });
       case KeyUpEvent():
-        if (!_okDown) return KeyEventResult.ignored;
-        _okDown = false;
-        _okHold?.cancel();
-        if (!_okHeld) widget.onPressed?.call();
+        if (!_okDown) return _okHeld ? KeyEventResult.handled : KeyEventResult.ignored;
+        _letGoOfOk();
+        widget.onPressed?.call();
       case KeyRepeatEvent():
         break;
     }
     return KeyEventResult.handled;
+  }
+
+  void _letGoOfOk() {
+    _okHold?.cancel();
+    _okDown = false;
+  }
+
+  /// The selection moving off the entry takes a press under way with it.
+  void _onFocusChange(bool focused) {
+    if (!focused) _letGoOfOk();
+    setState(() => hasFocus = focused);
   }
 
   @override
@@ -165,7 +179,7 @@ class _NavigationButtonState extends ConsumerState<NavigationButton> {
       highlightColor: Colors.transparent,
       borderRadius: radius,
       onHover: (value) => setState(() => onHover = value),
-      onFocusChange: (value) => setState(() => hasFocus = value),
+      onFocusChange: _onFocusChange,
       onTap: widget.onPressed,
       onSecondaryTapDown: widget.onSecondaryTapDown,
       onLongPress: widget.onLongPress,

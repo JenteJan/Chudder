@@ -17,6 +17,8 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/providers/library_screen_provider.dart' show libraryScreenProvider;
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -24,10 +26,12 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/routes/zoom_opening.dart';
 import 'package:chudder/screens/dashboard/dashboard_screen.dart';
+import 'package:chudder/screens/details_screens/person_detail_screen.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/library/library_screen.dart';
 import 'package:chudder/screens/library_search/library_search_screen.dart';
 import 'package:chudder/screens/library_search/widgets/library_filter_chips.dart';
+import 'package:chudder/screens/shared/media/people_row.dart' show openPerson;
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 
@@ -123,6 +127,13 @@ void main() {
     expect(_libraryShown(r), ['lib-movies']);
     expect(_lit(), unorderedEquals(['Libraries', 'Movies']));
 
+    // A person opened from it is on no stack; the library still comes back.
+    openPerson(r.tester.element(_shownGrid.last), Person(id: 'person-0', name: 'Somebody')).ignore();
+    await r.settle();
+    expect(find.byType(PersonDetailScreen), findsOneWidget);
+    await _tapEntry(r, 'Movies');
+    expect(find.byType(PersonDetailScreen), findsNothing, reason: 'back to the library, past the person');
+
     // Back: the Library tab's own page, on the library that was shown.
     await r.tester.binding.handlePopRoute();
     await r.settle();
@@ -130,6 +141,18 @@ void main() {
     expect(find.byType(LibraryScreen), findsOneWidget);
     expect(_lit(), ['Libraries']);
     expect(r.container.read(libraryScreenProvider).selectedViewModel?.id, 'lib-movies');
+
+    // One genre of it, from its row's name: the bar's entry is the whole
+    // library, not the genre again.
+    await r.push(
+      LibrarySearchRoute(
+        parentId: const ['lib-movies'],
+      ).withFilter(const LibraryFilterModel(recursive: true, genres: {'Drama': true})),
+    );
+    await _tapEntry(r, 'Movies');
+    expect(_stackOf(r, HomeTabs.library), [LibraryRoute.name, LibrarySearchRoute.name]);
+    final args = _tabs(r).stackRouterOfIndex(HomeTabs.library.index)!.stackData.last.args as LibrarySearchRouteArgs;
+    expect(args.genres?.containsValue(true) ?? false, isFalse, reason: 'every film');
   });
 
   renderScreen('library shortcut opens in place', sizes: [ScreenSize.desktop, ScreenSize.phone], (r) async {

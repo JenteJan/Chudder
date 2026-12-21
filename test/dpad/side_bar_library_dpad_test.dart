@@ -82,6 +82,20 @@ void main() {
       reason: 'the selection stays on the bar',
     );
 
+    // Held open and closed again, the entry's next OK opens the library: the
+    // release went to the menu, and the entry took that OK for its own.
+    await _onEntry(r, 'Collections');
+    await _holdOk(r);
+    expect(find.text('Remove from sidebar'), findsOneWidget);
+    await r.tester.binding.handlePopRoute();
+    await r.settle();
+    await _onEntry(r, 'Collections');
+    await press(r, LogicalKeyboardKey.select);
+    await r.settle();
+    expect((tabs.stackRouterOfIndex(HomeTabs.library.index)!.stackData.last.args as LibrarySearchRouteArgs).parentId, [
+      'lib-collections',
+    ], reason: 'one OK, right after the menu');
+
     // The menu key on Collections: the same menu.
     await _onEntry(r, 'Collections');
     await press(r, LogicalKeyboardKey.contextMenu);
