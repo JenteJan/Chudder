@@ -17,6 +17,7 @@ import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/library/library_screen.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/screens/shared/look_style.dart';
 
 import '../screens_render/harness/screen_app.dart';
 import 'dpad_walk.dart';
@@ -33,6 +34,12 @@ Future<void> _onEntry(ScreenRender r, String label) async {
   focusNodeIn(_entry(label)).requestFocus();
   await r.settle(rounds: 2);
 }
+
+/// The entry the selection is drawn on, if it is drawn on the bar.
+Iterable<String?> _ringed() => find
+    .descendant(of: _rail, matching: find.byWidgetPredicate((widget) => widget is LookFocusMark && widget.visible))
+    .evaluate()
+    .map((mark) => mark.findAncestorWidgetOfExactType<NavigationButton>()?.label);
 
 /// OK held down for a long press, as a remote sends it.
 Future<void> _holdOk(ScreenRender r) async {
@@ -66,6 +73,11 @@ void main() {
       LibraryRoute.name,
       LibrarySearchRoute.name,
     ]);
+    // The selection is on the page now, and the bar draws none of its own.
+    await press(r, LogicalKeyboardKey.arrowRight);
+    final onPage = FocusManager.instance.primaryFocus!.context!;
+    expect(find.descendant(of: _rail, matching: find.byWidget(onPage.widget)), findsNothing);
+    expect(_ringed(), isEmpty, reason: 'the entry let go of the selection');
 
     // OK held on Shows: its menu, not the library.
     await _onEntry(r, 'Shows');
