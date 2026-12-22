@@ -93,4 +93,20 @@ void main() {
       world.server.close();
     });
   });
+
+  test('the screen hears of a television taking over, and of this device having the film back', () {
+    FakeAsync(initialTime: DateTime.utc(2026, 11, 29)).run((async) {
+      final world = SimWorld(Random(1), prefs);
+      final phone = SimMember(world, 'phone', Link.lan, prefs);
+      final casting = <bool>[];
+      phone.container.listen(videoPlayerProvider, (_, player) => casting.add(player.isCasting));
+      final wrapper = phone.container.read(videoPlayerProvider);
+      for (final player in [SimPlayer(Random(3)), _Tv(), SimPlayer(Random(4))]) {
+        wrapper.setup(player);
+        async.elapse(const Duration(seconds: 1));
+      }
+      expect(casting, containsAllInOrder([true, false]));
+      world.server.close();
+    });
+  });
 }

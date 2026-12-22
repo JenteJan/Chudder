@@ -330,7 +330,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     // widget with it - for every change to any of it.
     final padding = MediaQuery.paddingOf(context);
 
-    final playerController = ref.watch(videoPlayerProvider.select((value) => value));
+    final playerController = ref.watch(videoPlayerProvider);
     // Nothing more will be tried: the error in place of the controls. Not
     // while casting, where the controls are the remote and the receiver says.
     final failed = ref.watch(mediaPlaybackProvider.select((value) => value.errorPlaying)) && !playerController.isCasting;

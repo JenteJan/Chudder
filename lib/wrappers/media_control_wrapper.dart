@@ -515,6 +515,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _subscribePlayerState();
     _syncRemoteProgressKeepAlive();
     _onVolumeControl();
+    if (oldPlayer != null && oldPlayer != newPlayer) _playerNotifier.playerSwapped();
   }
 
   /// Receiver device volume 0–100 while casting; backs the remote

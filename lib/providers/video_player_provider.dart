@@ -144,6 +144,23 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     state.attachOwner(this);
   }
 
+  bool _playerSwapped = false;
+
+  /// The wrapper has another player behind it now: this device's in place of
+  /// a television's, or the other way round. It is still the same wrapper, so
+  /// nothing on screen would hear of it: a cast that ended by itself left its
+  /// page up over a film that was back here, paused.
+  void playerSwapped() {
+    if (!mounted) return;
+    _playerSwapped = true;
+    state = state;
+    _playerSwapped = false;
+  }
+
+  @override
+  bool updateShouldNotify(MediaControlsWrapper old, MediaControlsWrapper current) =>
+      _playerSwapped || super.updateShouldNotify(old, current);
+
   /// Every wrapper this holds knows it, so it never reads its own provider.
   @override
   set state(MediaControlsWrapper value) {
