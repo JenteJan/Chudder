@@ -21,8 +21,14 @@ class GridFocusTraveler extends ConsumerStatefulWidget {
   /// its place in the grid.
   final Key Function(int index)? itemKey;
 
+  /// Whether more items are on their way under the last row: down waits there
+  /// for them, instead of leaving for what stands below the grid only until
+  /// they are in.
+  final bool Function()? moreComing;
+
   const GridFocusTraveler({
     this.itemKey,
+    this.moreComing,
     this.currentIndex = 0,
     required this.itemCount,
     required this.itemBuilder,
@@ -45,6 +51,7 @@ class _GridFocusTravelerState extends ConsumerState<GridFocusTraveler> {
         onChanged: (value) {
           selectedIndex = value;
         },
+        moreComing: widget.moreComing,
       ),
       child: Builder(
         builder: (context) {
@@ -166,9 +173,11 @@ bool _selectionElsewhereOnPage(BuildContext gridContext) {
 
 class GridFocusTravelerPolicy extends WidgetOrderTraversalPolicy {
   final Function(int value) onChanged;
+  final bool Function()? moreComing;
 
   GridFocusTravelerPolicy({
     required this.onChanged,
+    this.moreComing,
   });
 
   @override
@@ -233,6 +242,8 @@ class GridFocusTravelerPolicy extends WidgetOrderTraversalPolicy {
         return true;
       }
     }
+
+    if (direction == TraversalDirection.down && (moreComing?.call() ?? false)) return true;
 
     // Out of the grid - up to the search row, down past its last line - by
     // the page's own search, over live nodes only. Flutter's search weighed

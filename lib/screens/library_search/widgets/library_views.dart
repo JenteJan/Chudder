@@ -224,12 +224,13 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
         // delegate's to work out, at layout, from the grid's own width - not
         // the window's, as the side bar and the letter strip's gutter come
         // off it - with each card as wide as the same poster in a row.
-        Widget createGrid(List<ItemBaseModel> items) {
+        Widget createGrid(List<ItemBaseModel> items, {bool last = true}) {
           final type = items.getMostCommonType;
           final slotArtRatio = type.posterArtRatio;
           return GridFocusTraveler(
             itemCount: items.length,
             itemKey: (index) => ValueKey(items[index].id),
+            moreComing: last ? libraryProvider.fetchingMore : null,
             // The picture whole at the column's width, and two lines under it.
             gridDelegate: PosterGridDelegate(
               cellWidth: gridPosterCardWidth(context, ref, shape: type.aspectRatio),
@@ -279,7 +280,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
               return stickyHeaderBuilder(
                 context,
                 header: name,
-                sliver: createGrid(group),
+                sliver: createGrid(group, last: name == groupedItems.keys.last),
               );
             },
           ).toList());

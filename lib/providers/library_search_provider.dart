@@ -597,6 +597,13 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     state = state.copyWith(views: matched(current));
   }
 
+  /// Asks for the next page if there is one, and says whether it is on its way.
+  bool fetchingMore() {
+    if (state.allDoneFetching) return false;
+    unawaited(loadMore());
+    return loading;
+  }
+
   /// The next page; [pageSize] in place of the usual one (a live search's
   /// small first page).
   Future<void> loadMore({bool? init, int? pageSize}) async {

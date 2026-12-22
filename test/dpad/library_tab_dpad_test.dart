@@ -64,7 +64,9 @@ void main() {
 
     // Everything on the page within reach. The walk can end far down the
     // page, so the top is brought back before looking at what it reached.
-    final walk = await walkDpad(r.tester);
+    // Outwards from the cards, so not into every row further down: the page
+    // holds a library's whole set of them.
+    final walk = await walkDpad(r.tester, maxStops: 60);
     expect(find.byType(LibraryScreen), findsOneWidget, reason: 'the walk stays on the page');
     final page = find.descendant(of: find.byType(LibraryScreen), matching: find.byType(Scrollable)).first;
     r.tester.state<ScrollableState>(page).position.jumpTo(0);
