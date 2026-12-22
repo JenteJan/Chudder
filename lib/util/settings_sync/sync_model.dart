@@ -44,10 +44,81 @@ const syncedSettingSections = [
   SettingsSection.photos,
 ];
 
+/// What version 0.16.0 syncs, per section: the fields it knows how to read
+/// and write back. It drops any other from its settings, takes that for a
+/// change made on its device just then and sends the whole section - over a
+/// change just made elsewhere, and round again with every sync for as long as
+/// a newer version put the field back.
+///
+/// So this list is closed. A field that is not on it travels beside the value
+/// (see [SyncedSection.toJson]), where that version does not see it. This one
+/// and later ones hand on what they do not know themselves.
+const _knownToOldVersions = <SettingsSection, Set<String>>{
+  SettingsSection.app: {
+    'transcodeDownloadModel',
+    'transcodeMusicDownloadModel',
+    'timeOut',
+    'nextUpDateCutoff',
+    'updateNotificationsInterval',
+    'themeMode',
+    'themeColor',
+    'singleColorTheme',
+    'deriveColorsFromItem',
+    'amoledBlack',
+    'buttonLook',
+    'imageKeepTime',
+    'screensaverStyle',
+    'blurUpcomingEpisodes',
+    'selectedLocale',
+    'enableMediaKeys',
+    'askDownloadQuality',
+    'expandSideBar',
+    'showAllCollectionTypes',
+    'maxConcurrentDownloads',
+    'schemeVariant',
+    'checkForUpdates',
+    'shortcuts',
+    'episodeFavoritePrefersShow',
+    'hiddenBackdropTags',
+  },
+  SettingsSection.home: {'homeBanner', 'carouselSettings', 'nextUp', 'continueEpisodes', 'continueArt', 'cardPreviews'},
+  SettingsSection.player: {
+    'videoFit',
+    'fillScreen',
+    'nextVideoType',
+    'recommendNextItem',
+    'stillWatchingPrompt',
+    'stillWatchingEpisodes',
+    'segmentSkipSettings',
+    'hotKeys',
+    'screensaver',
+    'enableSpeedBoost',
+    'speedBoostRate',
+    'enableDoubleTapSeek',
+    'enableEdgeGestures',
+    'enableReplayGain',
+    'replayGainVolumeLevel',
+    'enablePlayPauseFade',
+    'minimizedVideoAsWindow',
+    'subtitleDelayStepMs',
+    'matchFilmLoudness',
+  },
+  SettingsSection.subtitles: {'fontWeight', 'color', 'outlineColor', 'outlineSize', 'backGroundColor', 'shadow'},
+  SettingsSection.languages: {'askToRemember', 'rules'},
+  SettingsSection.books: {'readDirection', 'initZoomState', 'cachePageZoom', 'keepPageZoom', 'disableScrollOnZoom'},
+  SettingsSection.photos: {'repeat', 'mute', 'autoPlay', 'theaterMode', 'timer'},
+};
+
 /// One section in a profile: its stored value (decoded JSON, device-only
 /// fields left out), when it was changed and where.
 class SyncedSection {
-  const SyncedSection({required this.value, required this.at, required this.by, this.byId = ''});
+  const SyncedSection({
+    required this.value,
+    required this.at,
+    required this.by,
+    this.byId = '',
+    this.inPlainView = const {},
+  });
 
   final Object? value;
   final DateTime at;
@@ -60,18 +131,49 @@ class SyncedSection {
   /// to it. Empty in what older versions wrote.
   final String byId;
 
-  Map<String, Object?> toJson() => {
-        'v': value,
-        'at': at.toUtc().toIso8601String(),
-        'by': by,
-        if (byId.isNotEmpty) 'id': byId,
-      };
+  /// The fields the record held in the value itself. One of them that is not
+  /// [_knownToOldVersions] was put there by a version between the two, which
+  /// looks for it there: it stays, or that one would put it back every time.
+  final Set<String> inPlainView;
+
+  /// As it is written for [section]: `v` is the value as old versions know
+  /// it, `x` the fields they do not.
+  Map<String, Object?> toJson(SettingsSection section) {
+    final value = this.value;
+    final known = _knownToOldVersions[section];
+    final beside = <String, Object?>{
+      if (value is Map && known != null)
+        for (final entry in value.entries)
+          if (!known.contains('${entry.key}'.split('@').first) && !inPlainView.contains(entry.key))
+            '${entry.key}': entry.value,
+    };
+    return {
+      'v': beside.isEmpty
+          ? value
+          : {
+              for (final entry in (value as Map).entries)
+                if (!beside.containsKey(entry.key)) '${entry.key}': entry.value,
+            },
+      if (beside.isNotEmpty) 'x': beside,
+      'at': at.toUtc().toIso8601String(),
+      'by': by,
+      if (byId.isNotEmpty) 'id': byId,
+    };
+  }
 
   static SyncedSection? fromJson(Object? json) {
     if (json is! Map) return null;
     final at = DateTime.tryParse('${json['at']}');
     if (at == null) return null;
-    return SyncedSection(value: json['v'], at: at, by: '${json['by'] ?? ''}', byId: '${json['id'] ?? ''}');
+    final value = json['v'];
+    final beside = json['x'];
+    return SyncedSection(
+      value: value is Map && beside is Map ? {...value, ...beside} : value,
+      at: at,
+      by: '${json['by'] ?? ''}',
+      byId: '${json['id'] ?? ''}',
+      inPlainView: value is Map ? {for (final key in value.keys) '$key'} : const {},
+    );
   }
 }
 
@@ -115,7 +217,7 @@ class SyncProfile {
         'kind': kind.name,
         'updatedAt': updatedAt.toUtc().toIso8601String(),
         'updatedBy': updatedBy,
-        'sections': {for (final entry in sections.entries) entry.key.name: entry.value.toJson()},
+        'sections': {for (final entry in sections.entries) entry.key.name: entry.value.toJson(entry.key)},
       };
 
   static SyncProfile? fromJson(Object? json) {

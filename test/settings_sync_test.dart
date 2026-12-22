@@ -700,6 +700,73 @@ void main() {
       expect(phone.json(SettingsSection.player)['playerOptions'], 'libMPV');
     });
 
+    test('what 0.16.0 does not know travels where it does not see it', () async {
+      Map<String, dynamic> inRecord() =>
+          ((jsonDecode(account.prefs!['profiles']!) as List).single as Map)['sections']['app'] as Map<String, dynamic>;
+      tv.set(SettingsSection.app, {
+        ...tv.json(SettingsSection.app),
+        'posterSize': 0.7,
+        'libraryViewType': 'list',
+        'episodeViewType': 'row',
+        'newerThanThisTest': 1,
+      });
+      tvSetup = tvSync.track(tvSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncTv();
+      final beside = {
+        'posterSize@tv': 0.7,
+        'libraryViewType@tv': 'list',
+        'episodeViewType@tv': 'row',
+        'newerThanThisTest': 1,
+      };
+      expect(inRecord()['v'], {'maxConcurrentDownloads': 4});
+      expect(inRecord()['x'], beside);
+
+      // An older version writes the profile back without what it cannot see:
+      // the TV hands it back, and what the older one sees stays as it was.
+      final profiles = jsonDecode(account.prefs!['profiles']!) as List;
+      ((profiles.single as Map)['sections']['app'] as Map).remove('x');
+      account.prefs!['profiles'] = jsonEncode(profiles);
+      clock.advance(const Duration(minutes: 10));
+      expect((await syncTv()).pulled, isEmpty);
+      expect(tv.json(SettingsSection.app)['posterSize'], 0.7);
+      expect(inRecord()['v'], {'maxConcurrentDownloads': 4});
+      expect(inRecord()['x'], beside);
+
+      // A device that does not know one of them neither takes it again with
+      // every sync nor drops it with a change of its own.
+      await syncPhone();
+      clock.advance(const Duration(minutes: 1));
+      phone.set(SettingsSection.app, {
+        ...phone.json(SettingsSection.app)..remove('newerThanThisTest'),
+        'maxConcurrentDownloads': 2,
+      });
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      expect(inRecord()['v'], {'maxConcurrentDownloads': 2});
+      expect(inRecord()['x'], beside);
+      clock.advance(const Duration(minutes: 10));
+      final again = await syncPhone();
+      expect([again.pulled, again.pushed], everyElement(isEmpty));
+    });
+
+    test('a field a version in between put in the value itself stays there', () {
+      final section = SyncedSection.fromJson({
+        'v': {'themeMode': 'dark', 'episodeViewType@tv': 'row'},
+        'at': '2026-12-20T00:00:00.000Z',
+        'by': 'TV',
+      })!;
+      final written = SyncedSection(
+        value: {...section.value as Map, 'posterSize@tv': 1.0},
+        at: section.at,
+        by: 'PC',
+        inPlainView: section.inPlainView,
+      ).toJson(SettingsSection.app);
+      expect(written['v'], {'themeMode': 'dark', 'episodeViewType@tv': 'row'});
+      expect(written['x'], {'posterSize@tv': 1.0});
+    });
+
     test('a change says which device made it, by id', () async {
       await syncPhone();
       clock.advance(const Duration(minutes: 1));

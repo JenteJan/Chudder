@@ -253,7 +253,12 @@ class SyncEngine {
           for (final entry in value.entries)
             if (bears('${entry.key}')) '${entry.key}': entry.value,
         };
-    return canonicalJson(bearing(local)) == canonicalJson(bearing(remote));
+    // What only the profile has is a setting newer than this version, or one
+    // stored here with the next change: nothing to take now. Taken, it was
+    // dropped by the app again and taken with every sync.
+    final here = bearing(local);
+    final there = bearing(remote)..removeWhere((key, _) => here.isNotEmpty && !here.containsKey(key));
+    return canonicalJson(here) == canonicalJson(there);
   }
 
   /// [value] - [section] as it is here, as [localValue] gives it - as it goes
@@ -275,7 +280,10 @@ class SyncEngine {
         final otherKind =
             at >= 0 && perKind.contains(key.substring(0, at)) && key.substring(at + 1) != kind.name;
         final meansNothingHere = section.deviceOnly.contains(key) && !own.contains(key);
-        if (otherKind || meansNothingHere) out[key] = entry.value;
+        // A setting newer than this version is handed on as it is. Not a bare
+        // value of a per-kind field, from before it was one.
+        final unknownHere = !out.containsKey(key) && !perKind.contains(key) && key != _rememberedField;
+        if (otherKind || meansNothingHere || unknownHere) out[key] = entry.value;
       }
     }
     return _withoutDeviceOwn(section, out);
@@ -322,7 +330,7 @@ class SyncEngine {
             incoming[field] = current[field];
           }
         }
-        await local.setString(_otherKindsKey(section), jsonEncode(others));
+        await local.setString(_otherKindsKey(section), jsonEncode({..._otherKinds(section), ...others}));
       }
       merged = {
         // What the profile has no value of yet stays as it is here - a
@@ -529,6 +537,7 @@ class SyncEngine {
             at: now,
             by: device,
             byId: setup.deviceId,
+            inPlainView: remoteSection.inPlainView,
           );
           sections[section] = LocalSection(hash: newHash, changedAt: now, syncedAt: now);
           pushed.add(section);
@@ -540,6 +549,7 @@ class SyncEngine {
             at: at,
             by: device,
             byId: setup.deviceId,
+            inPlainView: remoteSection?.inPlainView ?? const {},
           );
           sections[section] = LocalSection(hash: hash, changedAt: at, syncedAt: at);
           pushed.add(section);
