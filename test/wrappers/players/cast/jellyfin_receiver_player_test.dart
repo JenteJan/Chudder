@@ -119,6 +119,19 @@ void main() {
   // Cancels the PlayNow retry timers of tests that loaded something.
   tearDown(() => player.leave());
 
+  test('a converted film, which the receiver gives no length for, has the length the app knows', () async {
+    await player.init(VideoPlayerSettingsModel());
+    player.knownDuration = () => const Duration(minutes: 81);
+    await player.loadVideo('', true);
+    expect(player.lastState.duration, const Duration(minutes: 81));
+    transport.receive(_report('playbackprogress', position: 100, runtime: 0));
+    await _settle();
+    expect(player.lastState.duration, const Duration(minutes: 81));
+    transport.receive(_report('playbackprogress', position: 103, runtime: 4800));
+    await _settle();
+    expect(player.lastState.duration, const Duration(minutes: 80), reason: 'its own figure where it has one');
+  });
+
   group('buffering on the television', () {
     String media(String state) => jsonEncode({
           'type': 'MEDIA_STATUS',

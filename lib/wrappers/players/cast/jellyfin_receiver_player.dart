@@ -88,6 +88,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   Map<String, dynamic>? _playNowOptions;
   Timer? _playNowTimer;
 
+  /// How long the item runs, from the app: the receiver gives no length for a
+  /// stream the server converts.
+  Duration? Function()? knownDuration;
+
   /// From [loadVideo] until the receiver reports the item itself. What it
   /// sends before that says nothing about this item: taking the PlayNow, it
   /// answers with a `volumechange` whose play state is empty - position zero,
@@ -311,7 +315,14 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _playNowOptions = _buildPlayNowOptions(startPosition);
     _position.set(startPosition);
     _holdStartAt(startPosition);
-    lastState = lastState.update(buffering: true, playing: play, position: startPosition, completed: false, error: false);
+    lastState = lastState.update(
+      buffering: true,
+      playing: play,
+      position: startPosition,
+      duration: knownDuration?.call(),
+      completed: false,
+      error: false,
+    );
     _stateController.add(lastState);
     _awaitingStart = true;
     _armSubtitlesOff();
@@ -862,7 +873,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       playing: stopped ? false : report.playing,
       buffering: buffering,
       position: position,
-      duration: report.duration,
+      duration: report.duration ?? knownDuration?.call(),
       error: false,
     );
     _stateController.add(lastState);

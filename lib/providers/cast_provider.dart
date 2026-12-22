@@ -860,6 +860,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (player is ServerItemPlayer) (player as ServerItemPlayer).onReceiverChangedItem = _followReceiver;
     if (player is JellyfinReceiverPlayer) {
       player.serverStillPlaying = _serverStillPlaying;
+      player.knownDuration = () => ref.read(playBackModel)?.item.overview.runTime;
       player.onItemSent = () => _checkReceiverStreamSoon(name);
       // A cast picked up while it plays sends nothing new: ask about it too.
       _checkReceiverStreamSoon(name);
