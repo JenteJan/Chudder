@@ -44,6 +44,7 @@ class CastMediaLoad {
     this.subtitle,
     this.artUrl,
     this.vttUrl,
+    this.textStyle,
     this.duration,
     this.start = Duration.zero,
     this.play = true,
@@ -56,6 +57,9 @@ class CastMediaLoad {
   final String? subtitle;
   final String? artUrl;
   final String? vttUrl;
+
+  /// How the subtitle looks, as [receiverTextTrackStyle] has it.
+  final Map<String, Object>? textStyle;
 
   /// Told along for a stream that carries no length of its own.
   final Duration? duration;
@@ -78,6 +82,9 @@ abstract class CastMediaLink {
   Future<void> stop();
   Future<void> seek(Duration position);
   Future<void> showSubtitles(bool show);
+
+  /// Changes how they look while they are shown.
+  Future<void> styleSubtitles(Map<String, Object> style);
 
   Future<void> setVolume(double level);
   double? get volumeLevel;
@@ -165,6 +172,7 @@ class MessageCastMediaLink implements CastMediaLink {
               'name': 'Subtitles',
             },
           ],
+        'textTrackStyle': ?media.textStyle,
       },
     });
   }
@@ -259,6 +267,9 @@ class MessageCastMediaLink implements CastMediaLink {
   Future<void> showSubtitles(bool show) => _command('EDIT_TRACKS_INFO', {
     'activeTrackIds': [if (show) 1],
   });
+
+  @override
+  Future<void> styleSubtitles(Map<String, Object> style) => _command('EDIT_TRACKS_INFO', {'textTrackStyle': style});
 
   @override
   Future<void> setVolume(double level) => _transport.setVolume(level);

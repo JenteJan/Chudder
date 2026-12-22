@@ -35,6 +35,7 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_file_actions.dart';
 import 'package:chudder/providers/subtitles/subtitle_finder_provider.dart';
@@ -1116,6 +1117,10 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
         final cultures = ref.watch(culturesProvider);
         final canFind = canFindSubtitles(ref.watch(userProvider));
         final mightRemove = mightRemoveSubtitles(ref);
+        // Which subtitles cost the picture differs per device.
+        ref.watch(castProvider.select((state) => state.connectedDeviceId));
+        ref.watch(clientSettingsProvider.select((settings) => settings.castStyledSubtitles));
+        final cast = ref.read(castProvider.notifier);
         final localized = context.localized;
         // subStreams builds a new list (and a new "Off" entry) on every
         // read, so read it once and pair rows with suffixes by position.
@@ -1151,6 +1156,8 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
                     ? null
                     : [
                         ?corrected,
+                        if (cast.subtitleConvertsPicture(subModel))
+                          cast.losesHdr ? localized.castSubtitleConvertsHdr : localized.castSubtitleConverts,
                         // The track's own title ("Signs & Songs", "Full") when it
                         // says more than the language: two tracks in one language
                         // are told apart by it.

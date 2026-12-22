@@ -30,7 +30,7 @@ void main() {
         renderingControlDescriptionUrl: tv.renderingControlDescription,
       ),
       streamBuilder:
-          ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async {
+          ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
             built.add(step);
             return step != CastStreamStep.original
                 ? RemoteStream(

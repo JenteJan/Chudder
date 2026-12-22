@@ -71,6 +71,18 @@ enum ScreensaverDelay {
       };
 }
 
+/// What happens with a subtitle a cast device can only show drawn into the
+/// picture, which has the server convert a film it could send as it is.
+enum CastSubtitleChoice {
+  /// A text subtitle in its language goes instead, and without one the viewer
+  /// is asked.
+  keepQuality,
+
+  /// It is drawn in.
+  alwaysShow,
+  ask,
+}
+
 /// What the screensaver shows once [ScreensaverDelay] has passed.
 enum ScreensaverStyle {
   /// Backdrops slowly panning, the logo wandering over them.
@@ -224,6 +236,12 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     /// A Chromecast plays the file itself on Google's receiver, handed over
     /// by this app, instead of Jellyfin's receiver playing from the server.
     @Default(false) bool castOriginalFiles,
+
+    /// What happens with a subtitle a cast device can only show drawn into
+    /// the picture, and whether one with a look of its own (ASS) keeps it,
+    /// which takes the same.
+    @Default(CastSubtitleChoice.keepQuality) CastSubtitleChoice castSubtitles,
+    @Default(false) bool castStyledSubtitles,
 
     /// What the viewer says about a format on a device that is cast to, by
     /// the device's id (see [StoredFormatChoices]).

@@ -352,6 +352,13 @@ abstract final class SettingFields {
     appliesWhere: _dlnaFromHere,
   );
 
+  static const castSubtitles = SettingField(SettingsSection.app, 'castSubtitles', appliesWhere: _dlnaFromHere);
+  static const castStyledSubtitles = SettingField(
+    SettingsSection.app,
+    'castStyledSubtitles',
+    appliesWhere: _dlnaFromHere,
+  );
+
   /// About a device in the house, whichever phone casts to it.
   static const castFormats = SettingField(SettingsSection.app, 'castFormats', appliesWhere: _dlnaFromHere);
   static const castFormatTests = SettingField(SettingsSection.app, 'castFormatTests', appliesWhere: _dlnaFromHere);
@@ -524,6 +531,8 @@ abstract final class SettingFields {
     screensaver,
     castServerUrl,
     castOriginalFiles,
+    castSubtitles,
+    castStyledSubtitles,
     castFormats,
     castFormatTests,
     castLearned,

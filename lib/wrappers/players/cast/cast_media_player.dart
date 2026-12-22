@@ -8,11 +8,13 @@ import 'package:logging/logging.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -40,7 +42,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     int? initialAudioStreamIndex,
     int? initialSubtitleStreamIndex,
     int? initialMaxBitrate,
+    SubtitleSettingsModel subtitleStyle = const SubtitleSettingsModel(),
   }) : _streamBuilder = streamBuilder,
+       _subtitleStyle = subtitleStyle,
        _ladder = ladder ?? RemoteStreamLadder(),
        _audioStreamIndex = initialAudioStreamIndex,
        _subtitleStreamIndex = initialSubtitleStreamIndex,
@@ -75,6 +79,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
 
   int? _audioStreamIndex;
   int? _subtitleStreamIndex;
+  bool _subtitlePicked = false;
+  SubtitleSettingsModel _subtitleStyle;
   int? _maxBitrate;
 
   /// Counts loads; whatever an earlier one still does is void.
@@ -169,10 +175,12 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         maxBitrate: _maxBitrate,
         startPosition: startPosition,
         step: step,
+        subtitlePicked: _subtitlePicked,
       ),
     );
     if (load != _load || _closed) return;
     if (stream == null) return _giveUp('the server has no stream');
+    _subtitleStreamIndex = stream.subtitleStreamIndex ?? _subtitleStreamIndex;
     final served = await _proxy.start(stream.url, rendererHost: deviceHost, rendererPort: 8009);
     if (load != _load || _closed) return;
     if (served == null) return _giveUp('this device has no address on the network');
@@ -212,6 +220,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         subtitle: about?.artist,
         artUrl: about?.artUrl == null ? null : _proxy.artUrlFor(base),
         vttUrl: vttUrl,
+        textStyle: vttUrl == null ? null : receiverTextTrackStyle(_subtitleStyle),
         duration: length,
         start: stream.transcoding ? Duration.zero : startPosition,
         play: play,
@@ -391,6 +400,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final before = _subtitleStreamIndex;
     if (model.index == before) return model.index;
     _subtitleStreamIndex = model.index;
+    _subtitlePicked = true;
     // Off is the one change the device makes itself.
     if (model.index < 0 && _hasSubtitleTrack && _loaded) {
       await _link.showSubtitles(false);
@@ -405,6 +415,14 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _ladder.newItem();
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
+    _subtitlePicked = false;
+  }
+
+  @override
+  void applySubtitleSettings(SubtitleSettingsModel settings) {
+    if (settings == _subtitleStyle) return;
+    _subtitleStyle = settings;
+    if (_loaded && _hasSubtitleTrack) unawaited(_link.styleSubtitles(receiverTextTrackStyle(settings)));
   }
 
   Future<void> setMaxBitrate(int? maxBitrate) async {

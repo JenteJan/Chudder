@@ -43,6 +43,22 @@ void main() {
     });
   });
 
+  test("the look for Google's receiver: colours with their alpha last, size as a factor", () {
+    final look = receiverTextTrackStyle(
+      const SubtitleSettingsModel().copyWith(
+        fontSize: 90,
+        color: const Color(0xFFFFCC00),
+        backGroundColor: const Color(0x80000000),
+        fontWeight: FontWeight.bold,
+      ),
+    );
+    expect(look['foregroundColor'], '#FFCC00FF');
+    expect(look['backgroundColor'], '#00000080');
+    expect(look['fontScale'], 1.5);
+    expect(look['fontStyle'], 'BOLD');
+    expect(look['edgeType'], 'OUTLINE');
+  });
+
   group('receiver reports', () {
     test('errors carry their message', () {
       final report = parseReceiverMessage('{"type":"playbackerror","message":"NoCompatibleStream"}')!;

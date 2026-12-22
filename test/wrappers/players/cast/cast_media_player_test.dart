@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
@@ -38,7 +39,7 @@ void main() {
       subtitleBuilder: (index, offset) async =>
           const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n'),
       streamBuilder:
-          ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async {
+          ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
             built.add((step, startPosition ?? Duration.zero));
             final original = step == CastStreamStep.original && !converted;
             return RemoteStream(
@@ -179,6 +180,12 @@ void main() {
     final track = (media(0)['tracks'] as List).single as Map<String, dynamic>;
     expect(track['trackContentType'], 'text/vtt');
     expect(receiver.loads.single['activeTrackIds'], [1]);
+    // In the app's look, and in a new one without another load.
+    expect((media(0)['textTrackStyle'] as Map)['edgeType'], 'OUTLINE');
+    expect(await until(() => player.lastState.playing), isTrue);
+    player.applySubtitleSettings(const SubtitleSettingsModel(fontSize: 90));
+    expect(await until(() => receiver.commands.contains('EDIT_TRACKS_INFO')), isTrue);
+    expect(receiver.loads, hasLength(1));
   });
 
   test('what a device did not play is kept once the stream after it plays, and holds from the start', () async {

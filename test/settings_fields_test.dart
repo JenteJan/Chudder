@@ -72,6 +72,8 @@ void main() {
     // What is known of the living room's Chromecast is so from every phone.
     expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('castFormats')));
     expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('castFormatTests')));
+    expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('castSubtitles')));
+    expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('castStyledSubtitles')));
   });
 
   test('SyncPlay is not synced and not exported', () async {

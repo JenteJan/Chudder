@@ -93,6 +93,9 @@ class SdkCastMediaLink implements CastMediaLink {
   bool _seen = false;
   CastMediaState? _state;
 
+  /// Still to be given to the receiver, which only takes it for media it has.
+  Map<String, Object>? _styleOwed;
+
   GoogleCastRemoteMediaClientPlatformInterface get _client => GoogleCastRemoteMediaClient.instance;
 
   @override
@@ -106,6 +109,7 @@ class SdkCastMediaLink implements CastMediaLink {
     final id = _contentId = '${++_loads} ${media.url}';
     _seen = false;
     _state = null;
+    _styleOwed = media.textStyle;
     await _client.loadMedia(
       GoogleCastMediaInformation(
         contentId: id,
@@ -165,6 +169,10 @@ class SdkCastMediaLink implements CastMediaLink {
     if (status == null) return;
     _seen = true;
     _state = status.state;
+    if (_styleOwed case final style? when _state == CastMediaState.playing || _state == CastMediaState.paused) {
+      _styleOwed = null;
+      unawaited(styleSubtitles(style));
+    }
     _add(status);
   }
 
@@ -189,6 +197,17 @@ class SdkCastMediaLink implements CastMediaLink {
 
   @override
   Future<void> showSubtitles(bool show) => _client.setActiveTrackIDs([if (show) 1]);
+
+  /// Not on iOS: the plugin there has no edge and only whole sizes.
+  @override
+  Future<void> styleSubtitles(Map<String, Object> style) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await JellyfinCastChannel.instance.setTextTrackStyle(style);
+    } catch (error) {
+      _log.warning('The subtitles keep the look they have: $error');
+    }
+  }
 
   @override
   Future<void> setVolume(double level) => _session.setVolume(level);

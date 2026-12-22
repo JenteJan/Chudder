@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:logging/logging.dart';
 
+import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/profiles/format_choices.dart';
 import 'package:chudder/providers/cast_provider.dart';
@@ -181,6 +182,7 @@ class _DeviceFormatsViewState extends ConsumerState<DeviceFormatsView> {
                   _TestSection(key: ValueKey(device.id), device: device),
                 group(l10n.deviceFormatsPicture, false),
                 group(l10n.deviceFormatsSound, true),
+                if (cast != null) const _SubtitleSection(),
                 if (touched)
                   LookActionRow(
                     leading: const Icon(IconsaxPlusLinear.refresh),
@@ -193,6 +195,54 @@ class _DeviceFormatsViewState extends ConsumerState<DeviceFormatsView> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// What happens with subtitles that go into the picture, on every device that
+/// is cast to.
+class _SubtitleSection extends ConsumerWidget {
+  const _SubtitleSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.localized;
+    final (choice, styled) = ref.watch(
+      clientSettingsProvider.select((settings) => (settings.castSubtitles, settings.castStyledSubtitles)),
+    );
+    final settings = ref.read(clientSettingsProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LookSectionLabel(
+          l10n.subtitles,
+          description: l10n.castSubtitlesEveryDevice,
+          padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+        ),
+        SettingsListTileEnum.choice<CastSubtitleChoice>(
+          context,
+          label: Text(l10n.castSubtitlesImage),
+          subLabel: Text(switch (choice) {
+            CastSubtitleChoice.keepQuality => l10n.castSubtitlesKeepDesc,
+            CastSubtitleChoice.alwaysShow => l10n.castSubtitlesShowDesc,
+            CastSubtitleChoice.ask => l10n.castSubtitlesAskDesc,
+          }),
+          value: choice,
+          choices: CastSubtitleChoice.values,
+          labelOf: (context, choice) => switch (choice) {
+            CastSubtitleChoice.keepQuality => l10n.castSubtitlesKeep,
+            CastSubtitleChoice.alwaysShow => l10n.castSubtitlesShow,
+            CastSubtitleChoice.ask => l10n.castSubtitlesAsk,
+          },
+          onChanged: settings.setCastSubtitles,
+        ),
+        SettingsListTile(
+          label: Text(l10n.castSubtitlesStyled),
+          subLabel: Text(styled ? l10n.castSubtitlesStyledOn : l10n.castSubtitlesStyledOff),
+          onTap: () => settings.setCastStyledSubtitles(!styled),
+          trailing: LookStateMark(kind: LookMarkKind.toggle, value: styled),
+        ),
+      ],
     );
   }
 }

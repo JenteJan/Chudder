@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/profiles/format_choices.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -160,6 +161,18 @@ void main() {
     }
 
     await pick('Device', 'Living room (Chromecast HD)');
+    // Below the fold: down to it by remote, which brings it on screen.
+    for (var i = 0; i < 40 && find.text('Image subtitles (PGS, VobSub)').evaluate().isEmpty; i++) {
+      await press(r, LogicalKeyboardKey.arrowDown);
+      await r.settle();
+    }
+    await pick('Image subtitles (PGS, VobSub)', 'Always show');
+    expect(settings.state.castSubtitles, CastSubtitleChoice.alwaysShow);
+    await r.capture('device_formats_subtitles');
+    focusNodeIn(find.widgetWithText(SettingsListTile, 'Keep the look of ASS subtitles')).requestFocus();
+    await r.tester.pump();
+    await press(r, LogicalKeyboardKey.enter);
+    expect(settings.state.castStyledSubtitles, isTrue);
     // The switch over it: off, there is nothing to choose; on again by remote.
     settings.setCastOriginalFiles(false);
     await r.settle();

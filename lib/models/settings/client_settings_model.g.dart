@@ -122,6 +122,10 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   lastViewedUpdate: json['lastViewedUpdate'] as String?,
   castServerUrl: json['castServerUrl'] as String?,
   castOriginalFiles: json['castOriginalFiles'] as bool? ?? false,
+  castSubtitles:
+      $enumDecodeNullable(_$CastSubtitleChoiceEnumMap, json['castSubtitles']) ??
+      CastSubtitleChoice.keepQuality,
+  castStyledSubtitles: json['castStyledSubtitles'] as bool? ?? false,
   castFormats:
       (json['castFormats'] as Map<String, dynamic>?)?.map(
         (k, e) => MapEntry(k, Map<String, String>.from(e as Map)),
@@ -226,6 +230,8 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'lastViewedUpdate': instance.lastViewedUpdate,
   'castServerUrl': instance.castServerUrl,
   'castOriginalFiles': instance.castOriginalFiles,
+  'castSubtitles': _$CastSubtitleChoiceEnumMap[instance.castSubtitles]!,
+  'castStyledSubtitles': instance.castStyledSubtitles,
   'castFormats': instance.castFormats,
   'castFormatTests': instance.castFormatTests,
   'castLearned': instance.castLearned,
@@ -342,6 +348,12 @@ const _$BackgroundTypeEnumMap = {
 const _$KeyboardLayoutStyleEnumMap = {
   KeyboardLayoutStyle.alphabetical: 'alphabetical',
   KeyboardLayoutStyle.qwerty: 'qwerty',
+};
+
+const _$CastSubtitleChoiceEnumMap = {
+  CastSubtitleChoice.keepQuality: 'keepQuality',
+  CastSubtitleChoice.alwaysShow: 'alwaysShow',
+  CastSubtitleChoice.ask: 'ask',
 };
 
 const _$GlobalHotKeysEnumMap = {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
@@ -52,6 +53,10 @@ class JellyfinCastChannel {
     _ensureHandler();
     return await _channel.invokeMethod<bool>('watchMedia', {'on': on}) ?? false;
   }
+
+  /// How Google's receiver draws the subtitles, as its messages have it.
+  Future<void> setTextTrackStyle(Map<String, Object> style) =>
+      _channel.invokeMethod('setTextTrackStyle', {'style': jsonEncode(style)});
 
   void _ensureHandler() {
     if (_handlerInstalled) return;

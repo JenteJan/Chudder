@@ -303,7 +303,7 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
       final streams = picked.mediaStreams;
       ref.read(playBackModel.notifier).update((now) => now == null || !isSameStream(now, model)
           ? now
-          : _withTracks(now, streams?.defaultAudioStreamIndex, streams?.defaultSubStreamIndex) ?? picked);
+          : withTracks(now, streams?.defaultAudioStreamIndex, streams?.defaultSubStreamIndex) ?? picked);
     }
 
     if (!_reloadOwed) return;
@@ -335,7 +335,7 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
 
 /// [model] with the audio track [audio] and subtitle [subtitle] picked; null
 /// for a kind of playback that has no such copy.
-PlaybackModel? _withTracks(PlaybackModel model, int? audio, int? subtitle) {
+PlaybackModel? withTracks(PlaybackModel model, int? audio, int? subtitle) {
   MediaStreamsModel? tracks(MediaStreamsModel? streams) =>
       streams?.copyWith(defaultAudioStreamIndex: audio, defaultSubStreamIndex: subtitle);
   return switch (model) {

@@ -50,6 +50,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   // lets the original file direct-play.
   int? _audioStreamIndex;
   int? _subtitleStreamIndex;
+  bool _subtitlePicked = false;
   int? _maxBitrate;
 
   /// Whether the stream on the renderer is a server-side transcode, as the
@@ -209,6 +210,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
+    _subtitlePicked = false;
     _ladder.newItem();
   }
 
@@ -320,6 +322,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
           maxBitrate: _maxBitrate,
           startPosition: startPosition,
           step: step,
+          subtitlePicked: _subtitlePicked,
         ));
     if (resolved == null) {
       _log.warning('No DLNA stream available for the current item; nothing to load.');
@@ -327,6 +330,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       _stateController.add(lastState);
       return;
     }
+    _subtitleStreamIndex = resolved.subtitleStreamIndex ?? _subtitleStreamIndex;
     _log.info('loadVideo on "${renderer.name}" (start ${startPosition.inSeconds}s, play=$play, '
         '${resolved.transcoding ? 'transcode from ${resolved.startOffset.inSeconds}s' : 'original file'})');
     // Suspend polling and clear the "was playing" flag for the duration of the
@@ -786,6 +790,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _subtitleStreamIndex ?? -1;
     _subtitleStreamIndex = model.index;
+    _subtitlePicked = true;
     await _reload();
     return model.index;
   }

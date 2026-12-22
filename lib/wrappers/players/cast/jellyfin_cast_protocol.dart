@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart' show ImageProvider;
+import 'package:flutter/widgets.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 
@@ -158,17 +158,40 @@ Map<String, dynamic> receiverSubtitleAppearance(SubtitleSettingsModel settings) 
     < 1.37 => 'larger',
     _ => 'extralarge',
   };
-  // CAF edge types, which the receiver hands on as they are.
-  final edge = settings.outlineSize > 0 && settings.outlineColor.a > 0.05
-      ? 'OUTLINE'
-      : settings.shadow > 0.01
-          ? 'DROP_SHADOW'
-          : 'NONE';
+  // The receiver hands it on as it is.
+  final edge = _castEdgeType(settings);
   return {
     'textColor': '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}',
     'textSize': ?textSize,
     'dropShadow': edge,
     if (settings.backGroundColor.a < 0.1) 'textBackground': 'transparent',
+  };
+}
+
+String _castEdgeType(SubtitleSettingsModel settings) => settings.outlineSize > 0 && settings.outlineColor.a > 0.05
+    ? 'OUTLINE'
+    : settings.shadow > 0.01
+        ? 'DROP_SHADOW'
+        : 'NONE';
+
+/// The same look for Google's receiver, as Cast's `TextTrackStyle`. It has no
+/// place for the lines.
+Map<String, Object> receiverTextTrackStyle(SubtitleSettingsModel settings) {
+  String rgba(Color color) {
+    final argb = color.toARGB32();
+    final value = ((argb & 0xFFFFFF) << 8) | (argb >>> 24);
+    return '#${value.toRadixString(16).padLeft(8, '0').toUpperCase()}';
+  }
+
+  return {
+    'foregroundColor': rgba(settings.color),
+    'backgroundColor': rgba(settings.backGroundColor),
+    'edgeType': _castEdgeType(settings),
+    'edgeColor': rgba(settings.outlineColor),
+    'fontScale': double.parse((settings.fontSize / const SubtitleSettingsModel().fontSize).toStringAsFixed(2)),
+    'fontStyle': settings.fontWeight.value >= 600 ? 'BOLD' : 'NORMAL',
+    'fontGenericFamily': 'SANS_SERIF',
+    'windowType': 'NONE',
   };
 }
 

@@ -34,6 +34,7 @@ import androidx.core.content.FileProvider
 import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.cast.MediaError
+import com.google.android.gms.cast.TextTrackStyle
 import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
@@ -61,6 +62,7 @@ import uk.jentejan.chudder.wallpaper.WallpaperApiUtility
 import uk.jentejan.chudder.watchnext.WatchNextChannel
 import java.io.File
 import java.util.Objects
+import org.json.JSONObject
 
 class WallpaperFileProvider : FileProvider()
 
@@ -381,6 +383,19 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                     val client = if (on) session?.remoteMediaClient else null
                     watchCastMedia(client)
                     result.success(client != null)
+                }
+                "setTextTrackStyle" -> {
+                    val client = session?.remoteMediaClient
+                    val style = call.argument<String>("style")
+                    if (client == null || style == null) {
+                        result.error("NO_SESSION", "No active cast session", null)
+                    } else {
+                        client.setTextTrackStyle(TextTrackStyle().apply { fromJson(JSONObject(style)) })
+                            .setResultCallback { answer ->
+                                if (answer.status.isSuccess) result.success(true)
+                                else result.error("STYLE_FAILED", answer.status.statusMessage, null)
+                            }
+                    }
                 }
                 "startSessionMonitoring" -> {
                     try {

@@ -140,6 +140,8 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
   }
 
   void setCastOriginalFiles(bool value) => state = state.copyWith(castOriginalFiles: value);
+  void setCastSubtitles(CastSubtitleChoice value) => state = state.copyWith(castSubtitles: value);
+  void setCastStyledSubtitles(bool value) => state = state.copyWith(castStyledSubtitles: value);
 
   void setOmdbApiKey(String? value) {
     final trimmed = value?.trim();

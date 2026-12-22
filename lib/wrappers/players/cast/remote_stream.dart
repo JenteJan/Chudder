@@ -10,6 +10,7 @@ class RemoteStream {
     this.startOffset = Duration.zero,
     this.format,
     this.step = CastStreamStep.original,
+    this.subtitleStreamIndex,
   });
 
   final String url;
@@ -28,6 +29,10 @@ class RemoteStream {
   /// The step this stream came from; a device that does not play it gets the
   /// one after.
   final CastStreamStep step;
+
+  /// The subtitle that goes with it where that is not the one asked for: a
+  /// text one in its place, or -1 for none (see CastSubtitleChoice).
+  final int? subtitleStreamIndex;
 }
 
 /// What a device may show of the item it plays.
@@ -50,7 +55,8 @@ class RemoteMedia {
 /// themselves. A text subtitle rides along as a sidecar instead.
 ///
 /// [step] is how much of the file may be changed: raised once the device has
-/// shown it cannot play what it got before.
+/// shown it cannot play what it got before. [subtitlePicked] when the viewer
+/// picked the subtitle on this device, instead of it being on from the start.
 typedef RemoteStreamBuilder =
     Future<RemoteStream?> Function({
       int? audioStreamIndex,
@@ -58,6 +64,7 @@ typedef RemoteStreamBuilder =
       int? maxBitrate,
       Duration? startPosition,
       CastStreamStep step,
+      bool subtitlePicked,
     });
 
 /// Resolves a text subtitle stream to an SRT URL on the server, shifted to

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/profiles/cast_subtitle_plan.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/language_names.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -107,13 +108,5 @@ String channelsName(AudioStreamModel stream) {
   };
 }
 
-/// Whether the server's title for a subtitle says it carries the sounds as
-/// well (SDH) or only the foreign lines (forced). The stream model keeps no
-/// flags of its own for these.
-bool subtitleIsSdh(SubStreamModel stream) {
-  final text = '${stream.displayTitle} ${stream.title}'.toLowerCase();
-  return RegExp(r'\bsdh\b|hearing|\bcc\b').hasMatch(text);
-}
-
-bool subtitleIsForced(SubStreamModel stream) =>
-    '${stream.displayTitle} ${stream.title}'.toLowerCase().contains('forced');
+bool subtitleIsSdh(SubStreamModel stream) => stream.isSdh;
+bool subtitleIsForced(SubStreamModel stream) => stream.isForced;

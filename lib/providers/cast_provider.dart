@@ -20,13 +20,16 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
-import 'package:chudder/models/items/media_source_choice.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/profiles/airplay_profile.dart';
 import 'package:chudder/profiles/cast_devices.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/profiles/cast_subtitle_plan.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/cast_subtitles_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/remote_control/server_session_link.dart';
 import 'package:chudder/providers/service_provider.dart';
@@ -35,11 +38,14 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/video_player/components/cast_still.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/local_network_permission.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
@@ -654,7 +660,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           final current = ref.read(playBackModel);
           return await DlnaPlayer.connect(
             device.dlna!,
-            streamBuilder: _streamsFor(device),
+            streamBuilder: streamsFor(device),
             ladder: _ladderFor(device),
             image: _currentItemImage(),
             castServerBase: ref.read(clientSettingsProvider).castServerUrl,
@@ -1199,8 +1205,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         onLearned: (format, step) => ref.read(clientSettingsProvider.notifier).learnFormat(device.id, format, step),
       );
 
-  RemoteStreamBuilder _streamsFor(RemoteDevice device) =>
-      ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) =>
+  @visibleForTesting
+  RemoteStreamBuilder streamsFor(RemoteDevice device) =>
+      ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) =>
           _remoteStream(
             // Read for each stream: a choice changed while casting holds from the next one.
             castProfileFor(ref.read(clientSettingsProvider), device),
@@ -1209,6 +1216,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             maxBitrate: maxBitrate,
             startPosition: startPosition,
             step: step,
+            subtitlePicked: subtitlePicked,
           );
 
   /// Google's receiver started on a Chromecast.
@@ -1251,7 +1259,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       device.name,
       deviceHost: device.desktopCast?.host,
       image: _currentItemImage(),
-      streamBuilder: _streamsFor(device),
+      streamBuilder: streamsFor(device),
       ladder: _ladderFor(device),
       subtitleBuilder: _remoteSubtitle,
       media: _remoteMedia,
@@ -1260,6 +1268,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       initialAudioStreamIndex: _audioOverride,
       initialSubtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
       initialMaxBitrate: _selectedCastBitrate(current),
+      subtitleStyle: ref.read(subtitleSettingsProvider),
     );
   }
 
@@ -1337,13 +1346,73 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// above it we don't force a transcode, so the file can direct-play.
   static const _originalBitrate = 1000000000;
 
-  /// Whether the selected subtitle stream is text-based (servable as an SRT
-  /// sidecar). Image subs (PGS/VOBSUB/DVB) can only be burned in.
-  bool _isTextSubtitle(PlaybackModel model, int subtitleStreamIndex) {
-    final sub = model.mediaStreams?.subStreams.firstWhereOrNull((s) => s.index == subtitleStreamIndex);
-    if (sub == null) return false;
-    const textCodecs = {'srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'mov_text', 'text', 'ttml'};
-    return textCodecs.contains(sub.codec.toLowerCase());
+  static SubStreamModel? _subtitleOf(PlaybackModel model, int index) =>
+      index < 0 ? null : model.mediaStreams?.subStreams.firstWhereOrNull((sub) => sub.index == index);
+
+  /// Whether a device this app feeds gets the subtitle as part of the picture.
+  /// One the server does not list is left to the server.
+  bool _drawnIn(PlaybackModel model, int index) =>
+      index >= 0 &&
+      (_subtitleOf(model, index)?.isDrawnIn(styled: ref.read(clientSettingsProvider).castStyledSubtitles) ?? true);
+
+  /// What the viewer said in this cast of subtitles that cost the picture:
+  /// it holds for the episodes after this one too.
+  bool? _drawSubtitles;
+  CastSubtitleQuestion? _subtitleAsked;
+
+  /// The item last found to be converted whatever its subtitle: drawing one
+  /// in costs it nothing more.
+  String? _convertedAnyway;
+
+  /// Whether picking [sub] has the server convert a picture it now leaves
+  /// alone, for the pickers to say so.
+  bool subtitleConvertsPicture(SubStreamModel sub) {
+    final current = ref.read(playBackModel);
+    if (current == null || sub.index < 0 || current.item.id == _convertedAnyway) return false;
+    return switch (_activeKind) {
+      null => false,
+      // Every picture sent there is a conversion.
+      RemoteDeviceKind.airplay => false,
+      RemoteDeviceKind.dlna => _drawnIn(current, sub.index),
+      RemoteDeviceKind.chromecast =>
+        _activeReceiverPlayer == null ? _drawnIn(current, sub.index) : sub.isDrawnIn(styled: false),
+      _ => false,
+    };
+  }
+
+  /// Whether what plays has more to lose than its sharpness by it.
+  bool get losesHdr => _isHdr(ref.read(playBackModel));
+
+  static bool _isHdr(PlaybackModel? model) => switch (model?.mediaStreams?.videoStreams.firstOrNull?.videoRangeType) {
+        null || VideoRangeType.swaggerGeneratedUnknown || VideoRangeType.unknown || VideoRangeType.sdr => false,
+        _ => true,
+      };
+
+  /// Shows [index] as picked for what plays, without the player being told.
+  void _markSubtitle(String itemId, int index) => ref.read(playBackModel.notifier).update((now) =>
+      now == null || now.item.id != itemId ? now : withTracks(now, now.mediaStreams?.defaultAudioStreamIndex, index) ?? now);
+
+  Future<void> _askAboutSubtitle(CastSubtitleQuestion question) async {
+    if (_subtitleAsked == question) return;
+    _subtitleAsked = question;
+    final answer = await ref.read(castSubtitleAskProvider)(question);
+    if (!identical(_subtitleAsked, question)) return;
+    _subtitleAsked = null;
+    if (!mounted || state.status == CastConnectionStatus.idle || state.status == CastConnectionStatus.disconnecting) return;
+    final current = ref.read(playBackModel);
+    if (current == null || current.item.id != question.itemId) return;
+    _log.info('A subtitle that costs the picture: ${answer?.name ?? 'no answer'}');
+    switch (answer) {
+      case CastSubtitleAnswer.draw:
+        _drawSubtitles = true;
+        // The track is the one picked already, so the player is asked itself.
+        await ref.read(videoPlayerProvider).setSubtitleTrack(question.subtitle, current);
+      case CastSubtitleAnswer.text:
+        await selectSubtitleTrack(ref.read, question.text!);
+      case CastSubtitleAnswer.without || null:
+        _drawSubtitles = false;
+        await selectSubtitleTrack(ref.read, SubStreamModel.no());
+    }
   }
 
   /// Builds the Jellyfin SRT URL for a text subtitle stream, for the DLNA
@@ -1358,7 +1427,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// ([correctedSubtitleText]): the television cannot retime it.
   Future<RemoteSubtitle?> _remoteSubtitle(int subtitleStreamIndex, Duration startOffset) async {
     final current = ref.read(playBackModel);
-    if (current == null || !_isTextSubtitle(current, subtitleStreamIndex)) return null;
+    if (current == null || _drawnIn(current, subtitleStreamIndex)) return null;
     final mediaSourceId = current.mediaSourceId;
     final startTicks = startOffset.inMicroseconds * 10;
     final url = subtitleStreamUrl(
@@ -1426,17 +1495,18 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     int? maxBitrate,
     Duration? startPosition,
     CastStreamStep step = CastStreamStep.original,
+    bool subtitlePicked = false,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
-    // A text subtitle rides along as an SRT sidecar (CaptionInfoEx), so the
-    // video can go out as it is; an image one (PGS/VOBSUB) is drawn in.
-    final hasSubtitle = subtitleStreamIndex != null && subtitleStreamIndex >= 0;
-    final request = CastStreamRequest(
+    // A text subtitle rides along beside the video, which can go out as it
+    // is; an image one (PGS/VOBSUB) is drawn in.
+    final drawn = subtitleStreamIndex != null && _drawnIn(current, subtitleStreamIndex);
+    CastStreamRequest requestWith({int? burnIn}) => CastStreamRequest(
       device: device,
       step: step,
       audioStreamIndex: current.isAudioPlayback ? null : audioStreamIndex,
-      burnInSubtitle: hasSubtitle && !_isTextSubtitle(current, subtitleStreamIndex) ? subtitleStreamIndex : null,
+      burnInSubtitle: burnIn,
       // At or above the "original" sentinel nothing was picked.
       maxBitrate: maxBitrate != null && maxBitrate < _originalBitrate ? maxBitrate : null,
       startPosition: startPosition ?? Duration.zero,
@@ -1444,8 +1514,35 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       sourceVideoBitrate: current.mediaStreams?.videoStreams.firstOrNull?.bitRate,
     );
     try {
-      final stream = await _castStream(request);
+      var request = requestWith(burnIn: drawn ? subtitleStreamIndex : null);
+      CastStream? stream;
+      int? insteadSubtitle;
+      final picked = drawn ? _subtitleOf(current, subtitleStreamIndex) : null;
+      final plan = picked == null || picked.isText || current is TvPlaybackModel
+          // Styled text is only drawn in where the viewer chose that.
+          ? CastSubtitleStep.asPicked
+          : planDrawnSubtitle(
+              choice: ref.read(clientSettingsProvider).castSubtitles,
+              byHand: subtitlePicked,
+              hasText: _textInstead(current, picked) != null,
+              drawAnswer: _drawSubtitles,
+            );
+      if (plan != CastSubtitleStep.asPicked) {
+        final without = requestWith();
+        stream = await _castStream(without);
+        if (stream == null) return null;
+        if (without.encodesVideo(stream.decision)) {
+          // Converted anyway: then the subtitle costs nothing.
+          stream = null;
+          _convertedAnyway = current.item.id;
+        } else {
+          request = without;
+          insteadSubtitle = _subtitleInstead(plan, current, picked!);
+        }
+      }
+      stream ??= await _castStream(request);
       if (stream == null) return null;
+      if (!drawn) _convertedAnyway = request.encodesVideo(stream.decision) ? current.item.id : null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
         return RemoteStream(
@@ -1454,6 +1551,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           startOffset: request.startPosition,
           format: _fileFormat(stream.source),
           step: stream.step,
+          subtitleStreamIndex: insteadSubtitle,
         );
       }
       return RemoteStream(
@@ -1461,11 +1559,36 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         transcoding: false,
         format: _fileFormat(stream.source),
         step: stream.step,
+        subtitleStreamIndex: insteadSubtitle,
       );
     } catch (error, stack) {
       _log.warning('Failed to resolve a stream for the device', error, stack);
       return null;
     }
+  }
+
+  SubStreamModel? _textInstead(PlaybackModel model, SubStreamModel picked) =>
+      textSubtitleLike(picked, model.mediaStreams?.subStreams.where((sub) => !sub.isLocalFile) ?? const []);
+
+  /// Carries out [plan] for [picked]: the subtitle that goes with the stream
+  /// in its place, -1 for none.
+  int _subtitleInstead(CastSubtitleStep plan, PlaybackModel model, SubStreamModel picked) {
+    final text = _textInstead(model, picked);
+    switch (plan) {
+      case CastSubtitleStep.text when text != null:
+        _markSubtitle(model.item.id, text.index);
+        final l10n = ref.read(localizationContextProvider)?.localized;
+        if (l10n != null) FladderSnack.show(l10n.castSubtitleTextInstead);
+        _log.info('The text subtitle ${text.index} goes in place of ${picked.index}, which the picture would be converted for');
+        return text.index;
+      case CastSubtitleStep.without:
+        _markSubtitle(model.item.id, -1);
+      default:
+        unawaited(_askAboutSubtitle(
+          CastSubtitleQuestion(itemId: model.item.id, subtitle: picked, text: text, losesHdr: _isHdr(model)),
+        ));
+    }
+    return -1;
   }
 
   /// The whole file of [source] with Range support, as the app's own player
@@ -1595,6 +1718,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// against connectedDeviceId).
   void _resetToIdle() {
     _streamCheck?.cancel();
+    _drawSubtitles = null;
+    _subtitleAsked = null;
+    _convertedAnyway = null;
     state = CastState(
       devices: state.devices,
       discovering: state.discovering,
