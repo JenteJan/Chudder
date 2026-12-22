@@ -140,8 +140,25 @@ class AdaptiveLayout extends InheritedWidget {
   /// made it a television in a dozen places, and Esc closed the film there.
   static bool televisionOf(BuildContext context) => maybeOf(context)?.data.television ?? false;
 
+  /// What the last pad input came from, for the few that ask; only they are
+  /// built again when it changes. See [AdaptiveLayoutModel.padSource].
+  static PadSource? padSourceOf(BuildContext context) {
+    final pad = context.dependOnInheritedWidgetOfExactType<_PadInHand>();
+    return pad != null ? pad.source : maybeOf(context)?.data.padSource;
+  }
+
   @override
   bool updateShouldNotify(AdaptiveLayout oldWidget) => data != oldWidget.data;
+}
+
+/// See [AdaptiveLayout.padSourceOf].
+class _PadInHand extends InheritedWidget {
+  const _PadInHand({required this.source, required super.child});
+
+  final PadSource? source;
+
+  @override
+  bool updateShouldNotify(_PadInHand oldWidget) => source != oldWidget.source;
 }
 
 const defaultTitleBarHeight = 35.0;
@@ -321,16 +338,19 @@ class _AdaptiveLayoutBuilderState extends ConsumerState<AdaptiveLayoutBuilder> {
             controller: scrollControllers,
             posterDefaults: posterDefaults,
           ),
-          child: Builder(
-            builder: (context) => isDesktop
-                ? ResolutionChecker(
-                    child: widget.adaptiveLayout == null
-                        ? DebugBanner(child: widget.child(context))
-                        : widget.child(context),
-                  )
-                : widget.adaptiveLayout == null
-                    ? DebugBanner(child: widget.child(context))
-                    : widget.child(context),
+          child: _PadInHand(
+            source: pad,
+            child: Builder(
+              builder: (context) => isDesktop
+                  ? ResolutionChecker(
+                      child: widget.adaptiveLayout == null
+                          ? DebugBanner(child: widget.child(context))
+                          : widget.child(context),
+                    )
+                  : widget.adaptiveLayout == null
+                      ? DebugBanner(child: widget.child(context))
+                      : widget.child(context),
+            ),
           ),
         ),
       ),
