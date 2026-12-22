@@ -139,6 +139,23 @@ void main() {
     expect(await until(() => player.lastState.playing && !player.lastState.buffering), isTrue);
   });
 
+  for (final play in [true, false]) {
+    test('${play ? 'play' : 'pause'} pressed while it loads is done once it can be', () async {
+      await cast(null);
+      receiver.quietLoads = true;
+      await player.loadVideo('', !play, startPosition: const Duration(minutes: 1));
+      await (play ? player.play() : player.pause());
+      expect(receiver.commands.last, 'LOAD', reason: 'the device takes neither yet');
+      expect(await until(() => receiver.commands.last == (play ? 'PLAY' : 'PAUSE')), isTrue);
+      expect(await until(() => player.lastState.playing == play && !player.lastState.buffering), isTrue);
+      final at = player.lastState.position;
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(player.lastState.playing, play);
+      expect(player.lastState.position > at, play);
+      expect(receiver.commands.where((command) => command == 'PLAY' || command == 'PAUSE'), hasLength(1));
+    });
+  }
+
   test('nothing plays: said once, after every step', () async {
     await cast((_) => CastVerdict.refuses);
     expect(await until(() => player.lastState.error), isTrue);

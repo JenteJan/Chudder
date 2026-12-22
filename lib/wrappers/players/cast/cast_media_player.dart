@@ -94,6 +94,13 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   bool _audioOnly = false;
   bool _hasSubtitleTrack = false;
   bool _wantsPlay = true;
+
+  /// Play or pause was asked for while the device still loaded, when it takes
+  /// neither.
+  bool _askedWhileLoading = false;
+
+  /// The device has said that what was loaded plays or stands still.
+  bool _settled = false;
   bool _ended = false;
   bool _closed = false;
 
@@ -164,6 +171,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _startWatch?.cancel();
     _loaded = false;
     _began = false;
+    _settled = false;
+    _askedWhileLoading = false;
     _wantsPlay = play;
     _startedAt = startPosition;
     _update(buffering: true, playing: play, position: startPosition, completed: false, error: false);
@@ -211,6 +220,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       'Loading on "$deviceName" from ${startPosition.inSeconds}s: '
       '${stream.transcoding ? 'converted (${stream.step.name})' : 'the original file'}, ${_proxy.contentType}',
     );
+    _askedWhileLoading = false;
     _startWatch = Timer(stream.transcoding ? conversionStartLimit : startLimit, () => _failed('it never began'));
     await _link.load(
       CastMediaLoad(
@@ -223,7 +233,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         textStyle: vttUrl == null ? null : receiverTextTrackStyle(_subtitleStyle),
         duration: length,
         start: stream.transcoding ? Duration.zero : startPosition,
-        play: play,
+        play: _wantsPlay,
         audio: _audioOnly,
       ),
     );
@@ -232,6 +242,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   void _onStatus(CastMediaStatus status) {
     if (!_loaded || _closed) return;
     final position = status.position == null ? null : _offset + status.position!;
+    if (_catchesUp(status.state)) return;
     switch (status.state) {
       case CastMediaState.failed:
         _failed('error ${status.error ?? 'unknown'}');
@@ -260,6 +271,15 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       case CastMediaState.buffering || CastMediaState.loading:
         _report(status, position, buffering: true);
     }
+  }
+
+  /// Has the device do what was asked for while it loaded, once it can.
+  bool _catchesUp(CastMediaState state) {
+    if (_settled || (state != CastMediaState.playing && state != CastMediaState.paused)) return false;
+    _settled = true;
+    if (!_askedWhileLoading || (state == CastMediaState.playing) == _wantsPlay) return false;
+    unawaited(_wantsPlay ? _link.play() : _link.pause());
+    return true;
   }
 
   void _report(CastMediaStatus status, Duration? position, {bool? playing, required bool buffering}) => _update(
@@ -326,6 +346,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @override
   Future<void> play() async {
     _wantsPlay = true;
+    _askedWhileLoading = !_settled;
     if (!_loaded) return;
     _update(playing: true);
     await _link.play();
@@ -334,6 +355,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @override
   Future<void> pause() async {
     _wantsPlay = false;
+    _askedWhileLoading = !_settled;
     if (!_loaded) return;
     _update(playing: false);
     await _link.pause();

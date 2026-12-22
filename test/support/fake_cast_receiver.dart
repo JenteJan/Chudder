@@ -24,6 +24,10 @@ class FakeCastReceiver implements CastMessageTransport {
   final List<double> volumes = [];
   bool? closedWithStop;
 
+  /// Says nothing of a load until it plays or stands still, as an old
+  /// Chromecast does for seconds.
+  bool quietLoads = false;
+
   int _session = 0;
   String _state = 'IDLE';
   String? _idleReason;
@@ -89,7 +93,7 @@ class FakeCastReceiver implements CastMessageTransport {
         _idleReason = null;
         _state = 'BUFFERING';
         _clock.reset();
-        scheduleMicrotask(() => _tell(request: request));
+        if (!quietLoads) scheduleMicrotask(() => _tell(request: request));
         if (_verdict == CastVerdict.hangs) return;
         final session = _session;
         Timer(const Duration(milliseconds: 300), () {
