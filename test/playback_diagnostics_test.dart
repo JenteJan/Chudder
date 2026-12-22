@@ -3,6 +3,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/wrappers/players/playback_diagnostics.dart';
 
 void main() {
+  test('a picture counts when it is there and keeps up', () {
+    PlaybackDiagnostics sample({String? codec = 'hevc', String? hardware = 'mediacodec', String? output = 'gpu'}) => (
+      codec: codec,
+      hardware: hardware,
+      output: output,
+      renderer: null,
+      transfer: null,
+      outputDrops: 0,
+      decoderDrops: 0,
+      cacheSeconds: null,
+      displayHz: null,
+      fallback: null,
+    );
+    bool keepsUp(PlaybackDiagnostics sample, [int dropped = 0]) => pictureKeepsUp(sample, dropped: dropped, frames: 84);
+
+    expect(keepsUp(sample()), isTrue);
+    expect(keepsUp(sample(), 10), isTrue);
+    expect(keepsUp(sample(), 40), isFalse);
+    // Only its sound is left.
+    expect(keepsUp(sample(codec: null)), isFalse);
+    expect(keepsUp(sample(output: 'null')), isFalse);
+    // The processor decodes: fine where mpv draws, black where the decoder does.
+    expect(keepsUp(sample(hardware: 'no')), isTrue);
+    expect(keepsUp(sample(hardware: 'no', output: 'mediacodec_embed')), isFalse);
+  });
+
   test('keeps decoder and output drops separate, including zero', () async {
     const values = {
       'current-tracks/video/codec': 'hevc',

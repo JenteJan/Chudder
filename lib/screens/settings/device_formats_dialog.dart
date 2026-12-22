@@ -5,12 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:logging/logging.dart';
 
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/profiles/format_choices.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/device_formats_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/settings/own_format_test_screen.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -26,6 +30,8 @@ import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/format_tester.dart';
+import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/playback_diagnostics.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 /// What each of this device's players and every device it casts to plays as
@@ -37,12 +43,40 @@ Future<void> showDeviceFormats(BuildContext context) =>
 /// by its id: a scan that ends meanwhile lists the same television anew, and
 /// by that entry the test running on it was dropped halfway.
 final formatTesterProvider = Provider.autoDispose.family<FormatTester, PlaybackDevice>((ref, device) {
-  final tester = FormatTester(
-    open: (streams, onEnded) => ref.read(castProvider.notifier).openForTest(device.cast!, streams, onEnded: onEnded),
-  );
+  final cast = device.cast;
+  final tester = cast != null
+      ? FormatTester(
+          open: (streams, onEnded) => ref.read(castProvider.notifier).openForTest(cast, streams, onEnded: onEnded),
+        )
+      : _ownTester(ref);
   ref.onDispose(tester.dispose);
   return tester;
 });
+
+/// This device's own mpv, set up as it is for a film.
+FormatTester _ownTester(Ref ref) {
+  final settings = ref.read(videoPlayerSettingsProvider);
+  return FormatTester(
+    settings: settings,
+    // It decodes every sound itself, unless it hands them to a receiver.
+    asksSound: settings.audioPassthrough,
+    limit: const Duration(seconds: 12),
+    open: (_, _) async {
+      await ref.read(videoPlayerProvider).releaseIdlePlayer();
+      return LibMPV(mayUseLayer: true);
+    },
+    check: (player) async {
+      final sample = await (player as LibMPV).diagnostics();
+      if (sample == null) return false;
+      final dropped = (sample.outputDrops ?? 0) + (sample.decoderDrops ?? 0);
+      _log.info('$sample');
+      // 24 a second, for as far as a clip plays before it is judged.
+      return pictureKeepsUp(sample, dropped: dropped, frames: 84);
+    },
+  );
+}
+
+final _log = Logger('FormatTest');
 
 class DeviceFormatsView extends ConsumerStatefulWidget {
   const DeviceFormatsView({super.key});
@@ -140,7 +174,9 @@ class _DeviceFormatsViewState extends ConsumerState<DeviceFormatsView> {
                   trailing: LookStateMark(kind: LookMarkKind.toggle, value: !decidesItself),
                 ),
               if (!decidesItself) ...[
-                if (cast != null) _TestSection(key: ValueKey(device.id), device: device),
+                // The native player has a screen of its own, and cannot be asked.
+                if (cast != null || device.player == PlayerOptions.libMPV)
+                  _TestSection(key: ValueKey(device.id), device: device),
                 group(l10n.deviceFormatsPicture, false),
                 group(l10n.deviceFormatsSound, true),
                 if (touched)
@@ -227,9 +263,11 @@ class _TestSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.localized;
-    final name = device.cast!.name;
+    final own = device.cast == null;
+    final name = device.cast?.name ?? '';
     final tester = ref.watch(formatTesterProvider(device));
     final casting = ref.watch(castProvider.select((state) => state.status != CastConnectionStatus.idle));
+    final busy = own ? ref.watch(playBackModel.select((model) => model != null)) : casting;
 
     String names(bool played) => [
       for (final MapEntry(:key, :value) in tester.results.entries)
@@ -244,6 +282,7 @@ class _TestSection extends ConsumerWidget {
     ].join('\n');
 
     Future<void> start() async {
+      if (own) return showOwnFormatTest(context, device);
       final settings = ref.read(clientSettingsProvider.notifier);
       if (await tester.run()) settings.setFormatTests(device, tester.results);
     }
@@ -251,80 +290,98 @@ class _TestSection extends ConsumerWidget {
     return ListenableBuilder(
       listenable: tester,
       builder: (context, _) {
-        if (!tester.running) {
+        // This device's test has its controls on the screen it plays on, and
+        // comes back to the button that began it.
+        if (own || !tester.running) {
           final button = LookActionRow(
             leading: const Icon(IconsaxPlusLinear.play_circle),
             title: l10n.formatTestStart,
-            subtitle: casting
-                ? l10n.formatTestBusy
+            subtitle: busy
+                ? (own ? l10n.formatTestBusyHere : l10n.formatTestBusy)
                 : switch (tester.phase) {
                     FormatTestPhase.done || FormatTestPhase.noSound => l10n.formatTestAgainDesc,
-                    FormatTestPhase.nothingPlayed => l10n.formatTestNothing(name),
-                    _ => l10n.formatTestDesc(name),
+                    FormatTestPhase.nothingPlayed => own ? l10n.formatTestNothingHere : l10n.formatTestNothing(name),
+                    _ => own ? l10n.formatTestDescHere : l10n.formatTestDesc(name),
                   },
-            onTap: casting ? null : start,
+            onTap: busy ? null : start,
           );
-          if (tester.results.isEmpty ||
-              (tester.phase != FormatTestPhase.done && tester.phase != FormatTestPhase.noSound)) {
-            return button;
-          }
+          final ended = tester.phase == FormatTestPhase.done || tester.phase == FormatTestPhase.noSound;
+          // One place for the button, with results or without: it keeps the focus.
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               button,
-              LookSectionLabel(
-                l10n.formatTestDone,
-                description: found(),
-                padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
-              ),
+              if (ended && tester.results.isNotEmpty)
+                LookSectionLabel(
+                  l10n.formatTestDone,
+                  description: found(),
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
+                ),
             ],
           );
         }
-        final playing = l10n.formatTestRunning(tester.current?.label ?? 'H.264', name);
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 12,
+        return FormatTestControls(tester: tester, device: device);
+      },
+    );
+  }
+}
+
+/// How far a running test is, the question about the tone, and stop.
+class FormatTestControls extends StatelessWidget {
+  const FormatTestControls({required this.tester, required this.device, super.key});
+
+  final FormatTester tester;
+  final PlaybackDevice device;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.localized;
+    final format = tester.current?.label ?? 'H.264';
+    final cast = device.cast;
+    final playing = cast == null ? l10n.formatTestRunningHere(format) : l10n.formatTestRunning(format, cast.name);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Text(tester.asking ? l10n.formatTestHeard : playing, style: Theme.of(context).textTheme.titleMedium),
+          LinearProgressIndicator(value: tester.done / tester.total),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Text(tester.asking ? l10n.formatTestHeard : playing, style: Theme.of(context).textTheme.titleMedium),
-              LinearProgressIndicator(value: tester.done / tester.total),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (tester.asking) ...[
-                    LookButton(
-                      key: const ValueKey('heard'),
-                      role: LookRole.primary,
-                      autofocus: true,
-                      onTap: () => tester.answer(HeardAnswer.yes),
-                      child: Text(l10n.formatTestYes),
-                    ),
-                    LookButton(
-                      role: LookRole.secondary,
-                      onTap: () => tester.answer(HeardAnswer.no),
-                      child: Text(l10n.formatTestNo),
-                    ),
-                    LookButton(
-                      role: LookRole.secondary,
-                      onTap: () => tester.answer(HeardAnswer.again),
-                      child: Text(l10n.formatTestAgain),
-                    ),
-                  ],
-                  LookButton(
-                    key: const ValueKey('cancel'),
-                    role: LookRole.plain,
-                    autofocus: !tester.asking,
-                    onTap: tester.cancel,
-                    child: Text(l10n.cancel),
-                  ),
-                ],
+              if (tester.asking) ...[
+                LookButton(
+                  key: const ValueKey('heard'),
+                  role: LookRole.primary,
+                  autofocus: true,
+                  onTap: () => tester.answer(HeardAnswer.yes),
+                  child: Text(l10n.formatTestYes),
+                ),
+                LookButton(
+                  role: LookRole.secondary,
+                  onTap: () => tester.answer(HeardAnswer.no),
+                  child: Text(l10n.formatTestNo),
+                ),
+                LookButton(
+                  role: LookRole.secondary,
+                  onTap: () => tester.answer(HeardAnswer.again),
+                  child: Text(l10n.formatTestAgain),
+                ),
+              ],
+              LookButton(
+                key: const ValueKey('cancel'),
+                role: LookRole.plain,
+                autofocus: !tester.asking,
+                onTap: tester.cancel,
+                child: Text(l10n.cancel),
               ),
             ],
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }

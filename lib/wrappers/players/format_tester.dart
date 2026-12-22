@@ -27,7 +27,29 @@ enum HeardAnswer { yes, no, again }
 /// is off or out of reach, and says nothing about the rest; and when its
 /// tone is not heard the volume is down, so the sounds are left untested.
 class FormatTester extends ChangeNotifier {
-  FormatTester({required this.open, AssetBundle? assets}) : _assets = assets ?? rootBundle;
+  FormatTester({
+    required this.open,
+    this.settings,
+    this.check,
+    this.asksSound = true,
+    Duration? limit,
+    AssetBundle? assets,
+  }) : _assets = assets ?? rootBundle,
+       limit = limit ?? const Duration(seconds: 35);
+
+  /// What the player is set up with; its defaults for a cast device.
+  final VideoPlayerSettingsModel? settings;
+
+  /// A look at a clip that plays: whether its picture is there and keeps up,
+  /// for a player that can say.
+  final Future<bool> Function(BasePlayer player)? check;
+
+  /// Whether the tone has to be asked about: not where the app decodes every
+  /// sound itself.
+  final bool asksSound;
+
+  /// The player the clips play on, for one whose picture is shown here.
+  BasePlayer? player;
 
   /// Opens the device to play the streams it is given.
   final Future<BasePlayer> Function(RemoteStreamBuilder streams, VoidCallback onEnded) open;
@@ -58,8 +80,9 @@ class FormatTester extends ChangeNotifier {
   /// How long a clip may take to get there; televisions take ten seconds to
   /// begin.
   @visibleForTesting
-  Duration limit = const Duration(seconds: 35);
+  Duration limit;
 
+  _ClipServer? _server;
   Completer<HeardAnswer>? _answer;
   bool _cancelled = false;
   bool _disposed = false;
@@ -98,21 +121,23 @@ class FormatTester extends ChangeNotifier {
     _cancelled = false;
     phase = FormatTestPhase.running;
     _tell();
-    _ClipServer? server;
-    BasePlayer? player;
+    BasePlayer? opened;
     try {
-      server = await _ClipServer.start(_assets);
-      final clips = server;
-      player = await open(
+      final clips = _server = await _ClipServer.start(_assets);
+      final player = opened = await open(
         ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async =>
             // There is no conversion to fall back on: refused is refused.
             step == CastStreamStep.original ? RemoteStream(clips.urlOf(_clip), transcoding: false) : null,
         cancel,
       );
-      await player.init(VideoPlayerSettingsModel());
+      await player.init(settings ?? VideoPlayerSettingsModel());
+      // Nobody is asked about the tone, so nobody has to hear it.
+      if (!asksSound) await player.setVolume(0);
+      this.player = player;
+      _tell();
 
       if (!await _plays(player, _plainClip)) return _finish(FormatTestPhase.nothingPlayed);
-      final audible = await _heard(player);
+      final audible = !asksSound || await _heard(player);
       done++;
       for (final format in PlaybackFormat.values) {
         if (_cancelled) break;
@@ -121,7 +146,7 @@ class FormatTester extends ChangeNotifier {
         _tell();
         // A hitch of the network is not the format's: twice is.
         var plays = await _plays(player, format.name) || (!_cancelled && await _plays(player, format.name));
-        if (plays && format.isSound) plays = await _heard(player);
+        if (plays && format.isSound && asksSound) plays = await _heard(player);
         if (_cancelled) break;
         _log.info('${format.name}: ${plays ? 'plays' : 'does not play'}');
         results[format] = plays;
@@ -133,8 +158,11 @@ class FormatTester extends ChangeNotifier {
       _log.warning('The test broke off', error, stack);
       return _finish(FormatTestPhase.nothingPlayed);
     } finally {
-      await player?.dispose();
-      await server?.stop();
+      player = null;
+      _tell();
+      await opened?.dispose();
+      await _server?.stop();
+      _server = null;
     }
   }
 
@@ -167,8 +195,10 @@ class FormatTester extends ChangeNotifier {
     });
     if (player case final RemoteStreamPlayer fed) fed.updateTrackSelection();
     try {
-      unawaited(player.loadVideo('', true).catchError((Object _) => settle(false)));
-      return await verdict.future;
+      // A cast device gets its stream from [open]'s; the app's own player goes
+      // by the address.
+      unawaited(player.loadVideo(_server!.urlOf(clip), true).catchError((Object _) => settle(false)));
+      return await verdict.future && (await check?.call(player) ?? true);
     } finally {
       watch.cancel();
       giveUp.cancel();

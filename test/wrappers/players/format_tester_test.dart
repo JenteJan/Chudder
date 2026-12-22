@@ -82,6 +82,31 @@ void main() {
     expect(tester.results, hasLength(5));
   });
 
+  test("the app's own player: judged by its picture, no question, and silent", () async {
+    final receiver = FakeCastReceiver(judge: (_) => CastVerdict.plays);
+    var asked = false;
+    late FormatTester tester;
+    tester = FormatTester(
+      asksSound: false,
+      check: (player) async {
+        expect(tester.player, same(player));
+        return tester.current != PlaybackFormat.uhd;
+      },
+      open: (streams, onEnded) async => CastMediaPlayer(
+        MessageCastMediaLink(receiver),
+        'TV',
+        deviceHost: '127.0.0.1',
+        streamBuilder: streams,
+        onSessionEnded: onEnded,
+      ),
+    )..enough = const Duration(milliseconds: 300);
+    tester.addListener(() => asked |= tester.asking);
+    expect(await tester.run(), isTrue);
+    expect(asked, isFalse);
+    expect(tester.results, {for (final format in PlaybackFormat.values) format: format != PlaybackFormat.uhd});
+    expect(tester.player, isNull);
+  });
+
   test('cancelled, nothing is kept', () async {
     final (tester, receiver) = device((_) => CastVerdict.plays, (_) => true);
     tester.addListener(() {

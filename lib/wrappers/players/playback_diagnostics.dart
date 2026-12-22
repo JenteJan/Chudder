@@ -12,6 +12,19 @@ typedef PlaybackDiagnostics = ({
   String? fallback,
 });
 
+/// Whether a file that plays shows its picture and keeps up. [dropped] is
+/// how many frames went missing in it, of about [frames].
+///
+/// A codec the hardware lacks plays on with its sound alone: mpv then has no
+/// video track left, or decodes on the processor for an output that only the
+/// decoder itself can draw to.
+bool pictureKeepsUp(PlaybackDiagnostics sample, {required int dropped, required int frames}) {
+  if (sample.codec == null || sample.output == null || sample.output == 'null') return false;
+  final hardware = sample.hardware != null && sample.hardware != 'no';
+  if (sample.output == 'mediacodec_embed' && !hardware) return false;
+  return dropped <= frames * 0.2;
+}
+
 /// Samples [read] every [interval] until [stopped], each read awaited before
 /// the next is scheduled so a busy player never builds up a queue of reads.
 /// A sample that cannot be read (the file still opening, mpv's player being

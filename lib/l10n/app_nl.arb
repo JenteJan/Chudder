@@ -3325,5 +3325,9 @@
   "formatTestConverts": "Vanaf nu geconverteerd: {formats}",
   "formatTestAgainDesc": "Opnieuw testen, bijvoorbeeld met een nieuwe televisie of receiver",
   "deviceFormatsTested": "Getest",
-  "formatTestFollows": "Automatisch volgt nu deze testresultaten"
+  "formatTestFollows": "Automatisch volgt nu deze testresultaten",
+  "formatTestDescHere": "Speelt hier van elk formaat een paar seconden, samen ongeveer een minuut",
+  "formatTestBusyHere": "Stop eerst wat er speelt",
+  "formatTestNothingHere": "Zelfs het gewone fragment speelde niet, dus er is niets veranderd",
+  "formatTestRunningHere": "{format} speelt"
 }

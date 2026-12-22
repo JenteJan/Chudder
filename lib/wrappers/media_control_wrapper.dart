@@ -457,6 +457,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   /// Whether the player that is here can be kept for the next item: the
   /// local mpv backend, alive, and still the backend the settings ask for.
+  /// Lets go of the mpv kept ready for the next film, which then gets a new
+  /// one: there is one layer for a picture, and one device to listen for.
+  Future<void> releaseIdlePlayer() async {
+    final player = _player;
+    if (player is LibMPV && !isCasting && ref.read(playBackModel) == null) await player.dispose();
+  }
+
   bool get canReusePlayer {
     final player = _player;
     return player is LibMPV &&

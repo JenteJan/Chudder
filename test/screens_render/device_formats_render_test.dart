@@ -1,6 +1,8 @@
 // "What each device plays": every size and look, and by remote - the choice
 // for a format, the device, the test and its question.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -68,6 +70,36 @@ class _Asking extends FormatTester {
 
   @override
   void answer(HeardAnswer heard) => answers.add(heard);
+}
+
+/// This device's own player, busy with a clip until it is told otherwise.
+class _Own extends FormatTester {
+  _Own() : super(open: (_, _) async => throw UnimplementedError());
+  Completer<bool> _run = Completer();
+
+  @override
+  Future<bool> run() {
+    _run = Completer();
+    phase = FormatTestPhase.running;
+    current = PlaybackFormat.hevc;
+    notifyListeners();
+    return _run.future;
+  }
+
+  void finish(Map<PlaybackFormat, bool> found) {
+    results.addAll(found);
+    phase = FormatTestPhase.done;
+    notifyListeners();
+    _run.complete(true);
+  }
+
+  @override
+  void cancel() {
+    if (_run.isCompleted) return;
+    phase = FormatTestPhase.idle;
+    notifyListeners();
+    _run.complete(false);
+  }
 }
 
 Future<ClientSettingsNotifier> _open(ScreenRender r, {List<Override> more = const []}) async {
@@ -173,5 +205,44 @@ void main() {
     expect(find.textContaining('Converted from now on: 4K'), findsOneWidget);
     expect(find.textContaining('Automatic now follows these test results'), findsOneWidget);
     await r.capture('device_formats_done');
+  });
+
+  renderScreen('device_formats_own', sizes: const [ScreenSize.phone, ScreenSize.deskKeys, ScreenSize.wide], (r) async {
+    late _Own own;
+    final settings = await _open(
+      r,
+      more: [
+        formatTesterProvider.overrideWith((ref, device) {
+          own = _Own();
+          ref.onDispose(own.dispose);
+          return own;
+        }),
+      ],
+    );
+    Future<void> start() async {
+      Focus.of(r.tester.element(find.text('Test this device'))).requestFocus();
+      await r.tester.pump();
+      await press(r, LogicalKeyboardKey.enter);
+      await r.settle();
+      expect(find.text('Playing HEVC'), findsOneWidget);
+    }
+
+    await start();
+    await r.capture('device_formats_own_running');
+    // Stop has the focus: one press ends it, back at the page, nothing kept.
+    await press(r, LogicalKeyboardKey.enter);
+    await r.settle();
+    expect(find.text('Playing HEVC'), findsNothing);
+    expect(find.text('What each device plays'), findsWidgets);
+    expect(settings.state.playerFormatTests, isEmpty);
+    expect(Focus.of(r.tester.element(find.text('Test this device'))).hasFocus, isTrue);
+
+    await start();
+    own.finish({PlaybackFormat.hevc: true, PlaybackFormat.uhd: false});
+    await r.settle();
+    expect(find.textContaining('Converted from now on: 4K'), findsOneWidget);
+    expect(settings.state.playerFormatTests, isNotEmpty);
+    expect(Focus.of(r.tester.element(find.text('Test this device'))).hasFocus, isTrue);
+    await r.capture('device_formats_own_done');
   });
 }

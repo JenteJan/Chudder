@@ -5372,5 +5372,13 @@
   "deviceFormatsTested": "Tested",
   "@deviceFormatsTested": {"description": "In place of Automatic for a format the test has a result for"},
   "formatTestFollows": "Automatic now follows these test results",
-  "@formatTestFollows": {"description": "Last line of what came of the test"}
+  "@formatTestFollows": {"description": "Last line of what came of the test"},
+  "formatTestDescHere": "Plays a few seconds of each format here, about a minute in all",
+  "@formatTestDescHere": {"description": "The same for this device's own player"},
+  "formatTestBusyHere": "Stop what is playing first",
+  "@formatTestBusyHere": {"description": "The same for this device's own player"},
+  "formatTestNothingHere": "Not even the plain clip played, so nothing was changed",
+  "@formatTestNothingHere": {"description": "The same for this device's own player"},
+  "formatTestRunningHere": "Playing {format}",
+  "@formatTestRunningHere": {"placeholders": {"format": {"type": "String"}}}
 }
