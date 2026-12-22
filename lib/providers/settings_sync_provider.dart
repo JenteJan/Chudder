@@ -15,6 +15,7 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
+import 'package:chudder/providers/saved_library_filters_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
@@ -371,10 +372,11 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
 
 /// Reads every memory store again after its stored value was replaced - by
 /// a sync or an import: the languages watched in, the hidden shows, the
-/// subtitle timings. (The remembered languages and queues are read with the
+/// subtitle timings, the saved library filters. (The remembered languages and queues are read with the
 /// settings.)
 void reloadMemoryStores(T Function<T>(ProviderListenable<T> provider) read) {
   read(watchedLanguagesProvider).reload();
   read(hiddenSeriesProvider.notifier).reload();
   read(subtitleTimingMemoryProvider.notifier).reload();
+  read(savedLibraryFiltersProvider.notifier).reload();
 }

@@ -313,7 +313,7 @@ void main() {
 
       tvSetup = (await ownSync.sync(tvSetup, deviceKind: DeviceKind.tv)).setup;
       final record = (await account.read())!;
-      expect(record.memories.hidden.map((e) => e['id']), ['show-x']);
+      expect(record.memories.list(MemoryList.hidden).map((e) => e['id']), ['show-x']);
       expect(record.memories.remembered.values.map((e) => e['scopeId']), ['show-a']);
       // The other account's stay on this device, as they were.
       expect(hiddenOn(tv).map((e) => '${e['userId']}:${e['id']}'), unorderedEquals(['u:show-x', 'v:show-y']));
@@ -713,13 +713,96 @@ void main() {
     });
 
     test('SyncPlay\'s clock correction is not in a profile, even one copied from an old one', () async {
-      tv.set(SettingsSection.syncPlay, {'timeOffsetMs': 300});
+      tv.set(SettingsSection.syncPlay, {'timeOffsetMs': 300, 'pauseOnDisconnect': true});
+      final old = SyncRecord.fromPrefs(account.prefs);
+      final profile = old.profile(tvSetup.profileId)!;
+      account.prefs = old
+          .withProfile(
+            profile.copyWith(sections: {
+              ...profile.sections,
+              SettingsSection.syncPlay: SyncedSection(
+                value: const {'timeOffsetMs': 300, 'pauseOnDisconnect': true},
+                at: clock.now,
+                by: 'old',
+              ),
+            }),
+            now: clock.now,
+            device: 'old',
+          )
+          .toPrefs();
       final created = await tvSync.createProfile(tvSetup, name: 'Copy', kind: DeviceKind.tv, deviceName: 'TV',
           copyFromId: tvSetup.profileId);
       final record = created.record!;
-      for (final profile in record.profiles) {
-        expect(profile.sections.keys, isNot(contains(SettingsSection.syncPlay)));
-      }
+      expect(record.profile(created.setup.profileId)!.sections[SettingsSection.syncPlay]!.value, {
+        'pauseOnDisconnect': true,
+      });
+    });
+
+    test('pausing the group when someone leaves travels, the clock correction stays', () async {
+      phone.set(SettingsSection.syncPlay, {'timeOffsetMs': -200, 'pauseOnDisconnect': false});
+      tv.set(SettingsSection.syncPlay, {'timeOffsetMs': 300, 'pauseOnDisconnect': true});
+      await syncTv();
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      expect(phone.json(SettingsSection.syncPlay), {'timeOffsetMs': -200, 'pauseOnDisconnect': true});
+    });
+
+    test('a second phone takes the first one\'s poster and subtitle size, the TV keeps its own', () async {
+      tv.set(SettingsSection.app, {...tv.json(SettingsSection.app), 'posterSize': 0.7, 'gridPosterSize': null});
+      tv.set(SettingsSection.subtitles, {'outlineSize': 60, 'fontSize': 80});
+      phone.set(SettingsSection.app, {...phone.json(SettingsSection.app), 'posterSize': 1.0, 'gridPosterSize': 1.3});
+      phone.set(SettingsSection.subtitles, {'outlineSize': 60, 'fontSize': 50});
+      await syncTv();
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+
+      final secondPhone = _Device()
+        ..set(SettingsSection.app, {'posterSize': 0.7, 'gridPosterSize': null})
+        ..set(SettingsSection.subtitles, {'fontSize': 60});
+      final secondPhoneSync =
+          SyncEngine(local: secondPhone, remote: account, clock: clock.call, kind: DeviceKind.phone);
+      clock.advance(const Duration(minutes: 1));
+      await secondPhoneSync.sync(
+        secondPhoneSync.follow(const SyncSetup(), tvSetup.profileId!, deviceName: 'Phone 2'),
+        deviceKind: DeviceKind.phone,
+      );
+      expect(secondPhone.json(SettingsSection.app)['posterSize'], 1.0);
+      expect(secondPhone.json(SettingsSection.app)['gridPosterSize'], 1.3);
+      expect(secondPhone.json(SettingsSection.subtitles)['fontSize'], 50);
+      await syncTv();
+      expect(tv.json(SettingsSection.app)['posterSize'], 0.7);
+      expect(tv.json(SettingsSection.app)['gridPosterSize'], isNull);
+      expect(tv.json(SettingsSection.subtitles)['fontSize'], 80);
+    });
+
+    test('an update that shares a setting for the first time sends it, and undoes nothing changed elsewhere', () async {
+      await syncPhone();
+      clock.advance(const Duration(minutes: 1));
+      // Changed on the TV while the phone was off.
+      tv.set(SettingsSection.app, {...tv.json(SettingsSection.app), 'maxConcurrentDownloads': 7});
+      tvSetup = tvSync.track(tvSetup).setup;
+      await syncTv();
+      clock.advance(const Duration(hours: 1));
+      // The phone comes back with a newer version, which stores two more.
+      phone.set(SettingsSection.app, {
+        ...phone.json(SettingsSection.app),
+        'posterSize': 1.2,
+        'showMissingSpecials': true,
+      });
+      final tracked = phoneSync.track(phoneSetup);
+      expect(tracked.changed, isFalse, reason: 'nobody changed anything on the phone');
+      await syncPhone();
+      expect(phone.json(SettingsSection.app)['maxConcurrentDownloads'], 7);
+      expect(phone.json(SettingsSection.app)['posterSize'], 1.2);
+      expect(phone.json(SettingsSection.app)['showMissingSpecials'], isTrue, reason: 'it fell back to its default');
+      final sent = SyncRecord.fromPrefs(account.prefs).profile(tvSetup.profileId)!.sections[SettingsSection.app]!;
+      expect(sent.value, containsPair('posterSize@phone', 1.2));
+      expect(sent.value, containsPair('showMissingSpecials', true));
+      // And that was that.
+      clock.advance(const Duration(minutes: 10));
+      final again = await syncPhone();
+      expect(again.pulled, isEmpty);
+      expect(again.pushed, isEmpty);
     });
   });
 

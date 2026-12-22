@@ -36,6 +36,9 @@ abstract class AccountModel with _$AccountModel {
     @Default([]) List<String> latestItemsExcludes,
     @Default([]) List<String> searchQueryHistory,
     @Default(false) bool quickConnectState,
+
+    /// The library filters saved before they travelled with the account; only
+    /// read, to take them over (see SavedLibraryFilters).
     @Default([]) List<LibraryFiltersModel> libraryFilters,
     @Default(false) bool updateNotificationsEnabled,
     @Default(false) bool seerrRequestsEnabled,

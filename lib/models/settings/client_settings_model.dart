@@ -12,6 +12,7 @@ import 'package:chudder/models/settings/episode_view_type.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/models/settings/keyboard_layout_style.dart';
+import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/models/syncing/transcode_download_model.dart';
 import 'package:chudder/models/syncing/transcode_music_download_model.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
@@ -192,6 +193,9 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
 
     /// A show's episodes as a row or a list, as last picked on a show page.
     @Default(EpisodeDetailsViewType.row) EpisodeDetailsViewType episodeViewType,
+
+    /// A library as a grid, a list or masonry, as last picked in one.
+    @Default(LibraryViewTypes.grid) LibraryViewTypes libraryViewType,
     @Default(false) bool mouseDragSupport,
     @Default(true) bool requireWifi,
 
@@ -233,10 +237,9 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     /// Asked once per show, remembered here.
     @Default({}) Map<String, bool> episodeFavoritePrefersShow,
 
-    /// Backdrops taken out of rotation on this device, by server image tag.
-    /// The file stays on the server; the app just never picks it as a
-    /// background. A per-device choice because Jellyfin has nowhere to keep
-    /// one per user.
+    /// Backdrops taken out of rotation, by server image tag. The file stays
+    /// on the server; the app just never picks it as a background. Jellyfin
+    /// has nowhere to keep this per user, so it travels with the settings.
     @Default({}) Set<String> hiddenBackdropTags,
 
     /// Libraries taken off the side bar, by id: "Remove from sidebar" on the

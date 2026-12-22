@@ -13,7 +13,6 @@ import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/api_result.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
-import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/bazarr_credentials_model.dart';
 import 'package:chudder/models/seerr_credentials_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -465,35 +464,6 @@ class User extends _$User {
     ref.onDispose(_customConfigWrite.cancel);
     return null;
   }
-
-  void removeFilter(LibraryFiltersModel model) {
-    final currentList = (state?.libraryFilters ?? []).toList(growable: true);
-    currentList.remove(model);
-    userState = state?.copyWith(libraryFilters: currentList);
-  }
-
-  void saveFilter(LibraryFiltersModel model) {
-    final currentList = (state?.libraryFilters ?? []).toList(growable: true);
-    final index = currentList.indexWhere((value) => value.id == model.id);
-    if (index != -1) {
-      currentList[index] = model;
-    } else {
-      currentList.add(model);
-    }
-    userState = state?.copyWith(libraryFilters: currentList);
-  }
-
-  void hideFilterFromSideBar(LibraryFiltersModel model) {
-    final currentList = (state?.libraryFilters ?? []).toList(growable: true);
-    final index = currentList.indexWhere((value) => value.id == model.id);
-    if (index != -1) {
-      final updatedModel = model.copyWith(showInSideBar: false);
-      currentList[index] = updatedModel;
-      userState = state?.copyWith(libraryFilters: currentList);
-    }
-  }
-
-  void deleteAllFilters() => userState = state?.copyWith(libraryFilters: []);
 
   String? createDownloadUrl(ItemBaseModel item) {
     // Both auth parameter names, for the reason documented on

@@ -1798,7 +1798,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   void loadModel(LibraryFiltersModel model) {
     state = state.copyWith(
-      filters: state.filters.loadModel(model.filter),
+      filters: state.filters.allOff.loadModel(model.filter),
     );
   }
 

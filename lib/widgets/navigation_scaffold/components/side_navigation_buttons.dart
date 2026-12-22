@@ -9,7 +9,7 @@ import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
-import 'package:chudder/providers/library_filters_provider.dart';
+import 'package:chudder/providers/saved_library_filters_provider.dart';
 import 'package:chudder/providers/playlist_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/views_provider.dart';

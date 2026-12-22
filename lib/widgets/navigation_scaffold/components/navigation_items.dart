@@ -9,9 +9,10 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
+import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
-import 'package:chudder/providers/library_filters_provider.dart';
+import 'package:chudder/providers/saved_library_filters_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
@@ -396,7 +397,8 @@ class FilterNavigationItem extends ConsumerWidget {
       ItemActionButton(
         label: Text(context.localized.hideInSideBar),
         icon: const Icon(IconsaxPlusLinear.eye_slash),
-        action: () => ref.read(userProvider.notifier).hideFilterFromSideBar(filter),
+        action: () =>
+            ref.read(savedLibraryFiltersProvider.notifier).save(filter.copyWith(showInSideBar: false)),
       )
     ];
 

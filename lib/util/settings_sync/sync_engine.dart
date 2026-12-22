@@ -45,8 +45,8 @@ class SyncSetup {
   /// Sections this device keeps as its own, whatever the profile says.
   final Set<SettingsSection> keepOwn;
 
-  /// Whether remembered languages, collection queues and watched languages
-  /// are merged with the account's.
+  /// Whether what the app remembers for the person - languages, collection
+  /// queues, every [MemoryList] - is merged with the account's.
   final bool shareMemories;
 
   /// What this device is called in the profiles' history: "Living room TV".
@@ -278,8 +278,18 @@ class SyncEngine {
         if (otherKind || meansNothingHere) out[key] = entry.value;
       }
     }
-    out.removeWhere((key, _) => own.contains(key));
-    return out;
+    return _withoutDeviceOwn(section, out);
+  }
+
+  /// [value] without the settings that are every device's own, which an older
+  /// version may have left in a profile.
+  static Object? _withoutDeviceOwn(SettingsSection section, Object? value) {
+    if (value is! Map) return value;
+    final own = SettingFields.deviceScopedIn(section);
+    return {
+      for (final entry in value.entries)
+        if (!own.contains('${entry.key}')) '${entry.key}': entry.value,
+    };
   }
 
   Future<void> _writeSection(SettingsSection section, Object? value) async {
@@ -315,6 +325,11 @@ class SyncEngine {
         await local.setString(_otherKindsKey(section), jsonEncode(others));
       }
       merged = {
+        // What the profile has no value of yet stays as it is here - a
+        // setting newer than whoever wrote it - and is handed to it (see
+        // [_syncOnce]). Dropped, it fell back to its default.
+        if (current is Map)
+          for (final entry in current.entries) '${entry.key}': entry.value,
         ...incoming,
         if (current is Map)
           for (final key in section.deviceOnly)
@@ -346,14 +361,11 @@ class SyncEngine {
     }
     final queues = _decoded(SettingsSection.collectionQueues);
     final watched = _decoded(SettingsSection.watchedLanguages);
-    final hidden = _decoded(SettingsSection.hiddenSeries);
-    final timings = _decoded(SettingsSection.subtitleTimings);
     return SyncMemories.fromJson({
-      'subtitleTimings': timings is List ? timings : const [],
       'remembered': remembered,
       'queues': queues is List ? queues : const [],
       'watched': watched is Map ? watched : const {},
-      'hidden': hidden is List ? hidden : const [],
+      for (final which in MemoryList.values) which.name: _decoded(which.section),
     });
   }
 
@@ -375,8 +387,9 @@ class SyncEngine {
     await local.setString(SettingsSection.languages.key, jsonEncode(languageMap));
     await local.setString(SettingsSection.collectionQueues.key, jsonEncode(memories.queues));
     await local.setString(SettingsSection.watchedLanguages.key, jsonEncode(memories.watched));
-    await local.setString(SettingsSection.hiddenSeries.key, jsonEncode(memories.hidden));
-    await local.setString(SettingsSection.subtitleTimings.key, jsonEncode(memories.subtitleTimings));
+    for (final which in MemoryList.values) {
+      await local.setString(which.section.key, jsonEncode(memories.list(which)));
+    }
   }
 
   // ---- Keeping track of changes here ----
@@ -397,11 +410,28 @@ class SyncEngine {
         // First seen: not a change of this device's, so a later pull wins.
         sections[section] = LocalSection(hash: hash, changedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true));
       } else if (known.hash != hash) {
-        sections[section] = known.copyWith(hash: hash, changedAt: now);
-        changed = true;
+        final byHand = _changedByHand(known.hash, localValue(section));
+        sections[section] = known.copyWith(hash: hash, changedAt: byHand ? now : null);
+        changed |= byHand;
       }
     }
     return (setup: setup.copyWith(sections: sections), changed: changed);
+  }
+
+  /// Whether [value] differs from what was last seen here ([before], its
+  /// canonical JSON) in a setting both have. One that came or went did so
+  /// with a new version of the app, which began to share it or stopped;
+  /// counted as a change made now, an update sent everything here over what
+  /// had been changed on the other devices since.
+  static bool _changedByHand(String before, Object? value) {
+    Object? seen;
+    try {
+      seen = jsonDecode(before);
+    } catch (_) {}
+    if (seen is! Map || value is! Map) return true;
+    return seen.entries.any(
+      (entry) => value.containsKey(entry.key) && canonicalJson(entry.value) != canonicalJson(value[entry.key]),
+    );
   }
 
   // ---- Syncing ----
@@ -606,11 +636,9 @@ class SyncEngine {
     final now = clock().toUtc();
     final source = record.profile(copyFromId);
     final sections = <SettingsSection, SyncedSection>{
-      // Only the synced sections, also of a profile copied: one made before
-      // SyncPlay stayed home may still carry it.
       for (final section in syncedSettingSections)
         if ((source != null ? source.sections[section]?.value : localValue(section)) case final value?)
-          section: SyncedSection(value: value, at: now, by: deviceName, byId: withDeviceId(setup).deviceId),
+          section: SyncedSection(value: _withoutDeviceOwn(section, value), at: now, by: deviceName, byId: withDeviceId(setup).deviceId),
     };
     final profile = SyncProfile(
       id: _newId(),

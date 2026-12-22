@@ -89,6 +89,7 @@ String settingsSectionLabel(BuildContext context, SettingsSection section) => sw
       SettingsSection.watchedLanguages => context.localized.settingsSectionWatchedLanguages,
       SettingsSection.hiddenSeries => context.localized.settingsSectionHiddenSeries,
       SettingsSection.subtitleTimings => context.localized.settingsSectionSubtitleTimings,
+      SettingsSection.savedFilters => context.localized.settingsSectionSavedFilters,
     };
 
 /// What came in, with a box per part to take over; pops the chosen parts.

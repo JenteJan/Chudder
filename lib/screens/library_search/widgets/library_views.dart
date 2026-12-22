@@ -14,7 +14,9 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/photos_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
+import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/providers/library_search_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/shared/media/poster_grid.dart';
 import 'package:chudder/screens/shared/media/poster_list_item.dart';
@@ -33,24 +35,20 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/sliver_masonry_guard.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
 
-final libraryViewTypeProvider = StateProvider<LibraryViewTypes>((ref) {
-  return LibraryViewTypes.grid;
-});
+/// How the library on screen is laid out: as last picked, or as the music
+/// pages ask for - tracks as a list, albums as a grid - which is not a pick
+/// and so not remembered.
+final libraryViewTypeProvider = StateProvider<LibraryViewTypes>(
+  (ref) => ref.watch(clientSettingsProvider.select((settings) => settings.libraryViewType)),
+);
 
-enum LibraryViewTypes {
-  grid(icon: IconsaxPlusLinear.grid_2),
-  list(icon: IconsaxPlusLinear.grid_6),
-  masonry(icon: IconsaxPlusLinear.grid_3);
-
-  const LibraryViewTypes({required this.icon});
-
-  String label(BuildContext context) => switch (this) {
-        LibraryViewTypes.grid => context.localized.grid,
-        LibraryViewTypes.list => context.localized.list,
-        LibraryViewTypes.masonry => context.localized.masonry,
-      };
-
-  final IconData icon;
+/// Lays libraries out as [type] from now on, here and on the account's other
+/// devices of this kind.
+void pickLibraryViewType(WidgetRef ref, LibraryViewTypes type) {
+  ref.read(clientSettingsProvider.notifier).setLibraryViewType(type);
+  // Also when it already was the remembered one and a music page asked for
+  // another.
+  ref.read(libraryViewTypeProvider.notifier).state = type;
 }
 
 /// The widest the list view's rows get.

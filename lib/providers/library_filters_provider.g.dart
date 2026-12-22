@@ -58,7 +58,7 @@ final class LibraryFiltersProvider
   }
 }
 
-String _$libraryFiltersHash() => r'2fae16f2bf8f9aee08b047d8615a47ee794b30b0';
+String _$libraryFiltersHash() => r'278aee50cf822d62f712679aa87c8f07f7e351ab';
 
 final class LibraryFiltersFamily extends $Family
     with

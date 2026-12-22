@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/widgets/shared/adjusted_media_query.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
@@ -475,7 +476,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                             height: null,
                             padding: LookRowMetrics.padding,
                             onTap: () {
-                              ref.read(libraryViewTypeProvider.notifier).state = e;
+                              pickLibraryViewType(ref, e);
                             },
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(minHeight: LookRowMetrics.minHeight),

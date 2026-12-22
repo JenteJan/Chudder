@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 
 import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/util/hidden_series.dart';
+import 'package:chudder/util/saved_library_filter.dart';
 import 'package:chudder/util/synced_memory.dart';
 import 'package:chudder/util/settings_transfer.dart';
 
@@ -32,14 +33,13 @@ enum DeviceKind {
 
 /// The sections that are settings, newest wins. The languages section is
 /// one, for its rules - what it remembers per show travels as a memory.
-/// SyncPlay is not: its clock correction is this device's own lag (see
-/// SettingFields.deviceSections).
 const syncedSettingSections = [
   SettingsSection.app,
   SettingsSection.home,
   SettingsSection.player,
   SettingsSection.subtitles,
   SettingsSection.languages,
+  SettingsSection.syncPlay,
   SettingsSection.books,
   SettingsSection.photos,
 ];
@@ -163,14 +163,39 @@ class ProfileVersion {
   }
 }
 
+/// The memories kept as a list of [SyncedMemoryEntry]s, merged per entry with
+/// the latest change winning. One line here is all a new one needs to travel:
+/// the record, the merge, the accounts kept apart and the engine go over
+/// these. The record keeps each under its name, so a name never changes.
+enum MemoryList {
+  /// Shows hidden from Next up and Continue watching, and put back.
+  hidden(SettingsSection.hiddenSeries, HiddenSeries.fromMap),
+
+  /// What is known of subtitle files' timing, and the corrections chosen.
+  subtitleTimings(SettingsSection.subtitleTimings, SubtitleTimingMemory.fromMap, keep: 2000),
+
+  /// Library filters saved under a name, and those removed.
+  savedFilters(SettingsSection.savedFilters, SavedLibraryFilter.fromMap);
+
+  const MemoryList(this.section, this.read, {this.keep = 500});
+
+  /// Where this device keeps it.
+  final SettingsSection section;
+
+  /// One stored entry, or null for one that cannot be read.
+  final SyncedMemoryEntry? Function(Object? map) read;
+
+  /// At most this many are kept, the latest.
+  final int keep;
+}
+
 /// What the app remembers for the person, merged across devices.
 class SyncMemories {
   const SyncMemories({
     this.remembered = const {},
     this.queues = const [],
     this.watched = const {},
-    this.hidden = const [],
-    this.subtitleTimings = const [],
+    this.lists = const {},
     this.updatedAt,
   });
 
@@ -184,24 +209,21 @@ class SyncMemories {
   /// Languages watched in: code to [score, day].
   final Map<String, List<num>> watched;
 
-  /// Shows hidden from Next up and Continue watching, and put back (see
-  /// [HiddenSeries]), each with its `savedAt`.
-  final List<Map<String, Object?>> hidden;
+  /// The entries of each [MemoryList] as stored, each with its `savedAt`.
+  final Map<MemoryList, List<Map<String, Object?>>> lists;
 
-  /// What is known of subtitle files' timing, and the corrections chosen
-  /// (see [SubtitleTimingMemory]), each with its `savedAt`.
-  final List<Map<String, Object?>> subtitleTimings;
+  List<Map<String, Object?>> list(MemoryList which) => lists[which] ?? const [];
+
   final DateTime? updatedAt;
 
   bool get isEmpty =>
-      remembered.isEmpty && queues.isEmpty && watched.isEmpty && hidden.isEmpty && subtitleTimings.isEmpty;
+      remembered.isEmpty && queues.isEmpty && watched.isEmpty && lists.values.every((entries) => entries.isEmpty);
 
   Map<String, Object?> toJson() => {
         'remembered': remembered,
         'queues': queues,
         'watched': watched,
-        'hidden': hidden,
-        'subtitleTimings': subtitleTimings,
+        for (final which in MemoryList.values) which.name: list(which),
         'updatedAt': updatedAt?.toUtc().toIso8601String(),
       };
 
@@ -228,20 +250,17 @@ class SyncMemories {
         }
       }
     }
-    final hidden = <Map<String, Object?>>[
-      for (final entry in (json['hidden'] is List ? json['hidden'] as List : const []))
-        if (HiddenSeries.fromMap(entry) != null) Map<String, Object?>.from(entry as Map),
-    ];
-    final subtitleTimings = <Map<String, Object?>>[
-      for (final entry in (json['subtitleTimings'] is List ? json['subtitleTimings'] as List : const []))
-        if (SubtitleTimingMemory.fromMap(entry) != null) Map<String, Object?>.from(entry as Map),
-    ];
     return SyncMemories(
       remembered: remembered,
       queues: queues,
       watched: watched,
-      hidden: hidden,
-      subtitleTimings: subtitleTimings,
+      lists: {
+        for (final which in MemoryList.values)
+          which: [
+            for (final entry in (json[which.name] is List ? json[which.name] as List : const []))
+              if (which.read(entry) != null) Map<String, Object?>.from(entry as Map),
+          ],
+      },
       updatedAt: DateTime.tryParse('${json['updatedAt']}'),
     );
   }
@@ -278,26 +297,21 @@ class SyncMemories {
       if (mine == null || now(entry) > now(mine)) watched[code] = entry;
     });
 
-    // Per show the latest choice, hidden or put back.
-    final hidden = HiddenSeries.merge(
-      a.hidden.map(HiddenSeries.fromMap).nonNulls,
-      b.hidden.map(HiddenSeries.fromMap).nonNulls,
-    ).map((entry) => entry.toMap()).toList();
-
-    // Per file the latest: a verdict, a correction, or one undone.
-    final subtitleTimings = mergeLatest(
-      a.subtitleTimings.map(SubtitleTimingMemory.fromMap).nonNulls,
-      b.subtitleTimings.map(SubtitleTimingMemory.fromMap).nonNulls,
-      keep: 2000,
-    ).map((entry) => entry.toMap()).toList();
-
     final latest = [a.updatedAt, b.updatedAt].nonNulls.maxOrNull;
     return SyncMemories(
       remembered: remembered,
       queues: keptQueues,
       watched: watched,
-      hidden: hidden,
-      subtitleTimings: subtitleTimings,
+      // Per entry the latest: a show hidden or put back, a filter saved or
+      // removed.
+      lists: {
+        for (final which in MemoryList.values)
+          which: mergeLatest(
+            a.list(which).map(which.read).nonNulls,
+            b.list(which).map(which.read).nonNulls,
+            keep: which.keep,
+          ).map((entry) => entry.toMap()).toList(),
+      },
       updatedAt: latest,
     );
   }
@@ -307,8 +321,7 @@ class SyncMemories {
         remembered: remembered,
         queues: queues,
         watched: watched,
-        hidden: hidden,
-        subtitleTimings: subtitleTimings,
+        lists: lists,
         updatedAt: at,
       );
 
@@ -327,8 +340,9 @@ class SyncMemories {
         remembered: {...other.remembered, ...remembered},
         queues: [...queues, ...other.queues],
         watched: {...other.watched, ...watched},
-        hidden: [...hidden, ...other.hidden],
-        subtitleTimings: [...subtitleTimings, ...other.subtitleTimings],
+        lists: {
+          for (final which in MemoryList.values) which: [...list(which), ...other.list(which)],
+        },
         updatedAt: updatedAt,
       );
 
@@ -341,8 +355,7 @@ class SyncMemories {
       },
       queues: queues.where(mine).toList(),
       watched: watched ?? this.watched,
-      hidden: hidden.where(mine).toList(),
-      subtitleTimings: subtitleTimings.where(mine).toList(),
+      lists: {for (final which in MemoryList.values) which: list(which).where(mine).toList()},
       updatedAt: updatedAt,
     );
   }
@@ -352,13 +365,9 @@ class SyncMemories {
 
   static String _canonical(Map<String, Object?> json) {
     final copy = Map.of(json)..remove('updatedAt');
-    final queues = (copy['queues'] as List).cast<Map<String, Object?>>().map(canonicalJson).toList()..sort();
-    copy['queues'] = queues;
-    final hidden = (copy['hidden'] as List).cast<Map<String, Object?>>().map(canonicalJson).toList()..sort();
-    copy['hidden'] = hidden;
-    final timings =
-        (copy['subtitleTimings'] as List).cast<Map<String, Object?>>().map(canonicalJson).toList()..sort();
-    copy['subtitleTimings'] = timings;
+    for (final key in ['queues', for (final which in MemoryList.values) which.name]) {
+      copy[key] = (copy[key] as List).cast<Map<String, Object?>>().map(canonicalJson).toList()..sort();
+    }
     return canonicalJson(copy);
   }
 }

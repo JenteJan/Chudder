@@ -16,7 +16,9 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$AccountModel implements DiagnosticableTreeMixin {
 
- String get name; String get id; String get avatar; DateTime get lastUsed; Authentication get authMethod; bool get askForAuthOnLaunch; String get localPin;@CredentialsConverter() CredentialsModel get credentials; SeerrCredentialsModel? get seerrCredentials; BazarrCredentialsModel? get bazarrCredentials; List<String> get latestItemsExcludes; List<String> get searchQueryHistory; bool get quickConnectState; List<LibraryFiltersModel> get libraryFilters; bool get updateNotificationsEnabled; bool get seerrRequestsEnabled; bool get includeHiddenViews; bool? get incognitoMode;/// Last known [UserPolicy.enableContentDownloading]. The policy itself is
+ String get name; String get id; String get avatar; DateTime get lastUsed; Authentication get authMethod; bool get askForAuthOnLaunch; String get localPin;@CredentialsConverter() CredentialsModel get credentials; SeerrCredentialsModel? get seerrCredentials; BazarrCredentialsModel? get bazarrCredentials; List<String> get latestItemsExcludes; List<String> get searchQueryHistory; bool get quickConnectState;/// The library filters saved before they travelled with the account; only
+/// read, to take them over (see SavedLibraryFilters).
+ List<LibraryFiltersModel> get libraryFilters; bool get updateNotificationsEnabled; bool get seerrRequestsEnabled; bool get includeHiddenViews; bool? get incognitoMode;/// Last known [UserPolicy.enableContentDownloading]. The policy itself is
 /// server state and not persisted, so on a cold start without a server the
 /// app knew nothing about this permission and dropped the Downloads tab -
 /// offline, with downloads on disk, on the one screen that still works.
@@ -312,7 +314,11 @@ class _AccountModel extends AccountModel with DiagnosticableTreeMixin {
 }
 
 @override@JsonKey() final  bool quickConnectState;
+/// The library filters saved before they travelled with the account; only
+/// read, to take them over (see SavedLibraryFilters).
  final  List<LibraryFiltersModel> _libraryFilters;
+/// The library filters saved before they travelled with the account; only
+/// read, to take them over (see SavedLibraryFilters).
 @override@JsonKey() List<LibraryFiltersModel> get libraryFilters {
   if (_libraryFilters is EqualUnmodifiableListView) return _libraryFilters;
   // ignore: implicit_dynamic_type
