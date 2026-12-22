@@ -365,11 +365,15 @@ void main() {
       await _pick(tester, 'Headset');
       expect(container.read(videoPlayerSettingsProvider).audioDevice, 'wasapi/{headset}');
 
-      // Unplugged: still what is set, named as it was.
+      // Unplugged: automatic, which is what plays then. It stays the choice,
+      // and shows again once it is back.
       AudioOutputs.listed.value = audioOutputChoices(const [mpv.AudioDevice('wasapi/{speakers}', 'Speakers')]);
       await tester.pumpAndSettle();
-      expect(find.descendant(of: row, matching: find.text('wasapi/{headset}')), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text(_english.audioOutputAutomatic)), findsOneWidget);
       expect(container.read(videoPlayerSettingsProvider).audioDevice, 'wasapi/{headset}');
+      AudioOutputs.listed.value = audioOutputChoices(const [mpv.AudioDevice('wasapi/{headset}', 'Headset')]);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: row, matching: find.text('Headset')), findsOneWidget);
     }, variant: _windows);
 
     testWidgets('a Windows computer picks sharper scaling by remote, off until it does', (tester) async {
