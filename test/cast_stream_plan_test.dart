@@ -3,8 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/profiles/cast_devices.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/profiles/format_choices.dart';
 
 import 'helpers/jellyfin_conditions.dart';
+
+const _dolby = {PlaybackFormat.dolby: FormatChoice.original};
 
 final _devices = [
   televisionCastProfile,
@@ -139,8 +142,8 @@ void main() {
 
     test('gets Dolby only where the viewer says it sounds', () {
       expect(_playsSound(chromecastCastProfile('Chromecast HD'), 'mkv', 'eac3'), isFalse);
-      expect(_playsSound(chromecastCastProfile('Chromecast HD', dolbySound: true), 'mkv', 'eac3'), isTrue);
-      expect(_playsSound(chromecastCastProfile('Chromecast HD', dolbySound: true), 'mkv', 'dts'), isFalse);
+      expect(_playsSound(chromecastCastProfile('Chromecast HD', choices: _dolby), 'mkv', 'eac3'), isTrue);
+      expect(_playsSound(chromecastCastProfile('Chromecast HD', choices: _dolby), 'mkv', 'dts'), isFalse);
       final repack = _video(chromecastCastProfile('Chromecast HD').deviceProfile(CastStreamStep.original));
       expect(repack.audioCodec, 'aac,mp3');
       expect(repack.videoCodec!.split(','), contains('hevc'));

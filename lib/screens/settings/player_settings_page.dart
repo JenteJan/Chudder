@@ -21,6 +21,7 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/services/default_player.dart';
+import 'package:chudder/screens/settings/device_formats_dialog.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/default_player_setting.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
@@ -154,6 +155,18 @@ class _CastReceiverSetting extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Opens what each player and cast device plays, and what to do about it.
+class _DeviceFormatsSetting extends StatelessWidget {
+  const _DeviceFormatsSetting();
+
+  @override
+  Widget build(BuildContext context) => SettingsListTile(
+        label: Text(context.localized.deviceFormatsTitle),
+        subLabel: Text(context.localized.deviceFormatsDesc),
+        onTap: () => showDeviceFormats(context),
+      );
 }
 
 /// The player settings rows, split out so the settings search can build and
@@ -465,6 +478,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
         // Casting starts from a phone, a tablet or a computer: a television
         // is the screen things are cast to.
         if (DeviceCan.cast) const _CastReceiverSetting(),
+        if (SettingFields.playerFormats.appliesHere) const _DeviceFormatsSetting(),
       ],
     ),
     const SizedBox(height: 12),

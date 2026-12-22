@@ -8,8 +8,10 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/profiles/browser_video.dart' show BrowserVideo;
 import 'package:chudder/profiles/decoder_capabilities.dart';
+import 'package:chudder/profiles/format_choices.dart';
 import 'package:chudder/profiles/hardware_codec_profiles.dart';
 import 'package:chudder/profiles/web_profile.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 
@@ -17,12 +19,20 @@ import 'package:chudder/providers/video_player_provider.dart';
 /// play takes, from what this device's decoders take (see [DecodePolicy]).
 final videoProfileProvider = Provider.autoDispose<DeviceProfile>((ref) {
   final player = ref.watch(videoPlayerProvider.select((value) => value.backend)) ?? PlayerOptions.platformDefaults;
-  final settings = ref.watch(videoPlayerSettingsProvider);
-  return defaultProfile(
+  return ref.watch(playerProfileProvider(player));
+});
+
+/// What one of this device's players takes, with what the viewer or a test
+/// says about a format over what the decoders claim.
+final playerProfileProvider = Provider.autoDispose.family<DeviceProfile, PlayerOptions>((ref, player) {
+  final profile = defaultProfile(
     player,
     capabilities: ref.watch(decoderCapabilitiesProvider).value ?? DecoderCapabilities.current,
-    softwareDecoding: settings.softwareDecodingFor(player),
+    softwareDecoding: ref.watch(videoPlayerSettingsProvider.select((value) => value.softwareDecodingFor(player))),
   );
+  if (kIsWeb) return profile;
+  final settings = ref.watch(clientSettingsProvider);
+  return profile.withFormatChoices(settings.playerFormatChoices(player.name));
 });
 
 /// [videoProfileProvider] once the decoders are known: asked as the app

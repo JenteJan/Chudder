@@ -352,6 +352,32 @@ abstract final class SettingFields {
     appliesWhere: _dlnaFromHere,
   );
 
+  /// About a device in the house, whichever phone casts to it.
+  static const castFormats = SettingField(SettingsSection.app, 'castFormats', appliesWhere: _dlnaFromHere);
+  static const castFormatTests = SettingField(SettingsSection.app, 'castFormatTests', appliesWhere: _dlnaFromHere);
+
+  /// Found out again soon enough by another phone, and written while casting.
+  static const castLearned = SettingField(
+    SettingsSection.app,
+    'castLearned',
+    scope: SettingScope.device,
+    appliesWhere: _dlnaFromHere,
+  );
+
+  /// This device's decoders and its screen; a browser answers for itself.
+  static const playerFormats = SettingField(
+    SettingsSection.app,
+    'playerFormats',
+    scope: SettingScope.device,
+    appliesWhere: _notWeb,
+  );
+  static const playerFormatTests = SettingField(
+    SettingsSection.app,
+    'playerFormatTests',
+    scope: SettingScope.device,
+    appliesWhere: _notWeb,
+  );
+
   /// An address this network reaches; only where casting starts.
   static const castServerUrl = SettingField(
     SettingsSection.app,
@@ -498,6 +524,11 @@ abstract final class SettingFields {
     screensaver,
     castServerUrl,
     castOriginalFiles,
+    castFormats,
+    castFormatTests,
+    castLearned,
+    playerFormats,
+    playerFormatTests,
     systemKeyboard,
     keyboardLayout,
     keyboardWithArrowKeys,

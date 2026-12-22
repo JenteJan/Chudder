@@ -58,6 +58,9 @@ void main() {
         'backgroundImage',
         'dynamicPosterColors',
         'castServerUrl',
+        'castLearned',
+        'playerFormats',
+        'playerFormatTests',
         'useSystemIME',
         'keyboardLayout',
       ]),
@@ -66,6 +69,9 @@ void main() {
     // Taste travels.
     expect(SettingFields.stayingHere(SettingsSection.player), isNot(contains('enableSpeedBoost')));
     expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('themeMode')));
+    // What is known of the living room's Chromecast is so from every phone.
+    expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('castFormats')));
+    expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('castFormatTests')));
   });
 
   test('SyncPlay is not synced and not exported', () async {

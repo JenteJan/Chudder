@@ -25,7 +25,7 @@ final _log = Logger('Cast.original');
 /// encode them. This app picks the stream, hands it over through its own
 /// proxy (so the sign-in stays off the device, whose status anyone on the
 /// network can read) and reports the progress.
-class CastMediaPlayer extends BasePlayer implements RemotePlayer {
+class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer {
   CastMediaPlayer(
     this._link,
     this.deviceName, {
@@ -36,10 +36,12 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer {
     this.subtitleBuilder,
     this.knownDuration,
     this.onSessionEnded,
+    RemoteStreamLadder? ladder,
     int? initialAudioStreamIndex,
     int? initialSubtitleStreamIndex,
     int? initialMaxBitrate,
   }) : _streamBuilder = streamBuilder,
+       _ladder = ladder ?? RemoteStreamLadder(),
        _audioStreamIndex = initialAudioStreamIndex,
        _subtitleStreamIndex = initialSubtitleStreamIndex,
        _maxBitrate = initialMaxBitrate;
@@ -67,7 +69,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer {
   Duration conversionStartLimit = const Duration(seconds: 45);
 
   final LocalMediaProxy _proxy = LocalMediaProxy();
-  final RemoteStreamLadder _ladder = RemoteStreamLadder();
+  final RemoteStreamLadder _ladder;
   final StreamController<PlayerState> _states = StreamController.broadcast();
   final List<StreamSubscription<Object?>> _subs = [];
 
@@ -240,6 +242,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer {
           _startWatch?.cancel();
         }
         if (_missesPicture(status, under)) return;
+        // Past the moment a missing picture would have shown.
+        if (under > const Duration(seconds: 4)) _ladder.played();
         _report(status, position, playing: true, buffering: !_began);
       case CastMediaState.paused:
         _startWatch?.cancel();
@@ -396,7 +400,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer {
     return model.index;
   }
 
-  /// Another item is about to be loaded: its own tracks, from the original.
+  @override
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
     _ladder.newItem();
     _audioStreamIndex = audioStreamIndex;

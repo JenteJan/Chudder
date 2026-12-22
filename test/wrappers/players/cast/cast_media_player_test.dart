@@ -181,6 +181,29 @@ void main() {
     expect(receiver.loads.single['activeTrackIds'], [1]);
   });
 
+  test('what a device did not play is kept once the stream after it plays, and holds from the start', () async {
+    final kept = <String, CastStreamStep>{};
+    RemoteStream stream(CastStreamStep step) => RemoteStream('x', transcoding: false, format: 'mkv/hevc', step: step);
+    final ladder = RemoteStreamLadder(onLearned: (format, step) => kept[format] = step);
+    await ladder.open((step) async => stream(step));
+    expect(ladder.failed(), isTrue);
+    expect(kept, isEmpty);
+    // Given up on, or the network came back for another film: nothing learned.
+    ladder.newItem();
+    ladder.played();
+    expect(kept, isEmpty);
+
+    final second = RemoteStreamLadder(onLearned: (format, step) => kept[format] = step);
+    await second.open((step) async => stream(step));
+    second.failed();
+    await second.open((step) async => stream(step));
+    second.played();
+    expect(kept, {'mkv/hevc': CastStreamStep.keepVideo});
+
+    final later = RemoteStreamLadder(learned: kept);
+    expect((await later.open((step) async => stream(step)))!.step, CastStreamStep.keepVideo);
+  });
+
   test('SRT becomes WebVTT', () {
     expect(
       LocalMediaProxy.srtToVtt('\uFEFF1\r\n00:00:01,000 --> 00:00:02,500\r\nHello, you 00:00:01,000\r\n'),

@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/profiles/format_choices.dart';
 import 'package:chudder/models/settings/button_look_type.dart';
 import 'package:chudder/models/settings/episode_view_type.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
@@ -223,6 +225,21 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     /// by this app, instead of Jellyfin's receiver playing from the server.
     @Default(false) bool castOriginalFiles,
 
+    /// What the viewer says about a format on a device that is cast to, by
+    /// the device's id (see [StoredFormatChoices]).
+    @Default({}) Map<String, Map<String, String>> castFormats,
+
+    /// What the test found there: "original" played, "convert" did not.
+    @Default({}) Map<String, Map<String, String>> castFormatTests,
+
+    /// Kinds of file such a device did not play, by its id, and the step
+    /// ([CastStreamStep]) that did.
+    @Default({}) Map<String, Map<String, String>> castLearned,
+
+    /// The same two for this device's own players, by the player's name.
+    @Default({}) Map<String, Map<String, String>> playerFormats,
+    @Default({}) Map<String, Map<String, String>> playerFormatTests,
+
     /// A key for omdbapi.com, so a film's IMDb, Rotten Tomatoes and Metacritic
     /// scores can be shown without Jellyseerr. Free keys exist; none is shipped.
     String? omdbApiKey,
@@ -260,6 +277,19 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
       imageCacheSize: ImageCacheSize.forDevice,
     );
   }
+
+  /// The choices about one of this device's players, what the test found
+  /// under what was chosen.
+  FormatChoices playerFormatChoices(String player) => {...playerFormatTests.of(player), ...playerFormats.of(player)};
+
+  /// The same about a device that is cast to, by its id.
+  FormatChoices castFormatChoices(String device) => {...castFormatTests.of(device), ...castFormats.of(device)};
+
+  /// What the device with this id did not play before (see RemoteStreamLadder).
+  Map<String, CastStreamStep> castLearnedFor(String device) => {
+        for (final MapEntry(:key, :value) in (castLearned[device] ?? const <String, String>{}).entries)
+          key: ?CastStreamStep.values.asNameMap()[value],
+      };
 
   Map<ImageKind, ImageCachePolicy> get imageCachePolicies => {
         ImageKind.library: ImageCachePolicy.keep,

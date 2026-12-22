@@ -77,19 +77,43 @@ class RemoteSubtitle {
   final String? text;
 }
 
+/// A player this app feeds itself, from a [RemoteStreamBuilder].
+abstract interface class RemoteStreamPlayer {
+  /// Another item is about to be loaded: it starts from the original again,
+  /// with its own tracks.
+  void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex});
+}
+
 /// Finds the stream a device plays, one step at a time (see [CastStreamStep]),
 /// and remembers per kind of file what it took: the next episode does not
 /// have to fail first.
 class RemoteStreamLadder {
+  /// [learned] is what the device did not play before, and [onLearned] hears
+  /// of more: once the stream after it does play, or a network that dropped
+  /// out would be held against the file.
+  RemoteStreamLadder({Map<String, CastStreamStep> learned = const {}, this.onLearned}) : _learned = {...learned};
+
+  final void Function(String format, CastStreamStep step)? onLearned;
   CastStreamStep _step = CastStreamStep.original;
   RemoteStream? _tried;
-  final Map<String, CastStreamStep> _learned = {};
+  final Map<String, CastStreamStep> _learned;
+  String? _unconfirmed;
 
   /// The stream last handed out.
   RemoteStream? get current => _tried;
 
   /// Another item: it starts from the original again.
-  void newItem() => _step = CastStreamStep.original;
+  void newItem() {
+    _step = CastStreamStep.original;
+    _unconfirmed = null;
+  }
+
+  /// The stream from [open] plays.
+  void played() {
+    final format = _unconfirmed;
+    _unconfirmed = null;
+    if (format != null) onLearned?.call(format, _learned[format]!);
+  }
 
   /// The stream to play now, from [build].
   Future<RemoteStream?> open(Future<RemoteStream?> Function(CastStreamStep step) build) async {
@@ -109,7 +133,10 @@ class RemoteStreamLadder {
     final next = tried?.step.next;
     if (tried == null || next == null) return false;
     _step = next;
-    if (tried.format case final format?) _learned[format] = next;
+    if (tried.format case final format?) {
+      _learned[format] = next;
+      _unconfirmed = format;
+    }
     return true;
   }
 }

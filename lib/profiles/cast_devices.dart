@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/profiles/format_choices.dart';
 
 /// Containers and what plays in them; a pair the device plays as it is.
 typedef CastFormat = ({String containers, String video, String audio});
@@ -48,6 +49,7 @@ class CastDeviceProfile {
     this.maxBitrate = 80000000,
     this.maxEncodeBitrate = 20000000,
     this.music = 'mp3,flac,m4a,aac,ogg,wav',
+    this.choices = const {},
   });
 
   final String name;
@@ -66,9 +68,25 @@ class CastDeviceProfile {
   final int maxEncodeBitrate;
   final String music;
 
+  /// What the viewer or a test on this very device says over all of it.
+  final FormatChoices choices;
+
+  CastDeviceProfile withChoices(FormatChoices choices) => CastDeviceProfile(
+    name: name,
+    plays: plays,
+    limits: limits,
+    convertsTo: convertsTo,
+    maxBitrate: maxBitrate,
+    maxEncodeBitrate: maxEncodeBitrate,
+    music: music,
+    choices: choices,
+  );
+
   /// Whether the server can hand over a picture in [codec] in another
   /// container without touching it.
-  bool repacksVideo(String codec) => convertsTo.video.split(',').contains(codec.toLowerCase());
+  bool repacksVideo(String codec) => deviceProfile(CastStreamStep.keepVideo).transcodingProfiles!
+      .where((target) => target.type == DlnaProfileType.video)
+      .any((target) => target.videoCodec!.split(',').contains(codec.toLowerCase()));
 
   /// The rate to encode at with no quality picked. Allowed more, the server
   /// spends it, whatever the source: a 2.5 Mbps HEVC film went out as 20 Mbps
@@ -85,7 +103,7 @@ class CastDeviceProfile {
   DeviceProfile deviceProfile(CastStreamStep step, {bool encodesVideo = false}) {
     final safe = step == CastStreamStep.safe;
     final encodes = safe || encodesVideo;
-    return DeviceProfile(
+    final profile = DeviceProfile(
       maxStreamingBitrate: maxBitrate,
       maxStaticBitrate: maxBitrate,
       musicStreamingTranscodingBitrate: 384000,
@@ -127,6 +145,7 @@ class CastDeviceProfile {
       containerProfiles: const [],
       subtitleProfiles: const [SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.$external)],
     );
+    return encodes ? profile : profile.withFormatChoices(choices);
   }
 
   static CodecProfile _codecProfile(CastVideoLimit limit) {
@@ -238,8 +257,9 @@ CastDeviceProfile dlnaCastProfile({String? manufacturer, String? model}) {
 /// Google's own receiver plays a file as it is, Matroska too, but its sound
 /// goes out over HDMI: Dolby and DTS play in silence where the screen takes
 /// only plain sound, and nothing reports it. So the sound is made AAC unless
-/// the viewer says their television takes Dolby ([dolbySound]).
-CastDeviceProfile chromecastCastProfile(String? model, {bool dolbySound = false}) {
+/// the viewer's [choices] say their television takes Dolby.
+CastDeviceProfile chromecastCastProfile(String? model, {FormatChoices choices = const {}}) {
+  final dolbySound = choices[PlaybackFormat.dolby] == FormatChoice.original;
   final name = (model ?? '').toLowerCase();
   const hd = 1920;
   CastDeviceProfile device({
@@ -265,6 +285,7 @@ CastDeviceProfile chromecastCastProfile(String? model, {bool dolbySound = false}
     ),
     maxBitrate: maxBitrate,
     maxEncodeBitrate: 12000000,
+    choices: choices,
   );
 
   List<CastVideoLimit> upTo(int width, int height) => [

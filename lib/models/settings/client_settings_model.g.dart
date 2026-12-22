@@ -122,6 +122,31 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   lastViewedUpdate: json['lastViewedUpdate'] as String?,
   castServerUrl: json['castServerUrl'] as String?,
   castOriginalFiles: json['castOriginalFiles'] as bool? ?? false,
+  castFormats:
+      (json['castFormats'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, Map<String, String>.from(e as Map)),
+      ) ??
+      const {},
+  castFormatTests:
+      (json['castFormatTests'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, Map<String, String>.from(e as Map)),
+      ) ??
+      const {},
+  castLearned:
+      (json['castLearned'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, Map<String, String>.from(e as Map)),
+      ) ??
+      const {},
+  playerFormats:
+      (json['playerFormats'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, Map<String, String>.from(e as Map)),
+      ) ??
+      const {},
+  playerFormatTests:
+      (json['playerFormatTests'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, Map<String, String>.from(e as Map)),
+      ) ??
+      const {},
   omdbApiKey: json['omdbApiKey'] as String?,
   libraryPageSize: (json['libraryPageSize'] as num?)?.toInt(),
   shortcuts:
@@ -201,6 +226,11 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'lastViewedUpdate': instance.lastViewedUpdate,
   'castServerUrl': instance.castServerUrl,
   'castOriginalFiles': instance.castOriginalFiles,
+  'castFormats': instance.castFormats,
+  'castFormatTests': instance.castFormatTests,
+  'castLearned': instance.castLearned,
+  'playerFormats': instance.playerFormats,
+  'playerFormatTests': instance.playerFormatTests,
   'omdbApiKey': instance.omdbApiKey,
   'libraryPageSize': instance.libraryPageSize,
   'shortcuts': instance.shortcuts.map(

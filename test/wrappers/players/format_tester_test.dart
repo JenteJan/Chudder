@@ -1,0 +1,100 @@
+// The test that finds out what a device plays, against a receiver that plays
+// some of it, some without a picture and some without a sound.
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/profiles/format_choices.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
+import 'package:chudder/wrappers/players/format_tester.dart';
+
+import '../../support/fake_cast_receiver.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  /// [judge] by clip name; [heard] whether its tone comes out.
+  (FormatTester, FakeCastReceiver) device(CastVerdict Function(String clip) judge, bool Function(String clip) heard) {
+    late FormatTester tester;
+    String clip() => tester.current?.name ?? 'h264';
+    final receiver = FakeCastReceiver(judge: (_) => judge(clip()));
+    tester = FormatTester(
+      open: (streams, onEnded) async => CastMediaPlayer(
+        MessageCastMediaLink(receiver),
+        'TV',
+        deviceHost: '127.0.0.1',
+        streamBuilder: streams,
+        onSessionEnded: onEnded,
+      ),
+    )..enough = const Duration(milliseconds: 300);
+    tester.addListener(() {
+      if (tester.asking) tester.answer(heard(clip()) ? HeardAnswer.yes : HeardAnswer.no);
+    });
+    return (tester, receiver);
+  }
+
+  test('what plays, what is refused and what stays silent', () async {
+    final (tester, receiver) = device(
+      (clip) => clip == 'av1' || clip == 'uhd' ? CastVerdict.refuses : CastVerdict.plays,
+      (clip) => clip != 'dts' && clip != 'trueHd',
+    );
+    expect(await tester.run(), isTrue);
+    expect(tester.phase, FormatTestPhase.done);
+    expect(tester.done, tester.total);
+    expect(tester.results, {
+      PlaybackFormat.hevc: true,
+      PlaybackFormat.av1: false,
+      PlaybackFormat.vp9: true,
+      PlaybackFormat.uhd: false,
+      PlaybackFormat.hdr: true,
+      PlaybackFormat.dolby: true,
+      PlaybackFormat.dts: false,
+      PlaybackFormat.trueHd: false,
+      PlaybackFormat.flac: true,
+    });
+    // Refused ones twice, the rest once, and the device is let go after.
+    expect(receiver.loads, hasLength(tester.total + 2));
+    expect(receiver.closedWithStop, isTrue);
+  });
+
+  test('sound with a black screen does not count as playing', () async {
+    final (tester, _) = device((clip) => clip == 'hevc' ? CastVerdict.noPicture : CastVerdict.plays, (_) => false);
+    tester.enough = const Duration(milliseconds: 3500);
+    tester.addListener(() {
+      if (tester.results.isNotEmpty) tester.cancel();
+    });
+    await tester.run();
+    expect(tester.results, {PlaybackFormat.hevc: false});
+  }, timeout: const Timeout(Duration(seconds: 40)));
+
+  test('a television that plays nothing at all says nothing about formats', () async {
+    final (tester, _) = device((_) => CastVerdict.refuses, (_) => true);
+    expect(await tester.run(), isFalse);
+    expect(tester.phase, FormatTestPhase.nothingPlayed);
+    expect(tester.results, isEmpty);
+  });
+
+  test('with the volume down only the pictures are tested', () async {
+    final (tester, _) = device((_) => CastVerdict.plays, (_) => false);
+    expect(await tester.run(), isTrue);
+    expect(tester.phase, FormatTestPhase.noSound);
+    expect(tester.results.keys.where((format) => format.isSound), isEmpty);
+    expect(tester.results, hasLength(5));
+  });
+
+  test('cancelled, nothing is kept', () async {
+    final (tester, receiver) = device((_) => CastVerdict.plays, (_) => true);
+    tester.addListener(() {
+      if (tester.results.length == 2) tester.cancel();
+    });
+    expect(await tester.run(), isFalse);
+    expect(tester.phase, FormatTestPhase.idle);
+    expect(receiver.closedWithStop, isTrue);
+  });
+
+  test('a device that cannot be reached is no answer either', () async {
+    final tester = FormatTester(open: (_, _) async => throw StateError('unreachable'));
+    expect(await tester.run(), isFalse);
+    expect(tester.phase, FormatTestPhase.nothingPlayed);
+  });
+}

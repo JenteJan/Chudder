@@ -30,6 +30,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/remote_control/server_session_link.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/device_formats_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
@@ -564,17 +565,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           // receiver and talks to it over the same custom namespace the mobile
           // SDK uses. Google's receiver takes the same connection.
           if (!_useJellyfinReceiver) {
-            final info = device.desktopCast!;
-            final channel = await CastV2Channel.connect(info.host, info.port, googleReceiverAppId);
-            final transport = DesktopCastTransport(channel, googleReceiverAppId, namespace: castMediaNamespace);
             // Nothing to rejoin later: what it plays comes through this app.
+            final link = await _mediaLinkTo(device);
             _forgetDesktopSession();
-            return _originalFilePlayer(
-              MessageCastMediaLink(transport, volumeLevel: () => transport.volumeLevel),
-              device,
-              model: info.model,
-              host: info.host,
-            );
+            return _originalFilePlayer(link, device);
           }
           final context = _buildJellyfinContext();
           if (context == null) throw StateError('No item or credentials available to cast');
@@ -597,12 +591,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             return JellyfinCastPlayer.connect(device.cast!, context,
                 onSessionEnded: _handleExternalCastEnd, cancel: cancel.future);
           } else {
-            await _ensureCastInitialized();
-            return _originalFilePlayer(
-              await SdkCastMediaLink.connect(device.cast!, cancel: cancel.future),
-              device,
-              model: device.cast!.modelName,
-            );
+            return _originalFilePlayer(await _mediaLinkTo(device, cancel: cancel.future), device);
           }
         } else if (device.kind == RemoteDeviceKind.airplay) {
           // Swap to an AVPlayer-backed player fed a Jellyfin HLS transcode (built
@@ -626,8 +615,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           final current = ref.read(playBackModel);
           return await DlnaPlayer.connect(
             device.dlna!,
-            streamBuilder:
-                _streamsFor(dlnaCastProfile(manufacturer: device.dlna!.manufacturer, model: device.dlna!.model)),
+            streamBuilder: _streamsFor(device),
+            ladder: _ladderFor(device),
             image: _currentItemImage(),
             castServerBase: ref.read(clientSettingsProvider).castServerUrl,
             onSessionEnded: _handleExternalCastEnd,
@@ -1167,10 +1156,17 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     return selected != null && selected != _nativeDefaultAudioIndex(current) ? selected : null;
   }
 
-  RemoteStreamBuilder _streamsFor(CastDeviceProfile device) =>
+  /// What [device] did not play before, and where more of it is kept.
+  RemoteStreamLadder _ladderFor(RemoteDevice device) => RemoteStreamLadder(
+        learned: ref.read(clientSettingsProvider).castLearnedFor(device.id),
+        onLearned: (format, step) => ref.read(clientSettingsProvider.notifier).learnFormat(device.id, format, step),
+      );
+
+  RemoteStreamBuilder _streamsFor(RemoteDevice device) =>
       ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) =>
           _remoteStream(
-            device,
+            // Read for each stream: a choice changed while casting holds from the next one.
+            castProfileFor(ref.read(clientSettingsProvider), device),
             audioStreamIndex: audioStreamIndex,
             subtitleStreamIndex: subtitleStreamIndex,
             maxBitrate: maxBitrate,
@@ -1178,15 +1174,48 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             step: step,
           );
 
+  /// Google's receiver started on a Chromecast.
+  Future<CastMediaLink> _mediaLinkTo(RemoteDevice device, {Future<void>? cancel}) async {
+    if (device.desktopCast case final info?) {
+      final channel = await CastV2Channel.connect(info.host, info.port, googleReceiverAppId);
+      final transport = DesktopCastTransport(channel, googleReceiverAppId, namespace: castMediaNamespace);
+      return MessageCastMediaLink(transport, volumeLevel: () => transport.volumeLevel);
+    }
+    await _ensureCastInitialized();
+    return SdkCastMediaLink.connect(device.cast!, cancel: cancel);
+  }
+
+  /// [device] opened to play [streams] and nothing of the app's own, for
+  /// testing what it plays (see FormatTester).
+  Future<BasePlayer> openForTest(
+    RemoteDevice device,
+    RemoteStreamBuilder streams, {
+    required void Function() onEnded,
+  }) async {
+    RemoteMedia media() => RemoteMedia(title: device.name);
+    if (device.dlna case final renderer?) {
+      return DlnaPlayer.connect(renderer, streamBuilder: streams, onSessionEnded: onEnded, media: media);
+    }
+    return CastMediaPlayer(
+      await _mediaLinkTo(device),
+      device.name,
+      deviceHost: device.desktopCast?.host,
+      streamBuilder: streams,
+      media: media,
+      onSessionEnded: onEnded,
+    );
+  }
+
   /// A Chromecast on Google's receiver, fed by this app.
-  CastMediaPlayer _originalFilePlayer(CastMediaLink link, RemoteDevice device, {String? model, String? host}) {
+  CastMediaPlayer _originalFilePlayer(CastMediaLink link, RemoteDevice device) {
     final current = ref.read(playBackModel);
     return CastMediaPlayer(
       link,
       device.name,
-      deviceHost: host,
+      deviceHost: device.desktopCast?.host,
       image: _currentItemImage(),
-      streamBuilder: _streamsFor(chromecastCastProfile(model)),
+      streamBuilder: _streamsFor(device),
+      ladder: _ladderFor(device),
       subtitleBuilder: _remoteSubtitle,
       media: _remoteMedia,
       knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,

@@ -29,8 +29,10 @@ final _log = Logger('Cast.dlna');
 /// generic DLNA "play to" targets) via AVTransport SOAP actions. Playback happens
 /// on the remote device; this class sends commands and polls the renderer's
 /// transport/position state back into a [PlayerState] stream.
-class DlnaPlayer extends BasePlayer implements RemotePlayer {
-  DlnaPlayer(this.renderer, this._streamBuilder, {this.image, this.castServerBase, this.onSessionEnded});
+class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer {
+  DlnaPlayer(this.renderer, this._streamBuilder,
+      {this.image, this.castServerBase, this.onSessionEnded, RemoteStreamLadder? ladder})
+      : _ladder = ladder ?? RemoteStreamLadder();
 
   final DlnaRenderer renderer;
 
@@ -178,7 +180,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
 
   /// Which stream of the current item the renderer gets, and what it could
   /// not play before.
-  final RemoteStreamLadder _ladder = RemoteStreamLadder();
+  final RemoteStreamLadder _ladder;
 
   /// When the renderer was told to play a stream it has not begun yet; null
   /// once it plays.
@@ -203,6 +205,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   /// wrapper before loadVideo when the played item changes — the connect-time
   /// selection belongs to whatever was playing then, or to nothing at all
   /// when the cast started idle).
+  @override
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
@@ -238,6 +241,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     ImageProvider? image,
     String? castServerBase,
     VoidCallback? onSessionEnded,
+    RemoteStreamLadder? ladder,
     int? initialAudioStreamIndex,
     int? initialSubtitleStreamIndex,
     int? initialMaxBitrate,
@@ -247,7 +251,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   }) async {
     _log.info('Connecting to DLNA renderer "${renderer.name}" @ ${renderer.avTransportControlUrl}');
     final player = DlnaPlayer(renderer, streamBuilder,
-        image: image, castServerBase: castServerBase, onSessionEnded: onSessionEnded)
+        image: image, castServerBase: castServerBase, onSessionEnded: onSessionEnded, ladder: ladder)
       .._knownDuration = knownDuration
       .._media = media
       .._subtitleSidecarBuilder = subtitleSidecarBuilder
@@ -1103,6 +1107,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       // For a transcode the renderer's RelTime is relative to the stream's
       // start position; add it back so the timeline shows the true position.
       position = relTime == null ? null : _streamStartOffset + relTime;
+      if (transportState == 'PLAYING' && relTime != null && relTime > const Duration(seconds: 1)) _ladder.played();
       // A transcode reports a bogus (tiny, growing) TrackDuration — use the
       // real duration we know from the item instead of collapsing the
       // timeline. A direct stream's duration is the real file length.

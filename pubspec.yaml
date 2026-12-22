@@ -258,6 +258,9 @@ flutter:
     - path: assets/mp-font.ttf
       platforms: [android]
     - assets/thumbbar/
+    # Five seconds of each format, 2 MB in all, for "Test this device" (see
+    # FormatTester). Made by ffmpeg from a generated picture and tone.
+    - assets/format_test/
     - assets/mpv_shaders/
 
   fonts:
