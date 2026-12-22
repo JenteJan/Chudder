@@ -117,7 +117,8 @@ void main() {
 
   test('a TV that plays nothing at all says so, once', () async {
     await cast(FakeDlnaTv(judge: (_) => TvVerdict.dropsIt));
-    expect(await until(() => player.lastState.error, seconds: 20), isTrue);
+    // Three tries in real time, some 16 seconds; more on a busy computer.
+    expect(await until(() => player.lastState.error, seconds: 45), isTrue);
     expect(player.lastState.buffering, isFalse);
     expect(built, CastStreamStep.values);
     expect(ended, 0);
