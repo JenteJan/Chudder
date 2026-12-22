@@ -102,6 +102,7 @@ const _writers = {
   'lib/providers/settings/language_preferences_provider.dart': 'SettingsSection.languages',
   'lib/providers/settings_sync_provider.dart': 'how this device syncs',
   'lib/providers/shared_provider.dart': 'the settings sections, the logins and the notifications seen here',
+  'lib/providers/unsent_progress_provider.dart': 'what this device could not tell the server yet',
   'lib/providers/subtitles/local_subtitles_provider.dart': 'subtitle files on this device',
   'lib/providers/synced_memory_list.dart': 'the lists of MemoryList',
   'lib/providers/syncplay/syncplay_session_record.dart': 'the group this device was in',
