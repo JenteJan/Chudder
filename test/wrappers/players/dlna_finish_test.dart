@@ -42,7 +42,7 @@ void main() {
   Future<void> loadWith({Duration? knownDuration}) async {
     player = await DlnaPlayer.connect(
       DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control),
-      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition}) async =>
+      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async =>
           const DlnaStream('http://server/stream', transcoding: false),
       castServerBase: 'http://127.0.0.1:1',
       onSessionEnded: () => sessionEnds++,

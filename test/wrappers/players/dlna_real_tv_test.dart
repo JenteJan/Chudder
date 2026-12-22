@@ -1,0 +1,164 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/wrappers/players/dlna_discovery.dart';
+import 'package:chudder/wrappers/players/dlna_player.dart';
+
+import '../../support/fake_dlna_tv.dart';
+
+void main() {
+  late FakeDlnaTv tv;
+  late FakeMediaServer server;
+  late DlnaPlayer player;
+  var ended = 0;
+
+  final built = <bool>[];
+
+  Future<void> cast(FakeDlnaTv television, {Duration start = Duration.zero, DlnaMedia? media}) async {
+    built.clear();
+    tv = television;
+    ended = 0;
+    server = FakeMediaServer();
+    await Future.wait([tv.start(), server.start()]);
+    player = await DlnaPlayer.connect(
+      DlnaRenderer(
+        id: 'tv',
+        name: 'TV',
+        avTransportControlUrl: tv.avTransport,
+        renderingControlUrl: tv.renderingControl,
+        renderingControlDescriptionUrl: tv.renderingControlDescription,
+      ),
+      streamBuilder:
+          ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async {
+            built.add(forceTranscode);
+            return forceTranscode
+                ? DlnaStream(
+                    server.url('converted.mkv'),
+                    transcoding: true,
+                    startOffset: startPosition ?? Duration.zero,
+                  )
+                : DlnaStream(server.url('film.mp4'), transcoding: false, format: 'mp4/hevc/dts');
+          },
+      media: () => media,
+      onSessionEnded: () => ended++,
+      knownDuration: () => const Duration(hours: 1),
+    );
+    addTearDown(() async {
+      await player.dispose();
+      await tv.stop();
+      await server.stop();
+    });
+    await player.loadVideo('', true, startPosition: start);
+  }
+
+  Future<bool> until(bool Function() done, {int seconds = 12}) async {
+    final watch = Stopwatch()..start();
+    while (watch.elapsed.inSeconds < seconds) {
+      if (done()) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return done();
+  }
+
+  test('plays through the proxy and resumes where the phone was', () async {
+    await cast(FakeDlnaTv(), start: const Duration(minutes: 20));
+    expect(await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 1)), isTrue);
+    expect(tv.streams.single.bytes, 4096);
+    expect(ended, 0);
+  });
+
+  test('a TV that says STOPPED on its way to PLAYING keeps its cast', () async {
+    await cast(FakeDlnaTv(stoppedBeforePlaying: true));
+    await until(() => tv.state == 'PLAYING' && player.lastState.playing);
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    expect(ended, 0);
+    expect(player.lastState.playing, isTrue);
+  });
+
+  TvVerdict onlyConverted(TvStream stream, TvVerdict otherwise) =>
+      stream.contentType == 'video/x-matroska' ? TvVerdict.plays : otherwise;
+
+  for (final verdict in [TvVerdict.refuses, TvVerdict.refusesPlay, TvVerdict.dropsIt]) {
+    test('a file the TV ${verdict.name} is converted, from where the phone was', () async {
+      await cast(FakeDlnaTv(judge: (stream) => onlyConverted(stream, verdict)), start: const Duration(minutes: 20));
+      expect(await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 1)), isTrue);
+      expect(player.transcoding, isTrue);
+      expect(player.lastState.error, isFalse);
+      expect(ended, 0);
+      expect(built, [false, true]);
+
+      // The next episode is of the same make: no second failure.
+      player.updateTrackSelection();
+      await player.loadVideo('', true);
+      expect(tv.streams.last.contentType, 'video/x-matroska');
+      expect(tv.streams.where((stream) => stream.contentType == 'video/mp4'), hasLength(1));
+    });
+  }
+
+  test('a TV that hangs on the file gets a conversion', () async {
+    await cast(FakeDlnaTv(judge: (stream) => onlyConverted(stream, TvVerdict.hangs)));
+    player.startLimit = const Duration(seconds: 4);
+    expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing), isTrue);
+    expect(built, [false, true]);
+    expect(ended, 0);
+  });
+
+  test('a TV that plays nothing at all says so, once', () async {
+    await cast(FakeDlnaTv(judge: (_) => TvVerdict.dropsIt));
+    expect(await until(() => player.lastState.error, seconds: 20), isTrue);
+    expect(player.lastState.buffering, isFalse);
+    expect(built, [false, true]);
+    expect(ended, 0);
+  });
+
+  test('commands do not go over a connection the TV may have closed', () async {
+    await cast(FakeDlnaTv());
+    await player.pause();
+    await player.setVolume(30);
+    expect(tv.unsafeRequests, isEmpty);
+  });
+
+  test('a resume the TV said yes to and ignored is asked again', () async {
+    await cast(FakeDlnaTv()..ignoredSeeks = 1, start: const Duration(minutes: 20));
+    expect(await until(() => tv.position > const Duration(minutes: 20), seconds: 12), isTrue);
+  });
+
+  test('a stop on the TV itself still ends the cast', () async {
+    await cast(FakeDlnaTv());
+    await until(() => player.lastState.position > const Duration(seconds: 1));
+    tv.state = 'STOPPED';
+    expect(await until(() => ended == 1, seconds: 4), isTrue);
+    expect(built, [false]);
+  });
+
+  test('music goes out as a track, with its cover', () async {
+    await cast(
+      FakeDlnaTv(),
+      media: const DlnaMedia(
+        title: 'Bim & Bam',
+        artist: 'Tom',
+        album: 'Hits',
+        audio: true,
+        artUrl: 'http://127.0.0.1:9/cover.jpg?a=1&b=2',
+      ),
+    );
+    expect(tv.metadata, contains('object.item.audioItem.musicTrack'));
+    expect(tv.metadata, contains('<dc:title>Bim &amp; Bam</dc:title>'));
+    expect(tv.metadata, contains('<upnp:artist>Tom</upnp:artist>'));
+    final art = RegExp('<upnp:albumArtURI>(.*?)</upnp:albumArtURI>').firstMatch(tv.metadata)!.group(1)!;
+    expect(art, matches(r'^http://[\d.]+:\d+/[0-9a-f]{32}/art\.jpg$'));
+  });
+
+  test('volume written with attributes is read', () async {
+    await cast(FakeDlnaTv(volumeAttributes: true)..volume = 30);
+    expect(await until(() => player.remoteVolumeLevel == 30, seconds: 6), isTrue);
+  });
+
+  test('a TV whose volume tops out at 40 is set on its own scale', () async {
+    await cast(FakeDlnaTv(volumeMax: 40)..volume = 20);
+    await until(() => player.lastState.position > Duration.zero, seconds: 6);
+    await player.setVolume(100);
+    expect(tv.volume, 40);
+    await player.setVolume(99);
+    expect(tv.volume, 39);
+  });
+}

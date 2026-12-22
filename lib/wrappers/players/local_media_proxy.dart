@@ -32,6 +32,9 @@ class LocalMediaProxy {
   /// The sidecar's text itself, served instead of [subtitleUpstreamUrl]'s: a
   /// subtitle corrected while playing, which exists only here.
   String? subtitleText;
+  /// Upstream for the `/art.jpg` route: the picture a renderer shows beside
+  /// what it plays. Null when there is none.
+  String? artUpstreamUrl;
   final HttpClient _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
 
   /// Content type discovered from the upstream (used for DIDL metadata).
@@ -54,6 +57,9 @@ class LocalMediaProxy {
   /// The subtitle sidecar's URL next to [mediaUrl], a URL from [start].
   String subtitleUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/sub.srt').toString();
 
+  /// The picture's URL next to [mediaUrl], a URL from [start].
+  String artUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/art.jpg', query: '').toString().replaceAll('?', '');
+
   /// Points the proxy at [upstreamUrl] (starting the server if needed) and
   /// returns a plain-http URL on the phone's LAN address for the renderer to
   /// fetch. Returns null if no server/LAN address is available.
@@ -61,14 +67,17 @@ class LocalMediaProxy {
   /// [rendererHost] is the renderer's address; on a multi-homed machine
   /// (Ethernet + Wi-Fi + VPN) the proxy URL must use the local IP on the *same*
   /// subnet, or the renderer can't reach it ("device no longer connected").
-  Future<String?> start(String upstreamUrl, {String? rendererHost}) async {
+  /// With its [rendererPort] too, one outside that subnet is found by trying.
+  Future<String?> start(String upstreamUrl, {String? rendererHost, int? rendererPort}) async {
     _upstreamUrl = upstreamUrl;
+    // Not the previous item's, should this one's not be learned.
+    contentType = 'video/mp4';
     // Three independent things: the upstream probe is a network round trip,
     // the other two are local, and none of them needs another first.
     final results = await Future.wait<Object?>([
       _probe(upstreamUrl),
       _server != null ? Future.value(_server) : _bind(),
-      _localIp(rendererHost: rendererHost),
+      _localIp(rendererHost: rendererHost, rendererPort: rendererPort),
     ]);
     _server ??= results[1] as HttpServer?;
     final server = _server;
@@ -138,7 +147,8 @@ class LocalMediaProxy {
     }
     final isSubtitle = segments.length == 2 && segments[1] == 'sub.srt';
     final own = isSubtitle ? subtitleText : null;
-    final upstream = isSubtitle ? (own != null ? '' : subtitleUpstreamUrl) : _upstreamUrl;
+    final isArt = segments.length == 2 && segments[1] == 'art.jpg';
+    final upstream = isSubtitle ? (own != null ? '' : subtitleUpstreamUrl) : (isArt ? artUpstreamUrl : _upstreamUrl);
     if (upstream == null) {
       response.statusCode = HttpStatus.notFound;
       await response.close();
@@ -194,6 +204,10 @@ class LocalMediaProxy {
         final values = upstreamResp.headers[header];
         if (values != null) response.headers.set(header, values.join(','));
       }
+      if (isArt) {
+        await upstreamResp.pipe(response);
+        return;
+      }
       // Renderers rely on Accept-Ranges to enable seeking.
       if (upstreamResp.headers[HttpHeaders.acceptRangesHeader] == null) {
         response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
@@ -245,7 +259,7 @@ class LocalMediaProxy {
   /// Picks the local IPv4 the renderer can actually reach. On a multi-homed
   /// machine this matters: prefer an address on the **same /24 subnet** as
   /// [rendererHost] (the right NIC), then any private LAN address, then any.
-  static Future<String?> _localIp({String? rendererHost}) async {
+  static Future<String?> _localIp({String? rendererHost, int? rendererPort}) async {
     try {
       final interfaces = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
@@ -265,6 +279,18 @@ class LocalMediaProxy {
             return ip;
           }
         }
+        // A network wider than a /24, a VPN or a virtual switch: the address a
+        // connection to the renderer can leave from is the one it can reach.
+        if (rendererPort != null) {
+          final found = await Stream<String?>.fromFutures([
+            for (final ip in candidates)
+              _reaches(rendererHost!, rendererPort, from: ip).then((reached) => reached ? ip : null),
+          ]).firstWhere((ip) => ip != null, orElse: () => null);
+          if (found != null) {
+            _log.info('Proxy using $found (reaches renderer $rendererHost)');
+            return found;
+          }
+        }
         _log.warning('No local interface on the renderer\'s subnet ($rendererHost) — '
             'falling back to a private LAN address');
       }
@@ -277,6 +303,16 @@ class LocalMediaProxy {
       _log.warning('Could not determine local IP: $error');
     }
     return null;
+  }
+
+  static Future<bool> _reaches(String host, int port, {required String from}) async {
+    try {
+      final socket = await Socket.connect(host, port, sourceAddress: from, timeout: const Duration(seconds: 2));
+      socket.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static bool _isPrivate(String ip) =>
@@ -293,11 +329,16 @@ class LocalMediaProxy {
   static String _extensionForType(String type) {
     final t = type.toLowerCase();
     if (t.contains('matroska')) return '.mkv';
+    if (t.contains('audio/mp4') || t.contains('m4a') || t.contains('audio/aac')) return '.m4a';
     if (t.contains('mp4')) return '.mp4';
     if (t.contains('webm')) return '.webm';
     if (t.contains('mpegurl')) return '.m3u8';
     if (t.contains('mp2t')) return '.ts';
     if (t.contains('avi')) return '.avi';
+    if (t.contains('flac')) return '.flac';
+    if (t.contains('audio/mpeg') || t.contains('mp3')) return '.mp3';
+    if (t.contains('ogg')) return '.ogg';
+    if (t.contains('wav')) return '.wav';
     return '.mp4';
   }
 }

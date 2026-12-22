@@ -17,6 +17,7 @@ import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
+import 'package:chudder/wrappers/players/upnp_xml.dart';
 
 const _avTransport = 'urn:schemas-upnp-org:service:AVTransport:1';
 const _renderingControl = 'urn:schemas-upnp-org:service:RenderingControl:1';
@@ -25,7 +26,7 @@ final _log = Logger('Cast.dlna');
 
 /// What the renderer is handed for the current item.
 class DlnaStream {
-  const DlnaStream(this.url, {required this.transcoding, this.startOffset = Duration.zero});
+  const DlnaStream(this.url, {required this.transcoding, this.startOffset = Duration.zero, this.format});
 
   final String url;
 
@@ -36,6 +37,23 @@ class DlnaStream {
   /// Where in the item the stream begins: a transcode is generated from the
   /// resume point, so the renderer's clock starts there. Zero for the file.
   final Duration startOffset;
+
+  /// What the file is made of (container and codecs), to know it again in the
+  /// next episode after a renderer turned out not to play it.
+  final String? format;
+}
+
+/// What a renderer may show of the item it plays.
+class DlnaMedia {
+  const DlnaMedia({required this.title, this.artist, this.album, this.artUrl, this.audio = false});
+
+  final String title;
+  final String? artist;
+  final String? album;
+
+  /// A picture on the server; the renderer gets it as it gets the stream.
+  final String? artUrl;
+  final bool audio;
 }
 
 /// Builds the stream the renderer should fetch for the *current* item. With no
@@ -44,11 +62,15 @@ class DlnaStream {
 /// subtitle or a lower quality switches it to a transcode so DLNA renderers —
 /// which can't switch embedded tracks themselves — still honour the choice.
 /// A text subtitle rides along as a sidecar instead.
+///
+/// With [forceTranscode] the original file is ruled out: the renderer has
+/// shown it cannot play it.
 typedef DlnaStreamBuilder = Future<DlnaStream?> Function({
   int? audioStreamIndex,
   int? subtitleStreamIndex,
   int? maxBitrate,
   Duration? startPosition,
+  bool forceTranscode,
 });
 
 /// Resolves a text subtitle stream to an SRT URL on the server, shifted to
@@ -137,6 +159,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   /// A resume position to apply once the renderer reports it's actually playing.
   Duration? _pendingSeek;
 
+  /// Where a resume was sent, until the renderer is seen to be there.
+  Duration? _resumeCheck;
+
   /// Until this time, ignore polled play-state/position so a just-issued local
   /// command (play/pause/seek) isn't immediately undone by a lagging poll. After
   /// it expires the renderer's reported state is authoritative again, so changes
@@ -203,7 +228,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     final ours = _handedOver;
     final reported = positionInfo == null ? null : _tag(positionInfo, 'TrackURI');
     if (ours == null || reported == null || reported.isEmpty) return false;
-    final theirs = Uri.tryParse(reported.replaceAll('&amp;', '&'));
+    final theirs = Uri.tryParse(reported);
     if (theirs == null || !theirs.hasAuthority) return false;
     return theirs.host != ours.host || theirs.port != ours.port || theirs.path != ours.path;
   }
@@ -213,8 +238,35 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   /// UI has no end time and looks stuck loading.
   Duration? Function()? _knownDuration;
 
-  /// The current item's title, for the TV's own now-playing display.
-  String? Function()? _title;
+  /// The current item, for the renderer's own now-playing display.
+  DlnaMedia? Function()? _media;
+
+  /// Set once the renderer has refused or dropped the current item's file:
+  /// every stream of it from then on is converted by the server.
+  bool _convertItem = false;
+
+  /// The [DlnaStream.format]s this renderer could not play, so the next
+  /// episode does not have to fail first.
+  final Set<String> _unplayableFormats = {};
+
+  /// When the renderer was told to play a stream it has not begun yet; null
+  /// once it plays.
+  DateTime? _startAskedAt;
+
+  /// Whether it has shown any sign of working on it (TRANSITIONING).
+  bool _startTransitioned = false;
+
+  /// Since when it has said STOPPED while it should be starting. Some say so
+  /// for a moment on their way to PLAYING, and after a finished item.
+  DateTime? _startStoppedSince;
+  Duration _startPosition = Duration.zero;
+
+  /// How long a renderer gets to start the file, and a transcode, which the
+  /// server has to begin first.
+  @visibleForTesting
+  Duration startLimit = const Duration(seconds: 30);
+  @visibleForTesting
+  Duration transcodeStartLimit = const Duration(seconds: 60);
 
   /// Points the next load at the item's selected subtitle (called by the
   /// wrapper before loadVideo when the played item changes — the connect-time
@@ -223,6 +275,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
+    _convertItem = false;
   }
 
   /// Resolves a text subtitle stream to an SRT URL on the Jellyfin server, or
@@ -258,14 +311,14 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     int? initialSubtitleStreamIndex,
     int? initialMaxBitrate,
     Duration? Function()? knownDuration,
-    String? Function()? title,
+    DlnaMedia? Function()? media,
     DlnaSubtitleSidecarBuilder? subtitleSidecarBuilder,
   }) async {
     _log.info('Connecting to DLNA renderer "${renderer.name}" @ ${renderer.avTransportControlUrl}');
     final player = DlnaPlayer(renderer, streamBuilder,
         image: image, castServerBase: castServerBase, onSessionEnded: onSessionEnded)
       .._knownDuration = knownDuration
-      .._title = title
+      .._media = media
       .._subtitleSidecarBuilder = subtitleSidecarBuilder
       // Start with the client's current track/quality selection so the first
       // stream matches what was playing locally.
@@ -279,6 +332,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       throw StateError('Could not reach ${renderer.name}');
     }
     _log.info('Connected to "${renderer.name}"');
+    player._volumeMaxKnown = player._readVolumeRange();
     return player;
   }
 
@@ -296,7 +350,11 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
         return rewritten;
       }
     }
-    final proxied = await _proxy.start(url, rendererHost: renderer.avTransportControlUrl.host);
+    final proxied = await _proxy.start(
+      url,
+      rendererHost: renderer.avTransportControlUrl.host,
+      rendererPort: renderer.avTransportControlUrl.port,
+    );
     if (proxied != null) return proxied;
     _log.warning('Proxy unavailable — falling back to original URL (renderer may not fetch it)');
     return url;
@@ -321,12 +379,19 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
 
     // Ignore the app's local URL; resolve the renderer's URL lazily for the
     // current item with the active track/quality overrides applied.
-    final resolved = await _streamBuilder(
-      audioStreamIndex: _audioStreamIndex,
-      subtitleStreamIndex: _subtitleStreamIndex,
-      maxBitrate: _maxBitrate,
-      startPosition: startPosition,
-    );
+    Future<DlnaStream?> build() => _streamBuilder(
+          audioStreamIndex: _audioStreamIndex,
+          subtitleStreamIndex: _subtitleStreamIndex,
+          maxBitrate: _maxBitrate,
+          startPosition: startPosition,
+          forceTranscode: _convertItem,
+        );
+    var resolved = await build();
+    if (resolved != null && !resolved.transcoding && _unplayableFormats.contains(resolved.format)) {
+      _log.info('"${renderer.name}" could not play ${resolved.format} before - having the server convert it');
+      _convertItem = true;
+      resolved = await build();
+    }
     if (resolved == null) {
       _log.warning('No DLNA stream available for the current item; nothing to load.');
       lastState = lastState.update(buffering: false, playing: false, error: true);
@@ -342,7 +407,11 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     _loading = true;
     _loadGeneration++;
     _statusPoll?.cancel();
+    final wasActive = _wasActive;
     _wasActive = false;
+    _startPosition = startPosition;
+    _startAskedAt = null;
+    _resumeCheck = null;
     _isTranscoding = resolved.transcoding;
     lastState = lastState.update(buffering: true, playing: play, position: startPosition);
     _stateController.add(lastState);
@@ -377,11 +446,24 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       streamLength = resolved.transcoding ? runtime - resolved.startOffset : runtime;
       if (streamLength <= Duration.zero) streamLength = null;
     }
+    final media = _media?.call();
+    String? artUrl;
+    _proxy.artUpstreamUrl = null;
+    if (media?.artUrl case final art?) {
+      artUrl = _besideMedia(art, mediaUrl, viaProxy: (url) {
+        _proxy.artUpstreamUrl = art;
+        return _proxy.artUrlFor(url);
+      });
+    }
     final metadata = didlMetadata(
       mediaUrl,
       mime,
       subtitleUrl: subtitleUrl,
-      title: _title?.call() ?? 'Chudder',
+      title: media?.title ?? 'Chudder',
+      artist: media?.artist,
+      album: media?.album,
+      artUrl: artUrl,
+      audio: media?.audio ?? false,
       duration: streamLength,
     );
 
@@ -391,7 +473,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     // accepts a new URI from STOPPED. Best-effort: on a fresh, idle connect the
     // Stop is a harmless no-op.
     await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+    if (wasActive) await _waitUntilStopped();
 
+    _lastSoapErrors.remove('SetAVTransportURI');
     Future<String?> handOver() => _soap(
           renderer.avTransportControlUrl,
           _avTransport,
@@ -402,12 +486,17 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
           timeout: _slowActionTimeout,
         );
     var accepted = await handOver();
-    if (accepted == null && !_disposed) {
+    // Asking again changes nothing for a file it does not play.
+    if (accepted == null && !_disposed && (_isTranscoding || !_refusedFormat('SetAVTransportURI'))) {
       // A television still letting go of the stream before this one refuses
       // the next (701); a transcode the server has only just started can be
       // too slow for its first look at the address (716). Once more.
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       accepted = await handOver();
+    }
+    if (accepted == null && !_disposed && _lastSoapErrors['SetAVTransportURI'] != null && _convertAfterFailure(resolved)) {
+      await loadVideo('', play, startPosition: startPosition);
+      return;
     }
     if (accepted == null) {
       // Nothing to play: a Play now would only be refused, four times over,
@@ -421,8 +510,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     }
     _hasMedia = true;
     _handedOver = Uri.tryParse(mediaUrl);
+    _format = resolved.format;
 
+    final generation = _loadGeneration;
     if (play) await this.play();
+    // Refused at Play, and loaded again as a conversion from there.
+    if (generation != _loadGeneration) return;
 
     _loading = false;
     // The player may have been torn down during the awaits above (target switch
@@ -471,6 +564,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     // few times. A complete file accepts the first attempt instantly.
     var resumed = false;
     const innerXml = '<InstanceID>0</InstanceID><Speed>1</Speed>';
+    _lastSoapErrors.remove('Play');
     for (var attempt = 1; attempt <= 4 && !_disposed; attempt++) {
       final result =
           await _soap(renderer.avTransportControlUrl, _avTransport, 'Play', innerXml, timeout: _slowActionTimeout);
@@ -478,7 +572,25 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
         resumed = true;
         break;
       }
+      // Some take any address and only look at the file when told to play it.
+      if (!_wasActive && _refusedFormat('Play')) {
+        if (_convertAfterFailure(DlnaStream('', transcoding: _isTranscoding, format: _format))) {
+          await loadVideo('', true, startPosition: _startPosition);
+          return;
+        }
+        break;
+      }
       if (attempt < 4) await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+      // It can begin without having answered; asking again would restart it.
+      if (const {'PLAYING', 'TRANSITIONING'}.contains(await _transportState())) {
+        resumed = true;
+        break;
+      }
+    }
+    if (!_wasActive) {
+      _startAskedAt = DateTime.now();
+      _startTransitioned = false;
+      _startStoppedSince = null;
     }
 
     // A live transcode that sat paused often can't restart at all — webOS
@@ -533,6 +645,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
 
   @override
   Future<void> seek(Duration position) async {
+    _resumeCheck = null;
     if (_isTranscoding) {
       // Show the target at once; the restart follows when the skipping stops,
       // or on resume when paused.
@@ -616,17 +729,47 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     return false;
   }
 
+  /// The renderer's volume scale; most go to 100, others to 40, 50 or 255.
+  int _volumeMax = 100;
+  Future<void> _volumeMaxKnown = Future.value();
+
+  Future<void> _readVolumeRange() async {
+    final url = renderer.renderingControlDescriptionUrl;
+    if (url == null) return;
+    try {
+      final request = await _http.getUrl(url)
+        ..persistentConnection = false;
+      final response = await request.close().timeout(_pollTimeout);
+      final body = await response.transform(const Utf8Decoder(allowMalformed: true)).join().timeout(_pollTimeout);
+      for (final variable in upnpBlocks(body, 'stateVariable')) {
+        if (upnpTag(variable, 'name') != 'Volume') continue;
+        final max = int.tryParse(upnpTag(variable, 'maximum') ?? '');
+        if (max != null && max > 0) _volumeMax = max;
+      }
+      if (_volumeMax != 100) _log.info('"${renderer.name}" has a volume of 0 to $_volumeMax');
+    } catch (error) {
+      _log.fine('No volume range from "${renderer.name}": $error');
+    }
+  }
+
   @override
   Future<void> setVolume(double volume) async {
     final control = renderer.renderingControlUrl;
     if (control == null) return;
+    await _volumeMaxKnown;
     final clamped = volume.clamp(0, 100).round();
+    var own = (clamped * _volumeMax / 100).round();
+    // On a coarse scale a small step can round back to where it was.
+    final before = _volumeLevel;
+    if (before != null && clamped != before && own == (before * _volumeMax / 100).round()) {
+      own = (own + (clamped > before ? 1 : -1)).clamp(0, _volumeMax);
+    }
     _lastSoapErrors.remove('SetVolume');
     final set = await _soap(
       control,
       _renderingControl,
       'SetVolume',
-      '<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>$clamped</DesiredVolume>',
+      '<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>$own</DesiredVolume>',
     );
     if (set != null) {
       _volumeLevel = clamped;
@@ -681,7 +824,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       quiet: true,
     );
     final level = reply == null ? null : int.tryParse(_tag(reply, 'CurrentVolume') ?? '');
-    if (level != null && !_disposed) _volumeLevel = level.clamp(0, 100);
+    if (level != null && !_disposed) _volumeLevel = (level * 100 / _volumeMax).round().clamp(0, 100);
     if (level != null && !_disposed && _volumeControl.value == RemoteVolumeControl.unknown) {
       _volumeControl.value = RemoteVolumeControl.adjustable;
     }
@@ -836,6 +979,75 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     onSessionEnded?.call();
   }
 
+  /// The file [stream] was refused or dropped: from here on the item is
+  /// converted by the server, which every renderer plays. False when that is
+  /// what was tried already.
+  bool _convertAfterFailure(DlnaStream stream) {
+    if (stream.transcoding || _convertItem) return false;
+    _convertItem = true;
+    if (stream.format case final format?) _unplayableFormats.add(format);
+    _log.info('"${renderer.name}" cannot play the file (${stream.format ?? 'unknown format'}) - '
+        'having the server convert it');
+    return true;
+  }
+
+  /// Whether [action] was last answered with 704 or 714: not a kind of file
+  /// the renderer plays.
+  bool _refusedFormat(String action) => const {'704', '714'}.contains(_lastSoapErrors[action]);
+
+  /// The [DlnaStream.format] of what the renderer was last handed.
+  String? _format;
+
+  /// The renderer is not playing yet and says [state]. Decides whether it is
+  /// still starting; when it has given up, the server converts the file, and
+  /// a conversion that will not start either is reported as an error rather
+  /// than left as an endless spinner.
+  Future<void> _checkStart(String? state) async {
+    final asked = _startAskedAt;
+    if (asked == null) return;
+    final now = DateTime.now();
+    if (state == 'TRANSITIONING') _startTransitioned = true;
+    final stopped = state == 'STOPPED' || state == 'NO_MEDIA_PRESENT';
+    _startStoppedSince = stopped ? _startStoppedSince ?? now : null;
+
+    final limit = _isTranscoding ? transcodeStartLimit : startLimit;
+    final droppedIt = _startTransitioned &&
+        _startStoppedSince != null &&
+        now.difference(_startStoppedSince!) >= const Duration(seconds: 3);
+    final neverBegan = !_startTransitioned && stopped && now.difference(asked) >= limit ~/ 3;
+    if (!droppedIt && !neverBegan && now.difference(asked) < limit) return;
+
+    _startAskedAt = null;
+    _log.warning('"${renderer.name}" did not start the ${_isTranscoding ? 'transcode' : 'file'} (last said $state)');
+    if (_convertAfterFailure(DlnaStream('', transcoding: _isTranscoding, format: _format))) {
+      await loadVideo('', true, startPosition: _startPosition);
+      return;
+    }
+    _statusPoll?.cancel();
+    _hasMedia = false;
+    await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+    if (_disposed) return;
+    lastState = lastState.update(buffering: false, playing: false, error: true);
+    _stateController.add(lastState);
+  }
+
+  Future<String?> _transportState() async {
+    final reply = await _soap(renderer.avTransportControlUrl, _avTransport, 'GetTransportInfo',
+        '<InstanceID>0</InstanceID>', timeout: _pollTimeout, quiet: true);
+    return reply == null ? null : _tag(reply, 'CurrentTransportState');
+  }
+
+  /// Renderers answer Stop before they have stopped, and refuse the next
+  /// address until they have.
+  Future<void> _waitUntilStopped() async {
+    final waited = Stopwatch()..start();
+    while (!_disposed && waited.elapsed < const Duration(seconds: 2)) {
+      final state = await _transportState();
+      if (state == null || state == 'STOPPED' || state == 'NO_MEDIA_PRESENT') return;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
   void _startStatusPoll() {
     _statusPoll?.cancel();
     _statusPoll = Timer.periodic(const Duration(seconds: 1), (_) => _pollStatus());
@@ -858,11 +1070,23 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
 
     // Both reads at once. Asked in turn, a slow television's two replies
     // took longer than the second between polls.
+    // Not the position in the last seconds of the file: Samsung sets stop
+    // answering anything for ten seconds when asked it there, which read as
+    // the television being gone just as the next episode was due.
+    final left = lastState.duration - lastState.position;
+    final ending = _wasActive &&
+        lastState.playing &&
+        !_isTranscoding &&
+        lastState.duration > Duration.zero &&
+        left <= const Duration(seconds: 3);
     final replies = await Future.wait([
       _soap(renderer.avTransportControlUrl, _avTransport, 'GetTransportInfo', '<InstanceID>0</InstanceID>',
           timeout: _pollTimeout, quiet: true),
-      _soap(renderer.avTransportControlUrl, _avTransport, 'GetPositionInfo', '<InstanceID>0</InstanceID>',
-          timeout: _pollTimeout, quiet: true),
+      if (ending)
+        Future<String?>.value()
+      else
+        _soap(renderer.avTransportControlUrl, _avTransport, 'GetPositionInfo', '<InstanceID>0</InstanceID>',
+            timeout: _pollTimeout, quiet: true),
     ]);
     final transport = replies[0];
 
@@ -874,7 +1098,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     // while a stream was active means the session is gone.
     if (transport == null) {
       _consecutivePollFailures++;
-      if (_wasActive && _consecutivePollFailures >= 3) {
+      if ((_wasActive || _startAskedAt != null) && _consecutivePollFailures >= 3) {
         _signalEnded('renderer unreachable');
       }
       return;
@@ -895,6 +1119,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     bool? playing;
     bool? buffering;
     final transportState = _tag(transport, 'CurrentTransportState');
+    if (transportState == 'PLAYING' || transportState == 'PAUSED_PLAYBACK') _startAskedAt = null;
     switch (transportState) {
       case 'PLAYING':
         playing = true;
@@ -909,7 +1134,6 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
         break;
       case 'TRANSITIONING':
         buffering = true;
-        _wasActive = true;
         break;
       case 'STOPPED':
       case 'NO_MEDIA_PRESENT':
@@ -931,6 +1155,11 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
         break;
     }
 
+    if (_startAskedAt != null) {
+      await _checkStart(transportState);
+      return;
+    }
+
     // The volume, now and then: the TV's own remote moves it too.
     if ((transportState == 'PLAYING' || transportState == 'PAUSED_PLAYBACK') && _pollsSinceVolume++ % 5 == 0) {
       unawaited(_readVolume());
@@ -944,6 +1173,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       // paused-seek deferral in seek() would just re-park the position.
       lastState = lastState.update(playing: true);
       await seek(pending);
+      _resumeCheck = pending;
       return;
     }
 
@@ -961,6 +1191,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       // A renderer with no TrackDuration (NOT_IMPLEMENTED) leaves a direct
       // stream's length to the item itself.
       if (duration == null || duration <= Duration.zero) duration = _knownDuration?.call() ?? duration;
+    } else if (ending && playing == true) {
+      final next = lastState.position + const Duration(seconds: 1);
+      position = next < lastState.duration ? next : lastState.duration;
     }
 
     // While a just-issued local command settles, trust the optimistic state;
@@ -970,6 +1203,16 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     if (guard != null && DateTime.now().isBefore(guard)) {
       position = null;
       playing = null;
+    }
+    // Some answer a resume with OK and play on from the start: once more.
+    final resumed = _resumeCheck;
+    if (resumed != null && position != null && playing == true) {
+      _resumeCheck = null;
+      if (resumed - position > const Duration(seconds: 10)) {
+        _log.info('"${renderer.name}" is at ${position.inSeconds}s after a seek to ${resumed.inSeconds}s - again');
+        await seek(resumed);
+        return;
+      }
     }
     // A parked paused-seek owns the shown position until it's applied on
     // resume — the renderer still reports the pre-seek position while paused
@@ -1037,10 +1280,17 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       final request = await _http.postUrl(controlUrl);
       request.headers.set(HttpHeaders.contentTypeHeader, 'text/xml; charset="utf-8"');
       request.headers.set('SOAPACTION', '"$serviceType#$action"');
-      request.add(utf8.encode(envelope));
+      // A connection per command. Many renderers (libupnp) close theirs after
+      // each answer without saying so, and a command sent into one kept for
+      // reuse was lost: a pause or a resume that never arrived.
+      request.persistentConnection = false;
+      final bytes = utf8.encode(envelope);
+      request.contentLength = bytes.length;
+      request.add(bytes);
       final response = await request.close();
-      final text = await response.transform(utf8.decoder).join();
-      if (response.statusCode >= 400) {
+      final text = await response.transform(const Utf8Decoder(allowMalformed: true)).join();
+      // Some renderers send their refusals with a 200.
+      if (response.statusCode >= 400 || _tag(text, 'errorCode') != null) {
         final errorCode = _tag(text, 'errorCode');
         _lastSoapErrors[action] = errorCode;
         final errorDescription = _tag(text, 'errorDescription');
@@ -1071,6 +1321,15 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       final media = Uri.tryParse(resolvedMediaUrl);
       if (media != null) return _proxy.subtitleUrlFor(media);
     }
+    return _besideMedia(upstream, resolvedMediaUrl, viaProxy: (media) {
+      _proxy.subtitleUpstreamUrl = upstream;
+      return _proxy.subtitleUrlFor(media);
+    });
+  }
+
+  /// [upstream], a file that goes with the stream, by the way the stream
+  /// itself went out: the configured cast server base, else the proxy.
+  String _besideMedia(String upstream, String resolvedMediaUrl, {required String Function(Uri media) viaProxy}) {
     final base = castServerBase;
     if (base != null && base.isNotEmpty) {
       final original = Uri.tryParse(upstream);
@@ -1080,9 +1339,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       }
     }
     if (_proxy.isRunning) {
-      _proxy.subtitleUpstreamUrl = upstream;
       final media = Uri.tryParse(resolvedMediaUrl);
-      if (media != null) return _proxy.subtitleUrlFor(media);
+      if (media != null) return viaProxy(media);
     }
     return upstream;
   }
@@ -1102,6 +1360,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     String mime, {
     String? subtitleUrl,
     String title = 'Chudder',
+    String? artist,
+    String? album,
+    String? artUrl,
+    bool audio = false,
     Duration? duration,
   }) {
     final length = duration == null ? '' : ' duration="${_didlDuration(duration)}"';
@@ -1120,7 +1382,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
         'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
         '<item id="0" parentID="-1" restricted="1">'
         '<dc:title>${_escape(title)}</dc:title>'
-        '<upnp:class>object.item.videoItem</upnp:class>'
+        '${artist == null || artist.isEmpty ? '' : '<dc:creator>${_escape(artist)}</dc:creator><upnp:artist>${_escape(artist)}</upnp:artist>'}'
+        '${album == null || album.isEmpty ? '' : '<upnp:album>${_escape(album)}</upnp:album>'}'
+        '${artUrl == null ? '' : '<upnp:albumArtURI>${_escape(artUrl)}</upnp:albumArtURI>'}'
+        '<upnp:class>${audio ? 'object.item.audioItem.musicTrack' : 'object.item.videoItem'}</upnp:class>'
         '<res protocolInfo="http-get:*:$mime:$dlnaOrgContentFeatures"$length$subtitleAttributes>${_escape(url)}</res>'
         '$caption'
         '</item></DIDL-Lite>';
@@ -1149,21 +1414,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     };
   }
 
-  static String _escape(String input) => input
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&apos;');
+  static String _escape(String input) => escapeXml(input);
 
-  /// Compiled once per tag name; this runs several times a second for as
-  /// long as a cast lasts.
-  static final Map<String, RegExp> _tagPatterns = {};
-
-  static String? _tag(String xml, String tag) {
-    final pattern = _tagPatterns.putIfAbsent(tag, () => RegExp('<$tag>(.*?)</$tag>', dotAll: true));
-    return pattern.firstMatch(xml)?.group(1)?.trim();
-  }
+  static String? _tag(String xml, String tag) => upnpTag(xml, tag);
 
   static String _formatTime(Duration d) {
     final h = d.inHours;

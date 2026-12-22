@@ -15,6 +15,11 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 /// play, and MKV streams without an up-front index.
 const dlnaMaxBitrate = 20000000; // 20 Mbps — comfortable for 1080p over LAN
 
+/// Up to where the original file is sent as it is, the same ceiling the app's
+/// own player has. Held to [dlnaMaxBitrate], every film above 20 Mbps was
+/// re-encoded to 1080p, also with "Original" picked.
+const dlnaDirectBitrate = 120000000;
+
 /// The bitrate to ask for when a transcode is forced (a burned-in subtitle,
 /// another audio track) with no quality picked. Asked for [dlnaMaxBitrate] the
 /// server spends all of it, whatever the source: a 2.5 Mbps HEVC film went out
@@ -27,9 +32,15 @@ int dlnaTranscodeBitrate(int? sourceVideoBitrate) {
   return (sourceVideoBitrate * 2 + 1000000).clamp(6000000, dlnaMaxBitrate);
 }
 
+/// For asking after the original file: [dlnaProfile] without its limits on
+/// H.264, which are there for what the server encodes. The server holds the
+/// file to them too, and re-encoded every Blu-ray remux. A renderer that
+/// cannot play the file gets the conversion after all.
+final dlnaDirectProfile = dlnaProfile.copyWith(codecProfiles: const []);
+
 const dlnaProfile = DeviceProfile(
-  maxStreamingBitrate: dlnaMaxBitrate,
-  maxStaticBitrate: dlnaMaxBitrate,
+  maxStreamingBitrate: dlnaDirectBitrate,
+  maxStaticBitrate: dlnaDirectBitrate,
   musicStreamingTranscodingBitrate: 384000,
   directPlayProfiles: [
     // Broad set covering what modern DLNA TVs (LG webOS, Samsung Tizen) decode
@@ -41,8 +52,18 @@ const dlnaProfile = DeviceProfile(
       videoCodec: 'h264,hevc,h265,mpeg2video,mpeg4,vc1,vp8,vp9,av1',
       audioCodec: 'aac,mp3,ac3,eac3,dts,truehd,flac,opus,vorbis,pcm,wma',
     ),
+    // Music, for speakers (Sonos) and televisions alike.
+    DirectPlayProfile(type: DlnaProfileType.audio, container: 'mp3,flac,m4a,aac,ogg,wav'),
   ],
   transcodingProfiles: [
+    TranscodingProfile(
+      type: DlnaProfileType.audio,
+      container: 'mp3',
+      audioCodec: 'mp3',
+      maxAudioChannels: '2',
+      protocol: MediaStreamProtocol.http,
+      context: EncodingContext.streaming,
+    ),
     TranscodingProfile(
       audioCodec: 'aac,ac3',
       // Matroska: the renderer already accepts video/x-matroska (direct MKV

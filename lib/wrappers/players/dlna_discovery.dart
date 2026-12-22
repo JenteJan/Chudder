@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import 'package:logging/logging.dart';
 
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart' show CastDeviceInfo;
+import 'package:chudder/wrappers/players/upnp_xml.dart';
 
 final _log = Logger('Cast.dlna');
 
@@ -21,6 +22,10 @@ class DlnaRenderer {
   final Uri avTransportControlUrl;
   final Uri? renderingControlUrl;
 
+  /// The RenderingControl service's own description, which gives the volume
+  /// range the renderer takes.
+  final Uri? renderingControlDescriptionUrl;
+
   /// Whether the renderer's ConnectionManager sink lists any video formats
   /// (false for audio-only renderers such as Sonos speakers).
   final bool supportsVideo;
@@ -30,6 +35,7 @@ class DlnaRenderer {
     required this.name,
     required this.avTransportControlUrl,
     this.renderingControlUrl,
+    this.renderingControlDescriptionUrl,
     this.supportsVideo = true,
   });
 }
@@ -169,6 +175,9 @@ class DlnaDiscovery {
   /// which makes them discoverable even when mDNS is broken on the host
   /// (Windows' 5353 is contested: the system resolver always holds it and e.g.
   /// adb's mDNS can starve every other listener).
+  @visibleForTesting
+  static Future<DlnaRenderer?> describe(String location, HttpClient client) => _describe(location, client);
+
   static Future<DlnaRenderer?> _describe(
     String location,
     HttpClient client, {
@@ -178,32 +187,36 @@ class DlnaDiscovery {
       final uri = Uri.parse(location);
       final request = await client.getUrl(uri);
       final response = await request.close();
-      final body = await response.transform(utf8.decoder).join();
+      // A name in another encoding than it claims must not hide the device.
+      final body = await response.transform(const Utf8Decoder(allowMalformed: true)).join();
 
-      final base = Uri(scheme: uri.scheme, host: uri.host, port: uri.port);
-      final name = _firstTag(body, 'friendlyName') ?? uri.host;
-      final udn = _firstTag(body, 'UDN');
+      final urlBase = upnpTag(body, 'URLBase');
+      final givenName = upnpTag(body, 'friendlyName');
+      final name = givenName == null || givenName.isEmpty ? uri.host : givenName;
+      final udn = upnpTag(body, 'UDN');
 
       Uri? avTransport;
       Uri? renderingControl;
+      Uri? renderingControlDescription;
       Uri? connectionManager;
-      for (final service in _serviceBlocks(body)) {
-        final type = _firstTag(service, 'serviceType') ?? '';
-        final controlUrl = _firstTag(service, 'controlURL');
-        if (controlUrl == null) continue;
-        final resolved = base.resolve(controlUrl);
+      for (final service in upnpBlocks(body, 'service')) {
+        final type = upnpTag(service, 'serviceType') ?? '';
+        final resolved = resolveUpnpUrl(upnpTag(service, 'controlURL'), description: uri, urlBase: urlBase);
+        if (resolved == null) continue;
         if (type.contains('AVTransport')) {
           avTransport = resolved;
         } else if (type.contains('RenderingControl')) {
           renderingControl = resolved;
+          renderingControlDescription =
+              resolveUpnpUrl(upnpTag(service, 'SCPDURL'), description: uri, urlBase: urlBase);
         } else if (type.contains('ConnectionManager')) {
           connectionManager = resolved;
         }
       }
 
       if (avTransport == null) {
-        final deviceType = _firstTag(body, 'deviceType') ?? '';
-        final manufacturer = _firstTag(body, 'manufacturer') ?? '';
+        final deviceType = upnpTag(body, 'deviceType') ?? '';
+        final manufacturer = upnpTag(body, 'manufacturer') ?? '';
         final castCandidate = deviceType.contains('dial') || manufacturer.contains('Google');
         if (castCandidate && onCastDevice != null) {
           // DIAL is also announced by smart TVs that aren't Cast receivers
@@ -214,7 +227,7 @@ class DlnaDiscovery {
               name: name,
               host: uri.host,
               port: 8009,
-              model: _firstTag(body, 'modelName'),
+              model: upnpTag(body, 'modelName'),
             );
             _log.info('Found Cast device via SSDP: "$name" @ ${uri.host} (${device.model ?? 'unknown model'})');
             onCastDevice(device);
@@ -232,6 +245,7 @@ class DlnaDiscovery {
         name: name,
         avTransportControlUrl: avTransport,
         renderingControlUrl: renderingControl,
+        renderingControlDescriptionUrl: renderingControlDescription,
         supportsVideo: supportsVideo,
       );
     } catch (error) {
@@ -267,7 +281,7 @@ class DlnaDiscovery {
           '</s:Envelope>');
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
-      final sink = _firstTag(body, 'Sink') ?? '';
+      final sink = upnpTag(body, 'Sink') ?? '';
       if (sink.isEmpty) return true;
       // Entries are `protocol:network:contentFormat:additionalInfo`. Only
       // http-get matters for our streaming; proprietary schemes (Sonos's
@@ -293,20 +307,6 @@ class DlnaDiscovery {
       }
     }
     return null;
-  }
-
-  static Iterable<String> _serviceBlocks(String xml) sync* {
-    final pattern = RegExp(r'<service>(.*?)</service>', dotAll: true);
-    for (final match in pattern.allMatches(xml)) {
-      yield match.group(1) ?? '';
-    }
-  }
-
-  static final Map<String, RegExp> _tagPatterns = {};
-
-  static String? _firstTag(String xml, String tag) {
-    final pattern = _tagPatterns.putIfAbsent(tag, () => RegExp('<$tag>(.*?)</$tag>', dotAll: true));
-    return pattern.firstMatch(xml)?.group(1)?.trim();
   }
 
   static Future<void> _acquireMulticastLock() async {

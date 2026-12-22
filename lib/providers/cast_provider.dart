@@ -18,6 +18,8 @@ import 'package:chudder/providers/subtitles/subtitle_corrected_copy.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/items/audio_model.dart';
+import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
@@ -638,7 +640,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
             initialMaxBitrate: _selectedCastBitrate(current),
             knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
-            title: () => ref.read(playBackModel)?.item.name,
+            media: _dlnaMedia,
             subtitleSidecarBuilder: _dlnaSubtitleSidecarUrl,
           );
         }
@@ -1338,11 +1340,29 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     return DlnaSubtitleSidecar(url, text: corrected);
   }
 
+  /// What the renderer shows of the current item.
+  DlnaMedia? _dlnaMedia() {
+    final item = ref.read(playBackModel)?.item;
+    if (item == null) return null;
+    final art = castStill(item)?.path;
+    return DlnaMedia(
+      title: switch (item) {
+        EpisodeModel(:final seriesName?) when seriesName.isNotEmpty => '$seriesName - ${item.name}',
+        _ => item.name,
+      },
+      artist: item is AudioModel ? item.artists.map((artist) => artist.name).join(', ') : null,
+      album: item is AudioModel ? item.album : null,
+      artUrl: art != null && art.startsWith('http') ? art : null,
+      audio: item is AudioModel,
+    );
+  }
+
   Future<DlnaStream?> _dlnaStreamUrl({
     int? audioStreamIndex,
     int? subtitleStreamIndex,
     int? maxBitrate,
     Duration? startPosition,
+    bool forceTranscode = false,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
@@ -1358,7 +1378,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     final cappedBitrate = (maxBitrate != null && maxBitrate < _dlnaOriginalBitrate) ? maxBitrate : null;
     // The renderer can't switch embedded tracks or burn subs itself, so any of
     // these selections requires a server-side transcode.
-    final forceTranscode = (hasSubtitle && !sidecarSubtitle) || audioStreamIndex != null || cappedBitrate != null;
+    final convert = forceTranscode ||
+        (hasSubtitle && !sidecarSubtitle) ||
+        (audioStreamIndex != null && !current.isAudioPlayback) ||
+        cappedBitrate != null;
     final burnInSubtitle = hasSubtitle && !sidecarSubtitle;
 
     try {
@@ -1382,13 +1405,13 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
               // 701 — it fetches the stream but never transitions to PLAYING).
               // Direct play is disabled only when a track/quality override needs
               // a transcode; otherwise it stays on for compatible sources.
-              enableDirectPlay: !forceTranscode,
-              enableDirectStream: !forceTranscode,
+              enableDirectPlay: !convert,
+              enableDirectStream: !convert,
               maxStreamingBitrate: cappedBitrate ??
-                  (forceTranscode
+                  (convert
                       ? dlnaTranscodeBitrate(current.mediaStreams?.videoStreams.firstOrNull?.bitRate)
-                      : dlnaMaxBitrate),
-              deviceProfile: dlnaProfile,
+                      : dlnaDirectBitrate),
+              deviceProfile: convert ? dlnaProfile : dlnaDirectProfile,
               // Without mediaSourceId the server ignores the track indexes.
               mediaSourceId: current.mediaSourceId,
               audioStreamIndex: audioStreamIndex,
@@ -1410,11 +1433,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
 
       // Direct stream: the same static-file URL the local player uses. A
       // complete file with Range support is what DLNA renderers reliably play.
-      if (!forceTranscode &&
+      if (!convert &&
           ((mediaSource.supportsDirectStream ?? false) || (mediaSource.supportsDirectPlay ?? false))) {
         final url = buildServerUrl(
           ref,
-          pathSegments: ['Videos', mediaSource.id!, 'stream'],
+          pathSegments: [current.isAudioPlayback ? 'Audio' : 'Videos', mediaSource.id!, 'stream'],
           queryParameters: {
             'Static': 'true',
             'mediaSourceId': mediaSource.id,
@@ -1424,7 +1447,19 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           },
         );
         _log.info('DLNA direct stream resolved');
-        return DlnaStream(url, transcoding: false);
+        return DlnaStream(url, transcoding: false, format: _dlnaFormat(mediaSource));
+      }
+
+      // The server converts it although the file was asked for: once more, at
+      // a bitrate worth encoding at rather than the file's own ceiling.
+      if (!convert && !current.isAudioPlayback) {
+        return await _dlnaStreamUrl(
+          audioStreamIndex: audioStreamIndex,
+          subtitleStreamIndex: subtitleStreamIndex,
+          maxBitrate: maxBitrate,
+          startPosition: startPosition,
+          forceTranscode: true,
+        );
       }
 
       final transcodingUrl = mediaSource.transcodingUrl;
@@ -1432,7 +1467,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         _log.warning('No DLNA stream URL (no direct support, no transcode)');
         return null;
       }
-      _log.info('DLNA transcode stream resolved${forceTranscode ? '' : ' (source not directly playable)'}');
+      _log.info('DLNA transcode stream resolved${convert ? '' : ' (source not directly playable)'}');
       return DlnaStream(
         buildServerUrl(ref, relativeUrl: transcodingUrl),
         transcoding: true,
@@ -1442,6 +1477,19 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       _log.warning('Failed to resolve DLNA stream URL', error, stack);
       return null;
     }
+  }
+
+  /// The container and codecs of [source], as [DlnaStream.format].
+  static String _dlnaFormat(MediaSourceInfo source) {
+    final streams = source.mediaStreams ?? const <MediaStream>[];
+    final video = streams.firstWhereOrNull((stream) => stream.type == MediaStreamType.video);
+    final audio = streams.firstWhereOrNull((stream) => stream.index == source.defaultAudioStreamIndex) ??
+        streams.firstWhereOrNull((stream) => stream.type == MediaStreamType.audio);
+    return [
+      source.container,
+      if (video != null) '${video.codec} ${video.profile} ${video.bitDepth}bit ${video.width}x${video.height}',
+      audio?.codec,
+    ].nonNulls.join('/');
   }
 
   /// Adopts a stream already running on the receiver: fetches the reported

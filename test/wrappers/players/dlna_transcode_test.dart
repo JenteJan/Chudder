@@ -66,7 +66,7 @@ void main() {
   Future<void> connect({bool transcoding = true}) async {
     player = await DlnaPlayer.connect(
       DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control),
-      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition}) async {
+      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async {
         starts.add(startPosition);
         return DlnaStream(
           'http://server/stream',
@@ -192,7 +192,7 @@ void main() {
   test('the television\'s own volume is what the volume keys step from', () async {
     player = await DlnaPlayer.connect(
       DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control, renderingControlUrl: tv.control),
-      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition}) async =>
+      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async =>
           const DlnaStream('http://server/stream', transcoding: false),
       castServerBase: 'http://127.0.0.1:1',
     );

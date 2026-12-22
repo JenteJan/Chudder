@@ -259,7 +259,7 @@ DlnaPlayer _dlna({Uri? renderingControl}) => DlnaPlayer(
     avTransportControlUrl: Uri.parse('http://127.0.0.1:9/avt'),
     renderingControlUrl: renderingControl,
   ),
-  ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition}) async => null,
+  ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async => null,
 );
 
 /// The test binding answers every request with a 400; these talk to a real
