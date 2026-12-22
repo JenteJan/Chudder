@@ -954,22 +954,45 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     }
 
     _log.info('The server says "$name" is playing something of ours - joining it');
-    final device = await _findChromecastNamed(name, const Duration(seconds: 6));
-    if (device == null) {
-      _log.info('"$name" is not on this network - leaving it');
-      return;
-    }
-    // Something was started or cast here while it looked.
-    if (state.status != CastConnectionStatus.idle || ref.read(playBackModel) != null) return;
-    // Or the app was left while it looked: nobody is there to see it join.
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
-    await connect(device);
+    await _whileDiscovering(() async {
+      final device = await _findChromecastNamed(name, const Duration(seconds: 6));
+      if (device == null) {
+        _log.info('"$name" is not on this network - leaving it');
+        return;
+      }
+      // Something was started or cast here while it looked.
+      if (state.status != CastConnectionStatus.idle || ref.read(playBackModel) != null) return;
+      // Or the app was left while it looked: nobody is there to see it join.
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      await connect(device);
+    });
   }
 
   /// Whether a picker scan has set the Cast SDK discovering; it is left on.
   bool _pickerStartedSdkDiscovery = false;
 
-  /// Looks for the Chromecast called [name] alone, for up to [timeout].
+  /// Runs [body] with the Cast SDK looking for devices. Android forgets the
+  /// devices it found as soon as nobody looks any more, and refuses a session
+  /// with one of them, so a connect belongs inside [body] with the search.
+  ///
+  /// Stopped again only if this started it: the picker's scan leaves the SDK
+  /// looking, so an open picker keeps filling in.
+  Future<void> _whileDiscovering(Future<void> Function() body) async {
+    if (!_chromecastSupported) return body();
+    await _ensureCastInitialized();
+    final ownScan = !_pickerStartedSdkDiscovery;
+    await GoogleCastDiscoveryManager.instance.startDiscovery();
+    try {
+      await body();
+    } finally {
+      if (ownScan && !_pickerStartedSdkDiscovery) {
+        unawaited(GoogleCastDiscoveryManager.instance.stopDiscovery());
+      }
+    }
+  }
+
+  /// Looks for the Chromecast called [name] alone, for up to [timeout]; to be
+  /// called [_whileDiscovering].
   Future<RemoteDevice?> _findChromecastNamed(String name, Duration timeout) async {
     RemoteDevice? known() => state.devices.firstWhereOrNull(
           (device) => device.kind == RemoteDeviceKind.chromecast && device.name == name,
@@ -978,24 +1001,13 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (already != null) return already;
 
     if (_chromecastSupported) {
-      await _ensureCastInitialized();
-      // Stopped again only if this started it: the picker's scan leaves the
-      // SDK looking, so an open picker keeps filling in.
-      final ownScan = !_pickerStartedSdkDiscovery;
-      await GoogleCastDiscoveryManager.instance.startDiscovery();
-      try {
-        final deadline = DateTime.now().add(timeout);
-        while (DateTime.now().isBefore(deadline)) {
-          final found = known();
-          if (found != null) return found;
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-        }
-        return null;
-      } finally {
-        if (ownScan && !_pickerStartedSdkDiscovery) {
-          unawaited(GoogleCastDiscoveryManager.instance.stopDiscovery());
-        }
+      final deadline = DateTime.now().add(timeout);
+      while (DateTime.now().isBefore(deadline)) {
+        final found = known();
+        if (found != null) return found;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
       }
+      return null;
     }
 
     final match = Completer<CastDeviceInfo?>();
