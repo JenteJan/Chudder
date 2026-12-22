@@ -67,7 +67,43 @@ Future<void> untilQuiet(
 /// slow TV can't pop up connected a minute after the user moved on.
 ///
 /// [clearStale] lets go of a device left chosen by a try that came to nothing.
+///
+/// Android publishes its devices anew while it starts looking and when a
+/// session ends, and drops a session begun with an entry it has just replaced
+/// within milliseconds. That says nothing about the TV, so a refusal that
+/// quick is tried once more when the devices have [settled].
 Future<void> startCastSession(
+  GoogleCastDevice device, {
+  required Duration timeout,
+  Future<void>? cancel,
+  Future<bool> Function()? clearStale,
+  Future<void> Function()? settled,
+  GoogleCastSessionManagerPlatformInterface? sessionManager,
+}) async {
+  settled ??= Platform.isAndroid ? () => untilQuiet(GoogleCastDiscoveryManager.instance.devicesStream) : null;
+  var cancelled = false;
+  unawaited(cancel?.then((_) => cancelled = true));
+  final tried = Stopwatch()..start();
+  Future<void> attempt() => _startCastSession(
+        device,
+        timeout: timeout,
+        cancel: cancel,
+        clearStale: clearStale,
+        sessionManager: sessionManager,
+      );
+  try {
+    await attempt();
+  } on CastConnectException catch (error) {
+    final replaced = error.failure == CastConnectFailure.refused && tried.elapsed < const Duration(seconds: 2);
+    if (!replaced || settled == null) rethrow;
+    await settled();
+    if (cancelled) throw const CastConnectException(CastConnectFailure.cancelled);
+    _log.info('Asking "${device.friendlyName}" once more, now that the devices have settled');
+    await attempt();
+  }
+}
+
+Future<void> _startCastSession(
   GoogleCastDevice device, {
   required Duration timeout,
   Future<void>? cancel,

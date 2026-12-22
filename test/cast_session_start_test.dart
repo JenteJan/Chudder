@@ -104,6 +104,61 @@ void main() {
     expect(sessions.endCalls, 1);
   });
 
+  group('a device Android has just listed anew', () {
+    Future<(CastConnectFailure?, int, int)> connect({
+      required int refusals,
+      Duration after = const Duration(milliseconds: 10),
+      Future<void>? cancel,
+      Future<void> Function()? settling,
+    }) async {
+      var starts = 0;
+      var waits = 0;
+      final sessions = _FakeSessions((s) {
+        final refused = starts++ < refusals;
+        s.emit(GoogleCastConnectState.connecting);
+        Timer(after, () => s.emit(refused ? null : GoogleCastConnectState.connected));
+      });
+      try {
+        await startCastSession(
+          _device,
+          timeout: const Duration(seconds: 10),
+          sessionManager: sessions,
+          cancel: cancel,
+          settled: () async {
+            waits++;
+            await settling?.call();
+          },
+        );
+        return (null, starts, waits);
+      } on CastConnectException catch (error) {
+        return (error.failure, starts, waits);
+      }
+    }
+
+    test('is asked once more when the devices have settled', () async {
+      expect(await connect(refusals: 1), (null, 2, 1));
+    });
+
+    test('is not asked a third time', () async {
+      expect(await connect(refusals: 9), (CastConnectFailure.refused, 2, 1));
+    });
+
+    test('a TV that refuses after some seconds is not asked again', () async {
+      expect(
+        await connect(refusals: 9, after: const Duration(milliseconds: 2200)),
+        (CastConnectFailure.refused, 1, 0),
+      );
+    });
+
+    test('a cancel while the devices settle ends it there', () async {
+      final cancel = Completer<void>();
+      expect(
+        await connect(refusals: 9, cancel: cancel.future, settling: () async => cancel.complete()),
+        (CastConnectFailure.cancelled, 1, 1),
+      );
+    });
+  });
+
   test('a stale empty session before the attempt starts is not a failure', () async {
     final sessions = _FakeSessions((s) {
       s.emit(null);
