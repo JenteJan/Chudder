@@ -306,6 +306,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // New item: re-arm end-of-item detection and drop the previous item's
     // completion, so a stale flag can't re-trigger the auto-advance.
     _completedSignaled = false;
+    _mediaLoading = false;
     _ignoreOtherItemsUntil = DateTime.now().add(const Duration(seconds: 30));
     _playNowOptions = _buildPlayNowOptions(startPosition);
     _position.set(startPosition);
@@ -778,6 +779,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     final report = parseReceiverMessage(raw);
     if (report == null) return;
     onReport(report);
+    _noteMediaState(report.mediaPlayerState);
 
     if (report.isError) {
       _log.warning('Receiver reports ${report.type}${report.message != null ? ': ${report.message}' : ''}');
@@ -855,16 +857,17 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // the episode on its own clock and auto-advance then queues the next one
     // onto a receiver someone else may be using (ghost playback).
     if (stopped) _log.info('Receiver reports playback stopped — halting local clock');
+    final buffering = !stopped && _stillLoading(report);
     lastState = lastState.update(
       playing: stopped ? false : report.playing,
-      buffering: false,
+      buffering: buffering,
       position: position,
       duration: report.duration,
       error: false,
     );
     _stateController.add(lastState);
     // Resync the local ticker to the receiver's authoritative position/state.
-    _syncPositionTicker(stopped ? false : (report.playing ?? lastState.playing));
+    _syncPositionTicker(!stopped && !buffering && (report.playing ?? lastState.playing));
     _log.fine('Receiver ${report.type}: pos=${report.position?.inSeconds}s playing=${report.playing} '
         'audio=${report.audioStreamIndex} sub=${report.subtitleStreamIndex} '
         'media=${report.mediaPlayerState} t=${report.mediaCurrentTime?.inSeconds}');
@@ -885,6 +888,36 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       }
     }
   }
+
+  /// Whether the picture is still to come, although the receiver's own reports
+  /// say "playing" from the moment it begins to load: taken at their word, the
+  /// app's clock ran on for as long as the television showed a spinner. The
+  /// Cast media status knows; a position that moves is proof enough without it.
+  bool _stillLoading(ReceiverReport report) {
+    if (!_mediaLoading) return false;
+    final position = report.position;
+    if (position != null) {
+      final from = _loadingFrom ??= position;
+      final moved = position - from;
+      if (moved > const Duration(seconds: 1) && moved < const Duration(seconds: 10)) _mediaLoading = false;
+      if (moved.abs() >= const Duration(seconds: 10)) _loadingFrom = position;
+    }
+    return _mediaLoading;
+  }
+
+  /// Takes in the Cast media state. IDLE counts too: that is what it is while
+  /// the receiver fetches the item, already reporting it as playing.
+  void _noteMediaState(String? media) {
+    if (media == null) return;
+    final loading = const {'IDLE', 'LOADING', 'BUFFERING'}.contains(media) && !_completedSignaled && !_sessionEnded;
+    if (loading && !_mediaLoading) _loadingFrom = null;
+    _mediaLoading = loading;
+  }
+
+  bool _mediaLoading = false;
+
+  /// The first position reported since the media went into buffering.
+  Duration? _loadingFrom;
 
   /// Whether the receiver has another item lined up behind the current one.
   bool get _receiverHasQueuedNext {

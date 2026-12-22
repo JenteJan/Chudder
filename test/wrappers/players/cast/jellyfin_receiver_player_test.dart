@@ -119,6 +119,50 @@ void main() {
   // Cancels the PlayNow retry timers of tests that loaded something.
   tearDown(() => player.leave());
 
+  group('buffering on the television', () {
+    String media(String state) => jsonEncode({
+          'type': 'MEDIA_STATUS',
+          'status': [
+            {'playerState': state, 'currentTime': 0},
+          ],
+        });
+
+    test('shows as buffering, and the clock waits, while reports say playing', () async {
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(_report('playbackprogress', position: 0));
+      transport.receive(media('BUFFERING'));
+      transport.receive(_report('playbackprogress', position: 0));
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(player.lastState.buffering, isTrue);
+      expect(player.lastState.position, Duration.zero);
+
+      transport.receive(media('PLAYING'));
+      await _settle();
+      expect(player.lastState.buffering, isFalse);
+      expect(player.lastState.playing, isTrue);
+    });
+
+    test('shows as buffering when the receiver says playing before it has the media', () async {
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(media('IDLE'));
+      transport.receive(_report('playbackprogress', position: 0));
+      await _settle();
+      expect(player.lastState.buffering, isTrue);
+    });
+
+    test('is over once the position moves, whatever the media state says', () async {
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(media('BUFFERING'));
+      transport.receive(_report('playbackprogress', position: 100));
+      transport.receive(_report('playbackprogress', position: 103));
+      await _settle();
+      expect(player.lastState.buffering, isFalse);
+    });
+  });
+
   group('the reply to Identify', () {
     test('is the receiver\'s state, not a stop — the cast carries on', () async {
       transport.identifyReply = _report('playbackstop', position: 600);

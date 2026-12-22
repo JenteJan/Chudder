@@ -534,13 +534,12 @@ class CastV2Channel {
     if (reason != CastChannelEnd.closedByUs) unawaited(_release());
   }
 
-  /// Leaves: closes our virtual connections and the socket, and the app on the
-  /// device plays on. What pychromecast, VLC and go-chromecast do on
-  /// disconnect; stopping the app is a separate, explicit [stop].
+  /// Leaves: hangs up, and the app on the device plays on. Without a word: a
+  /// CLOSE on the virtual connection tells the receiver its last sender said
+  /// goodbye, and the Jellyfin receiver then quits, which stopped the
+  /// television. Stopping the app is a separate, explicit [stop].
   Future<void> close() async {
     if (_disposed) return;
-    _send(_transportId, _connectionNs, {'type': 'CLOSE'});
-    _send(_platformReceiver, _connectionNs, {'type': 'CLOSE'});
     await _flushAndRelease();
   }
 
