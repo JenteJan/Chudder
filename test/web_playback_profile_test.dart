@@ -34,7 +34,7 @@ MediaSourceInfo source(MediaStream video, {String container = 'mkv'}) =>
 void main() {
   test('a timed-out result cannot overwrite a newer probe after eviction', () {
     fakeAsync((clock) {
-      final cache = BrowserVideoCache();
+      final cache = BrowserAnswers<BrowserVideo>();
       final query = browserVideoQuery(source(sdr))!;
       final old = Completer<bool?>();
       cache.lookup(query, (_) => old.future);
@@ -53,7 +53,7 @@ void main() {
   for (final answer in [true, false]) {
     test('late $answer affects only subsequent decisions with no second wait', () {
       fakeAsync((clock) {
-        final cache = BrowserVideoCache();
+        final cache = BrowserAnswers<BrowserVideo>();
         final query = browserVideoQuery(source(sdr))!;
         final pending = Completer<bool?>();
         final answers = <bool?>[];
@@ -125,6 +125,75 @@ void main() {
     expect(video.any((p) => p.videoCodec!.contains('av1')), isTrue);
     expect(updated.transcodingProfiles, webProfile.transcodingProfiles);
     expect(webProfile.directPlayProfiles!.first.videoCodec, contains('hevc'));
+  });
+
+  group('only the sound is converted', () {
+    const surround = (opus: true, flac: true, channels: 6);
+    const stereo = (opus: false, flac: false, channels: 2);
+    final main = sdr.copyWith(profile: 'Main', level: 120, bitDepth: 8, pixelFormat: 'yuv420p');
+    TranscodingProfile target(DeviceProfile p) =>
+        p.transcodingProfiles!.singleWhere((t) => t.type == DlnaProfileType.video);
+    bool asksForFile(DeviceProfile p, String codec) => p.directPlayProfiles!
+        .where((d) => d.type == DlnaProfileType.video)
+        .any((d) => d.videoCodec!.split(',').contains(codec));
+    String? rule(DeviceProfile p, ProfileConditionValue key) => p.codecProfiles!
+        .singleWhere((r) => r.codec == 'hevc')
+        .conditions!
+        .singleWhere((c) => c.property == key)
+        .value;
+
+    test('the picture is asked about whatever file it is in', () {
+      for (final container in ['mkv', 'mp4', 'ts', 'avi']) {
+        expect(browserStreamQuery(source(sdr, container: container))?.codec, 'hvc1.2.4.L150.B0', reason: container);
+      }
+      // As it is in the file it may not play, the server marks it anew.
+      expect(browserFormats(source(sdr.copyWith(codecTag: 'dvh1'), container: 'mp4')).file, isNull);
+      expect(browserFormats(source(sdr.copyWith(codecTag: 'dvh1'), container: 'mp4')).stream, isNotNull);
+      expect(browserStreamQuery(source(sdr.copyWith(videoRangeType: VideoRangeType.hdr10))), isNull);
+      expect(browserStreamQuery(source(sdr.copyWith(codec: 'h264'))), isNull);
+    });
+
+    test('HEVC and AV1 go along as they are, H.264 stays the one to convert to', () {
+      for (final (video, codec) in [(main, 'hevc'), (sdr.copyWith(codec: 'av1', profile: 'Main', level: 8), 'av1')]) {
+        final kept = withPictureKept(webProfile, browserStreamQuery(source(video))!, surround, playsFile: true);
+        expect(target(kept).container, 'mp4');
+        expect(target(kept).videoCodec, 'h264,$codec');
+        expect(target(kept).audioCodec, 'aac,opus,flac');
+        expect(target(kept).maxAudioChannels, '6');
+        expect(kept.directPlayProfiles, webProfile.directPlayProfiles);
+        expect(kept.codecProfiles, webProfile.codecProfiles);
+        // Music is left alone.
+        expect(
+          kept.transcodingProfiles!.where((t) => t.type == DlnaProfileType.audio),
+          webProfile.transcodingProfiles!.where((t) => t.type == DlnaProfileType.audio),
+        );
+      }
+    });
+
+    test('two speakers get stereo, and only sound the browser takes', () {
+      final kept = withPictureKept(webProfile, browserStreamQuery(source(main))!, stereo, playsFile: true);
+      expect(target(kept).audioCodec, 'aac');
+      expect(target(kept).maxAudioChannels, '2');
+    });
+
+    test('limits widened for the stream let no file through that may not play', () {
+      final query = browserStreamQuery(source(sdr))!;
+      final unknown = withPictureKept(webProfile, query, surround, playsFile: false);
+      expect(rule(unknown, ProfileConditionValue.videoprofile), 'main|main 10');
+      expect(rule(unknown, ProfileConditionValue.videolevel), '150');
+      expect(asksForFile(unknown, 'hevc'), isFalse);
+      expect(asksForFile(unknown, 'h264'), isTrue);
+      final plays = withPictureKept(webProfile, query, surround, playsFile: true);
+      expect(asksForFile(plays, 'hevc'), isTrue);
+      // Within the ordinary limits nothing changes for the file.
+      final ordinary = withPictureKept(webProfile, browserStreamQuery(source(main))!, surround, playsFile: false);
+      expect(asksForFile(ordinary, 'hevc'), isTrue);
+    });
+
+    test('a browser that gives no answer keeps the conversion it had', () async {
+      expect(await browserPlaybackProfile(browserFormats(source(sdr))), same(webProfile));
+      expect(await browserPlaybackProfile((file: null, stream: null)), same(webProfile));
+    });
   });
 
   group('subtitles', () {

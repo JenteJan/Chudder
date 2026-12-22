@@ -1015,7 +1015,7 @@ class PlaybackModelHelper {
           autoOpenLiveStream: true,
           deviceProfile: type != PlaybackType.tv
               ? withPictureSubtitlesDrawnIn(
-                  await loadVideoProfile(ref, browserVideo: newStreamModel?.currentVersionStream?.browserVideo),
+                  await loadVideoProfile(ref, browser: newStreamModel?.currentVersionStream?.browser),
                   serverDraws: ref.read(pgsSubtitlesProvider.notifier).serverDraws(
                         item.id,
                         newStreamModel?.currentVersionStream?.id ?? item.id,
@@ -1563,7 +1563,7 @@ class PlaybackModelHelper {
           deviceProfile: withPictureSubtitlesDrawnIn(
             await loadVideoProfile(
               ref,
-              browserVideo: playbackModel.mediaStreams?.currentVersionStream?.browserVideo,
+              browser: playbackModel.mediaStreams?.currentVersionStream?.browser,
             ),
             serverDraws: ref.read(pgsSubtitlesProvider.notifier).serverDraws(
                   item.id,

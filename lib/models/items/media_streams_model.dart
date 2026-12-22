@@ -11,7 +11,7 @@ import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/profiles/browser_video.dart';
-import 'package:chudder/profiles/web_profile.dart' show browserVideoQuery;
+import 'package:chudder/profiles/web_profile.dart' show browserFormats;
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/video_properties.dart';
@@ -130,7 +130,7 @@ class MediaStreamsModel {
                     name: element.name ?? "",
                     index: index,
                     id: element.id,
-                    browserVideo: kIsWeb ? browserVideoQuery(element) : null,
+                    browser: kIsWeb ? browserFormats(element) : null,
                     defaultAudioStreamIndex: element.defaultAudioStreamIndex,
                     defaultSubStreamIndex: element.defaultSubtitleStreamIndex,
                     videoStreams: streams
@@ -172,7 +172,7 @@ class MediaStreamsModel {
                 name: v.name,
                 index: v.index,
                 id: v.id,
-                browserVideo: v.browserVideo,
+                browser: v.browser,
                 defaultAudioStreamIndex: v.defaultAudioStreamIndex,
                 defaultSubStreamIndex: v.defaultSubStreamIndex,
                 videoStreams: v.videoStreams,
@@ -196,7 +196,7 @@ class MediaStreamsModel {
                   name: v.name,
                   index: v.index,
                   id: v.id,
-                  browserVideo: v.browserVideo,
+                  browser: v.browser,
                   defaultAudioStreamIndex: v.defaultAudioStreamIndex,
                   defaultSubStreamIndex: v.defaultSubStreamIndex,
                   videoStreams: v.videoStreams,
@@ -288,7 +288,7 @@ class AudioAndSubStreamModel extends StreamModel {
 }
 
 class VersionStreamModel {
-  final BrowserVideo? browserVideo;
+  final BrowserFormats? browser;
   final String name;
   final int index;
   final String? id;
@@ -305,7 +305,7 @@ class VersionStreamModel {
   }
 
   VersionStreamModel({
-    this.browserVideo,
+    this.browser,
     required this.name,
     required this.index,
     this.id,
