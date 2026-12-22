@@ -6,7 +6,13 @@ import 'package:chudder/profiles/cast_stream_plan.dart';
 
 import 'helpers/jellyfin_conditions.dart';
 
-const _devices = [televisionCastProfile, sonyTelevisionCastProfile, softwareRendererCastProfile];
+final _devices = [
+  televisionCastProfile,
+  sonyTelevisionCastProfile,
+  softwareRendererCastProfile,
+  for (final model in ['Chromecast', 'Chromecast HD', 'Chromecast Ultra', 'Google TV Streamer', 'BRAVIA 4K'])
+    chromecastCastProfile(model),
+];
 
 bool _playsSound(CastDeviceProfile device, String container, String codec) =>
     device.plays.any((f) => f.containers.split(',').contains(container) && f.audio.split(',').contains(codec));
@@ -99,6 +105,45 @@ void main() {
       final decision = CastStreamDecision.fromTranscodingUrl('/v/stream.mkv?TranscodeReasons=AudioCodecNotSupported');
       expect(request.encodesVideo(decision), isFalse);
       expect(request.playbackInfo().maxStreamingBitrate, televisionCastProfile.maxBitrate);
+    });
+  });
+
+  group('a Chromecast', () {
+    bool plays(String model, VideoFile file) =>
+        playsDirectly(chromecastCastProfile(model).deviceProfile(CastStreamStep.original), file);
+    const film = VideoFile(codec: 'h264', level: 51, width: 1920, height: 1080, bitDepth: 8);
+    const hdr = VideoFile(codec: 'hevc', level: 153, width: 1920, height: 804, bitDepth: 10, rangeType: 'HDR10');
+    const uhd = VideoFile(codec: 'hevc', level: 153, width: 3840, height: 2160, bitDepth: 10, rangeType: 'HDR10');
+    const broadcast = VideoFile(codec: 'h264', width: 1920, height: 1080, bitDepth: 8, interlaced: true);
+
+    test('of the first three generations gets H.264 only: the rest plays there without a picture', () {
+      for (final name in ['Chromecast', 'Eureka Dongle']) {
+        expect(plays(name, film), isTrue);
+        expect(plays(name, broadcast), isTrue);
+        expect(plays(name, hdr), isFalse);
+      }
+    });
+
+    test('HD gets HDR as it is, up to 1080p', () {
+      expect(plays('Chromecast HD', film), isTrue);
+      expect(plays('Chromecast HD', hdr), isTrue);
+      expect(plays('Chromecast HD', uhd), isFalse);
+      expect(plays('Chromecast HD', broadcast), isFalse);
+    });
+
+    test('made for 4K gets 4K, and so does a television with Cast in it', () {
+      for (final name in ['Chromecast Ultra', 'Chromecast with Google TV', 'Google TV Streamer', 'BRAVIA 4K']) {
+        expect(plays(name, uhd), isTrue, reason: name);
+      }
+    });
+
+    test('gets Dolby only where the viewer says it sounds', () {
+      expect(_playsSound(chromecastCastProfile('Chromecast HD'), 'mkv', 'eac3'), isFalse);
+      expect(_playsSound(chromecastCastProfile('Chromecast HD', dolbySound: true), 'mkv', 'eac3'), isTrue);
+      expect(_playsSound(chromecastCastProfile('Chromecast HD', dolbySound: true), 'mkv', 'dts'), isFalse);
+      final repack = _video(chromecastCastProfile('Chromecast HD').deviceProfile(CastStreamStep.original));
+      expect(repack.audioCodec, 'aac,mp3');
+      expect(repack.videoCodec!.split(','), contains('hevc'));
     });
   });
 

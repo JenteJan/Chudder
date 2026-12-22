@@ -14,6 +14,9 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' show CastReceiv
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -78,8 +81,9 @@ class _PlayerSettingsPageState extends ConsumerState<PlayerSettingsPage> {
   }
 }
 
-/// Which Jellyfin receiver app a Chromecast runs. Saved in the Jellyfin
-/// account, shared with jellyfin-web's "Google Cast version".
+/// Which receiver app a Chromecast runs: Google's, handed the original files
+/// by this app (an app setting), or one of Jellyfin's, saved in the Jellyfin
+/// account and shared with jellyfin-web's "Google Cast version".
 class _CastReceiverSetting extends ConsumerWidget {
   const _CastReceiverSetting();
 
@@ -94,18 +98,38 @@ class _CastReceiverSetting extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final receivers = ref.watch(castReceiverApplicationsProvider).value ?? const <CastReceiverApplication>[];
+    final offered = ref.watch(castReceiverApplicationsProvider).value ?? const <CastReceiverApplication>[];
+    // Never without one of Jellyfin's, also while the server has not said:
+    // there has to be a way back from "original files".
+    final receivers = offered.isNotEmpty
+        ? offered
+        : const [CastReceiverApplication(id: jellyfinReceiverAppId, name: 'Stable')];
+    final picked = ref.watch(userProvider.select((user) => user?.userConfiguration?.castReceiverId));
     final currentId = ref.watch(castReceiverAppIdProvider);
     final current = receivers.firstWhereOrNull((receiver) => receiver.id == currentId);
+    final original = currentId == googleReceiverAppId;
+    final client = ref.read(clientSettingsProvider.notifier);
+
+    void sayWhenRestartIsNeeded(String message) {
+      if (ref.read(castProvider.notifier).receiverChangeNeedsRestart) FladderSnack.show(message);
+    }
 
     return SettingsListTileEnum(
       label: Text(context.localized.castReceiverTitle),
       subLabel: Text(
-        current == null ? currentId : _describe(current),
+        original ? context.localized.castReceiverOriginalFiles : (current == null ? currentId : _describe(current)),
       ),
-      current: current?.name ?? currentId,
-      itemBuilder: (context) => receivers
-          .map(
+      current: original ? context.localized.castReceiverOriginalFilesShort : (current?.name ?? currentId),
+      itemBuilder: (context) => [
+        ItemActionButton(
+          label: Text(context.localized.castReceiverOriginalFiles),
+          action: () {
+            final l10n = context.localized;
+            client.setCastOriginalFiles(true);
+            sayWhenRestartIsNeeded(l10n.castReceiverRestart);
+          },
+        ),
+        ...receivers.map(
             (receiver) => ItemActionButton(
               label: Text(_describe(receiver)),
               action: () async {
@@ -113,16 +137,21 @@ class _CastReceiverSetting extends ConsumerWidget {
                 if (id == null || id == currentId) return;
                 // Read before the wait: the menu that held this may be gone after it.
                 final l10n = context.localized;
+                client.setCastOriginalFiles(false);
+                if (id == picked) {
+                  sayWhenRestartIsNeeded(l10n.castReceiverRestart);
+                  return;
+                }
                 final saved = await ref.read(userProvider.notifier).setCastReceiver(id);
                 if (!saved) {
                   FladderSnack.show(l10n.castReceiverSaveFailed);
-                } else if (ref.read(castProvider.notifier).receiverChangeNeedsRestart) {
-                  FladderSnack.show(l10n.castReceiverRestart);
+                } else {
+                  sayWhenRestartIsNeeded(l10n.castReceiverRestart);
                 }
               },
             ),
-          )
-          .toList(),
+          ),
+      ],
     );
   }
 }

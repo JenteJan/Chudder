@@ -34,12 +34,15 @@ const _reconnectDelays = [
 /// the device itself ended — or one that cannot be reached for a minute —
 /// ends the cast.
 class DesktopCastTransport implements CastMessageTransport {
-  DesktopCastTransport(this._channel, this._appId) {
+  DesktopCastTransport(this._channel, this._appId, {this.namespace = jellyfinCastNamespace}) {
     _watch(_channel);
   }
 
   CastV2Channel _channel;
   final String _appId;
+
+  /// The namespace [sendMessage] speaks on.
+  final String namespace;
   final _messages = StreamController<String>.broadcast();
   final _linkEvents = StreamController<CastLinkEvent>.broadcast();
   StreamSubscription<String>? _messagesSub;
@@ -56,6 +59,9 @@ class DesktopCastTransport implements CastMessageTransport {
 
   final _volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
   CastV2Channel? _volumeSource;
+
+  /// The device's volume (0-1) as it last said.
+  double? get volumeLevel => _channel.volumeLevel;
 
   void _followVolumeControl() {
     final control = _channel.volumeControl.value;
@@ -132,7 +138,7 @@ class DesktopCastTransport implements CastMessageTransport {
   }
 
   @override
-  Future<void> sendMessage(String json) async => _channel.sendCustom(jellyfinCastNamespace, json);
+  Future<void> sendMessage(String json) async => _channel.sendCustom(namespace, json);
 
   @override
   Future<void> setVolume(double level) async {

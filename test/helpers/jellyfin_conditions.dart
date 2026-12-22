@@ -22,6 +22,7 @@ class VideoFile {
     this.bitDepth,
     this.rangeType = 'SDR',
     this.label = '',
+    this.interlaced = false,
   });
 
   final String codec;
@@ -35,6 +36,7 @@ class VideoFile {
   final int? bitDepth;
   final String rangeType;
   final String label;
+  final bool interlaced;
 
   VideoFile copyWith({
     double? level,
@@ -57,6 +59,7 @@ class VideoFile {
     bitDepth: bitDepth,
     rangeType: rangeType,
     label: label,
+    interlaced: interlaced,
   );
 
   @override
@@ -100,6 +103,8 @@ bool satisfied(ProfileCondition condition, VideoFile file) => switch (condition.
   ProfileConditionValue.videobitrate => _number(condition, file.bitrate?.toDouble()),
   ProfileConditionValue.refframes => _number(condition, file.refFrames?.toDouble()),
   ProfileConditionValue.videobitdepth => _number(condition, file.bitDepth?.toDouble()),
+  ProfileConditionValue.isinterlaced => (condition.value == '${file.interlaced}') ==
+      (condition.condition != ProfileConditionType.notequals),
   _ => throw UnsupportedError('no model of ${condition.property} here'),
 };
 

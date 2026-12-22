@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
 
 import 'package:chudder/profiles/cast_devices.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 
@@ -70,7 +71,7 @@ void main() {
       DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control),
       streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async {
         starts.add(startPosition);
-        return DlnaStream(
+        return RemoteStream(
           'http://server/stream',
           transcoding: transcoding,
           startOffset: transcoding ? startPosition ?? Duration.zero : Duration.zero,
@@ -195,7 +196,7 @@ void main() {
     player = await DlnaPlayer.connect(
       DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control, renderingControlUrl: tv.control),
       streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async =>
-          const DlnaStream('http://server/stream', transcoding: false),
+          const RemoteStream('http://server/stream', transcoding: false),
       castServerBase: 'http://127.0.0.1:1',
     );
     // Not known until something plays and the television has been asked.

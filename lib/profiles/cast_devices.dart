@@ -9,7 +9,15 @@ typedef CastFormat = ({String containers, String video, String audio});
 /// The largest picture a device takes in one codec.
 @immutable
 class CastVideoLimit {
-  const CastVideoLimit(this.codec, {this.width = 3840, this.height = 2160, this.bitDepth, this.level, this.ranges});
+  const CastVideoLimit(
+    this.codec, {
+    this.width = 3840,
+    this.height = 2160,
+    this.bitDepth,
+    this.level,
+    this.ranges,
+    this.interlaced = true,
+  });
 
   final String codec;
   final int width;
@@ -22,6 +30,9 @@ class CastVideoLimit {
 
   /// The HDR kinds it shows, in Jellyfin's names; null for all.
   final List<String>? ranges;
+
+  /// Whether it plays interlaced video (broadcast recordings).
+  final bool interlaced;
 }
 
 /// What a device that is cast to plays, and what the server makes for it when
@@ -133,6 +144,13 @@ class CastDeviceProfile {
         atMost(ProfileConditionValue.height, limit.height),
         if (limit.bitDepth case final depth?) atMost(ProfileConditionValue.videobitdepth, depth),
         if (limit.level case final level?) atMost(ProfileConditionValue.videolevel, level),
+        if (!limit.interlaced)
+          const ProfileCondition(
+            condition: ProfileConditionType.notequals,
+            property: ProfileConditionValue.isinterlaced,
+            value: 'true',
+            isRequired: false,
+          ),
         if (limit.ranges case final ranges?)
           ProfileCondition(
             condition: ProfileConditionType.equalsany,
@@ -215,4 +233,81 @@ CastDeviceProfile dlnaCastProfile({String? manufacturer, String? model}) {
   if (software.any(about.contains)) return softwareRendererCastProfile;
   if (about.contains('sony') && about.contains('bravia')) return sonyTelevisionCastProfile;
   return televisionCastProfile;
+}
+
+/// Google's own receiver plays a file as it is, Matroska too, but its sound
+/// goes out over HDMI: Dolby and DTS play in silence where the screen takes
+/// only plain sound, and nothing reports it. So the sound is made AAC unless
+/// the viewer says their television takes Dolby ([dolbySound]).
+CastDeviceProfile chromecastCastProfile(String? model, {bool dolbySound = false}) {
+  final name = (model ?? '').toLowerCase();
+  const hd = 1920;
+  CastDeviceProfile device({
+    required String name,
+    required String video,
+    required List<CastVideoLimit> limits,
+    required int maxBitrate,
+  }) => CastDeviceProfile(
+    name: name,
+    plays: [
+      (
+        containers: 'mp4,m4v,mov,mkv,webm',
+        video: video,
+        audio: 'aac,mp3,flac,opus,vorbis${dolbySound ? ',ac3,eac3' : ''}',
+      ),
+    ],
+    limits: limits,
+    convertsTo: (
+      container: 'mkv',
+      video: video.split(',').where((codec) => codec != 'vp8' && codec != 'h265').join(','),
+      audio: dolbySound ? 'ac3,eac3,aac,mp3' : 'aac,mp3',
+      channels: dolbySound ? 6 : 2,
+    ),
+    maxBitrate: maxBitrate,
+    maxEncodeBitrate: 12000000,
+  );
+
+  List<CastVideoLimit> upTo(int width, int height) => [
+    CastVideoLimit('h264', width: width, height: height, bitDepth: 8, interlaced: false),
+    CastVideoLimit('hevc', width: width, height: height, bitDepth: 10, ranges: _hdr, interlaced: false),
+    CastVideoLimit('vp9', width: width, height: height, bitDepth: 10),
+    CastVideoLimit('av1', width: width, height: height, bitDepth: 10, ranges: _hdr),
+  ];
+
+  // The dongles up to the third generation all call themselves this (or by
+  // the name they were built under): H.264 only. HEVC and VP9 films play
+  // there with sound and a black screen.
+  if (name == 'chromecast' || name == 'eureka dongle') {
+    return device(
+      name: 'Chromecast',
+      video: 'h264,vp8',
+      limits: const [CastVideoLimit('h264', width: hd, height: 1080, bitDepth: 8)],
+      maxBitrate: 25000000,
+    );
+  }
+  if (name.contains('chromecast hd')) {
+    return device(
+      name: 'Chromecast HD',
+      video: 'h264,hevc,h265,vp8,vp9,av1',
+      limits: upTo(hd, 1080),
+      maxBitrate: 30000000,
+    );
+  }
+  if (name.contains('ultra') || name.contains('google tv')) {
+    final streamer = name.contains('streamer');
+    return device(
+      name: model!,
+      video: 'h264,hevc,h265,vp8,vp9${streamer ? ',av1' : ''}',
+      limits: upTo(3840, 2160),
+      maxBitrate: 80000000,
+    );
+  }
+  // A television or box with Google Cast in it. What it lacks shows in the
+  // first seconds, and the stream after that fits.
+  return device(
+    name: model ?? 'Google Cast',
+    video: 'h264,hevc,h265,vp8,vp9,av1',
+    limits: upTo(3840, 2160),
+    maxBitrate: 80000000,
+  );
 }

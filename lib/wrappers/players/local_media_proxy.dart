@@ -54,6 +54,19 @@ class LocalMediaProxy {
 
   bool get isRunning => _server != null;
 
+  /// [srt] as WebVTT, the only text subtitles a Chromecast reads: the header,
+  /// and the decimal comma of its times written as a point.
+  static String srtToVtt(String srt) {
+    final time = RegExp(r'(\d{1,2}:\d{2}:\d{2}),(\d{3})');
+    final body = srt.replaceAll('\r\n', '\n').replaceAll('\uFEFF', '').split('\n').map(
+          (line) => line.contains('-->') ? line.replaceAllMapped(time, (m) => '${m[1]}.${m[2]}') : line,
+        );
+    return 'WEBVTT\n\n${body.join('\n').trimLeft()}';
+  }
+
+  /// The same sidecar as WebVTT, for a Chromecast.
+  String vttUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/sub.vtt', query: 't=$_token').toString();
+
   /// The subtitle sidecar's URL next to [mediaUrl], a URL from [start].
   String subtitleUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/sub.srt').toString();
 
@@ -140,12 +153,23 @@ class LocalMediaProxy {
       await response.close();
       return;
     }
+    // A Chromecast is a browser: it fetches a video with subtitles beside it
+    // only from an address that says it may. The address is the secret.
+    response.headers.set('Access-Control-Allow-Origin', '*');
+    if (request.method == 'OPTIONS') {
+      response.headers.set('Access-Control-Allow-Methods', 'GET, HEAD');
+      response.headers.set('Access-Control-Allow-Headers', '*, Range');
+      response.statusCode = HttpStatus.noContent;
+      await response.close();
+      return;
+    }
     if (request.method != 'GET' && request.method != 'HEAD') {
       response.statusCode = HttpStatus.methodNotAllowed;
       await response.close();
       return;
     }
-    final isSubtitle = segments.length == 2 && segments[1] == 'sub.srt';
+    final isSubtitle = segments.length == 2 && (segments[1] == 'sub.srt' || segments[1] == 'sub.vtt');
+    final asVtt = isSubtitle && segments[1] == 'sub.vtt';
     final own = isSubtitle ? subtitleText : null;
     final isArt = segments.length == 2 && segments[1] == 'art.jpg';
     final upstream = isSubtitle ? (own != null ? '' : subtitleUpstreamUrl) : (isArt ? artUpstreamUrl : _upstreamUrl);
@@ -168,9 +192,10 @@ class LocalMediaProxy {
           final upstreamResp = await upstreamReq.close();
           raw = await upstreamResp.transform(const Utf8Decoder(allowMalformed: true)).join();
         }
-        final data = utf8.encode(_sanitizeSubtitleMarkup(raw));
+        final srt = _sanitizeSubtitleMarkup(raw);
+        final data = utf8.encode(asVtt ? srtToVtt(srt) : srt);
         response.statusCode = HttpStatus.ok;
-        response.headers.set(HttpHeaders.contentTypeHeader, 'text/srt');
+        response.headers.set(HttpHeaders.contentTypeHeader, asVtt ? 'text/vtt; charset=utf-8' : 'text/srt');
         response.headers.contentLength = data.length;
         response.headers.set('transferMode.dlna.org', 'Streaming');
         response.add(data);

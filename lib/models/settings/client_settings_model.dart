@@ -219,6 +219,10 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     String? lastViewedUpdate,
     String? castServerUrl,
 
+    /// A Chromecast plays the file itself on Google's receiver, handed over
+    /// by this app, instead of Jellyfin's receiver playing from the server.
+    @Default(false) bool castOriginalFiles,
+
     /// A key for omdbapi.com, so a film's IMDb, Rotten Tomatoes and Metacritic
     /// scores can be shown without Jellyseerr. Free keys exist; none is shipped.
     String? omdbApiKey,

@@ -344,6 +344,14 @@ abstract final class SettingFields {
 
   /// A television's wait is not a desk's.
   static const screensaver = SettingField(SettingsSection.app, 'screensaver', scope: SettingScope.device);
+  /// A browser's Cast only runs Jellyfin's receiver, and a television casts
+  /// nowhere.
+  static const castOriginalFiles = SettingField(
+    SettingsSection.app,
+    'castOriginalFiles',
+    appliesWhere: _dlnaFromHere,
+  );
+
   /// An address this network reaches; only where casting starts.
   static const castServerUrl = SettingField(
     SettingsSection.app,
@@ -489,6 +497,7 @@ abstract final class SettingFields {
     lowMemoryMode,
     screensaver,
     castServerUrl,
+    castOriginalFiles,
     systemKeyboard,
     keyboardLayout,
     keyboardWithArrowKeys,

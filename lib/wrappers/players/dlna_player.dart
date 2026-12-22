@@ -13,7 +13,7 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
-import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -24,82 +24,6 @@ const _avTransport = 'urn:schemas-upnp-org:service:AVTransport:1';
 const _renderingControl = 'urn:schemas-upnp-org:service:RenderingControl:1';
 
 final _log = Logger('Cast.dlna');
-
-/// What the renderer is handed for the current item.
-class DlnaStream {
-  const DlnaStream(
-    this.url, {
-    required this.transcoding,
-    this.startOffset = Duration.zero,
-    this.format,
-    this.step = CastStreamStep.original,
-  });
-
-  /// The step this stream came from; a renderer that does not play it gets
-  /// the one after.
-  final CastStreamStep step;
-
-  final String url;
-
-  /// A live transcode rather than the original file. A transcode can't be
-  /// seeked by the renderer, and its reported duration is meaningless.
-  final bool transcoding;
-
-  /// Where in the item the stream begins: a transcode is generated from the
-  /// resume point, so the renderer's clock starts there. Zero for the file.
-  final Duration startOffset;
-
-  /// What the file is made of (container and codecs), to know it again in the
-  /// next episode after a renderer turned out not to play it.
-  final String? format;
-}
-
-/// What a renderer may show of the item it plays.
-class DlnaMedia {
-  const DlnaMedia({required this.title, this.artist, this.album, this.artUrl, this.audio = false});
-
-  final String title;
-  final String? artist;
-  final String? album;
-
-  /// A picture on the server; the renderer gets it as it gets the stream.
-  final String? artUrl;
-  final bool audio;
-}
-
-/// Builds the stream the renderer should fetch for the *current* item. With no
-/// track overrides and no bitrate cap it resolves a direct stream (the
-/// original file, which capable TVs play best); an audio track, an image
-/// subtitle or a lower quality switches it to a transcode so DLNA renderers —
-/// which can't switch embedded tracks themselves — still honour the choice.
-/// A text subtitle rides along as a sidecar instead.
-///
-/// [step] is how much of the file may be changed: raised once the renderer has
-/// shown it cannot play what it got before.
-typedef DlnaStreamBuilder = Future<DlnaStream?> Function({
-  int? audioStreamIndex,
-  int? subtitleStreamIndex,
-  int? maxBitrate,
-  Duration? startPosition,
-  CastStreamStep step,
-});
-
-/// Resolves a text subtitle stream to an SRT URL on the server, shifted to
-/// begin at [startOffset] like the transcode it goes with; null for a track
-/// that can't be served as a sidecar (image subtitles).
-typedef DlnaSubtitleSidecarBuilder = Future<DlnaSubtitleSidecar?> Function(int subtitleStreamIndex, Duration startOffset);
-
-/// A text subtitle handed to the renderer: the server's [url], or - for a
-/// file corrected while playing, which no renderer can retime - the
-/// corrected [text] itself, served by the app's own proxy.
-class DlnaSubtitleSidecar {
-  const DlnaSubtitleSidecar(this.url, {this.text});
-
-  final String url;
-
-  /// SRT, timed from the start of the stream.
-  final String? text;
-}
 
 /// A [BasePlayer] that drives a DLNA/UPnP MediaRenderer (LG/Samsung TVs, Sonos,
 /// generic DLNA "play to" targets) via AVTransport SOAP actions. Playback happens
@@ -115,9 +39,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   final ImageProvider? image;
 
   /// Builds the URL for the *current* item, on demand at load time (see
-  /// [DlnaStreamBuilder]). Lazy so connect-before-play and item/track switching
+  /// [RemoteStreamBuilder]). Lazy so connect-before-play and item/track switching
   /// work — uniform with the other cast paths.
-  final DlnaStreamBuilder _streamBuilder;
+  final RemoteStreamBuilder _streamBuilder;
 
   // Track/quality overrides; changing one rebuilds the stream and reloads (the
   // renderer can't switch tracks itself). Null = use the source defaults, which
@@ -250,15 +174,11 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   Duration? Function()? _knownDuration;
 
   /// The current item, for the renderer's own now-playing display.
-  DlnaMedia? Function()? _media;
+  RemoteMedia? Function()? _media;
 
-  /// Raised each time the renderer refuses or drops a stream of the current
-  /// item; every stream of it from then on starts at this step.
-  CastStreamStep _step = CastStreamStep.original;
-
-  /// The [DlnaStream.format]s this renderer could not play and the step that
-  /// came after, so the next episode does not have to fail first.
-  final Map<String, CastStreamStep> _unplayableFormats = {};
+  /// Which stream of the current item the renderer gets, and what it could
+  /// not play before.
+  final RemoteStreamLadder _ladder = RemoteStreamLadder();
 
   /// When the renderer was told to play a stream it has not begun yet; null
   /// once it plays.
@@ -286,7 +206,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
-    _step = CastStreamStep.original;
+    _ladder.newItem();
   }
 
   /// Resolves a text subtitle stream to an SRT URL on the Jellyfin server, or
@@ -294,7 +214,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   /// With a sidecar the video direct-plays and the TV renders the subs itself
   /// (CaptionInfoEx) — instead of a burned-in live transcode webOS often
   /// refuses to start.
-  DlnaSubtitleSidecarBuilder? _subtitleSidecarBuilder;
+  RemoteSubtitleBuilder? _subtitleSidecarBuilder;
 
   /// Set in [dispose]. `loadVideo` awaits seconds of SOAP calls/retries, so the
   /// player can be torn down while a load is in flight; without this guard the
@@ -314,7 +234,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   /// Connects by issuing a no-op transport query so failures surface immediately.
   static Future<DlnaPlayer> connect(
     DlnaRenderer renderer, {
-    required DlnaStreamBuilder streamBuilder,
+    required RemoteStreamBuilder streamBuilder,
     ImageProvider? image,
     String? castServerBase,
     VoidCallback? onSessionEnded,
@@ -322,8 +242,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     int? initialSubtitleStreamIndex,
     int? initialMaxBitrate,
     Duration? Function()? knownDuration,
-    DlnaMedia? Function()? media,
-    DlnaSubtitleSidecarBuilder? subtitleSidecarBuilder,
+    RemoteMedia? Function()? media,
+    RemoteSubtitleBuilder? subtitleSidecarBuilder,
   }) async {
     _log.info('Connecting to DLNA renderer "${renderer.name}" @ ${renderer.avTransportControlUrl}');
     final player = DlnaPlayer(renderer, streamBuilder,
@@ -390,20 +310,13 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
 
     // Ignore the app's local URL; resolve the renderer's URL lazily for the
     // current item with the active track/quality overrides applied.
-    Future<DlnaStream?> build() => _streamBuilder(
+    final resolved = await _ladder.open((step) => _streamBuilder(
           audioStreamIndex: _audioStreamIndex,
           subtitleStreamIndex: _subtitleStreamIndex,
           maxBitrate: _maxBitrate,
           startPosition: startPosition,
-          step: _step,
-        );
-    var resolved = await build();
-    final known = _unplayableFormats[resolved?.format];
-    if (resolved != null && !resolved.transcoding && known != null) {
-      _log.info('"${renderer.name}" could not play ${resolved.format} before - having the server convert it');
-      _step = known;
-      resolved = await build();
-    }
+          step: step,
+        ));
     if (resolved == null) {
       _log.warning('No DLNA stream available for the current item; nothing to load.');
       lastState = lastState.update(buffering: false, playing: false, error: true);
@@ -425,8 +338,6 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     _startAskedAt = null;
     _resumeCheck = null;
     _isTranscoding = resolved.transcoding;
-    _format = resolved.format;
-    _triedStep = resolved.step;
     lastState = lastState.update(buffering: true, playing: play, position: startPosition);
     _stateController.add(lastState);
 
@@ -995,26 +906,16 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   /// The stream handed over was refused or dropped: from here on the item
   /// goes out at the next step. False when nothing is left to try.
   bool _convertAfterFailure() {
-    final next = _triedStep.next;
-    if (next == null) return false;
-    _step = next;
-    if (_format case final format? when !_isTranscoding || _unplayableFormats.containsKey(format)) {
-      _unplayableFormats[format] = next;
-    }
-    _log.info('"${renderer.name}" cannot play this (${_format ?? 'unknown format'}, ${_triedStep.name}) - '
-        'having the server make it ${next.name}');
+    final tried = _ladder.current;
+    if (!_ladder.failed()) return false;
+    _log.info('"${renderer.name}" cannot play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}) - '
+        'having the server change more of it');
     return true;
   }
-
-  /// The step of the stream the renderer was last handed.
-  CastStreamStep _triedStep = CastStreamStep.original;
 
   /// Whether [action] was last answered with 704 or 714: not a kind of file
   /// the renderer plays.
   bool _refusedFormat(String action) => const {'704', '714'}.contains(_lastSoapErrors[action]);
-
-  /// The [DlnaStream.format] of what the renderer was last handed.
-  String? _format;
 
   /// The renderer is not playing yet and says [state]. Decides whether it is
   /// still starting; when it has given up, the server converts the file, and
@@ -1332,7 +1233,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   ///
   /// A corrected subtitle only goes through the proxy - the server has only
   /// the file as it is; without the proxy the renderer gets that.
-  String? _resolveSubtitleUrl(DlnaSubtitleSidecar sidecar, String resolvedMediaUrl) {
+  String? _resolveSubtitleUrl(RemoteSubtitle sidecar, String resolvedMediaUrl) {
     final upstream = sidecar.url;
     if (sidecar.text != null && _proxy.isRunning) {
       _proxy.subtitleText = sidecar.text;

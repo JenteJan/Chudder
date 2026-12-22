@@ -1,0 +1,444 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/material.dart';
+
+import 'package:logging/logging.dart';
+
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
+import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
+import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
+import 'package:chudder/wrappers/players/local_media_proxy.dart';
+import 'package:chudder/wrappers/players/player_states.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
+
+final _log = Logger('Cast.original');
+
+/// Drives a Chromecast through Google's own receiver, which plays files as
+/// they are: Matroska, HEVC, HDR, where Jellyfin's receiver has the server
+/// encode them. This app picks the stream, hands it over through its own
+/// proxy (so the sign-in stays off the device, whose status anyone on the
+/// network can read) and reports the progress.
+class CastMediaPlayer extends BasePlayer implements RemotePlayer {
+  CastMediaPlayer(
+    this._link,
+    this.deviceName, {
+    required RemoteStreamBuilder streamBuilder,
+    this.image,
+    this.deviceHost,
+    this.media,
+    this.subtitleBuilder,
+    this.knownDuration,
+    this.onSessionEnded,
+    int? initialAudioStreamIndex,
+    int? initialSubtitleStreamIndex,
+    int? initialMaxBitrate,
+  }) : _streamBuilder = streamBuilder,
+       _audioStreamIndex = initialAudioStreamIndex,
+       _subtitleStreamIndex = initialSubtitleStreamIndex,
+       _maxBitrate = initialMaxBitrate;
+
+  final CastMediaLink _link;
+
+  @override
+  final String deviceName;
+  final RemoteStreamBuilder _streamBuilder;
+  final ImageProvider? image;
+
+  /// The device's address, where known: the proxy answers on that network.
+  final String? deviceHost;
+  final RemoteMedia? Function()? media;
+  final RemoteSubtitleBuilder? subtitleBuilder;
+  final Duration? Function()? knownDuration;
+  final void Function()? onSessionEnded;
+
+  /// How long a stream may take to begin before the next is tried.
+  @visibleForTesting
+  Duration startLimit = const Duration(seconds: 20);
+
+  /// The same for a conversion, which the server has to start first.
+  @visibleForTesting
+  Duration conversionStartLimit = const Duration(seconds: 45);
+
+  final LocalMediaProxy _proxy = LocalMediaProxy();
+  final RemoteStreamLadder _ladder = RemoteStreamLadder();
+  final StreamController<PlayerState> _states = StreamController.broadcast();
+  final List<StreamSubscription<Object?>> _subs = [];
+
+  int? _audioStreamIndex;
+  int? _subtitleStreamIndex;
+  int? _maxBitrate;
+
+  /// Counts loads; whatever an earlier one still does is void.
+  int _load = 0;
+
+  /// Position in the item where the stream on the device begins.
+  Duration _offset = Duration.zero;
+  Duration _startedAt = Duration.zero;
+  bool _loaded = false;
+  bool _began = false;
+  bool _audioOnly = false;
+  bool _hasSubtitleTrack = false;
+  bool _wantsPlay = true;
+  bool _ended = false;
+  bool _closed = false;
+
+  /// The device never tells of a picture, not even for what every one plays.
+  bool _pictureUntold = false;
+  Timer? _startWatch;
+  DateTime? _lastBreak;
+  Timer? _seekDelay;
+  Duration? _seekTarget;
+
+  @override
+  Stream<PlayerState> get stateStream => _states.stream;
+
+  // The receiver only fetches a stream: this app reports for it.
+  @override
+  bool get reportsOwnProgress => false;
+
+  @override
+  bool? get transcoding => _loaded ? _ladder.current?.transcoding : null;
+
+  @override
+  int? get remoteVolumeLevel => switch (_link.volumeLevel) {
+    final level? => (level * 100).round(),
+    null => null,
+  };
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => _link.volumeControl;
+
+  // The stream goes through this app, so it ends with it.
+  @override
+  bool get canLeavePlaying => false;
+
+  @override
+  bool get supportsPlaybackRate => false;
+
+  @override
+  Future<void> init(VideoPlayerSettingsModel settings) async {
+    _subs.add(_link.status.listen(_onStatus));
+    _subs.add(
+      _link.linkEvents.listen((event) {
+        if (event == CastLinkEvent.ended) _signalEnded('the session is over');
+      }),
+    );
+    unawaited(_link.refreshVolumeControl());
+  }
+
+  @override
+  Future<void> open(BuildContext context) async {}
+
+  void _update({bool? playing, bool? buffering, bool? completed, bool? error, Duration? position, Duration? duration}) {
+    lastState = lastState.update(
+      playing: playing,
+      buffering: buffering,
+      completed: completed,
+      error: error,
+      position: position,
+      duration: duration,
+    );
+    if (!_states.isClosed) _states.add(lastState);
+  }
+
+  @override
+  Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
+    final load = ++_load;
+    _seekDelay?.cancel();
+    _seekTarget = null;
+    _startWatch?.cancel();
+    _loaded = false;
+    _began = false;
+    _wantsPlay = play;
+    _startedAt = startPosition;
+    _update(buffering: true, playing: play, position: startPosition, completed: false, error: false);
+
+    final stream = await _ladder.open(
+      (step) => _streamBuilder(
+        audioStreamIndex: _audioStreamIndex,
+        subtitleStreamIndex: _subtitleStreamIndex,
+        maxBitrate: _maxBitrate,
+        startPosition: startPosition,
+        step: step,
+      ),
+    );
+    if (load != _load || _closed) return;
+    if (stream == null) return _giveUp('the server has no stream');
+    final served = await _proxy.start(stream.url, rendererHost: deviceHost, rendererPort: 8009);
+    if (load != _load || _closed) return;
+    if (served == null) return _giveUp('this device has no address on the network');
+
+    final about = media?.call();
+    final base = Uri.parse(served);
+    String? vttUrl;
+    _proxy.subtitleUpstreamUrl = null;
+    _proxy.subtitleText = null;
+    final subtitle = _subtitleStreamIndex;
+    if (subtitle != null && subtitle >= 0 && subtitleBuilder != null) {
+      final sidecar = await subtitleBuilder!(subtitle, stream.startOffset);
+      if (load != _load || _closed) return;
+      if (sidecar != null) {
+        _proxy.subtitleUpstreamUrl = sidecar.url;
+        _proxy.subtitleText = sidecar.text;
+        vttUrl = _proxy.vttUrlFor(base);
+      }
+    }
+    _proxy.artUpstreamUrl = about?.artUrl;
+    _audioOnly = about?.audio ?? false;
+    _hasSubtitleTrack = vttUrl != null;
+    _offset = stream.startOffset;
+    final runtime = knownDuration?.call();
+    final length = runtime == null || runtime <= stream.startOffset ? null : runtime - stream.startOffset;
+    _loaded = true;
+    _log.info(
+      'Loading on "$deviceName" from ${startPosition.inSeconds}s: '
+      '${stream.transcoding ? 'converted (${stream.step.name})' : 'the original file'}, ${_proxy.contentType}',
+    );
+    _startWatch = Timer(stream.transcoding ? conversionStartLimit : startLimit, () => _failed('it never began'));
+    await _link.load(
+      CastMediaLoad(
+        url: served,
+        contentType: _proxy.contentType,
+        title: about?.title ?? 'Chudder',
+        subtitle: about?.artist,
+        artUrl: about?.artUrl == null ? null : _proxy.artUrlFor(base),
+        vttUrl: vttUrl,
+        duration: length,
+        start: stream.transcoding ? Duration.zero : startPosition,
+        play: play,
+        audio: _audioOnly,
+      ),
+    );
+  }
+
+  void _onStatus(CastMediaStatus status) {
+    if (!_loaded || _closed) return;
+    final position = status.position == null ? null : _offset + status.position!;
+    switch (status.state) {
+      case CastMediaState.failed:
+        _failed('error ${status.error ?? 'unknown'}');
+      case CastMediaState.finished:
+        _loaded = false;
+        _startWatch?.cancel();
+        final total = lastState.duration;
+        _update(playing: false, buffering: false, completed: true, position: total > Duration.zero ? total : null);
+      case CastMediaState.stopped:
+        // Ours are off the books before the receiver confirms them, so this
+        // is the television's remote or another phone.
+        _signalEnded('stopped on the device');
+      case CastMediaState.playing:
+        final under = position == null ? Duration.zero : position - _startedAt;
+        if (under > const Duration(milliseconds: 200)) {
+          _began = true;
+          _startWatch?.cancel();
+        }
+        if (_missesPicture(status, under)) return;
+        _report(status, position, playing: true, buffering: !_began);
+      case CastMediaState.paused:
+        _startWatch?.cancel();
+        _report(status, position, playing: false, buffering: false);
+      case CastMediaState.buffering || CastMediaState.loading:
+        _report(status, position, buffering: true);
+    }
+  }
+
+  void _report(CastMediaStatus status, Duration? position, {bool? playing, required bool buffering}) => _update(
+    playing: playing,
+    buffering: buffering,
+    // While a seek waits to be sent the device still says where it was.
+    position: _seekTarget == null ? position : null,
+    duration: knownDuration?.call() ?? (status.duration == null ? null : _offset + status.duration!),
+    error: false,
+  );
+
+  /// A codec the device lacks plays with its sound and a black screen, and
+  /// nothing reports it - except that no picture is told of.
+  bool _missesPicture(CastMediaStatus status, Duration under) {
+    if (status.hasPicture ?? true) return false;
+    if (_audioOnly || _pictureUntold || under < const Duration(seconds: 3)) return false;
+    if (_ladder.current?.step.next == null) {
+      _pictureUntold = true;
+      return false;
+    }
+    _failed('it shows no picture');
+    return true;
+  }
+
+  void _failed(String why) {
+    if (!_loaded || _closed) return;
+    _loaded = false;
+    _startWatch?.cancel();
+    final tried = _ladder.current;
+    _log.info('"$deviceName" does not play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}): $why');
+    final from = _began ? lastState.position : _startedAt;
+    // Broken off well into it is the network or the server, not the file.
+    final now = DateTime.now();
+    final last = _lastBreak;
+    if (_began && from - _startedAt > const Duration(seconds: 15)) {
+      if (last == null || now.difference(last) > const Duration(minutes: 1)) {
+        _lastBreak = now;
+        unawaited(loadVideo('', _wantsPlay, startPosition: from));
+        return;
+      }
+    }
+    if (_ladder.failed()) {
+      unawaited(loadVideo('', _wantsPlay, startPosition: from));
+    } else {
+      _giveUp(why);
+    }
+  }
+
+  void _giveUp(String why) {
+    _log.warning('Nothing "$deviceName" plays: $why');
+    _loaded = false;
+    _update(buffering: false, playing: false, error: true);
+  }
+
+  void _signalEnded(String why) {
+    if (_ended || _closed) return;
+    _ended = true;
+    _loaded = false;
+    _startWatch?.cancel();
+    _log.info('Session ended: $why');
+    onSessionEnded?.call();
+  }
+
+  @override
+  Future<void> play() async {
+    _wantsPlay = true;
+    if (!_loaded) return;
+    _update(playing: true);
+    await _link.play();
+  }
+
+  @override
+  Future<void> pause() async {
+    _wantsPlay = false;
+    if (!_loaded) return;
+    _update(playing: false);
+    await _link.pause();
+  }
+
+  @override
+  Future<void> playOrPause() => lastState.playing ? pause() : play();
+
+  @override
+  Future<void> stop() async {
+    _load++;
+    _startWatch?.cancel();
+    _seekDelay?.cancel();
+    final loaded = _loaded;
+    _loaded = false;
+    if (loaded) await _link.stop();
+    _update(playing: false, buffering: false);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (!_loaded) return;
+    final target = position < Duration.zero ? Duration.zero : position;
+    _seekTarget = target;
+    _update(position: target, buffering: true);
+    _seekDelay?.cancel();
+    // A conversion is not seekable: it starts again at the target, once the
+    // presses have settled.
+    final converted = _ladder.current?.transcoding ?? false;
+    _seekDelay = Timer(Duration(milliseconds: converted ? 700 : 150), () async {
+      _seekTarget = null;
+      if (!_loaded || _closed) return;
+      if (converted) {
+        await loadVideo('', _wantsPlay, startPosition: target);
+      } else {
+        _startedAt = target;
+        await _link.seek(target);
+      }
+    });
+  }
+
+  @override
+  Future<void> setVolume(double volume) => _link.setVolume((volume > 1 ? volume / 100 : volume).clamp(0.0, 1.0));
+
+  @override
+  Future<void> setSpeed(double speed) async {}
+
+  @override
+  Future<void> loop(bool loop) async {}
+
+  @override
+  Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
+    if (model == null) return _audioStreamIndex ?? -1;
+    if (model.index != _audioStreamIndex) {
+      _audioStreamIndex = model.index;
+      await _reload();
+    }
+    return model.index;
+  }
+
+  @override
+  Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
+    if (model == null) return _subtitleStreamIndex ?? -1;
+    final before = _subtitleStreamIndex;
+    if (model.index == before) return model.index;
+    _subtitleStreamIndex = model.index;
+    // Off is the one change the device makes itself.
+    if (model.index < 0 && _hasSubtitleTrack && _loaded) {
+      await _link.showSubtitles(false);
+    } else if (model.index >= 0 || (before ?? -1) >= 0) {
+      await _reload();
+    }
+    return model.index;
+  }
+
+  /// Another item is about to be loaded: its own tracks, from the original.
+  void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
+    _ladder.newItem();
+    _audioStreamIndex = audioStreamIndex;
+    _subtitleStreamIndex = subtitleStreamIndex;
+  }
+
+  Future<void> setMaxBitrate(int? maxBitrate) async {
+    if (_maxBitrate == maxBitrate) return;
+    _maxBitrate = maxBitrate;
+    await _reload();
+  }
+
+  Future<void> _reload() async {
+    if (_loaded) await loadVideo('', _wantsPlay, startPosition: _seekTarget ?? lastState.position);
+  }
+
+  @override
+  Future<Uint8List?> takeScreenshot() async => null;
+
+  @override
+  Widget? subtitles(bool showOverlay, {GlobalKey? controlsKey}) => null;
+
+  @override
+  Widget? videoWidget(Key key, BoxFit fit, {FilterQuality filterQuality = FilterQuality.low}) =>
+      CastingPlaceholder(key: key, deviceName: deviceName, image: image);
+
+  @override
+  Future<void> leave() => dispose();
+
+  @override
+  Future<void> dispose() async {
+    if (_closed) return;
+    _closed = true;
+    _load++;
+    _startWatch?.cancel();
+    _seekDelay?.cancel();
+    for (final sub in _subs) {
+      await sub.cancel();
+    }
+    // Not when someone else took the device: theirs would stop.
+    await _link.close(stopReceiver: !_ended);
+    await _proxy.stop();
+    await _states.close();
+  }
+}

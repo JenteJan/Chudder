@@ -26,7 +26,6 @@ import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/profiles/airplay_profile.dart';
 import 'package:chudder/profiles/cast_devices.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
-import 'package:chudder/profiles/chromecast_profile.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/remote_control/server_session_link.dart';
@@ -44,15 +43,18 @@ import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_link_sdk.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
+import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
-import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart' show CastSessionGoneException;
 import 'package:chudder/wrappers/players/cast/desktop/desktop_cast_player.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/cast/web/cast_web.dart';
-import 'package:chudder/wrappers/players/cast_player.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/jellyfin_cast_channel.dart';
@@ -68,10 +70,6 @@ bool get _chromecastSupported => !kIsWeb && (Platform.isAndroid || Platform.isIO
 /// scan and driven over our own CASTV2 client ([DesktopJellyfinCastPlayer]).
 /// The receiver can't tell the difference — it's the same wire protocol the
 /// mobile SDK speaks.
-///
-/// This path always uses the Jellyfin receiver: the universal-receiver fallback
-/// needs the phone to re-serve a transcode over plain HTTP, which desktop
-/// doesn't set up.
 bool get _desktopCastSupported => !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
 /// A Chromecast the server lists as playing something of the user [userId]'s,
@@ -102,22 +100,6 @@ bool get _dlnaSupported => !kIsWeb;
 /// Whether to offer video AirPlay (an `AVPlayer`-backed player routed out by the
 /// OS). iOS + macOS — both register a native `AVRoutePickerView`.
 bool get _airPlaySupported => !kIsWeb && (Platform.isIOS || Platform.isMacOS);
-
-/// Which kind of receiver a Chromecast runs:
-///
-/// - The Jellyfin receiver (stable `F007D354`, unstable `6F511C87`, or one the
-///   server admin added — see [castReceiverAppIdProvider]): it plays the item
-///   from the server itself, switches tracks, reports its own progress and
-///   plays on when this app goes away. Its web app needs a 2nd-gen or newer
-///   Chromecast.
-/// - Google's default media receiver (`CC1AD845`): a tiny native player that
-///   runs on *every* Chromecast generation, including the 2013 first-gen
-///   dongle, fed a progressive H.264/AAC transcode (see [chromecastProfile])
-///   through this device. Kept for a first-gen-only household.
-///
-/// The Jellyfin receiver is what this app uses; flip this for the fallback.
-const _useJellyfinReceiver = true;
-const _defaultReceiverAppId = 'CC1AD845';
 
 /// Key of the desktop cast session remembered for rejoining after a restart.
 const _desktopSessionKey = 'castDesktopSession';
@@ -177,10 +159,21 @@ final castReceiverApplicationsProvider = FutureProvider.autoDispose<List<CastRec
   return receivers.where((receiver) => (receiver.id ?? '').isNotEmpty).toList();
 });
 
-/// The receiver app to launch on a Chromecast: the one picked in the user's
-/// Jellyfin settings (shared with jellyfin-web; the server always resolves it
-/// to one it offers), else Jellyfin's stable build.
+/// The receiver app to launch on a Chromecast, of two kinds:
+///
+/// - Google's own ([googleReceiverAppId]), with "original files" picked: it
+///   runs on every Chromecast and plays the file as it is, which this app
+///   hands it and reports for (see [CastMediaPlayer]).
+/// - Jellyfin's: it plays the item from the server by itself and plays on
+///   when this app goes away, but has the server encode much of what it is
+///   given. The one picked in the user's Jellyfin settings (shared with
+///   jellyfin-web; the server always resolves it to one it offers), else the
+///   stable build.
 final castReceiverAppIdProvider = Provider<String>((ref) {
+  if (SettingFields.castOriginalFiles.appliesHere &&
+      ref.watch(clientSettingsProvider.select((settings) => settings.castOriginalFiles))) {
+    return googleReceiverAppId;
+  }
   final picked = ref.watch(userProvider.select((user) => user?.userConfiguration?.castReceiverId));
   return (picked == null || picked.isEmpty) ? jellyfinReceiverAppId : picked;
 });
@@ -302,7 +295,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   String? _sdkAppId;
 
   /// The receiver app to launch on a Chromecast now.
-  String get _receiverAppId => _useJellyfinReceiver ? ref.read(castReceiverAppIdProvider) : _defaultReceiverAppId;
+  String get _receiverAppId => ref.read(castReceiverAppIdProvider);
+
+  /// Whether a Chromecast plays the item from the server by itself.
+  bool get _useJellyfinReceiver => _receiverAppId != googleReceiverAppId;
 
   /// Initializes the native Cast SDK once, with the receiver the user picked,
   /// and moves an already running SDK over when the pick changed since.
@@ -566,7 +562,20 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         } else if (device.desktopCast != null) {
           // Desktop: our own CASTV2 client launches (or joins) the Jellyfin
           // receiver and talks to it over the same custom namespace the mobile
-          // SDK uses.
+          // SDK uses. Google's receiver takes the same connection.
+          if (!_useJellyfinReceiver) {
+            final info = device.desktopCast!;
+            final channel = await CastV2Channel.connect(info.host, info.port, googleReceiverAppId);
+            final transport = DesktopCastTransport(channel, googleReceiverAppId, namespace: castMediaNamespace);
+            // Nothing to rejoin later: what it plays comes through this app.
+            _forgetDesktopSession();
+            return _originalFilePlayer(
+              MessageCastMediaLink(transport, volumeLevel: () => transport.volumeLevel),
+              device,
+              model: info.model,
+              host: info.host,
+            );
+          }
           final context = _buildJellyfinContext();
           if (context == null) throw StateError('No item or credentials available to cast');
           final appId = _receiverAppId;
@@ -588,24 +597,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             return JellyfinCastPlayer.connect(device.cast!, context,
                 onSessionEnded: _handleExternalCastEnd, cancel: cancel.future);
           } else {
-            // Universal path: hand the default receiver a Chromecast-friendly
-            // progressive transcode, re-served over plain HTTP by the phone. The
-            // URL is resolved lazily per item at load time (connect-before-play).
-            // Seed the client's current selection so the cast starts matching
-            // it; audio only overrides when it differs from the source's native
-            // default.
-            final current = ref.read(playBackModel);
-            final selectedAudio = current?.mediaStreams?.defaultAudioStreamIndex;
-            final audioOverride =
-                (selectedAudio != null && selectedAudio != _nativeDefaultAudioIndex(current)) ? selectedAudio : null;
-            return await CastPlayer.connect(
-              device.cast!,
-              streamBuilder: _chromecastStreamUrl,
-              image: _currentItemImage(),
-              initialAudioStreamIndex: audioOverride,
-              initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
-              initialMaxBitrate: _selectedCastBitrate(current),
-              cancel: cancel.future,
+            await _ensureCastInitialized();
+            return _originalFilePlayer(
+              await SdkCastMediaLink.connect(device.cast!, cancel: cancel.future),
+              device,
+              model: device.cast!.modelName,
             );
           }
         } else if (device.kind == RemoteDeviceKind.airplay) {
@@ -628,29 +624,19 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           // default (else direct play already serves the right track); a chosen
           // subtitle or non-original quality forces the transcode path.
           final current = ref.read(playBackModel);
-          final selectedAudio = current?.mediaStreams?.defaultAudioStreamIndex;
-          final audioOverride =
-              (selectedAudio != null && selectedAudio != _nativeDefaultAudioIndex(current)) ? selectedAudio : null;
           return await DlnaPlayer.connect(
             device.dlna!,
-            streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) =>
-                _dlnaStreamUrl(
-              dlnaCastProfile(manufacturer: device.dlna!.manufacturer, model: device.dlna!.model),
-              audioStreamIndex: audioStreamIndex,
-              subtitleStreamIndex: subtitleStreamIndex,
-              maxBitrate: maxBitrate,
-              startPosition: startPosition,
-              step: step,
-            ),
+            streamBuilder:
+                _streamsFor(dlnaCastProfile(manufacturer: device.dlna!.manufacturer, model: device.dlna!.model)),
             image: _currentItemImage(),
             castServerBase: ref.read(clientSettingsProvider).castServerUrl,
             onSessionEnded: _handleExternalCastEnd,
-            initialAudioStreamIndex: audioOverride,
+            initialAudioStreamIndex: _audioOverride,
             initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
             initialMaxBitrate: _selectedCastBitrate(current),
             knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
-            media: _dlnaMedia,
-            subtitleSidecarBuilder: _dlnaSubtitleSidecarUrl,
+            media: _remoteMedia,
+            subtitleSidecarBuilder: _remoteSubtitle,
           );
         }
       }
@@ -1161,7 +1147,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       // A quality the user capped carries over (the receiver otherwise runs a
       // bandwidth test before the first play and picks its own).
       maxBitrate: switch (_selectedCastBitrate(current)) {
-        final cap? when cap < _dlnaOriginalBitrate => cap,
+        final cap? when cap < _originalBitrate => cap,
         _ => null,
       },
       // Without mediaSourceId the server ignores the track indexes entirely.
@@ -1173,59 +1159,42 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     );
   }
 
-  /// Builds a Chromecast-compatible stream URL for the current item by asking
-  /// Jellyfin for a progressive transcode constrained to what the default
-  /// receiver can decode (H.264 ≤ L4.1, ≤ 1080p, ≤ 8 Mbps, AAC stereo — see
-  /// [chromecastProfile]). Returns null if there's no item or no transcode.
-  Future<String?> _chromecastStreamUrl({
-    int? audioStreamIndex,
-    int? subtitleStreamIndex,
-    int? maxBitrate,
-    Duration? startPosition,
-  }) async {
+  /// The audio track to ask for: the one selected, unless the device would
+  /// start with that one anyway - then the file can go out as it is.
+  int? get _audioOverride {
     final current = ref.read(playBackModel);
-    if (current == null) return null;
-    final hasSubtitle = subtitleStreamIndex != null && subtitleStreamIndex >= 0;
-    // A real quality cap (below the "original" sentinel) lowers the transcode
-    // bitrate; null/auto/original keeps the default cast cap.
-    final cappedBitrate = (maxBitrate != null && maxBitrate < _dlnaOriginalBitrate) ? maxBitrate : null;
-    try {
-      final response = await ref.read(jellyApiProvider).itemsItemIdPlaybackInfoPost(
-            itemId: current.item.id,
-            body: PlaybackInfoDto(
-              userId: ref.read(userProvider)?.id,
-              autoOpenLiveStream: true,
-              enableTranscoding: true,
-              enableDirectPlay: false,
-              enableDirectStream: false,
-              // The progressive transcode begins here, so casting a
-              // half-watched item resumes: the receiver can't time-seek a live
-              // transcode.
-              startTimeTicks:
-                  startPosition != null && startPosition > Duration.zero ? startPosition.inMicroseconds * 10 : null,
-              maxStreamingBitrate: cappedBitrate ?? chromecastMaxBitrate,
-              deviceProfile: chromecastProfile,
-              // Without mediaSourceId the server ignores the track indexes.
-              mediaSourceId: current.mediaSourceId,
-              audioStreamIndex: audioStreamIndex,
-              subtitleStreamIndex: hasSubtitle ? subtitleStreamIndex : null,
-              // The default receiver can't render a separate track, so burn it in.
-              alwaysBurnInSubtitleWhenTranscoding: hasSubtitle,
-            ),
+    final selected = current?.mediaStreams?.defaultAudioStreamIndex;
+    return selected != null && selected != _nativeDefaultAudioIndex(current) ? selected : null;
+  }
+
+  RemoteStreamBuilder _streamsFor(CastDeviceProfile device) =>
+      ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) =>
+          _remoteStream(
+            device,
+            audioStreamIndex: audioStreamIndex,
+            subtitleStreamIndex: subtitleStreamIndex,
+            maxBitrate: maxBitrate,
+            startPosition: startPosition,
+            step: step,
           );
-      final mediaSource = response.body?.mediaSources.sourceFor(current.mediaSourceId);
-      final transcodingUrl = mediaSource?.transcodingUrl;
-      if (transcodingUrl == null) {
-        _log.warning('No transcoding URL returned for Chromecast');
-        return null;
-      }
-      final url = buildServerUrl(ref, relativeUrl: transcodingUrl);
-      _log.info('Chromecast transcode stream resolved');
-      return url;
-    } catch (error, stack) {
-      _log.warning('Failed to resolve Chromecast transcode URL', error, stack);
-      return null;
-    }
+
+  /// A Chromecast on Google's receiver, fed by this app.
+  CastMediaPlayer _originalFilePlayer(CastMediaLink link, RemoteDevice device, {String? model, String? host}) {
+    final current = ref.read(playBackModel);
+    return CastMediaPlayer(
+      link,
+      device.name,
+      deviceHost: host,
+      image: _currentItemImage(),
+      streamBuilder: _streamsFor(chromecastCastProfile(model)),
+      subtitleBuilder: _remoteSubtitle,
+      media: _remoteMedia,
+      knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
+      onSessionEnded: _handleExternalCastEnd,
+      initialAudioStreamIndex: _audioOverride,
+      initialSubtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
+      initialMaxBitrate: _selectedCastBitrate(current),
+    );
   }
 
   /// Builds an AirPlay-compatible stream URL for the current item: a Jellyfin
@@ -1293,14 +1262,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     final selected = model?.bitRateOptions.enabledFirst.keys.firstOrNull;
     return switch (selected) {
       null || Bitrate.auto => null,
-      Bitrate.original => _dlnaOriginalBitrate,
+      Bitrate.original => _originalBitrate,
       _ => selected.bitRate,
     };
   }
 
   /// "Original" quality maps to this sentinel cap (see [applyCastQuality]); at or
   /// above it we don't force a transcode, so the file can direct-play.
-  static const _dlnaOriginalBitrate = 1000000000;
+  static const _originalBitrate = 1000000000;
 
   /// Whether the selected subtitle stream is text-based (servable as an SRT
   /// sidecar). Image subs (PGS/VOBSUB/DVB) can only be burned in.
@@ -1321,7 +1290,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   ///
   /// A file corrected while playing goes as its corrected text instead
   /// ([correctedSubtitleText]): the television cannot retime it.
-  Future<DlnaSubtitleSidecar?> _dlnaSubtitleSidecarUrl(int subtitleStreamIndex, Duration startOffset) async {
+  Future<RemoteSubtitle?> _remoteSubtitle(int subtitleStreamIndex, Duration startOffset) async {
     final current = ref.read(playBackModel);
     if (current == null || !_isTextSubtitle(current, subtitleStreamIndex)) return null;
     final mediaSourceId = current.mediaSourceId;
@@ -1343,15 +1312,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         _log.warning('The corrected subtitle could not be made for the television: $error');
       }
     }
-    return DlnaSubtitleSidecar(url, text: corrected);
+    return RemoteSubtitle(url, text: corrected);
   }
 
   /// What the renderer shows of the current item.
-  DlnaMedia? _dlnaMedia() {
+  RemoteMedia? _remoteMedia() {
     final item = ref.read(playBackModel)?.item;
     if (item == null) return null;
     final art = castStill(item)?.path;
-    return DlnaMedia(
+    return RemoteMedia(
       title: switch (item) {
         EpisodeModel(:final seriesName?) when seriesName.isNotEmpty => '$seriesName - ${item.name}',
         _ => item.name,
@@ -1384,7 +1353,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     return stream;
   }
 
-  Future<DlnaStream?> _dlnaStreamUrl(
+  Future<RemoteStream?> _remoteStream(
     CastDeviceProfile device, {
     int? audioStreamIndex,
     int? subtitleStreamIndex,
@@ -1403,7 +1372,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       audioStreamIndex: current.isAudioPlayback ? null : audioStreamIndex,
       burnInSubtitle: hasSubtitle && !_isTextSubtitle(current, subtitleStreamIndex) ? subtitleStreamIndex : null,
       // At or above the "original" sentinel nothing was picked.
-      maxBitrate: maxBitrate != null && maxBitrate < _dlnaOriginalBitrate ? maxBitrate : null,
+      maxBitrate: maxBitrate != null && maxBitrate < _originalBitrate ? maxBitrate : null,
       startPosition: startPosition ?? Duration.zero,
       sourceVideoCodec: current.mediaStreams?.videoStreams.firstOrNull?.codec,
       sourceVideoBitrate: current.mediaStreams?.videoStreams.firstOrNull?.bitRate,
@@ -1413,22 +1382,22 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (stream == null) return null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
-        return DlnaStream(
+        return RemoteStream(
           buildServerUrl(ref, relativeUrl: conversion),
           transcoding: true,
           startOffset: request.startPosition,
-          format: _dlnaFormat(stream.source),
+          format: _fileFormat(stream.source),
           step: stream.step,
         );
       }
-      return DlnaStream(
+      return RemoteStream(
         _originalFileUrl(stream.source, audio: current.isAudioPlayback),
         transcoding: false,
-        format: _dlnaFormat(stream.source),
+        format: _fileFormat(stream.source),
         step: stream.step,
       );
     } catch (error, stack) {
-      _log.warning('Failed to resolve DLNA stream URL', error, stack);
+      _log.warning('Failed to resolve a stream for the device', error, stack);
       return null;
     }
   }
@@ -1447,8 +1416,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         },
       );
 
-  /// The container and codecs of [source], as [DlnaStream.format].
-  static String _dlnaFormat(MediaSourceInfo source) {
+  /// The container and codecs of [source], as [RemoteStream.format].
+  static String _fileFormat(MediaSourceInfo source) {
     final streams = source.mediaStreams ?? const <MediaStream>[];
     final video = streams.firstWhereOrNull((stream) => stream.type == MediaStreamType.video);
     final audio = streams.firstWhereOrNull((stream) => stream.index == source.defaultAudioStreamIndex) ??

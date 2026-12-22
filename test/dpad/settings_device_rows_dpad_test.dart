@@ -22,6 +22,7 @@ import 'package:chudder/models/settings/keyboard_layout_style.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
@@ -43,6 +44,8 @@ import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
+import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
 
@@ -166,8 +169,10 @@ Future<ProviderContainer> _playerSettings(
 
 /// Opens [label]'s choices by remote.
 Future<void> _open(WidgetTester tester, String label) async {
-  final row = find.widgetWithText(SettingsListTile, label).first;
-  await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+  final rows = find.widgetWithText(SettingsListTile, label);
+  // Not `.first` for the scroll: that fails on a row the list has yet to build.
+  await tester.scrollUntilVisible(rows, 200, scrollable: find.byType(Scrollable).first);
+  final row = rows.first;
   focusNodeIn(row).requestFocus();
   await tester.pump();
   await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -518,6 +523,22 @@ void main() {
       walk.expectAllReachable(within: omdb);
     }, variant: _windows);
   });
+
+  testWidgets('"Original files" for a Chromecast is reached and picked by remote', (tester) async {
+    final container = await _playerSettings(tester);
+    expect(container.read(clientSettingsProvider).castOriginalFiles, isFalse);
+    expect(container.read(castReceiverAppIdProvider), jellyfinReceiverAppId);
+    await _open(tester, _english.castReceiverTitle);
+    await _pick(tester, _english.castReceiverOriginalFiles);
+    await _saved(tester);
+    expect(container.read(clientSettingsProvider).castOriginalFiles, isTrue);
+    expect(container.read(castReceiverAppIdProvider), googleReceiverAppId);
+    // And back, also with a server that does not list its receivers.
+    await _open(tester, _english.castReceiverTitle);
+    await _pick(tester, 'Stable — Jellyfin\'s released receiver');
+    await _saved(tester);
+    expect(container.read(castReceiverAppIdProvider), jellyfinReceiverAppId);
+  }, variant: _windows);
 
   group('a television leaves out what it cannot use', () {
     testWidgets('player settings on a desktop: all of it', (tester) async {

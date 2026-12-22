@@ -1,0 +1,285 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import 'package:logging/logging.dart';
+
+import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
+
+final _log = Logger('Cast.media');
+
+/// The namespace every Cast receiver takes media commands on.
+const castMediaNamespace = 'urn:x-cast:com.google.cast.media';
+
+/// Google's Default Media Receiver, which plays a file on every Chromecast.
+const googleReceiverAppId = 'CC1AD845';
+
+enum CastMediaState { loading, buffering, playing, paused, finished, failed, stopped }
+
+/// What the receiver says of the media it was handed last.
+@immutable
+class CastMediaStatus {
+  const CastMediaStatus(this.state, {this.position, this.duration, this.hasPicture, this.error});
+
+  final CastMediaState state;
+  final Duration? position;
+  final Duration? duration;
+
+  /// Whether the receiver decodes a picture; null where it is not told.
+  final bool? hasPicture;
+
+  /// The receiver's own error number.
+  final int? error;
+}
+
+/// What is handed to the receiver.
+@immutable
+class CastMediaLoad {
+  const CastMediaLoad({
+    required this.url,
+    required this.contentType,
+    required this.title,
+    this.subtitle,
+    this.artUrl,
+    this.vttUrl,
+    this.duration,
+    this.start = Duration.zero,
+    this.play = true,
+    this.audio = false,
+  });
+
+  final String url;
+  final String contentType;
+  final String title;
+  final String? subtitle;
+  final String? artUrl;
+  final String? vttUrl;
+
+  /// Told along for a stream that carries no length of its own.
+  final Duration? duration;
+  final Duration start;
+  final bool play;
+  final bool audio;
+}
+
+/// The media commands of Google's receiver. The phone goes through the Cast
+/// SDK, the desktop speaks the protocol itself; what is done with them is
+/// `CastMediaPlayer`'s.
+abstract class CastMediaLink {
+  /// Only about what [load] handed over last.
+  Stream<CastMediaStatus> get status;
+  Stream<CastLinkEvent> get linkEvents;
+
+  Future<void> load(CastMediaLoad media);
+  Future<void> play();
+  Future<void> pause();
+  Future<void> stop();
+  Future<void> seek(Duration position);
+  Future<void> showSubtitles(bool show);
+
+  Future<void> setVolume(double level);
+  double? get volumeLevel;
+  ValueListenable<RemoteVolumeControl> get volumeControl;
+  Future<void> refreshVolumeControl();
+
+  Future<void> close({required bool stopReceiver});
+}
+
+/// [CastMediaLink] over a [CastMessageTransport] on [castMediaNamespace].
+class MessageCastMediaLink implements CastMediaLink {
+  MessageCastMediaLink(this._transport, {double? Function()? volumeLevel}) : _volumeLevel = volumeLevel {
+    _messages = _transport.messages.listen(_onMessage);
+    _links = _transport.linkEvents.listen((event) {
+      if (event == CastLinkEvent.resumed) _send({'type': 'GET_STATUS'});
+    });
+    // The receiver tells of changes, not of time passing.
+    _poll = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_mediaSession != null) _send({'type': 'GET_STATUS'});
+    });
+  }
+
+  final CastMessageTransport _transport;
+  final double? Function()? _volumeLevel;
+  final _status = StreamController<CastMediaStatus>.broadcast();
+  late final StreamSubscription<String> _messages;
+  late final StreamSubscription<CastLinkEvent> _links;
+  late final Timer _poll;
+
+  int _requestId = 1;
+  int? _loadRequest;
+  String? _url;
+  int? _mediaSession;
+  bool _closed = false;
+
+  @override
+  Stream<CastMediaStatus> get status => _status.stream;
+
+  @override
+  Stream<CastLinkEvent> get linkEvents => _transport.linkEvents;
+
+  int _send(Map<String, dynamic> message) {
+    final id = _requestId++;
+    if (!_closed) unawaited(_transport.sendMessage(jsonEncode({...message, 'requestId': id})));
+    return id;
+  }
+
+  Future<void> _command(String type, [Map<String, dynamic> more = const {}]) async {
+    final session = _mediaSession;
+    if (session == null) return;
+    _send({'type': type, 'mediaSessionId': session, ...more});
+  }
+
+  @override
+  Future<void> load(CastMediaLoad media) async {
+    _url = media.url;
+    _mediaSession = null;
+    _loadRequest = _send({
+      'type': 'LOAD',
+      'autoplay': media.play,
+      'currentTime': media.start.inMilliseconds / 1000,
+      if (media.vttUrl != null) 'activeTrackIds': [1],
+      'media': {
+        'contentId': media.url,
+        'contentType': media.contentType,
+        'streamType': 'BUFFERED',
+        if (media.duration case final duration?) 'duration': duration.inMilliseconds / 1000,
+        'metadata': {
+          'metadataType': media.audio ? 3 : 0,
+          'title': media.title,
+          media.audio ? 'artist' : 'subtitle': ?media.subtitle,
+          if (media.artUrl case final art?)
+            'images': [
+              {'url': art},
+            ],
+        },
+        if (media.vttUrl case final vtt?)
+          'tracks': [
+            {
+              'trackId': 1,
+              'type': 'TEXT',
+              'subtype': 'SUBTITLES',
+              'trackContentId': vtt,
+              'trackContentType': 'text/vtt',
+              'name': 'Subtitles',
+            },
+          ],
+      },
+    });
+  }
+
+  void _onMessage(String raw) {
+    final Object? message;
+    try {
+      message = jsonDecode(raw);
+    } catch (_) {
+      return;
+    }
+    if (message is! Map<String, dynamic> || _url == null) return;
+    switch (message['type']) {
+      case 'LOAD_FAILED' || 'INVALID_REQUEST' when message['requestId'] == _loadRequest:
+        _fail(message);
+      // Comes without a request of its own; before the first status of a load
+      // it may still be about the one before.
+      case 'ERROR' when _mediaSession != null || message['requestId'] == _loadRequest:
+        _fail(message);
+      case 'MEDIA_STATUS':
+        final list = message['status'];
+        if (list is! List) return;
+        for (final status in list.whereType<Map<String, dynamic>>()) {
+          _onStatus(status);
+        }
+    }
+  }
+
+  void _fail(Map<String, dynamic> message) {
+    final error = (message['detailedErrorCode'] as num?)?.toInt();
+    _log.info('Receiver: ${message['type']} ${error ?? message['reason'] ?? ''}');
+    _mediaSession = null;
+    _loadRequest = null;
+    _add(CastMediaStatus(CastMediaState.failed, error: error));
+  }
+
+  void _onStatus(Map<String, dynamic> status) {
+    final session = (status['mediaSessionId'] as num?)?.toInt();
+    final media = status['media'];
+    // A status can still be about the item before this one, and only some of
+    // them name what they are about.
+    final id = media is Map ? media['contentId'] : null;
+    if (id != null) {
+      if (id != _url) return;
+      _mediaSession = session;
+    }
+    if (_mediaSession == null || session != _mediaSession) return;
+
+    Duration? seconds(Object? value) => value is num ? Duration(milliseconds: (value * 1000).round()) : null;
+    final state = switch ((status['playerState'], status['idleReason'])) {
+      ('PLAYING', _) => CastMediaState.playing,
+      ('PAUSED', _) => CastMediaState.paused,
+      ('BUFFERING', _) => CastMediaState.buffering,
+      ('LOADING', _) => CastMediaState.loading,
+      ('IDLE', 'FINISHED') => CastMediaState.finished,
+      ('IDLE', 'ERROR') => CastMediaState.failed,
+      ('IDLE', 'CANCELLED' || 'INTERRUPTED') => CastMediaState.stopped,
+      _ => null,
+    };
+    if (state == null) return;
+    if (status['playerState'] == 'IDLE') {
+      _mediaSession = null;
+      _loadRequest = null;
+    }
+    _add(
+      CastMediaStatus(
+        state,
+        position: seconds(status['currentTime']),
+        duration: media is Map ? seconds(media['duration']) : null,
+        hasPicture: status['videoInfo'] is Map,
+      ),
+    );
+  }
+
+  void _add(CastMediaStatus status) {
+    if (!_status.isClosed) _status.add(status);
+  }
+
+  @override
+  Future<void> play() => _command('PLAY');
+
+  @override
+  Future<void> pause() => _command('PAUSE');
+
+  @override
+  Future<void> stop() => _command('STOP');
+
+  @override
+  Future<void> seek(Duration position) => _command('SEEK', {'currentTime': position.inMilliseconds / 1000});
+
+  @override
+  Future<void> showSubtitles(bool show) => _command('EDIT_TRACKS_INFO', {
+    'activeTrackIds': [if (show) 1],
+  });
+
+  @override
+  Future<void> setVolume(double level) => _transport.setVolume(level);
+
+  @override
+  double? get volumeLevel => _volumeLevel?.call();
+
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => _transport.volumeControl;
+
+  @override
+  Future<void> refreshVolumeControl() => _transport.refreshVolumeControl();
+
+  @override
+  Future<void> close({required bool stopReceiver}) async {
+    if (_closed) return;
+    _closed = true;
+    _poll.cancel();
+    await _messages.cancel();
+    await _links.cancel();
+    await _transport.close(stopReceiver: stopReceiver);
+    await _status.close();
+  }
+}

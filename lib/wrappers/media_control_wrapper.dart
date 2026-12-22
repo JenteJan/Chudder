@@ -49,7 +49,7 @@ import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
-import 'package:chudder/wrappers/players/cast_player.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/windows_thumbnail_controls.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
@@ -697,8 +697,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // track selection into the stream they build, so a previous episode's
       // indexes (which may not exist, or mean a different track, on the new
       // media source) must not carry over.
-      if (activePlayer is CastPlayer) {
-        activePlayer.syncTrackSelection(
+      if (activePlayer is CastMediaPlayer) {
+        activePlayer.updateTrackSelection(
           audioStreamIndex: _audioOverrideFor(model),
           subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
         );
@@ -2078,9 +2078,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // DLNA rebuilds its own stream: a real cap transcodes at that bitrate,
       // "original"/auto keeps the file direct-playing.
       await player.setMaxBitrate(maxBitrate);
-    } else if (player is CastPlayer) {
-      // The default Chromecast receiver always transcodes; it rebuilds that
-      // transcode at the new cap.
+    } else if (player is CastMediaPlayer) {
       await player.setMaxBitrate(maxBitrate);
     }
   }

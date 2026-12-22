@@ -1,0 +1,190 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
+import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
+import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
+import 'package:chudder/wrappers/players/local_media_proxy.dart';
+
+import '../../../support/fake_cast_receiver.dart';
+import '../../../support/fake_dlna_tv.dart' show FakeMediaServer;
+
+void main() {
+  late FakeCastReceiver receiver;
+  late FakeMediaServer server;
+  late CastMediaPlayer player;
+  late int ended;
+  final built = <(CastStreamStep, Duration)>[];
+
+  Future<void> cast(
+    CastVerdict Function(int load)? judge, {
+    Duration start = Duration.zero,
+    bool converted = false,
+    int? subtitle,
+    bool play = true,
+  }) async {
+    built.clear();
+    ended = 0;
+    receiver = FakeCastReceiver(judge: judge);
+    server = FakeMediaServer();
+    await server.start();
+    player = CastMediaPlayer(
+      MessageCastMediaLink(receiver),
+      'TV',
+      deviceHost: '127.0.0.1',
+      initialSubtitleStreamIndex: subtitle,
+      subtitleBuilder: (index, offset) async =>
+          const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n'),
+      streamBuilder:
+          ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async {
+            built.add((step, startPosition ?? Duration.zero));
+            final original = step == CastStreamStep.original && !converted;
+            return RemoteStream(
+              server.url(original ? 'film.mkv' : 'converted.mkv'),
+              transcoding: !original,
+              startOffset: original ? Duration.zero : startPosition ?? Duration.zero,
+              step: original ? step : (step == CastStreamStep.original ? CastStreamStep.keepVideo : step),
+              format: 'mkv/hevc',
+            );
+          },
+      onSessionEnded: () => ended++,
+      knownDuration: () => const Duration(hours: 1),
+    );
+    addTearDown(() async {
+      await player.dispose();
+      await server.stop();
+    });
+    await player.init(VideoPlayerSettingsModel());
+    await player.loadVideo('', play, startPosition: start);
+  }
+
+  Future<bool> until(bool Function() done, {int seconds = 8}) async {
+    final watch = Stopwatch()..start();
+    while (!done() && watch.elapsed.inSeconds < seconds) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return done();
+  }
+
+  List<CastStreamStep> steps() => [for (final (step, _) in built) step];
+  Map<String, dynamic> media(int load) => receiver.loads[load]['media'] as Map<String, dynamic>;
+
+  test('the file itself goes out, resumed where the phone was, without the sign-in', () async {
+    await cast(null, start: const Duration(minutes: 20));
+    expect(await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 1)), isTrue);
+    expect(player.lastState.playing, isTrue);
+    expect(player.lastState.buffering, isFalse);
+    expect(player.lastState.duration, const Duration(hours: 1));
+    expect(player.transcoding, isFalse);
+    expect(receiver.loads.single['currentTime'], 1200);
+    expect(media(0)['contentType'], 'video/x-matroska');
+    expect(media(0)['contentId'], isNot(contains(server.url(''))));
+    expect(player.reportsOwnProgress, isFalse);
+  });
+
+  test('a conversion counts from where it begins, and a seek starts another', () async {
+    await cast(null, start: const Duration(minutes: 20), converted: true);
+    expect(await until(() => player.lastState.position > const Duration(minutes: 20)), isTrue);
+    expect(receiver.loads.single['currentTime'], 0);
+    expect(media(0)['duration'], 2400);
+    await player.seek(const Duration(minutes: 30));
+    await player.seek(const Duration(minutes: 40));
+    expect(player.lastState.position, const Duration(minutes: 40));
+    expect(await until(() => receiver.loads.length == 2), isTrue);
+    expect(built.last.$2, const Duration(minutes: 40));
+    expect(receiver.commands, isNot(contains('SEEK')));
+  });
+
+  test('a seek in the file is a seek', () async {
+    await cast(null);
+    await until(() => player.lastState.position > const Duration(milliseconds: 300));
+    await player.seek(const Duration(minutes: 5));
+    expect(await until(() => receiver.position >= const Duration(minutes: 5)), isTrue);
+    expect(await until(() => player.lastState.position > const Duration(minutes: 5)), isTrue);
+    expect(receiver.loads, hasLength(1));
+  });
+
+  for (final verdict in [CastVerdict.refuses, CastVerdict.breaks, CastVerdict.noPicture]) {
+    test('a file that ${verdict.name} is converted, and the next episode is at once', () async {
+      await cast((load) => load == 1 ? verdict : CastVerdict.plays, start: const Duration(minutes: 20));
+      expect(await until(() => receiver.loads.length == 2 && !player.lastState.buffering), isTrue);
+      expect(steps(), [CastStreamStep.original, CastStreamStep.keepVideo]);
+      expect(built.last.$2.inMinutes, 20);
+      expect(player.lastState.error, isFalse);
+      expect(player.transcoding, isTrue);
+      expect(ended, 0);
+
+      player.updateTrackSelection();
+      await player.loadVideo('', true);
+      expect(receiver.loads, hasLength(3));
+      expect(player.transcoding, isTrue);
+    });
+  }
+
+  test('a device that never tells of a picture is left to play', () async {
+    await cast((_) => CastVerdict.noPicture);
+    expect(await until(() => receiver.loads.length == 3, seconds: 12), isTrue);
+    expect(await until(() => player.lastState.position > const Duration(seconds: 4), seconds: 8), isTrue);
+    expect(receiver.loads, hasLength(3));
+    expect(player.lastState.error, isFalse);
+  });
+
+  test('a file it never begins gets the next step', () async {
+    await cast((load) => load == 1 ? CastVerdict.hangs : CastVerdict.plays, play: false);
+    player.startLimit = const Duration(milliseconds: 500);
+    await player.loadVideo('', true);
+    expect(await until(() => player.lastState.playing && !player.lastState.buffering), isTrue);
+  });
+
+  test('nothing plays: said once, after every step', () async {
+    await cast((_) => CastVerdict.refuses);
+    expect(await until(() => player.lastState.error), isTrue);
+    expect(steps(), CastStreamStep.values);
+    expect(player.lastState.buffering, isFalse);
+    expect(ended, 0);
+  });
+
+  test('the end of the item is its end', () async {
+    await cast(null);
+    await until(() => player.lastState.position > const Duration(milliseconds: 500));
+    receiver.end('FINISHED');
+    expect(await until(() => player.lastState.completed), isTrue);
+    expect(player.lastState.position, const Duration(hours: 1));
+    expect(ended, 0);
+  });
+
+  test('stopped by the television or another phone ends the cast, and leaves theirs alone', () async {
+    await cast(null);
+    await until(() => player.lastState.position > const Duration(milliseconds: 500));
+    receiver.end('INTERRUPTED');
+    expect(await until(() => ended == 1), isTrue);
+    await player.dispose();
+    expect(receiver.closedWithStop, isFalse);
+  });
+
+  test('our own stop is not taken for someone else\'s', () async {
+    await cast(null);
+    await until(() => player.lastState.position > const Duration(milliseconds: 500));
+    await player.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(ended, 0);
+    receiver.link(CastLinkEvent.ended);
+    expect(await until(() => ended == 1), isTrue);
+  });
+
+  test('a text subtitle rides along as WebVTT, and goes off without a reload', () async {
+    await cast(null, subtitle: 3);
+    final track = (media(0)['tracks'] as List).single as Map<String, dynamic>;
+    expect(track['trackContentType'], 'text/vtt');
+    expect(receiver.loads.single['activeTrackIds'], [1]);
+  });
+
+  test('SRT becomes WebVTT', () {
+    expect(
+      LocalMediaProxy.srtToVtt('\uFEFF1\r\n00:00:01,000 --> 00:00:02,500\r\nHello, you 00:00:01,000\r\n'),
+      'WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500\nHello, you 00:00:01,000\n',
+    );
+  });
+}

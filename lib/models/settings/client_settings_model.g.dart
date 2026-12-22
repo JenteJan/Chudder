@@ -121,6 +121,7 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
   forceLeanBackMode: json['forceLeanBackMode'] as bool? ?? false,
   lastViewedUpdate: json['lastViewedUpdate'] as String?,
   castServerUrl: json['castServerUrl'] as String?,
+  castOriginalFiles: json['castOriginalFiles'] as bool? ?? false,
   omdbApiKey: json['omdbApiKey'] as String?,
   libraryPageSize: (json['libraryPageSize'] as num?)?.toInt(),
   shortcuts:
@@ -199,6 +200,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'forceLeanBackMode': instance.forceLeanBackMode,
   'lastViewedUpdate': instance.lastViewedUpdate,
   'castServerUrl': instance.castServerUrl,
+  'castOriginalFiles': instance.castOriginalFiles,
   'omdbApiKey': instance.omdbApiKey,
   'libraryPageSize': instance.libraryPageSize,
   'shortcuts': instance.shortcuts.map(

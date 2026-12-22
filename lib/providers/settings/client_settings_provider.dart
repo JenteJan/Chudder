@@ -139,6 +139,8 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
     state = state.copyWith(castServerUrl: (trimmed == null || trimmed.isEmpty) ? null : trimmed);
   }
 
+  void setCastOriginalFiles(bool value) => state = state.copyWith(castOriginalFiles: value);
+
   void setOmdbApiKey(String? value) {
     final trimmed = value?.trim();
     state = state.copyWith(omdbApiKey: (trimmed == null || trimmed.isEmpty) ? null : trimmed);

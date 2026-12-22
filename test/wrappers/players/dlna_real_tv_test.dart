@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 
@@ -14,7 +15,7 @@ void main() {
 
   final built = <CastStreamStep>[];
 
-  Future<void> cast(FakeDlnaTv television, {Duration start = Duration.zero, DlnaMedia? media}) async {
+  Future<void> cast(FakeDlnaTv television, {Duration start = Duration.zero, RemoteMedia? media}) async {
     built.clear();
     tv = television;
     ended = 0;
@@ -32,14 +33,14 @@ void main() {
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async {
             built.add(step);
             return step != CastStreamStep.original
-                ? DlnaStream(
+                ? RemoteStream(
                     server.url(step == CastStreamStep.safe ? 'safe.mkv' : 'repacked.mkv'),
                     transcoding: true,
                     step: step,
                     format: 'mp4/hevc/dts',
                     startOffset: startPosition ?? Duration.zero,
                   )
-                : DlnaStream(server.url('film.mp4'), transcoding: false, format: 'mp4/hevc/dts');
+                : RemoteStream(server.url('film.mp4'), transcoding: false, format: 'mp4/hevc/dts');
           },
       media: () => media,
       onSessionEnded: () => ended++,
@@ -145,7 +146,7 @@ void main() {
   test('music goes out as a track, with its cover', () async {
     await cast(
       FakeDlnaTv(),
-      media: const DlnaMedia(
+      media: const RemoteMedia(
         title: 'Bim & Bam',
         artist: 'Tom',
         album: 'Hits',

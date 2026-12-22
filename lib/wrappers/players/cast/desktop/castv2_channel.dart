@@ -255,7 +255,11 @@ class CastV2Channel {
   void _noteVolumeControl(Map<String, dynamic> payload) {
     final control = receiverStatusVolumeControl(payload);
     if (control != RemoteVolumeControl.unknown) volumeControl.value = control;
+    if (payload case {'status': {'volume': {'level': final num level}}}) volumeLevel = level.toDouble();
   }
+
+  /// The device's volume (0-1), from its latest receiver status.
+  double? volumeLevel;
 
   /// Messages received on a non-system namespace (i.e. the Jellyfin receiver's).
   Stream<String> get customMessages => _custom.stream;
