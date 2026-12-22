@@ -7,6 +7,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
 
 /// The player's screen while the video plays on another device.
 ///
@@ -21,6 +22,8 @@ import 'package:chudder/util/fladder_image.dart';
 /// they keep the player's own behaviour - its remote steering, the scrubber
 /// walk, SyncPlay routing.
 class CastRemoteLayout extends StatelessWidget {
+  static const retryKey = Key('CastRemoteRetry');
+
   const CastRemoteLayout({
     required this.deviceName,
     required this.title,
@@ -33,6 +36,8 @@ class CastRemoteLayout extends StatelessWidget {
     this.subtitle,
     this.still,
     this.stillOverlay,
+    this.problem,
+    this.onRetry,
     this.topTrailing = const [],
     this.onPullStart,
     this.onPullUpdate,
@@ -57,6 +62,11 @@ class CastRemoteLayout extends StatelessWidget {
   /// Laid over the still's corner: the skip-intro button, where the eye
   /// already is.
   final Widget? stillOverlay;
+
+  /// Why the device plays nothing, said over the still; null when all is
+  /// well. [onRetry] sends the item once more.
+  final String? problem;
+  final VoidCallback? onRetry;
 
   /// The scrubber with its clock.
   final Widget progress;
@@ -88,7 +98,7 @@ class CastRemoteLayout extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final theme = Theme.of(context);
 
-    final picture = _Still(still: still, overlay: stillOverlay);
+    final picture = _Still(still: still, overlay: stillOverlay, problem: problem, onRetry: onRetry);
     final wide = sideBySide(size);
     final pull = !wide && onPullStart != null && onPullUpdate != null && onPullEnd != null;
     Widget layout(Key? controlsKey) {
@@ -385,7 +395,10 @@ class _TopBar extends StatelessWidget {
 String _short(String name, {int max = 28}) => name.length <= max ? name : '${name.substring(0, max - 1).trimRight()}…';
 
 class _Still extends StatelessWidget {
-  const _Still({required this.still, required this.overlay});
+  const _Still({required this.still, required this.overlay, this.problem, this.onRetry});
+
+  final String? problem;
+  final VoidCallback? onRetry;
 
   final ImageData? still;
   final Widget? overlay;
@@ -403,9 +416,41 @@ class _Still extends StatelessWidget {
             ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
             if (still != null)
               FladderImage(image: still, fit: BoxFit.cover)
-            else
+            else if (problem == null)
               Icon(Icons.cast_connected_rounded, size: 48, color: theme.colorScheme.onSurfaceVariant),
-            if (overlay != null)
+            if (problem != null)
+              ColoredBox(
+                color: Colors.black.withValues(alpha: 0.72),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 12,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          problem!,
+                          textAlign: TextAlign.center,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
+                        ),
+                      ),
+                      if (onRetry != null)
+                        LookButton(
+                          key: CastRemoteLayout.retryKey,
+                          role: LookRole.primary,
+                          icon: const Icon(IconsaxPlusLinear.refresh),
+                          autofocus: true,
+                          overMedia: true,
+                          onTap: onRetry,
+                          child: Text(context.localized.retry),
+                        ),
+                    ],
+                  ),
+                ),
+              )
+            else if (overlay != null)
               Align(
                 alignment: Alignment.bottomRight,
                 child: Padding(padding: const EdgeInsets.all(12), child: overlay),

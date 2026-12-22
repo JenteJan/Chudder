@@ -4,6 +4,7 @@
 // LOOK_CAPTURE_DIR is set.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -149,6 +150,38 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       await lookCaptureAfter(tester, 'cast');
+    });
+
+    testWidgets('cast remote, the TV would not play it $name', (tester) async {
+      await loadLookCaptureFonts(tester);
+      var retries = 0;
+      await pumpDpad(
+        tester,
+        size: size,
+        overrides: playerFakes,
+        child: PlayerControlPlace(
+          overMedia: false,
+          child: CastRemoteLayout(
+            deviceName: 'Living room TV',
+            title: 'The Long Way Home',
+            subtitle: 'Show · S1 E2',
+            problem: "Living room TV couldn't play this. Try again, or pick a lower quality.",
+            onRetry: () => retries++,
+            progress: const SizedBox(height: 40),
+            transport: [PlayerPlayButton(playing: false, size: 64, onPressed: () {})],
+            trackButtons: const [],
+            volume: null,
+            onMinimize: () {},
+            onDevice: () {},
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      _expectInside(tester, size);
+      await lookCaptureAfter(tester, 'cast');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump(const Duration(seconds: 1));
+      expect(retries, 1);
     });
 
     for (final playerOpen in [true, false]) {

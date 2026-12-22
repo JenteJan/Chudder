@@ -4832,6 +4832,8 @@
   "@loginLinkHint": {},
   "syncUndoTitle": "Undo a change",
   "@syncUndoTitle": {},
+  "castCouldNotPlay": "{device} couldn't play this. Try again, or pick a lower quality.",
+  "@castCouldNotPlay": {"description": "Over the picture on the cast screen when the television or speaker would not play the item", "placeholders": {"device": {"type": "String"}}},
   "castingTo": "Casting to {device}",
   "@castingTo": {
     "description": "Where the video plays while casting: the cast screen and the phone's playback notification",

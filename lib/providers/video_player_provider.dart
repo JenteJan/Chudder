@@ -416,6 +416,20 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     return model != null && model is! TvPlaybackModel && !state.isCasting && !_isSyncPlayActive;
   }
 
+  /// Whether what the cast device would not play can be sent to it once more.
+  bool get canRetryOnCast {
+    final model = ref.read(playBackModel);
+    return model != null && model is! TvPlaybackModel && state.isCasting && !_isSyncPlayActive;
+  }
+
+  /// Sends the item to the cast device once more, from where it had got to.
+  Future<void> retryOnCast() async {
+    final model = ref.read(playBackModel);
+    if (model == null || !canRetryOnCast) return;
+    mediaState.update((value) => value.copyWith(errorPlaying: false, buffering: true));
+    await state.loadVideo(model, state.lastState?.position ?? Duration.zero, true);
+  }
+
   /// Plays the item that could not be played once more, from where it was to
   /// start, as a fresh start: the file as it is first, then the server's
   /// steps again. A local file is opened anew, a server item asked for anew.

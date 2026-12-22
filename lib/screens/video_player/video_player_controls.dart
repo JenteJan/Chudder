@@ -658,6 +658,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       final mediaSegments = ref.watch(playBackModel.select((value) => value?.mediaSegments));
       final player = ref.watch(videoPlayerProvider);
       final deviceName = ref.watch(castProvider.select((value) => value.connectedDeviceName));
+      final failed = ref.watch(mediaPlaybackProvider.select((value) => value.errorPlaying));
       final parts = remoteParts(context, ref);
 
       // The remote is a page of its own, not controls on a picture: its
@@ -670,6 +671,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           subtitle: parts.subtitle,
           still: castStill(item),
           stillOverlay: segmentSkip(mediaSegments, player),
+          problem: failed ? context.localized.castCouldNotPlay(deviceName ?? player.castDeviceName ?? '') : null,
+          onRetry: failed && ref.read(videoPlayerProvider.notifier).canRetryOnCast
+              ? () => ref.read(videoPlayerProvider.notifier).retryOnCast()
+              : null,
           onMinimize: _onTelevision ? null : () => minimizePlayer(context),
           // Held upright on a touch screen, down from the still pulls the
           // remote to the bar, as it pulls the video held upright.
