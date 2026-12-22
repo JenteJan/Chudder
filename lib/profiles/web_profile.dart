@@ -1,8 +1,9 @@
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
-import 'package:chudder/profiles/browser_video.dart' show BrowserAudio, BrowserFormats, BrowserStream, BrowserVideo;
+import 'package:chudder/profiles/browser_video.dart'
+    show BrowserAbilities, BrowserFormats, BrowserStream, BrowserVideo, assumedAbilities;
 import 'package:chudder/profiles/browser_video.dart'
     if (dart.library.js_interop) 'package:chudder/profiles/browser_video_web.dart'
-    show browserAudio, browserStreams, browserSupports;
+    show browserAbilities, browserStreams, browserSupports;
 
 BrowserFormats browserFormats(MediaSourceInfo source) =>
     (file: browserVideoQuery(source), stream: browserStreamQuery(source));
@@ -21,19 +22,7 @@ BrowserVideo? browserVideoQuery(MediaSourceInfo source) {
   final name = video.codec?.toLowerCase();
   if (name == 'hevc' && mime == 'video/webm') return null;
   final tag = mime == 'video/mp4' ? video.codecTag?.toLowerCase() : 'hvc1';
-  final stream = _pictureQuery(video, hevcTag: tag);
-  if (stream == null) return null;
-  return (
-    mime: mime,
-    codec: stream.codec,
-    name: stream.name,
-    bitDepth: stream.bitDepth,
-    level: stream.level,
-    width: stream.width,
-    height: stream.height,
-    bitrate: stream.bitrate,
-    fps: stream.fps,
-  );
+  return _pictureQuery(video, mime: mime, hevcTag: tag);
 }
 
 /// The picture of [source] as the server passes it on in a stream; null for
@@ -41,19 +30,42 @@ BrowserVideo? browserVideoQuery(MediaSourceInfo source) {
 /// server marks HEVC as hvc1 itself.
 BrowserStream? browserStreamQuery(MediaSourceInfo source) {
   final video = source.mediaStreams?.where((s) => s.type == MediaStreamType.video).singleOrNull;
-  return video == null ? null : _pictureQuery(video, hevcTag: 'hvc1');
+  final picture = video == null ? null : _pictureQuery(video, mime: 'video/mp4', hevcTag: 'hvc1');
+  // H.264 is what every stream is made of already.
+  if (picture == null || !picture.certain || picture.name == 'h264') return null;
+  return (
+    codec: picture.codec,
+    name: picture.name,
+    bitDepth: picture.bitDepth,
+    level: picture.level,
+    width: picture.width,
+    height: picture.height,
+    bitrate: picture.bitrate,
+    fps: picture.fps,
+  );
 }
 
-BrowserStream? _pictureQuery(MediaStream video, {required String? hevcTag}) {
+/// The two digits of an H.264 profile and those of its constraints.
+const _h264Profiles = {
+  'baseline': '4200',
+  'constrained baseline': '42e0',
+  'main': '4d40',
+  'high': '6400',
+  'high 10': '6e00',
+  'high 4:2:2': '7a00',
+  'high 4:4:4 predictive': 'f400',
+};
+
+BrowserVideo? _pictureQuery(MediaStream video, {required String mime, required String? hevcTag}) {
   if (video.isInterlaced == true) return null;
-  // Decoder support alone cannot establish HDR rendering. Also, the short
-  // AV1 codec string below implies BT.709, which would misdescribe PQ/HLG.
-  if (video.videoRangeType != VideoRangeType.sdr) return null;
   final width = video.width ?? 0;
   final height = video.height ?? 0;
   final bitrate = video.bitRate ?? 0;
   final fps = video.realFrameRate ?? video.averageFrameRate ?? 0.0;
-  if (width <= 0 || height <= 0 || bitrate <= 0 || !fps.isFinite || fps <= 0) return null;
+  // The short AV1 codec string below implies BT.709, which misdescribes PQ
+  // and HLG: enough to hear that there is no decoder, not that it looks right.
+  final certain =
+      video.videoRangeType == VideoRangeType.sdr && width > 0 && height > 0 && bitrate > 0 && fps.isFinite && fps > 0;
 
   final name = video.codec?.toLowerCase();
   final level = video.level?.toInt() ?? -1;
@@ -73,10 +85,13 @@ BrowserStream? _pictureQuery(MediaStream video, {required String? hevcTag}) {
     }
   } else if (name == 'av1' && profile == 'main' && level >= 0 && level <= 19 && (depth == 8 || depth == 10)) {
     codec = 'av01.0.${level.toString().padLeft(2, '0')}M.${depth == 8 ? '08' : '10'}';
+  } else if (name == 'h264' && level >= 9 && level <= 62 && _h264Profiles.containsKey(profile)) {
+    codec = 'avc1.${_h264Profiles[profile]}${level.toRadixString(16).padLeft(2, '0')}';
   } else {
     return null;
   }
   return (
+    mime: mime,
     codec: codec,
     name: name,
     bitDepth: depth,
@@ -85,6 +100,7 @@ BrowserStream? _pictureQuery(MediaStream video, {required String? hevcTag}) {
     height: height,
     bitrate: bitrate,
     fps: fps,
+    certain: certain,
   );
 }
 
@@ -94,9 +110,40 @@ Future<DeviceProfile> browserPlaybackProfile(BrowserFormats formats) async {
     file == null ? Future<bool?>.value() : browserSupports(file),
     stream == null ? Future<bool?>.value() : browserStreams(stream),
   ).wait;
-  final profile = file == null ? webProfile : webProfileForSupport(file, plays);
+  final browser = browserAbilities();
+  final profile = webProfileForBrowser(browser, file == null ? webProfile : webProfileForSupport(file, plays));
   if (stream == null || streams != true) return profile;
-  return withPictureKept(profile, stream, browserAudio(), playsFile: plays == true);
+  return withPictureKept(profile, stream, browser, playsFile: plays == true);
+}
+
+/// What this browser plays, before anything is known about the film.
+DeviceProfile thisBrowserProfile() => webProfileForBrowser(browserAbilities());
+
+/// [profile] for [browser], whatever the film: no MKV where it is not
+/// played, the sound it says it plays, and surround where it has the output.
+DeviceProfile webProfileForBrowser(BrowserAbilities browser, [DeviceProfile profile = webProfile]) {
+  if (browser == assumedAbilities) return profile;
+  String? also(String? codecs, List<String> more) => {...?codecs?.split(','), ...more}.join(',');
+  return profile.copyWith(
+    directPlayProfiles: [
+      for (final entry in profile.directPlayProfiles!)
+        switch (entry.container) {
+          'mkv,webm' when entry.type == DlnaProfileType.video && !browser.mkv => entry.copyWith(container: 'webm'),
+          'mkv,webm' when entry.type == DlnaProfileType.video =>
+            entry.copyWith(audioCodec: also(entry.audioCodec, browser.mkvSound)),
+          'mp4,m4v' when entry.type == DlnaProfileType.video =>
+            entry.copyWith(audioCodec: also(entry.audioCodec, browser.mp4Sound)),
+          _ => entry,
+        },
+    ],
+    transcodingProfiles: [
+      for (final entry in profile.transcodingProfiles!)
+        if (entry.type == DlnaProfileType.video)
+          entry.copyWith(maxAudioChannels: browser.channels >= 6 ? '6' : '2')
+        else
+          entry,
+    ],
+  );
 }
 
 /// [profile] for a browser that plays [video] in a stream: when only the
@@ -109,7 +156,7 @@ Future<DeviceProfile> browserPlaybackProfile(BrowserFormats formats) async {
 DeviceProfile withPictureKept(
   DeviceProfile profile,
   BrowserStream video,
-  BrowserAudio audio, {
+  BrowserAbilities browser, {
   required bool playsFile,
 }) {
   final beyond = video.name == 'hevc' && (video.bitDepth == 10 || video.level > 120);
@@ -125,8 +172,8 @@ DeviceProfile withPictureKept(
             // HEVC and AV1 only go in fMP4 pieces.
             container: 'mp4',
             videoCodec: 'h264,${video.name}',
-            audioCodec: ['aac', if (audio.opus) 'opus', if (audio.flac) 'flac'].join(','),
-            maxAudioChannels: audio.channels >= 6 ? '6' : '2',
+            audioCodec: ['aac', ...browser.streamSound].join(','),
+            maxAudioChannels: browser.channels >= 6 ? '6' : '2',
           )
         else
           entry,
@@ -140,6 +187,24 @@ List<DirectPlayProfile> _withoutVideo(DeviceProfile profile, String codec) => [
       entry.copyWith(videoCodec: (entry.videoCodec!.split(',')..remove(codec)).join(','))
     else
       entry,
+];
+
+final _eightBitH264 = [
+  for (final rule in webProfile.codecProfiles!)
+    if (rule.codec == 'h264')
+      rule.copyWith(
+        conditions: [
+          ...rule.conditions!,
+          const ProfileCondition(
+            condition: ProfileConditionType.lessthanequal,
+            property: ProfileConditionValue.videobitdepth,
+            value: '8',
+            isRequired: false,
+          ),
+        ],
+      )
+    else
+      rule,
 ];
 
 List<CodecProfile> _hevcRules(DeviceProfile profile, {required int bitDepth, required int level}) => [
@@ -162,7 +227,11 @@ List<CodecProfile> _hevcRules(DeviceProfile profile, {required int bitDepth, req
 
 DeviceProfile webProfileForSupport(BrowserVideo video, bool? supported) {
   if (supported == null) return webProfile;
-  if (!supported) return webProfile.copyWith(directPlayProfiles: _withoutVideo(webProfile, video.name));
+  if (!supported) {
+    // The server would pass 10-bit H.264 on as it is, to the same decoder.
+    if (video.name == 'h264' && video.bitDepth > 8) return webProfile.copyWith(codecProfiles: _eightBitH264);
+    return webProfile.copyWith(directPlayProfiles: _withoutVideo(webProfile, video.name));
+  }
   if (video.name != 'hevc') return webProfile;
   return webProfile.copyWith(codecProfiles: _hevcRules(webProfile, bitDepth: video.bitDepth, level: video.level));
 }

@@ -51,7 +51,7 @@ DeviceProfile defaultProfile(
   bool softwareDecoding = true,
   TargetPlatform? platform,
 }) {
-  if (kIsWeb) return webProfile;
+  if (kIsWeb) return thisBrowserProfile();
   final policy = DecodePolicy(
     player: player,
     capabilities: capabilities,

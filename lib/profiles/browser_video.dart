@@ -10,6 +10,10 @@ typedef BrowserVideo = ({
   int height,
   int bitrate,
   double fps,
+  // Whether a yes may be believed: decoding HDR is not showing it right, and
+  // without a size and a bitrate nobody can say it plays smoothly. A no
+  // always holds.
+  bool certain,
 });
 
 /// A picture as the server sends it on in a stream (fMP4 over HLS), whatever
@@ -31,15 +35,31 @@ typedef BrowserStream = ({
 /// and its picture in a stream. Null is not worth asking.
 typedef BrowserFormats = ({BrowserVideo? file, BrowserStream? stream});
 
-/// What the browser plays in a stream besides the picture: sound that need
-/// not be converted, and how many channels its output has.
-typedef BrowserAudio = ({bool opus, bool flac, int channels});
+/// What a browser plays whatever the film: MKV or not, the sound it takes in
+/// a file and in a stream beyond what every browser does (in Jellyfin's
+/// names), and how many channels its output has.
+typedef BrowserAbilities = ({
+  bool mkv,
+  List<String> mkvSound,
+  List<String> mp4Sound,
+  List<String> streamSound,
+  int channels,
+});
+
+/// Not asked, or no answer: what was always assumed of a browser.
+const assumedAbilities = (
+  mkv: true,
+  mkvSound: <String>[],
+  mp4Sound: <String>[],
+  streamSound: <String>[],
+  channels: 2,
+);
 
 Future<bool?> browserSupports(BrowserVideo video) async => null;
 
 Future<bool?> browserStreams(BrowserStream video) async => null;
 
-BrowserAudio browserAudio() => (opus: false, flac: false, channels: 2);
+BrowserAbilities browserAbilities() => assumedAbilities;
 
 /// Bound the first wait. A late browser answer can help the next negotiation
 /// without reopening the current stream or probing the same format twice.

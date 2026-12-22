@@ -94,11 +94,15 @@ void main() {
       VideoRangeType.doviwithhdr10,
       VideoRangeType.hdr10plus,
     ]) {
-      expect(browserVideoQuery(source(sdr.copyWith(videoRangeType: range))), isNull);
+      // A no from the browser holds for these too; a yes changes nothing.
+      expect(browserVideoQuery(source(sdr.copyWith(videoRangeType: range)))!.certain, isFalse);
+      expect(browserStreamQuery(source(sdr.copyWith(videoRangeType: range))), isNull);
     }
+    expect(browserVideoQuery(source(sdr))!.certain, isTrue);
     expect(browserVideoQuery(source(sdr.copyWith(level: 255))), isNull);
     expect(browserVideoQuery(source(sdr.copyWith(isInterlaced: true))), isNull);
-    expect(browserVideoQuery(source(sdr.copyWith(bitRate: 0))), isNull);
+    expect(browserVideoQuery(source(sdr.copyWith(bitRate: 0)))!.certain, isFalse);
+    expect(browserStreamQuery(source(sdr.copyWith(bitRate: 0))), isNull);
     expect(browserVideoQuery(source(sdr, container: 'mp4')), isNull);
     expect(browserVideoQuery(source(sdr, container: 'webm')), isNull);
   });
@@ -128,8 +132,14 @@ void main() {
   });
 
   group('only the sound is converted', () {
-    const surround = (opus: true, flac: true, channels: 6);
-    const stereo = (opus: false, flac: false, channels: 2);
+    const surround = (
+      mkv: true,
+      mkvSound: <String>[],
+      mp4Sound: <String>[],
+      streamSound: ['opus', 'flac'],
+      channels: 6,
+    );
+    const stereo = assumedAbilities;
     final main = sdr.copyWith(profile: 'Main', level: 120, bitDepth: 8, pixelFormat: 'yuv420p');
     TranscodingProfile target(DeviceProfile p) =>
         p.transcodingProfiles!.singleWhere((t) => t.type == DlnaProfileType.video);
@@ -193,6 +203,69 @@ void main() {
     test('a browser that gives no answer keeps the conversion it had', () async {
       expect(await browserPlaybackProfile(browserFormats(source(sdr))), same(webProfile));
       expect(await browserPlaybackProfile((file: null, stream: null)), same(webProfile));
+    });
+  });
+
+  group('what the browser says it plays', () {
+    const edge = (
+      mkv: true,
+      mkvSound: ['flac', 'mp3', 'ac3', 'eac3'],
+      mp4Sound: ['flac', 'mp3', 'ac3', 'eac3'],
+      streamSound: ['opus', 'flac', 'ac3', 'eac3'],
+      channels: 2,
+    );
+    Iterable<DirectPlayProfile> video(DeviceProfile p) =>
+        p.directPlayProfiles!.where((d) => d.type == DlnaProfileType.video);
+
+    test('sound it plays in an MKV or MP4 is asked for as it is', () {
+      final profile = webProfileForBrowser(edge);
+      expect(video(profile).first.container, 'mkv,webm');
+      expect(video(profile).first.audioCodec, 'vorbis,opus,aac,flac,mp3,ac3,eac3');
+      expect(
+        video(profile).singleWhere((d) => d.container == 'mp4,m4v').audioCodec,
+        'aac,mp3,mp2,opus,flac,vorbis,ac3,eac3',
+      );
+      expect(webProfileForBrowser(assumedAbilities), same(webProfile));
+    });
+
+    test('a browser without MKV is not sent one', () {
+      final profile = webProfileForBrowser((
+        mkv: false,
+        mkvSound: const [],
+        mp4Sound: const [],
+        streamSound: const [],
+        channels: 2,
+      ));
+      expect(video(profile).any((d) => d.container!.contains('mkv')), isFalse);
+      expect(video(profile).any((d) => d.container!.contains('webm')), isTrue);
+    });
+
+    test('H.264 is asked about too: 10-bit it does not play is converted, not passed on', () {
+      final high10 = sdr.copyWith(codec: 'h264', profile: 'High 10', level: 31);
+      final query = browserVideoQuery(source(high10))!;
+      expect(query.codec, 'avc1.6e001f');
+      expect(browserStreamQuery(source(high10)), isNull);
+      bool eightBitOnly(DeviceProfile p) => p.codecProfiles!
+          .where((r) => r.codec == 'h264')
+          .expand((r) => r.conditions!)
+          .any((c) => c.property == ProfileConditionValue.videobitdepth);
+      expect(eightBitOnly(webProfileForSupport(query, false)), isTrue);
+      expect(eightBitOnly(webProfileForSupport(query, true)), isFalse);
+      final high = browserVideoQuery(source(sdr.copyWith(codec: 'h264', profile: 'High', level: 40, bitDepth: 8)))!;
+      expect(high.codec, 'avc1.640028');
+      expect(eightBitOnly(webProfileForSupport(high, false)), isFalse);
+    });
+
+    test('the sound codecs fit in the address the server takes', () {
+      final query = browserStreamQuery(source(sdr))!;
+      final target = withPictureKept(
+        webProfile,
+        query,
+        edge,
+        playsFile: true,
+      ).transcodingProfiles!.singleWhere((t) => t.type == DlnaProfileType.video);
+      expect(target.audioCodec, 'aac,opus,flac,ac3,eac3');
+      expect(target.audioCodec!.length, lessThanOrEqualTo(40));
     });
   });
 
