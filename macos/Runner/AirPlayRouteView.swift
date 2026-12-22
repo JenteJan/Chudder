@@ -14,7 +14,9 @@ import FlutterMacOS
 /// television is decided there.
 final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   private let channel: FlutterMethodChannel
-  private let routePicker = AVRoutePickerView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+  /// One for each session: given another player, a picker goes on choosing for
+  /// the first, and the television never reaches the new one.
+  private var routePicker: AVRoutePickerView?
   private weak var hostView: NSView?
 
   private var player: AVPlayer?
@@ -31,8 +33,6 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     channel = FlutterMethodChannel(name: "uk.jentejan.chudder/airplay", binaryMessenger: messenger)
     self.hostView = hostView
     super.init()
-    routePicker.isRoutePickerButtonBordered = false
-    routePicker.delegate = self
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result)
     }
@@ -110,7 +110,12 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     timeObserver = player.addPeriodicTimeObserver(
       forInterval: CMTime(value: 1, timescale: 2), queue: .main
     ) { [weak self] _ in self?.report() }
-    routePicker.player = player
+    let picker = AVRoutePickerView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+    picker.isRoutePickerButtonBordered = false
+    picker.alphaValue = 0.0
+    picker.delegate = self
+    picker.player = player
+    routePicker = picker
     self.player = player
     return player
   }
@@ -176,7 +181,10 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     timeObserver = nil
     player?.pause()
     player?.replaceCurrentItem(with: nil)
-    routePicker.player = nil
+    routePicker?.delegate = nil
+    routePicker?.player = nil
+    routePicker?.removeFromSuperview()
+    routePicker = nil
     player = nil
     speed = 1
   }
@@ -187,10 +195,8 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   private func present() -> Bool {
     guard let host = hostView ?? NSApp.keyWindow?.contentView, let window = host.window else { return false }
     if player == nil { _ = makePlayer() }
-    if routePicker.superview == nil {
-      routePicker.alphaValue = 0.0
-      host.addSubview(routePicker)
-    }
+    guard let routePicker = routePicker else { return false }
+    if routePicker.superview == nil { host.addSubview(routePicker) }
     let pointer = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
     let room = host.bounds.insetBy(dx: 160, dy: 120)
     routePicker.setFrameOrigin(
