@@ -22,10 +22,14 @@ class PlaybackDevice {
   final RemoteDevice? cast;
 
   /// Those among [devices] this app picks the stream for, and so has choices
-  /// about: not AirPlay, nor another Jellyfin app, which asks for its own.
+  /// about: not another Jellyfin app, which asks for its own.
   static List<PlaybackDevice> castsOf(Iterable<RemoteDevice> devices) => [
     for (final device in devices)
-      if (device.dlna != null || device.desktopCast != null || device.cast != null) PlaybackDevice.cast(device),
+      if (device.dlna != null ||
+          device.desktopCast != null ||
+          device.cast != null ||
+          device.kind == RemoteDeviceKind.airplay)
+        PlaybackDevice.cast(device),
   ];
 
   String get id => cast?.id ?? player!.name;
@@ -46,6 +50,7 @@ typedef FormatAnswer = ({bool original, FormatSource source});
 /// about it.
 CastDeviceProfile castProfileFor(ClientSettingsModel settings, RemoteDevice device) {
   final choices = settings.castFormatChoices(device.id);
+  if (device.kind == RemoteDeviceKind.airplay) return airplayCastProfile(device.airplay, choices: choices);
   return switch (device.dlna) {
     final renderer? => dlnaCastProfile(manufacturer: renderer.manufacturer, model: renderer.model).withChoices(choices),
     null => chromecastCastProfile(device.desktopCast?.model ?? device.cast?.modelName, choices: choices),

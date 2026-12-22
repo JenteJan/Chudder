@@ -38,6 +38,19 @@ enum Bitrate {
       };
 }
 
+/// What a cast player is told for [Bitrate.original]. From here up nothing was
+/// capped, so the file can go out as it is.
+const castOriginalBitrate = 1000000000;
+
+/// The most a cast may send for the quality picked in [options]; null for
+/// automatic.
+int? castBitrateOf(Map<Bitrate, bool>? options) =>
+    switch (options?.entries.where((option) => option.value).firstOrNull?.key) {
+      null || Bitrate.auto => null,
+      Bitrate.original => castOriginalBitrate,
+      final picked => picked.bitRate,
+    };
+
 Bitrate selectPlaybackBitrate({
   required bool homeInternet,
   required Bitrate maxHomeBitrate,

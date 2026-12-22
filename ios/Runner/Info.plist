@@ -59,12 +59,13 @@
 		     DLNA, mDNS for Chromecast). User must accept the prompt or both
 		     discovery paths come up empty on iOS 14+. -->
 		<key>NSLocalNetworkUsageDescription</key>
-		<string>Chudder uses your local network to discover Chromecast and DLNA devices to cast to.</string>
+		<string>Chudder uses your local network to discover Chromecast, AirPlay and DLNA devices to cast to.</string>
 		<!-- mDNS service types we resolve. `_googlecast._tcp` is the generic
 		     Cast discovery; the receiver-specific service surfaces only devices
 		     compatible with the Jellyfin custom receiver app id. -->
 		<key>NSBonjourServices</key>
 		<array>
+			<string>_airplay._tcp</string>
 			<string>_googlecast._tcp</string>
 			<string>_F007D354._googlecast._tcp</string>
 			<string>_CC1AD845._googlecast._tcp</string>

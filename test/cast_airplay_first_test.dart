@@ -11,10 +11,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/wrappers/players/airplay_output.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 import 'syncplay_sim/sim_world.dart';
@@ -28,7 +30,9 @@ class _Output implements AirPlayOutput {
   @override
   Stream<void> get pickerClosed => closed.stream;
   @override
-  Future<void> load(String url, {Duration start = Duration.zero}) async {
+  bool get choosesSubtitle => true;
+  @override
+  Future<void> load(String url, {Duration start = Duration.zero, int? subtitle}) async {
     calls.add('load');
     state.value = AirPlayOutputState(ready: true, onTelevision: false, position: start);
   }
@@ -69,8 +73,15 @@ class _Cast extends CastNotifier {
   _Cast(super.ref);
 
   @override
-  Future<String?> airplayStreamUrl({int? audioStreamIndex, int? subtitleStreamIndex}) async =>
-      'http://server/master.m3u8';
+  Future<RemoteStreamBuilder> airplayStreams(RemoteDevice device) async =>
+      ({
+        audioStreamIndex,
+        subtitleStreamIndex,
+        maxBitrate,
+        startPosition,
+        step = CastStreamStep.original,
+        subtitlePicked = false,
+      }) async => const RemoteStream('http://server/master.m3u8', transcoding: true);
 }
 
 void main() {

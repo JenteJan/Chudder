@@ -44,7 +44,6 @@ import 'package:chudder/providers/window_title_provider.dart';
 import 'package:chudder/src/video_player_helper.g.dart' hide PlaybackState;
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
@@ -699,6 +698,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         activePlayer.updateTrackSelection(
           audioStreamIndex: _audioOverrideFor(model),
           subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
+          maxBitrate: castBitrateOf(model.bitRateOptions),
         );
       }
       // Same for the default Chromecast receiver and AirPlay: both bake the
@@ -709,11 +709,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         activePlayer.updateTrackSelection(
           audioStreamIndex: _audioOverrideFor(model),
           subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
+          maxBitrate: castBitrateOf(model.bitRateOptions),
         );
       } else if (activePlayer is AirPlayVideoPlayer) {
         activePlayer.syncTrackSelection(
           audioStreamIndex: model.mediaStreams?.defaultAudioStreamIndex,
           subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
+          maxBitrate: castBitrateOf(model.bitRateOptions),
         );
       }
       if (activePlayer is ServerItemPlayer) pointReceiverAt(activePlayer as ServerItemPlayer, model);
@@ -842,6 +844,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       mediaSourceId: model.mediaSourceId,
       audioStreamIndex: model.mediaStreams?.defaultAudioStreamIndex,
       subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
+      maxBitrate: switch (castBitrateOf(model.bitRateOptions)) {
+        final cap? when cap < castOriginalBitrate => cap,
+        _ => null,
+      },
       image: (model.item.images?.backDrop?.firstOrNull ?? model.item.images?.primary)?.imageProvider,
       upcoming: castUpcomingFor(ref, model),
     );
@@ -2082,12 +2088,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// the receiver's device profile, so incompatible streams cannot happen.
   Future<void> applyCastQuality(PlaybackModel model) async {
     final player = _player;
-    final selected = model.bitRateOptions.enabledFirst.keys.firstOrNull;
-    final maxBitrate = switch (selected) {
-      null || Bitrate.auto => null,
-      Bitrate.original => 1000000000,
-      _ => selected.bitRate,
-    };
+    final maxBitrate = castBitrateOf(model.bitRateOptions);
     if (player is JellyfinReceiverPlayer) {
       await player.setMaxBitrate(maxBitrate);
     } else if (player is DlnaPlayer) {
@@ -2095,6 +2096,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // "original"/auto keeps the file direct-playing.
       await player.setMaxBitrate(maxBitrate);
     } else if (player is CastMediaPlayer) {
+      await player.setMaxBitrate(maxBitrate);
+    } else if (player is AirPlayVideoPlayer) {
       await player.setMaxBitrate(maxBitrate);
     }
   }

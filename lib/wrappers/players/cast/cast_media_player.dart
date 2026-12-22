@@ -433,8 +433,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   }
 
   @override
-  void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
+  void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex, int? maxBitrate}) {
     _ladder.newItem();
+    _maxBitrate = maxBitrate;
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
     _subtitlePicked = false;

@@ -17,6 +17,7 @@ void main() {
   late FakeMediaServer server;
   late CastMediaPlayer player;
   late int ended;
+  int? cap;
   final built = <(CastStreamStep, Duration)>[];
 
   Future<void> cast(
@@ -41,6 +42,7 @@ void main() {
       streamBuilder:
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
             built.add((step, startPosition ?? Duration.zero));
+            cap = maxBitrate;
             final original = step == CastStreamStep.original && !converted;
             return RemoteStream(
               server.url(original ? 'film.mkv' : 'converted.mkv'),
@@ -123,6 +125,15 @@ void main() {
       expect(player.transcoding, isTrue);
     });
   }
+
+  test('a lower quality is for the film it was picked for, not the next one', () async {
+    await cast((_) => CastVerdict.plays);
+    await player.setMaxBitrate(420000);
+    expect(cap, 420000);
+    player.updateTrackSelection(maxBitrate: 1000000000);
+    await player.loadVideo('', true);
+    expect(cap, 1000000000);
+  });
 
   test('a device that never tells of a picture is left to play', () async {
     await cast((_) => CastVerdict.noPicture);

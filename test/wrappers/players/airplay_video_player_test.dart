@@ -5,8 +5,20 @@ import 'package:flutter/foundation.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/wrappers/players/airplay_output.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
+
+Future<RemoteStream?> _streams({
+  int? audioStreamIndex,
+  int? subtitleStreamIndex,
+  int? maxBitrate,
+  Duration? startPosition,
+  CastStreamStep step = CastStreamStep.original,
+  bool subtitlePicked = false,
+}) async => RemoteStream('http://server/${step.name}', transcoding: true, format: 'hevc', step: step);
 
 class _Output implements AirPlayOutput {
   _Output({bool? onTelevision}) : state = ValueNotifier(AirPlayOutputState(onTelevision: onTelevision));
@@ -19,19 +31,26 @@ class _Output implements AirPlayOutput {
   @override
   Stream<void> get pickerClosed => closed.stream;
 
-  void tell({bool? onTelevision, bool playing = false, String? error, bool completed = false}) =>
+  void tell({bool? onTelevision, bool playing = false, String? error, bool completed = false, int at = 61}) =>
       state.value = AirPlayOutputState(
         ready: true,
         playing: playing,
         onTelevision: onTelevision,
         error: error,
         completed: completed,
-        position: const Duration(seconds: 61),
+        position: Duration(seconds: at),
         duration: const Duration(minutes: 14),
       );
 
   @override
-  Future<void> load(String url, {Duration start = Duration.zero}) async => calls.add('load ${start.inSeconds}');
+  bool get choosesSubtitle => true;
+  final urls = <String>[];
+  @override
+  Future<void> load(String url, {Duration start = Duration.zero, int? subtitle}) async {
+    urls.add(url.split('/').last);
+    calls.add('load ${start.inSeconds}');
+    state.value = AirPlayOutputState(onTelevision: state.value.onTelevision, position: start);
+  }
   @override
   Future<void> present() async => calls.add('present');
   @override
@@ -50,12 +69,15 @@ class _Output implements AirPlayOutput {
 
 void main() {
   late int ended;
+  late List<(String, CastStreamStep)> learned;
 
   AirPlayVideoPlayer start(FakeAsync async, _Output output, {bool play = true}) {
     ended = 0;
+    learned = [];
     late AirPlayVideoPlayer player;
     AirPlayVideoPlayer.connect(
-      streamBuilder: ({audioStreamIndex, subtitleStreamIndex}) async => 'http://server/master.m3u8',
+      streamBuilder: _streams,
+      ladder: RemoteStreamLadder(onLearned: (format, step) => learned.add((format, step))),
       onSessionEnded: () => ended++,
       output: output,
     ).then((value) => player = value);
@@ -78,6 +100,55 @@ void main() {
       expect(output.calls, ['load 60', 'play'], reason: 'started once');
       expect(player.lastState.buffering, isFalse);
       expect(player.lastState.position, const Duration(seconds: 61));
+    });
+  });
+
+  test('Another quality is a new stream at the same place, once', () {
+    fakeAsync((async) {
+      final caps = <int?>[];
+      final output = _Output(onTelevision: true);
+      late AirPlayVideoPlayer player;
+      AirPlayVideoPlayer.connect(
+        streamBuilder: (
+            {audioStreamIndex,
+            subtitleStreamIndex,
+            maxBitrate,
+            startPosition,
+            step = CastStreamStep.original,
+            subtitlePicked = false}) {
+          caps.add(maxBitrate);
+          return _streams(step: step);
+        },
+        ladder: RemoteStreamLadder(),
+        initialMaxBitrate: 8000000,
+        onSessionEnded: () {},
+        output: output,
+      ).then((value) => player = value);
+      async.flushMicrotasks();
+      player.loadVideo('', true, startPosition: const Duration(seconds: 60));
+      async.flushMicrotasks();
+      output.tell(onTelevision: true, playing: true, at: 75);
+
+      player.setMaxBitrate(420000);
+      async.flushMicrotasks();
+      player.setMaxBitrate(420000);
+      async.flushMicrotasks();
+      expect(caps, [8000000, 420000]);
+      expect(output.calls.where((call) => call.startsWith('load')), ['load 60', 'load 75']);
+
+      output.tell(onTelevision: true, playing: true, at: 75);
+      player.setMaxBitrate(null);
+      async.flushMicrotasks();
+      expect(caps.last, isNull);
+
+      player.setMaxBitrate(420000);
+      async.flushMicrotasks();
+      player.syncTrackSelection(maxBitrate: castOriginalBitrate);
+      player.loadVideo('', true);
+      async.flushMicrotasks();
+      expect(caps.last, castOriginalBitrate, reason: 'the next film has its own quality');
+      player.dispose();
+      async.flushMicrotasks();
     });
   });
 
@@ -144,8 +215,74 @@ void main() {
       expect(output.calls, ['load 60', 'play']);
       async.elapse(const Duration(minutes: 1));
       expect(ended, 0);
+      output.tell(playing: true, at: 70);
       output.tell(error: 'gone');
       expect(ended, 1);
+    });
+  });
+
+  group('A television that does not play a stream', () {
+    test('gets the next one where the film was to start, and that is remembered once it plays', () {
+      fakeAsync((async) {
+        final output = _Output(onTelevision: false);
+        start(async, output);
+        output.tell(onTelevision: true);
+        output.tell(onTelevision: true, error: 'refused', at: 0);
+        async.flushMicrotasks();
+        expect(output.urls, ['original', 'keepVideo']);
+        expect(output.calls, ['load 60', 'play', 'load 60', 'play']);
+        expect(learned, isEmpty, reason: 'it might be the network');
+        output.tell(onTelevision: true, playing: true, at: 64);
+        expect(learned, [('hevc', CastStreamStep.keepVideo)]);
+        async.elapse(AirPlayVideoPlayer.startGrace * 2);
+        expect((output.urls.length, ended), (2, 0));
+      });
+    });
+
+    test('without saying so is not waited for', () {
+      fakeAsync((async) {
+        final output = _Output(onTelevision: false);
+        start(async, output);
+        output.tell(onTelevision: true, playing: true, at: 60);
+        async.elapse(AirPlayVideoPlayer.startGrace ~/ 2);
+        output.tell(onTelevision: true, playing: true, at: 60);
+        expect(output.urls, ['original']);
+        async.elapse(AirPlayVideoPlayer.startGrace);
+        expect(output.urls, ['original', 'keepVideo']);
+      });
+    });
+
+    test('while paused is not hurried', () {
+      fakeAsync((async) {
+        final output = _Output(onTelevision: false);
+        start(async, output, play: false);
+        output.tell(onTelevision: true, at: 60);
+        async.elapse(AirPlayVideoPlayer.startGrace * 4);
+        expect(output.urls, ['original']);
+      });
+    });
+
+    test('at all ends the session, and one that breaks off later is not blamed on the film', () {
+      fakeAsync((async) {
+        final output = _Output(onTelevision: false);
+        start(async, output);
+        for (final _ in CastStreamStep.values) {
+          output.tell(onTelevision: true);
+          output.tell(onTelevision: true, error: 'refused', at: 0);
+          async.flushMicrotasks();
+        }
+        expect(output.urls, ['original', 'keepVideo', 'safe']);
+        expect(ended, 1);
+
+        final other = _Output(onTelevision: false);
+        start(async, other);
+        other.tell(onTelevision: true, playing: true, at: 90);
+        other.tell(onTelevision: true, error: 'network');
+        async.flushMicrotasks();
+        expect(other.urls, ['original']);
+        expect(ended, 1);
+        expect(learned, isEmpty);
+      });
     });
   });
 
@@ -158,7 +295,7 @@ void main() {
       ended = 0;
       final output = _Output(onTelevision: false);
       AirPlayVideoPlayer.connect(
-        streamBuilder: ({audioStreamIndex, subtitleStreamIndex}) async => 'http://server/master.m3u8',
+        streamBuilder: _streams,
         onSessionEnded: () => ended++,
         output: output,
       ).then((value) => player = value);
@@ -198,8 +335,13 @@ void main() {
         async.flushMicrotasks();
         expect((outcome, ended), ('given up', 0));
 
-        choose(async).tell(onTelevision: false, error: 'gone');
-        async.flushMicrotasks();
+        final output = choose(async);
+        for (final _ in CastStreamStep.values) {
+          output.tell(onTelevision: false, error: 'gone');
+          async.flushMicrotasks();
+          output.tell(onTelevision: false);
+        }
+        expect(output.urls, ['original', 'keepVideo', 'safe']);
         expect((outcome, ended), ('given up', 0));
       });
     });

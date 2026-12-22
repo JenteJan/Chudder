@@ -12,6 +12,7 @@ class RemoteStream {
     this.step = CastStreamStep.original,
     this.subtitleStreamIndex,
     this.drawsSubtitle = false,
+    this.playlistSubtitle,
   });
 
   final String url;
@@ -37,6 +38,10 @@ class RemoteStream {
 
   /// The subtitle is part of the picture already: nothing goes beside it.
   final bool drawsSubtitle;
+
+  /// Which of the playlist's subtitles is to be shown, counted from 0; null for
+  /// none. Not by the one marked as default there: `AVPlayer` names another.
+  final int? playlistSubtitle;
 }
 
 /// What a device may show of the item it plays.
@@ -92,7 +97,7 @@ class RemoteSubtitle {
 abstract interface class RemoteStreamPlayer {
   /// Another item is about to be loaded: it starts from the original again,
   /// with its own tracks.
-  void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex});
+  void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex, int? maxBitrate});
 }
 
 /// Finds the stream a device plays, one step at a time (see [CastStreamStep]),

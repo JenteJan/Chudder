@@ -25,7 +25,6 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
-import 'package:chudder/profiles/airplay_profile.dart';
 import 'package:chudder/profiles/cast_devices.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/profiles/cast_subtitle_plan.dart';
@@ -47,11 +46,11 @@ import 'package:chudder/screens/video_player/components/cast_still.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/wrappers/players/airplay_output.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link_sdk.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
@@ -114,6 +113,10 @@ bool get _airPlaySupported => !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 /// where the player tells; the television is chosen for a film, so one has to
 /// be open. iOS does not tell, and starts right away.
 final airPlayTelevisionFirstProvider = Provider<bool>((ref) => !kIsWeb && Platform.isMacOS);
+
+/// The search for what takes AirPlay on this network.
+@visibleForTesting
+final airPlayReceiversProvider = Provider<Future<List<AirPlayReceiver>> Function()>((ref) => findAirPlayReceivers);
 
 /// The player behind an AirPlay cast.
 @visibleForTesting
@@ -272,6 +275,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// The player of the AirPlay cast that runs or is being set up.
   AirPlayVideoPlayer? _airPlayer;
 
+  /// What was found on the network that takes AirPlay.
+  List<AirPlayReceiver> _airPlayReceivers = const [];
+  Future<void>? _airPlayScan;
+
   /// The kind of the currently-connected device, so the native Cast
   /// session listener only tears down for an actual Chromecast session (not
   /// while connected to DLNA/AirPlay).
@@ -283,6 +290,23 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   JellyfinReceiverPlayer? _activeReceiverPlayer;
   StreamSubscription<GoogleCastSession?>? _castSessionSub;
   StreamSubscription<List<GoogleCastDevice>>? _castDevicesSub;
+
+  /// Looks for what takes AirPlay on this network. One search at a time.
+  Future<void> _findAirPlayReceivers() => _airPlayScan ??= () async {
+        try {
+          final found = await ref.read(airPlayReceiversProvider)();
+          // An answer gets lost easily: what was there a moment ago is not
+          // forgotten for one empty scan.
+          _log.info('AirPlay on this network: ${found.isEmpty ? 'nothing' : found.join(', ')}');
+          if (found.isEmpty || !mounted) return;
+          _airPlayReceivers = found;
+          _publishDevices();
+        } catch (error) {
+          _log.warning('Could not look for AirPlay devices: $error');
+        } finally {
+          _airPlayScan = null;
+        }
+      }();
 
   /// Bridge to the native side that opens the system AirPlay picker
   /// (`AVRoutePickerView`). It's the only way to present Apple's device sheet —
@@ -306,7 +330,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   void _publishDevices() {
     final audioPlayback = ref.read(playBackModel)?.isAudioPlayback ?? false;
     state = state.copyWith(devices: [
-      if (_airPlaySupported) RemoteDevice.airplay(),
+      if (_airPlaySupported) RemoteDevice.airplay(airplay: _airPlayReceivers),
       if (webCastAvailable()) RemoteDevice.webCast(),
       ..._castDevices.map(RemoteDevice.chromecast),
       ..._desktopCastDevices.map(RemoteDevice.desktopChromecast),
@@ -498,6 +522,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         await GoogleCastDiscoveryManager.instance.startDiscovery();
         _pickerStartedSdkDiscovery = true;
       }
+
+      if (_airPlaySupported) unawaited(_findAirPlayReceivers());
 
       // Desktop: our own mDNS scan, published incrementally like DLNA below.
       // Runs concurrently with the SSDP scan since the two don't interact.
@@ -699,19 +725,20 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             return _originalFilePlayer(await _mediaLinkTo(device, cancel: cancel.future), device);
           }
         } else if (device.kind == RemoteDeviceKind.airplay) {
-          // Swap to an AVPlayer-backed player fed a Jellyfin HLS transcode (built
+          // Swap to an AVPlayer-backed player fed a Jellyfin HLS stream (built
           // lazily per item); the user then routes it to the Apple TV via the
           // system AirPlay picker. Seed the tracks the client is using so the
-          // cast starts with the same audio/subtitle selection (it always
-          // transcodes, so the chosen audio is safe to bake in directly).
+          // cast starts with the same audio/subtitle selection.
           final current = ref.read(playBackModel);
           final player = await AirPlayVideoPlayer.connect(
             output: ref.read(airPlayOutputProvider)(),
-            streamBuilder: airplayStreamUrl,
+            streamBuilder: await airplayStreams(device),
+            ladder: _ladderFor(device),
             image: _currentItemImage(),
             onSessionEnded: _handleExternalCastEnd,
             initialAudioStreamIndex: current?.mediaStreams?.defaultAudioStreamIndex,
-            initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
+            initialSubtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
+            initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
           );
           _airPlayer = player;
           if (ref.read(airPlayTelevisionFirstProvider)) {
@@ -742,7 +769,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             onSessionEnded: _handleExternalCastEnd,
             initialAudioStreamIndex: _audioOverride,
             initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
-            initialMaxBitrate: _selectedCastBitrate(current),
+            initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
             knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
             media: _remoteMedia,
             subtitleSidecarBuilder: _remoteSubtitle,
@@ -1272,8 +1299,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       startPosition: ref.read(videoPlayerProvider).lastState?.position ?? Duration.zero,
       // A quality the user capped carries over (the receiver otherwise runs a
       // bandwidth test before the first play and picks its own).
-      maxBitrate: switch (_selectedCastBitrate(current)) {
-        final cap? when cap < _originalBitrate => cap,
+      maxBitrate: switch (castBitrateOf(current?.bitRateOptions)) {
+        final cap? when cap < castOriginalBitrate => cap,
         _ => null,
       },
       // Without mediaSourceId the server ignores the track indexes entirely.
@@ -1361,56 +1388,36 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       onSessionEnded: _handleExternalCastEnd,
       initialAudioStreamIndex: _audioOverride,
       initialSubtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
-      initialMaxBitrate: _selectedCastBitrate(current),
+      initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
       subtitleStyle: ref.read(subtitleSettingsProvider),
     );
   }
 
-  /// Builds an AirPlay-compatible stream URL for the current item: a Jellyfin
-  /// **HLS** transcode constrained to what `AVPlayer` decodes (H.264/AAC — see
-  /// [airplayProfile]). [audioStreamIndex]/[subtitleStreamIndex] select tracks
-  /// for mid-play switching; the subtitle is burned in because AVPlayer over HLS
-  /// shows that most reliably. Returns null if there's no item or no transcode.
+  /// Whether a text subtitle goes into the picture over AirPlay too: where the
+  /// app cannot turn on one of the playlist's, or a device might not show it.
+  bool get _airPlayDrawsText => !ref.read(airPlayTelevisionFirstProvider) || _airPlayProfile.keepsIn == null;
+
+  CastDeviceProfile get _airPlayProfile =>
+      castProfileFor(ref.read(clientSettingsProvider), RemoteDevice.airplay(airplay: _airPlayReceivers));
+
+  bool _drawnInAirPlay(int index) => index >= 0 && _airPlayDrawsText;
+
+  /// The streams for AirPlay: playlists of the whole film, wherever it starts.
   @visibleForTesting
-  Future<String?> airplayStreamUrl({int? audioStreamIndex, int? subtitleStreamIndex}) async {
-    final current = ref.read(playBackModel);
-    if (current == null) return null;
-    final hasSubtitle = subtitleStreamIndex != null && subtitleStreamIndex >= 0;
-    try {
-      final response = await ref.read(jellyApiProvider).itemsItemIdPlaybackInfoPost(
-            itemId: current.item.id,
-            body: PlaybackInfoDto(
-              userId: ref.read(userProvider)?.id,
-              autoOpenLiveStream: true,
-              enableTranscoding: true,
-              enableDirectPlay: false,
-              enableDirectStream: false,
-              maxStreamingBitrate: airplayMaxBitrate,
-              deviceProfile: airplayProfile,
-              // Track selection needs the mediaSourceId or the server ignores it.
-              mediaSourceId: current.mediaSourceId,
-              audioStreamIndex: audioStreamIndex,
-              // -1 is "off" and has to reach the server as -1. Sending no
-              // index at all asks Jellyfin to choose a subtitle by the user's
-              // preferences, which is how turning subtitles off left one on
-              // the Apple TV.
-              subtitleStreamIndex: subtitleStreamIndex,
-              alwaysBurnInSubtitleWhenTranscoding: hasSubtitle,
-            ),
-          );
-      final mediaSource = response.body?.mediaSources.sourceFor(current.mediaSourceId);
-      final transcodingUrl = mediaSource?.transcodingUrl;
-      if (transcodingUrl == null) {
-        _log.warning('No transcoding URL returned for AirPlay');
-        return null;
-      }
-      final url = buildServerUrl(ref, relativeUrl: transcodingUrl);
-      _log.info('AirPlay HLS transcode stream resolved');
-      return url;
-    } catch (error, stack) {
-      _log.warning('Failed to resolve AirPlay transcode URL', error, stack);
-      return null;
-    }
+  Future<RemoteStreamBuilder> airplayStreams(RemoteDevice device) async {
+    // Picked before the search was done: what is there decides the stream.
+    if (_airPlayReceivers.isEmpty) await _findAirPlayReceivers();
+    return ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) =>
+        _remoteStream(
+          _airPlayProfile,
+          audioStreamIndex: audioStreamIndex,
+          subtitleStreamIndex: subtitleStreamIndex,
+          maxBitrate: maxBitrate,
+          step: step,
+          subtitlePicked: subtitlePicked,
+          // The last resort leaves nothing to the television.
+          drawsText: _airPlayDrawsText || step == CastStreamStep.safe,
+        );
   }
 
   /// The current item's still for the casting placeholder, shared by every
@@ -1424,22 +1431,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     final audio = model?.mediaStreams?.audioStreams;
     return (audio?.firstWhereOrNull((stream) => stream.isDefault) ?? audio?.firstOrNull)?.index;
   }
-
-  /// Maps the currently-selected quality to a max-bitrate cap for casting:
-  /// "Original" → a very high sentinel (so it direct-plays), "Auto"/none → no
-  /// cap, a specific quality → its bitrate (which forces a transcode).
-  int? _selectedCastBitrate(PlaybackModel? model) {
-    final selected = model?.bitRateOptions.enabledFirst.keys.firstOrNull;
-    return switch (selected) {
-      null || Bitrate.auto => null,
-      Bitrate.original => _originalBitrate,
-      _ => selected.bitRate,
-    };
-  }
-
-  /// "Original" quality maps to this sentinel cap (see [applyCastQuality]); at or
-  /// above it we don't force a transcode, so the file can direct-play.
-  static const _originalBitrate = 1000000000;
 
   static SubStreamModel? _subtitleOf(PlaybackModel model, int index) =>
       index < 0 ? null : model.mediaStreams?.subStreams.firstWhereOrNull((sub) => sub.index == index);
@@ -1474,8 +1465,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     final at = ref.read(videoPlayerProvider).lastState?.position ?? Duration.zero;
     return switch (_activeKind) {
       null => false,
-      // Every picture sent there is a conversion.
-      RemoteDeviceKind.airplay => false,
+      RemoteDeviceKind.airplay => _drawnInAirPlay(sub.index) || _drawnIn(current, sub.index),
       RemoteDeviceKind.dlna => _drawnIn(current, sub.index, from: at),
       RemoteDeviceKind.chromecast =>
         _activeReceiverPlayer == null ? _drawnIn(current, sub.index, from: at) : sub.isDrawnIn(styled: false),
@@ -1599,29 +1589,33 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     Duration? startPosition,
     CastStreamStep step = CastStreamStep.original,
     bool subtitlePicked = false,
+    bool drawsText = false,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
     // A text subtitle rides along beside the video, which can go out as it
     // is; an image one (PGS/VOBSUB) is drawn in.
-    final drawn = subtitleStreamIndex != null && _drawnIn(current, subtitleStreamIndex, from: startPosition ?? Duration.zero);
-    CastStreamRequest requestWith({int? burnIn}) => CastStreamRequest(
+    final drawn = subtitleStreamIndex != null &&
+        ((drawsText && subtitleStreamIndex >= 0) ||
+            _drawnIn(current, subtitleStreamIndex, from: startPosition ?? Duration.zero));
+    CastStreamRequest requestWith({int? burnIn, int? beside}) => CastStreamRequest(
       device: device,
       step: step,
       audioStreamIndex: current.isAudioPlayback ? null : audioStreamIndex,
       burnInSubtitle: burnIn,
+      playlistSubtitle: device.hls && burnIn == null && (beside ?? -1) >= 0 ? beside : null,
       // At or above the "original" sentinel nothing was picked.
-      maxBitrate: maxBitrate != null && maxBitrate < _originalBitrate ? maxBitrate : null,
+      maxBitrate: maxBitrate != null && maxBitrate < castOriginalBitrate ? maxBitrate : null,
       startPosition: startPosition ?? Duration.zero,
       sourceVideoCodec: current.mediaStreams?.videoStreams.firstOrNull?.codec,
       sourceVideoBitrate: current.mediaStreams?.videoStreams.firstOrNull?.bitRate,
     );
     try {
-      var request = requestWith(burnIn: drawn ? subtitleStreamIndex : null);
+      var request = drawn ? requestWith(burnIn: subtitleStreamIndex) : requestWith(beside: subtitleStreamIndex);
       CastStream? stream;
       int? insteadSubtitle;
       final picked = drawn ? _subtitleOf(current, subtitleStreamIndex) : null;
-      final plan = picked == null || picked.isText || current is TvPlaybackModel
+      final plan = picked == null || picked.isText || drawsText || current is TvPlaybackModel
           // Styled text is only drawn in where the viewer chose that.
           ? CastSubtitleStep.asPicked
           : planDrawnSubtitle(
@@ -1641,6 +1635,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         } else {
           request = without;
           insteadSubtitle = _subtitleInstead(plan, current, picked!);
+          if (device.hls && insteadSubtitle >= 0) {
+            // Part of the playlist, so of the question for it.
+            request = requestWith(beside: insteadSubtitle);
+            stream = null;
+          }
         }
       }
       stream ??= await _castStream(request);
@@ -1656,6 +1655,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           step: stream.step,
           subtitleStreamIndex: insteadSubtitle,
           drawsSubtitle: request.burnInSubtitle != null,
+          playlistSubtitle: switch (request.playlistSubtitle) {
+            null => null,
+            // The server lists every text subtitle, in the order of the file.
+            final index => _textSubtitles(current).indexWhere((sub) => sub.index == index),
+          },
         );
       }
       return RemoteStream(
@@ -1673,6 +1677,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
 
   SubStreamModel? _textInstead(PlaybackModel model, SubStreamModel picked) =>
       textSubtitleLike(picked, model.mediaStreams?.subStreams.where((sub) => !sub.isLocalFile) ?? const []);
+
+  static List<SubStreamModel> _textSubtitles(PlaybackModel model) => [
+        for (final sub in model.mediaStreams?.subStreams ?? const <SubStreamModel>[])
+          if (sub.index >= 0 && !sub.isLocalFile && sub.isText) sub,
+      ];
 
   /// Carries out [plan] for [picked]: the subtitle that goes with the stream
   /// in its place, -1 for none.

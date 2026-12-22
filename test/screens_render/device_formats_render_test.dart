@@ -12,9 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/profiles/format_choices.dart';
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/device_formats_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/settings/device_formats_dialog.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
+import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
 import 'package:chudder/wrappers/players/format_tester.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
@@ -135,6 +137,24 @@ void main() {
     expect(find.text('Does not play here, converted'), findsOneWidget);
     expect(find.text('Tested'), findsNWidgets(2));
     await r.capture('device_formats_cast');
+  });
+
+  // Nothing to test there: the television is picked from the system's list.
+  renderScreen('device_formats_airplay', sizes: const [ScreenSize.deskKeys], (r) async {
+    const lg = AirPlayReceiver(manufacturer: 'LG Electronics', model: '43UP77006LB');
+    final device = RemoteDevice.airplay(airplay: const [lg]);
+    await _open(r);
+    Navigator.of(r.tester.element(find.byType(DeviceFormatsView))).pop();
+    await r.settle();
+    showDeviceFormats(r.tester.element(find.byType(Scaffold).last), device: PlaybackDevice.cast(device));
+    await r.settle();
+    expect(find.text('AirPlay'), findsWidgets);
+    final answers = r.container.read(formatAnswersProvider(PlaybackDevice.cast(device)));
+    expect(
+      [for (final MapEntry(:key, :value) in answers.entries) if (value.original) key],
+      [PlaybackFormat.hevc, PlaybackFormat.uhd, PlaybackFormat.hdr],
+    );
+    await r.capture('device_formats_airplay');
   });
 
   renderScreen('device_formats_remote', sizes: const [ScreenSize.deskKeys], (r) async {
