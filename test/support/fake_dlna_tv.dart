@@ -48,6 +48,10 @@ class FakeDlnaTv {
   bool _taking = false;
   final List<String> talkedOver = [];
 
+  /// How many times Play is not answered, nor carried out: stuck until it is
+  /// stopped.
+  int stuckPlays = 0;
+
   /// How many addresses are still refused with 701, letting go of the last.
   int busyFor = 0;
 
@@ -148,6 +152,11 @@ class FakeDlnaTv {
         _halt('STOPPED');
       case 'Play':
         if (_uri == null) return _error(request, 701);
+        if (stuckPlays > 0) {
+          stuckPlays--;
+          state = 'TRANSITIONING';
+          return;
+        }
         if (judge?.call(streams.last) == TvVerdict.refusesPlay) return _error(request, 704);
         if (state == 'PAUSED_PLAYBACK') {
           state = 'PLAYING';

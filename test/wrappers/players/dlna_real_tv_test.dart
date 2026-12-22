@@ -43,6 +43,16 @@ void main() {
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
             built.add(step);
             subtitles.add(subtitleStreamIndex);
+            if (subtitleStreamIndex == 2) {
+              return RemoteStream(
+                server.url('drawn.mkv'),
+                transcoding: true,
+                drawsSubtitle: true,
+                step: CastStreamStep.keepVideo,
+                format: 'mp4/hevc/dts',
+                startOffset: startPosition ?? Duration.zero,
+              );
+            }
             return step != CastStreamStep.original
                 ? RemoteStream(
                     server.url(step == CastStreamStep.safe ? 'safe.mkv' : 'repacked.mkv'),
@@ -149,6 +159,11 @@ void main() {
         expect(await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 1)), isTrue);
         expect(tv.state, 'PLAYING');
         expect(tv.talkedOver, isEmpty);
+        // What it was opening did not change under it.
+        expect([for (final stream in tv.streams) stream.uri.path.isNotEmpty && stream.contentType == 'video/x-matroska'], [
+          if (tv.streams.length > 1) false,
+          true,
+        ]);
         expect(subtitles.last, 2);
         expect(built, everyElement(CastStreamStep.original));
         expect(learned, isEmpty);
@@ -172,6 +187,19 @@ void main() {
     expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing), isTrue);
     expect(built, [CastStreamStep.original]);
     expect(learned, isEmpty);
+  });
+
+  test('a TV that gets stuck on a film it can play is given the same film again', () async {
+    await cast(FakeDlnaTv());
+    expect(await until(() => tv.state == 'PLAYING'), isTrue);
+    tv.stuckPlays = 1;
+    player.fileActionTimeout = const Duration(seconds: 2);
+    player.updateTrackSelection();
+    await player.loadVideo('', true);
+    expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing), isTrue);
+    expect(built, everyElement(CastStreamStep.original));
+    expect(learned, isEmpty);
+    expect(ended, 0);
   });
 
   test('paused before the TV had the film: it stays paused, and plays when asked', () async {
