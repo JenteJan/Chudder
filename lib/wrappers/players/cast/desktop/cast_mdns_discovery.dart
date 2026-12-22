@@ -14,13 +14,7 @@ const _castService = '_googlecast._tcp.local';
 /// A Chromecast found on the LAN by mDNS — the desktop equivalent of the SDK's
 /// `GoogleCastDevice`.
 class CastDeviceInfo {
-  const CastDeviceInfo({
-    required this.id,
-    required this.name,
-    required this.host,
-    required this.port,
-    this.model,
-  });
+  const CastDeviceInfo({required this.id, required this.name, required this.host, required this.port, this.model});
 
   /// The device's stable Cast id (TXT `id=`), falling back to the mDNS instance
   /// name so a device with a malformed TXT record is still selectable.
@@ -61,49 +55,65 @@ class CastMdnsDiscovery {
     void Function(CastDeviceInfo device)? onDevice,
   }) async {
     final found = <String, CastDeviceInfo>{};
-    // Reusing the port lets us coexist with other mDNS responders on the box
-    // (Bonjour on Windows, avahi on Linux); without it binding can fail outright.
-    final client = MDnsClient(
-      rawDatagramSocketFactory: (dynamic host, int port,
-              {bool reuseAddress = true, bool reusePort = true, int ttl = 1}) =>
-          RawDatagramSocket.bind(host, port, reuseAddress: true, reusePort: false, ttl: ttl),
-    );
-
     try {
-      // The package default (`allInterfacesFactory`) includes loopback and
-      // link-local adapters, and `start()` joins multicast on every interface it
-      // is handed — one failure aborts the whole scan. On Windows the loopback
-      // adapter rejects the join with WSAENOPROTOOPT (10042), so discovery never
-      // ran at all. Restricting the set to real, routable adapters fixes it.
-      await client.start(
-        interfacesFactory: (type) => NetworkInterface.list(
-          includeLoopback: false,
-          includeLinkLocal: false,
-          type: type,
-        ),
-      );
-      final deadline = Future<void>.delayed(timeout);
-      final resolving = <Future<void>>[];
-
-      final ptrSub = client.lookup<PtrResourceRecord>(ResourceRecordQuery.serverPointer(_castService)).listen((ptr) {
-        resolving.add(_resolve(client, ptr.domainName, found, onDevice));
-      });
-
-      await deadline;
-      await ptrSub.cancel();
-      // Let any in-flight SRV/TXT/A lookups finish, but never past the window.
-      await Future.wait(resolving).timeout(
-        const Duration(seconds: 2),
-        onTimeout: () => const <void>[],
-      );
+      final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
+      await Future.wait([
+        for (final interface in interfaces)
+          // Again, twice: a question can get lost on wifi, and so can its
+          // answer. Each with a client of its own, for one that has an answer
+          // asks no more, whoever else has not been heard.
+          for (final wait in const [Duration.zero, Duration(seconds: 1), Duration(seconds: 2)])
+            if (wait < timeout)
+              Future<void>.delayed(wait).then((_) => _scan(interface, timeout - wait, found, onDevice)),
+      ]);
     } catch (error, stack) {
       _log.warning('mDNS discovery failed', error, stack);
-    } finally {
-      client.stop();
     }
 
     _log.info('mDNS found ${found.length} Cast device(s)');
     return found.values.toList();
+  }
+
+  /// Asks on one network adapter. MDnsClient sends IPv4 out of a single one,
+  /// the system's pick: with a virtual adapter about (WSL, Hyper-V, a VPN)
+  /// the question went there, and no Chromecast ever heard it.
+  ///
+  /// From a port of its own rather than 5353, which other programs share
+  /// (Steam, Windows itself) and where an answer sent to one of them is lost
+  /// to the rest. A device answers such a question straight to the asker.
+  static Future<void> _scan(
+    NetworkInterface interface,
+    Duration timeout,
+    Map<String, CastDeviceInfo> found,
+    void Function(CastDeviceInfo device)? onDevice,
+  ) async {
+    final address = interface.addresses.first;
+    final client = MDnsClient(
+      rawDatagramSocketFactory:
+          (dynamic host, int port, {bool reuseAddress = true, bool reusePort = true, int ttl = 1}) async {
+            final socket = await RawDatagramSocket.bind(address, 0, ttl: ttl);
+            socket.setRawOption(
+              RawSocketOption(RawSocketOption.levelIPv4, RawSocketOption.IPv4MulticastInterface, address.rawAddress),
+            );
+            return socket;
+          },
+    );
+    try {
+      await client.start(interfacesFactory: (_) async => [interface]);
+      final resolving = <Future<void>>[];
+      final asking = client
+          .lookup<PtrResourceRecord>(ResourceRecordQuery.serverPointer(_castService), timeout: timeout)
+          .listen((ptr) => resolving.add(_resolve(client, ptr.domainName, found, onDevice)));
+      await Future<void>.delayed(timeout);
+      await asking.cancel();
+      // Let any in-flight SRV/TXT/A lookups finish, but never past the window.
+      await Future.wait(resolving).timeout(const Duration(seconds: 2), onTimeout: () => const <void>[]);
+    } catch (error) {
+      // An adapter that takes no multicast says nothing about the others.
+      _log.fine('No mDNS on ${interface.name}: $error');
+    } finally {
+      client.stop();
+    }
   }
 
   static Future<void> _resolve(
@@ -119,9 +129,10 @@ class CastMdnsDiscovery {
           .timeout(const Duration(seconds: 3));
 
       final txt = <String, String>{};
-      await for (final record in client
-          .lookup<TxtResourceRecord>(ResourceRecordQuery.text(instance))
-          .timeout(const Duration(seconds: 3), onTimeout: (sink) => sink.close())) {
+      await for (final record
+          in client
+              .lookup<TxtResourceRecord>(ResourceRecordQuery.text(instance))
+              .timeout(const Duration(seconds: 3), onTimeout: (sink) => sink.close())) {
         // Each TXT record is newline-joined `key=value` pairs.
         for (final line in const LineSplitter().convert(record.text)) {
           final split = line.indexOf('=');
