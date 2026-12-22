@@ -21,6 +21,13 @@ class PlaybackDevice {
   final PlayerOptions? player;
   final RemoteDevice? cast;
 
+  /// Those among [devices] this app picks the stream for, and so has choices
+  /// about: not AirPlay, nor another Jellyfin app, which asks for its own.
+  static List<PlaybackDevice> castsOf(Iterable<RemoteDevice> devices) => [
+    for (final device in devices)
+      if (device.dlna != null || device.desktopCast != null || device.cast != null) PlaybackDevice.cast(device),
+  ];
+
   String get id => cast?.id ?? player!.name;
 
   @override

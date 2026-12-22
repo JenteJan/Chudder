@@ -3329,5 +3329,6 @@
   "formatTestDescHere": "Speelt hier van elk formaat een paar seconden, samen ongeveer een minuut",
   "formatTestBusyHere": "Stop eerst wat er speelt",
   "formatTestNothingHere": "Zelfs het gewone fragment speelde niet, dus er is niets veranderd",
-  "formatTestRunningHere": "{format} speelt"
+  "formatTestRunningHere": "{format} speelt",
+  "castChangeTranscoding": "Transcodeergedrag van apparaten wijzigen"
 }

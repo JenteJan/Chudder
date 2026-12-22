@@ -36,8 +36,12 @@ import 'package:chudder/wrappers/players/remote_device.dart';
 
 /// What each of this device's players and every device it casts to plays as
 /// it is, a test to find out, and the viewer's own word over it.
-Future<void> showDeviceFormats(BuildContext context) =>
-    showDialogAdaptive(context: context, builder: (context) => const DeviceFormatsView());
+///
+/// Opens on [device], or on this one.
+Future<void> showDeviceFormats(BuildContext context, {PlaybackDevice? device}) => showDialogAdaptive(
+  context: context,
+  builder: (context) => DeviceFormatsView(device: device),
+);
 
 /// The test of a cast device. Kept by [PlaybackDevice], which is the same one
 /// by its id: a scan that ends meanwhile lists the same television anew, and
@@ -79,14 +83,16 @@ FormatTester _ownTester(Ref ref) {
 final _log = Logger('FormatTest');
 
 class DeviceFormatsView extends ConsumerStatefulWidget {
-  const DeviceFormatsView({super.key});
+  const DeviceFormatsView({this.device, super.key});
+
+  final PlaybackDevice? device;
 
   @override
   ConsumerState<DeviceFormatsView> createState() => _DeviceFormatsViewState();
 }
 
 class _DeviceFormatsViewState extends ConsumerState<DeviceFormatsView> {
-  PlaybackDevice? _picked;
+  late PlaybackDevice? _picked = widget.device;
 
   @override
   void initState() {
@@ -114,11 +120,7 @@ class _DeviceFormatsViewState extends ConsumerState<DeviceFormatsView> {
     final here = PlaybackDevice.player(wanted);
     // The two kinds this app picks the stream for.
     final casts = DeviceCan.cast
-        ? ref
-              .watch(castProvider.select((state) => state.devices))
-              .where((device) => device.dlna != null || device.desktopCast != null || device.cast != null)
-              .map(PlaybackDevice.cast)
-              .toList()
+        ? PlaybackDevice.castsOf(ref.watch(castProvider.select((state) => state.devices)))
         : const <PlaybackDevice>[];
     // The one picked stays, also when a scan misses it.
     final devices = [

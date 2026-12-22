@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/settings/device_formats_dialog.dart';
 import 'package:chudder/screens/video_player/components/cast_button.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -43,6 +44,13 @@ final _tv = RemoteDevice.dlna(DlnaRenderer(
   id: 'tv',
   name: 'TV Living Room',
   avTransportControlUrl: Uri.parse('http://tv/control'),
+  supportsVideo: true,
+));
+
+final _speaker = RemoteDevice.dlna(DlnaRenderer(
+  id: 'speaker',
+  name: 'Kitchen',
+  avTransportControlUrl: Uri.parse('http://speaker/control'),
   supportsVideo: true,
 ));
 
@@ -94,6 +102,40 @@ class _FoundCast extends CastNotifier {
 }
 
 void main() {
+  testWidgets('what each device plays opens from the picker, on the device cast to, and goes back to it',
+      (tester) async {
+    await openDpad(
+      tester,
+      (context) => showCastPicker(context, context as WidgetRef),
+      overrides: [
+        castProvider.overrideWith((ref) => _FoundCast(
+              ref,
+              CastState(
+                devices: [_pc, _speaker, _tv],
+                status: CastConnectionStatus.connected,
+                connectedDeviceId: _tv.id,
+                connectedDeviceName: _tv.name,
+              ),
+            )),
+      ],
+    );
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(BottomSheet));
+
+    focusNodeIn(find.widgetWithText(LookButton, 'Change transcode behaviour of devices')).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final page = find.byType(DeviceFormatsView);
+    expect(page, findsOneWidget);
+    expect(find.descendant(of: page, matching: find.text('TV Living Room')), findsOneWidget);
+
+    Navigator.of(tester.element(page)).pop();
+    await tester.pumpAndSettle();
+    expect(page, findsNothing);
+    expect(focusNodeIn(find.widgetWithText(LookButton, 'Change transcode behaviour of devices')).hasFocus, isTrue);
+  });
+
   testWidgets('other Jellyfin apps: rows like any device, picked with select, and "Play on…" hears of it',
       (tester) async {
     late _FoundCast cast;

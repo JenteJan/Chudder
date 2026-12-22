@@ -5380,5 +5380,7 @@
   "formatTestNothingHere": "Not even the plain clip played, so nothing was changed",
   "@formatTestNothingHere": {"description": "The same for this device's own player"},
   "formatTestRunningHere": "Playing {format}",
-  "@formatTestRunningHere": {"placeholders": {"format": {"type": "String"}}}
+  "@formatTestRunningHere": {"placeholders": {"format": {"type": "String"}}},
+  "castChangeTranscoding": "Change transcode behaviour of devices",
+  "@castChangeTranscoding": {"description": "Cast picker: the text button that opens What each device plays"}
 }

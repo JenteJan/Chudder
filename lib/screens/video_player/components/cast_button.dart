@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:collection/collection.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/item_base_model.dart';
@@ -9,6 +11,8 @@ import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/device_formats_provider.dart';
+import 'package:chudder/screens/settings/device_formats_dialog.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
@@ -204,6 +208,13 @@ class _CastPickerHeader extends ConsumerWidget {
 class _CastPickerSheet extends ConsumerWidget {
   const _CastPickerSheet();
 
+  /// The device its formats open on: the one cast to, else the first found.
+  PlaybackDevice? _formatsOf(CastState state) {
+    final casts = PlaybackDevice.castsOf(state.devices);
+    return casts.firstWhereOrNull((device) => state.isConnected && device.id == state.connectedDeviceId) ??
+        casts.firstOrNull;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(castProvider);
@@ -363,6 +374,25 @@ class _CastPickerSheet extends ConsumerWidget {
                         },
                 ),
               ),
+          if (DeviceCan.cast)
+            // Beside the devices, not one of them. The page opens over the
+            // sheet, which is there again after it.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: LookButton(
+                  role: LookRole.plain,
+                  height: null,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  onTap: () => showDeviceFormats(context, device: _formatsOf(state)),
+                  child: Text(
+                    context.localized.castChangeTranscoding,
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
