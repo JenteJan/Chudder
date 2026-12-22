@@ -20,6 +20,7 @@ import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/follow_scroll.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/route_of.dart';
 
 /// The rows currently on screen, so that something drawn on top of them can
 /// push one along.
@@ -44,7 +45,7 @@ abstract final class HorizontalListOverlayTaps {
   static _HorizontalListState? _rowAt(Offset globalPosition) {
     for (final row in _rows.reversed) {
       if (!row.mounted) continue;
-      if (!(ModalRoute.of(row.context)?.isCurrent ?? true)) continue;
+      if (!(row._route?.isCurrent ?? true)) continue;
 
       final box = row.context.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
@@ -244,6 +245,9 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   double? _firstItemWidth;
   bool hasFocus = false;
 
+  /// The route of the page this row is on; see [RouteOf].
+  ModalRoute<dynamic>? _route;
+
   /// Whether the selection left this row only because a page was pushed over
   /// the one it is on.
   ///
@@ -277,7 +281,11 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
 
   /// How much of an item is picture rather than the title under it. The arrows
   /// centre on the picture, which is the band your eye reads as the row.
-  double _artworkFraction = 1.0;
+  ///
+  /// Only the arrows listen: it is known once a row has been laid out, and set
+  /// as state it built every new row a second time straight after the first -
+  /// on a television, which has no arrows, too.
+  final ValueNotifier<double> _artworkFraction = ValueNotifier(1.0);
 
 
   @override
@@ -451,6 +459,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
     _canScrollBack.dispose();
     _canScrollOn.dispose();
     _hovered.dispose();
+    _artworkFraction.dispose();
     super.dispose();
   }
 
@@ -565,9 +574,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
     if (picture is! RenderBox || !picture.hasSize) return;
 
     final fraction = (picture.size.height / item.size.height).clamp(0.2, 1.0);
-    if (mounted && (fraction - _artworkFraction).abs() > 0.01) {
-      setState(() => _artworkFraction = fraction);
-    }
+    if (mounted && (fraction - _artworkFraction.value).abs() > 0.01) _artworkFraction.value = fraction;
   }
 
   final Duration scrollMinDuration = const Duration(milliseconds: 75);
@@ -691,7 +698,9 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RouteOf(onRoute: (route) => _route = route, child: _row(context));
+
+  Widget _row(BuildContext context) {
     final hasPointer = AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer;
     // The extents aren't known until the list has laid out once.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -907,7 +916,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
     // and asking such an element for its route throws. Not live, not covered:
     // the selection is treated as gone, which for a row that is going is right.
     if (!mounted || (context as Element).renderObject?.attached != true) return false;
-    ModalRoute<dynamic>? route = ModalRoute.of(context);
+    var route = _route;
     while (route != null) {
       if (!route.isCurrent) return true;
       final navigatorContext = route.navigator?.context;
@@ -1141,7 +1150,7 @@ class _EdgeArrow extends StatelessWidget {
 
   /// How much of the item is picture. The arrow centres on that rather than on
   /// the cell, so it does not ride low against the title underneath.
-  final double artworkFraction;
+  final ValueListenable<double> artworkFraction;
   final IconData icon;
   final ValueListenable<bool> visible;
   final ValueListenable<bool> hovered;
@@ -1149,8 +1158,12 @@ class _EdgeArrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment(alignment.x, artworkFraction - 1),
+    return ValueListenableBuilder<double>(
+      valueListenable: artworkFraction,
+      builder: (context, fraction, child) => Align(
+        alignment: Alignment(alignment.x, fraction - 1),
+        child: child,
+      ),
       child: ListenableBuilder(
         listenable: Listenable.merge([visible, hovered]),
         builder: (context, child) {
