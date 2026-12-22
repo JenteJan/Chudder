@@ -1762,7 +1762,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     return true;
   }
 
-  /// Stops casting and resumes playback locally. Surfaces a `disconnecting`
+  /// Stops casting and goes on locally, playing or paused as the cast was. Surfaces a `disconnecting`
   /// state because closing the remote session (e.g. UPnP Stop to a DLNA
   /// renderer) can take a moment — the picker shows progress instead of
   /// looking frozen.
@@ -1781,7 +1781,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     _activeReceiverPlayer = null;
     _forgetDesktopSession();
     try {
-      await ref.read(videoPlayerProvider).stopCasting(startPlaying: !external);
+      await ref.read(videoPlayerProvider).stopCasting(startPlaying: !external, keepPaused: true);
       // Tearing down our AVPlayer doesn't deselect the system AirPlay route, so
       // local playback would keep routing its audio to the Apple TV. Ask the
       // native side to release the route so playback returns to the device.

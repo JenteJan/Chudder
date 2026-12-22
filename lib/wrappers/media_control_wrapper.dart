@@ -1074,20 +1074,24 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// [startPlaying] is false when nobody here asked for the cast to end: the
   /// TV was stopped with its own remote, switched off, or stopped answering.
   /// The video is then put back on this device where the TV left it, paused.
-  Future<void> stopCasting({bool resumeLocal = true, bool startPlaying = true}) async {
+  /// With [keepPaused] so is one that was paused on the TV.
+  Future<void> stopCasting({bool resumeLocal = true, bool startPlaying = true, bool keepPaused = false}) async {
     if (!isCasting) return;
     // Same local-only window as startCasting: the swap back must not
     // broadcast Buffering/session churn to a SyncPlay group.
     if (ref.read(isSyncPlayActiveProvider)) {
-      await ref.read(syncPlayProvider.notifier).runLocalOnly(() => _stopCastingInner(resumeLocal, startPlaying));
+      await ref.read(syncPlayProvider.notifier).runLocalOnly(() => _stopCastingInner(resumeLocal, startPlaying, keepPaused));
     } else {
-      await _stopCastingInner(resumeLocal, startPlaying);
+      await _stopCastingInner(resumeLocal, startPlaying, keepPaused);
     }
   }
 
-  Future<void> _stopCastingInner(bool resumeLocal, bool startPlaying) async {
+  Future<void> _stopCastingInner(bool resumeLocal, bool startPlaying, bool keepPaused) async {
     final model = ref.read(playBackModel);
-    final position = _player?.lastState.position ?? Duration.zero;
+    final last = _player?.lastState;
+    final position = last?.position ?? Duration.zero;
+    // One that failed or ran out was not paused by anyone.
+    final wasPaused = keepPaused && last != null && !last.playing && !last.buffering && !last.error && !last.completed;
 
     await _restorePreviousPlayer();
     // Local playback owns the session again — resume reporting so play()
@@ -1117,7 +1121,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // open or not: a television that dropped off the network left a phone
       // on the table playing the film through, muted, for half an hour. A
       // group is the exception; its members play when the group plays.
-      final invited = startPlaying || ref.read(isSyncPlayActiveProvider);
+      // What was paused on the television stays paused here.
+      final invited = (startPlaying && !wasPaused) || ref.read(isSyncPlayActiveProvider);
       final resume = invited && (!appLeft || keepPlaying) && !_castConnecting;
       castLog.info('stopCasting: back on this device at ${position.inSeconds}s, ${resume ? 'playing' : 'paused'}');
       await loadVideo(model, position, resume);

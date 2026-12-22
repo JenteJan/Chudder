@@ -33,14 +33,28 @@ class _Output implements AirPlayOutput {
     state.value = AirPlayOutputState(ready: true, onTelevision: false, position: start);
   }
 
-  void taken() => state.value = AirPlayOutputState(ready: true, onTelevision: true, position: state.value.position);
+  void taken() => _tell(playing: false);
+
+  void _tell({required bool playing}) => state.value = AirPlayOutputState(
+    ready: true,
+    playing: playing,
+    onTelevision: true,
+    position: state.value.position,
+  );
 
   @override
   Future<void> present() async => calls.add('present');
   @override
-  Future<void> play() async => calls.add('play');
+  Future<void> play() async {
+    calls.add('play');
+    _tell(playing: true);
+  }
+
   @override
-  Future<void> pause() async {}
+  Future<void> pause() async {
+    if (state.value.playing) _tell(playing: false);
+  }
+
   @override
   Future<void> seek(Duration position) async {}
   @override
@@ -76,21 +90,26 @@ void main() {
     );
   });
 
+  (SimWorld, SimMember) open() {
+    final world = SimWorld(Random(1), prefs);
+    output = _Output();
+    final member = SimMember(
+      world,
+      'mac',
+      Link.lan,
+      prefs,
+      overrides: [
+        airPlayTelevisionFirstProvider.overrideWithValue(true),
+        airPlayOutputProvider.overrideWithValue(() => output),
+        castProvider.overrideWith(_Cast.new),
+      ],
+    );
+    return (world, member);
+  }
+
   void mac(void Function(FakeAsync async, SimMember mac, CastNotifier cast) check, {bool film = true}) {
     FakeAsync(initialTime: DateTime.utc(2026, 12, 22)).run((async) {
-      final world = SimWorld(Random(1), prefs);
-      output = _Output();
-      final member = SimMember(
-        world,
-        'mac',
-        Link.lan,
-        prefs,
-        overrides: [
-          airPlayTelevisionFirstProvider.overrideWithValue(true),
-          airPlayOutputProvider.overrideWithValue(() => output),
-          castProvider.overrideWith(_Cast.new),
-        ],
-      );
+      final (world, member) = open();
       if (film) {
         member.container.read(playBackModel.notifier).state = member.lonelyModel(member.firstEpisodes.first);
       }
@@ -136,6 +155,37 @@ void main() {
       expect(member.container.read(videoPlayerProvider).isCasting, isFalse);
     });
   });
+
+  // In real time: a stream closed on the way back is done outside a FakeAsync.
+  for (final paused in [true, false]) {
+    test('stopped while ${paused ? 'paused' : 'playing'}: so it is here', () async {
+      Future<void> until(bool Function() done) async {
+        final watch = Stopwatch()..start();
+        while (!done() && watch.elapsed.inSeconds < 8) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(done(), isTrue);
+      }
+
+      final (world, member) = open();
+      member.container.read(playBackModel.notifier).state = member.lonelyModel(member.firstEpisodes.first);
+      final cast = member.container.read(castProvider.notifier);
+      final player = member.container.read(videoPlayerProvider);
+      unawaited(cast.connect(RemoteDevice.airplay()));
+      await until(() => output.calls.contains('present'));
+      output.taken();
+      await until(() => cast.state.isConnected && (player.lastState?.playing ?? false));
+      if (paused) await player.pause();
+      await until(() => player.lastState?.playing == !paused);
+
+      await cast.disconnect();
+      expect(player.isCasting, isFalse);
+      expect(cast.state.status, CastConnectionStatus.idle);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(player.lastState?.playing, !paused);
+      world.server.close();
+    });
+  }
 
   test('nothing open: not offered', () {
     mac(film: false, (async, member, cast) {
