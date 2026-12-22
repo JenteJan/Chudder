@@ -52,8 +52,9 @@ void main() {
       PlaybackFormat.trueHd: false,
       PlaybackFormat.flac: true,
     });
-    // Refused ones twice, the rest once, and the device is let go after.
-    expect(receiver.loads, hasLength(tester.total + 2));
+    // Refused ones twice, the plain one again ahead of the sounds, the rest
+    // once, and the device is let go after.
+    expect(receiver.loads, hasLength(tester.total + 3));
     expect(receiver.closedWithStop, isTrue);
   });
 
@@ -72,6 +73,21 @@ void main() {
     expect(await tester.run(), isFalse);
     expect(tester.phase, FormatTestPhase.nothingPlayed);
     expect(tester.results, isEmpty);
+  });
+
+  test('a device still waking up gets a second go, and the pictures come before any question', () async {
+    var loads = 0;
+    late List<PlaybackFormat> known;
+    final (tester, _) = device((_) => loads++ == 0 ? CastVerdict.refuses : CastVerdict.plays, (_) => true);
+    var asked = false;
+    tester.addListener(() {
+      if (!tester.asking || asked) return;
+      asked = true;
+      known = tester.results.keys.toList();
+    });
+    expect(await tester.run(), isTrue);
+    expect(tester.phase, FormatTestPhase.done);
+    expect(known, PlaybackFormat.values.where((format) => !format.isSound));
   });
 
   test('with the volume down only the pictures are tested', () async {

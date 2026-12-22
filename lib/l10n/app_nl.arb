@@ -3330,5 +3330,6 @@
   "formatTestBusyHere": "Stop eerst wat er speelt",
   "formatTestNothingHere": "Zelfs het gewone fragment speelde niet, dus er is niets veranderd",
   "formatTestRunningHere": "{format} speelt",
-  "castChangeTranscoding": "Transcodeergedrag van apparaten wijzigen"
+  "castChangeTranscoding": "Transcodeergedrag van apparaten wijzigen",
+  "formatTestSkipSound": "Nee, sla het geluid over"
 }

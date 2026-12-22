@@ -365,7 +365,8 @@ class FormatTestControls extends StatelessWidget {
                 LookButton(
                   role: LookRole.secondary,
                   onTap: () => tester.answer(HeardAnswer.no),
-                  child: Text(l10n.formatTestNo),
+                  // The plain tone itself: without it there is no sound to test.
+                  child: Text(tester.current == null ? l10n.formatTestSkipSound : l10n.formatTestNo),
                 ),
                 LookButton(
                   role: LookRole.secondary,

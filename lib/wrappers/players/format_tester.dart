@@ -136,20 +136,34 @@ class FormatTester extends ChangeNotifier {
       this.player = player;
       _tell();
 
-      if (!await _plays(player, _plainClip)) return _finish(FormatTestPhase.nothingPlayed);
-      final audible = !asksSound || await _heard(player);
+      // A hitch of the network is not the format's, nor is a device that was
+      // still waking up: twice is.
+      Future<bool> plays(String clip) async =>
+          await _plays(player, clip) || (!_cancelled && await _plays(player, clip));
+
+      if (!await plays(_plainClip)) return _finish(FormatTestPhase.nothingPlayed);
       done++;
-      for (final format in PlaybackFormat.values) {
+      // The pictures first: they ask nothing, and are there also for a screen
+      // that has no sound.
+      var audible = !asksSound;
+      for (final format in [
+        ...PlaybackFormat.values.where((format) => !format.isSound),
+        ...PlaybackFormat.values.where((format) => format.isSound),
+      ]) {
         if (_cancelled) break;
-        if (format.isSound && !audible) continue;
+        if (format.isSound && !audible) {
+          current = null;
+          _tell();
+          audible = await plays(_plainClip) && await _heard(player);
+          if (!audible) break;
+        }
         current = format;
         _tell();
-        // A hitch of the network is not the format's: twice is.
-        var plays = await _plays(player, format.name) || (!_cancelled && await _plays(player, format.name));
-        if (plays && format.isSound && asksSound) plays = await _heard(player);
+        var good = await plays(format.name);
+        if (good && format.isSound && asksSound) good = await _heard(player);
         if (_cancelled) break;
-        _log.info('${format.name}: ${plays ? 'plays' : 'does not play'}');
-        results[format] = plays;
+        _log.info('${format.name}: ${good ? 'plays' : 'does not play'}');
+        results[format] = good;
         done++;
         _tell();
       }

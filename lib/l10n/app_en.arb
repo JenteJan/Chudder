@@ -5382,5 +5382,7 @@
   "formatTestRunningHere": "Playing {format}",
   "@formatTestRunningHere": {"placeholders": {"format": {"type": "String"}}},
   "castChangeTranscoding": "Change transcode behaviour of devices",
-  "@castChangeTranscoding": {"description": "Cast picker: the text button that opens What each device plays"}
+  "@castChangeTranscoding": {"description": "Cast picker: the text button that opens What each device plays"},
+  "formatTestSkipSound": "No, skip the sound",
+  "@formatTestSkipSound": {"description": "Answer when not even the plain tone is heard: the sound formats are not tested"}
 }
