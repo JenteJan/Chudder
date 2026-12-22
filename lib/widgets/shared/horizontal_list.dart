@@ -684,6 +684,10 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
   Future<void> _animateTo(double target, {Duration? duration, bool instant = false}) async {
     if (!_scrollController.hasClients) return;
 
+    final follow = followScroll(
+      moving: _scrollAnimation?.isAnimating ?? false,
+      duration: duration ?? scrollMaxDuration,
+    );
     _scrollAnimation?.stop();
 
     if (instant) {
@@ -694,7 +698,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
 
     final controller = AnimationController(
       vsync: this,
-      duration: duration ?? scrollMaxDuration,
+      duration: follow.duration,
     );
 
     _scrollAnimation = controller;
@@ -706,7 +710,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
 
     final animation = CurvedAnimation(
       parent: controller,
-      curve: Curves.fastOutSlowIn,
+      curve: follow.curve,
     );
 
     controller.addListener(() {

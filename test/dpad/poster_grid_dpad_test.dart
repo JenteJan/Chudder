@@ -140,4 +140,30 @@ void main() {
     }
     expect(_focusIn('film'), isTrue, reason: 'and up walks back');
   });
+
+  testWidgets('holding down scrolls along with the selection, not after it', (tester) async {
+    await pumpDpad(
+      tester,
+      child: _page([_many('film', 400, BaseItemKind.movie)]),
+    );
+    final view = tester.getRect(find.byType(CustomScrollView));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump(const Duration(milliseconds: 400));
+    final offsets = <double>[];
+    for (var i = 0; i < 30; i++) {
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      // A television's keys repeat every 50 ms.
+      for (var frame = 0; frame < 3; frame++) {
+        await tester.pump(const Duration(milliseconds: 17));
+      }
+      final card = FocusManager.instance.primaryFocus!;
+      expect(card.rect.overlaps(view), isTrue, reason: 'repeat $i: selected at ${card.rect}, page is $view');
+      offsets.add(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels);
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    for (var i = 4; i < offsets.length; i++) {
+      expect(offsets[i], greaterThan(offsets[i - 1]), reason: 'the page stood still at repeat $i: $offsets');
+    }
+    expect(_focusIn('film'), isTrue);
+  });
 }
