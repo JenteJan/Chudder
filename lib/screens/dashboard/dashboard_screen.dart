@@ -40,6 +40,7 @@ import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pinch_poster_zoom.dart';
 import 'package:chudder/widgets/shared/poster_size_slider.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/route_of.dart';
 
 @RoutePage()
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -62,6 +63,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   /// A tick that came while nobody was looking, to be honoured when they are.
   bool _refreshOwed = false;
   TabsRouter? _tabsRouter;
+
+  /// The page's route, from [RouteOf]. Asked for with this page's own context
+  /// it made all of Home depend on it, and every row was built again each time
+  /// a page opened over it or closed.
+  ModalRoute<dynamic>? _route;
 
   /// Whether the rows have waited long enough for the ones above them; see
   /// [_revealHold].
@@ -111,7 +117,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   /// nothing is pushed over Home.
   bool get _isVisible =>
       (_tabsRouter?.activeIndex ?? HomeTabs.dashboard.index) == HomeTabs.dashboard.index &&
-      (ModalRoute.of(context)?.isCurrent ?? true);
+      (_route?.isCurrent ?? true);
 
   /// The tab stays alive once it has been shown, so this used to fire every
   /// two minutes for as long as the app was open - a dozen requests a time,
@@ -176,7 +182,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RouteOf(onRoute: (route) => _route = route, child: _page(context));
+
+  Widget _page(BuildContext context) {
     if (ref.watch(musicDashboardModeProvider)) {
       return const MusicDashboardScreen();
     }
