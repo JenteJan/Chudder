@@ -92,6 +92,9 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
         json['episodeViewType'],
       ) ??
       EpisodeDetailsViewType.row,
+  libraryViewType:
+      $enumDecodeNullable(_$LibraryViewTypesEnumMap, json['libraryViewType']) ??
+      LibraryViewTypes.grid,
   mouseDragSupport: json['mouseDragSupport'] as bool? ?? false,
   requireWifi: json['requireWifi'] as bool? ?? true,
   askDownloadQuality: json['askDownloadQuality'] as bool? ?? true,
@@ -213,6 +216,7 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'gridPosterSize': instance.gridPosterSize,
   'pinchPosterZoom': instance.pinchPosterZoom,
   'episodeViewType': _$EpisodeDetailsViewTypeEnumMap[instance.episodeViewType]!,
+  'libraryViewType': _$LibraryViewTypesEnumMap[instance.libraryViewType]!,
   'mouseDragSupport': instance.mouseDragSupport,
   'requireWifi': instance.requireWifi,
   'askDownloadQuality': instance.askDownloadQuality,
@@ -325,6 +329,12 @@ const _$ImageCachePolicyEnumMap = {
 const _$EpisodeDetailsViewTypeEnumMap = {
   EpisodeDetailsViewType.row: 'row',
   EpisodeDetailsViewType.list: 'list',
+};
+
+const _$LibraryViewTypesEnumMap = {
+  LibraryViewTypes.grid: 'grid',
+  LibraryViewTypes.list: 'list',
+  LibraryViewTypes.masonry: 'masonry',
 };
 
 const _$DynamicSchemeVariantEnumMap = {

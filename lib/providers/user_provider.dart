@@ -13,7 +13,6 @@ import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/api_result.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
-import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/bazarr_credentials_model.dart';
 import 'package:chudder/models/seerr_credentials_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -22,6 +21,7 @@ import 'package:chudder/providers/image_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/debouncer.dart';
@@ -287,7 +287,7 @@ class User extends _$User {
   /// server, played or not as it was. Needs the server - a download keeps its
   /// own point until it is played again.
   Future<Response<UserData>?> clearResumePoint(String itemId) async {
-    if (ref.read(offlineStateProvider)) {
+    if (_offline) {
       _notice(ref.read(localizationContextProvider)?.localized.needsConnection);
       return null;
     }
@@ -296,7 +296,7 @@ class User extends _$User {
       itemId: itemId,
       body: UpdateUserItemDataDto(playbackPositionTicks: 0, itemId: itemId),
     );
-    return Response(response.base, UserData.fromDto(response.body));
+    return _told(itemId, Response(response.base, UserData.fromDto(response.body)));
   }
 
   String? _lastNotice;
@@ -311,6 +311,24 @@ class User extends _$User {
     _lastNotice = message;
     _lastNoticeAt = now;
     FladderSnack.show(message);
+  }
+
+  /// Whether the server is out of reach, asked as something is done. Through
+  /// the container: that state follows this provider, and a [Ref.read] of it
+  /// from here is a circular dependency, which a debug build throws on - no
+  /// mark could be made in one.
+  bool get _offline => ref.container.read(offlineStateProvider);
+
+  /// Tells every page and the libraries kept on the device what [itemId] now
+  /// looks like. The server's own word of it is not to be waited for:
+  /// Jellyfin 12 sends none (see [UserDataUpdatesNotifier.note]), and a
+  /// library then went on showing its old copy, the new mark gone from it.
+  Response<UserData>? _told(String itemId, Response<UserData>? response) {
+    final data = response?.body;
+    if (response != null && response.isSuccessful && data != null) {
+      ref.read(userDataUpdatesProvider.notifier).note(itemId, data);
+    }
+    return response;
   }
 
   /// A change to the user's own data on an item, which works without the
@@ -342,16 +360,20 @@ class User extends _$User {
       return Response(http.Response('', 200), locally(data));
     }
 
-    if (ref.read(offlineStateProvider)) return withoutServer();
-    try {
-      return await online();
-    } on IOException {
-      // The request has already marked a downloaded item's change as waiting
-      // for the server (see the service), so this only answers the page.
-      return withoutServer();
-    } on TimeoutException {
-      return withoutServer();
+    Future<Response<UserData>?> change() async {
+      if (_offline) return withoutServer();
+      try {
+        return await online();
+      } on IOException {
+        // The request has already marked a downloaded item's change as waiting
+        // for the server (see the service), so this only answers the page.
+        return withoutServer();
+      } on TimeoutException {
+        return withoutServer();
+      }
     }
+
+    return _told(itemId, await change());
   }
 
   void clear() => userState = null;
@@ -465,35 +487,6 @@ class User extends _$User {
     ref.onDispose(_customConfigWrite.cancel);
     return null;
   }
-
-  void removeFilter(LibraryFiltersModel model) {
-    final currentList = (state?.libraryFilters ?? []).toList(growable: true);
-    currentList.remove(model);
-    userState = state?.copyWith(libraryFilters: currentList);
-  }
-
-  void saveFilter(LibraryFiltersModel model) {
-    final currentList = (state?.libraryFilters ?? []).toList(growable: true);
-    final index = currentList.indexWhere((value) => value.id == model.id);
-    if (index != -1) {
-      currentList[index] = model;
-    } else {
-      currentList.add(model);
-    }
-    userState = state?.copyWith(libraryFilters: currentList);
-  }
-
-  void hideFilterFromSideBar(LibraryFiltersModel model) {
-    final currentList = (state?.libraryFilters ?? []).toList(growable: true);
-    final index = currentList.indexWhere((value) => value.id == model.id);
-    if (index != -1) {
-      final updatedModel = model.copyWith(showInSideBar: false);
-      currentList[index] = updatedModel;
-      userState = state?.copyWith(libraryFilters: currentList);
-    }
-  }
-
-  void deleteAllFilters() => userState = state?.copyWith(libraryFilters: []);
 
   String? createDownloadUrl(ItemBaseModel item) {
     // Both auth parameter names, for the reason documented on

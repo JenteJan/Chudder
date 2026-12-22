@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/library_search/library_search_options.dart';
+import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/widgets/library_views.dart';

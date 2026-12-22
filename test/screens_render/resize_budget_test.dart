@@ -30,6 +30,7 @@ import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';

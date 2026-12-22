@@ -112,6 +112,29 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
       audioLanguages.values.contains(true) ||
       subtitleLanguages.values.contains(true);
 
+  /// Every option as it is in [this], on or off, changed by [change].
+  LibraryFilterModel _mapOptions(Map<T, bool> Function<T>(Map<T, bool> options) change) => copyWith(
+        genres: change(genres),
+        itemFilters: change(itemFilters),
+        studios: change(studios),
+        tags: change(tags),
+        years: change(years),
+        officialRatings: change(officialRatings),
+        originalLanguages: change(originalLanguages),
+        audioLanguages: change(audioLanguages),
+        subtitleLanguages: change(subtitleLanguages),
+        types: change(types),
+      );
+
+  /// This filter with only the options that are on: the same filter, without
+  /// the thousands of studios and tags a library has that are off.
+  LibraryFilterModel get onlyIncluded =>
+      _mapOptions(<T>(options) => {for (final option in options.included) option: true});
+
+  /// The options this library has, none of them on: what a saved filter is
+  /// loaded onto, as it only says what is on.
+  LibraryFilterModel get allOff => _mapOptions(<T>(options) => options.setAll(false));
+
   LibraryFilterModel loadModel(LibraryFilterModel model) {
     return copyWith(
       searchQuery: model.searchQuery,

@@ -278,19 +278,25 @@ abstract final class SettingFields {
 
   // ---- What the screen is like. ----
 
-  static const posterSize = SettingField(SettingsSection.app, 'posterSize', scope: SettingScope.device);
-  /// Kept with the poster size it is set apart from: both follow the screen.
-  static const gridPosterSize = SettingField(SettingsSection.app, 'gridPosterSize', scope: SettingScope.device);
+  /// Both poster sizes go with the kind of screen: a second phone starts with
+  /// the first one's, a television keeps its own.
+  static const posterSize = SettingField(SettingsSection.app, 'posterSize', scope: SettingScope.deviceKind);
+  static const gridPosterSize = SettingField(SettingsSection.app, 'gridPosterSize', scope: SettingScope.deviceKind);
+
   /// Pinching or a slider; a remote does neither.
   static const posterZoom = SettingField(
     SettingsSection.app,
     'pinchPosterZoom',
-    scope: SettingScope.device,
+    scope: SettingScope.deviceKind,
     appliesWhere: _notTelevision,
   );
   /// Row or list on a show's page: a phone's list is no answer for a
   /// television's row, and each kind keeps its own.
   static const episodeView = SettingField(SettingsSection.app, 'episodeViewType', scope: SettingScope.deviceKind);
+
+  /// Grid, list or masonry in a library, shared as the episodes' view is.
+  static const libraryView = SettingField(SettingsSection.app, 'libraryViewType', scope: SettingScope.deviceKind);
+
   /// A taste, not a screen's: it travels with the profile.
   static const missingSpecials = SettingField(SettingsSection.app, 'showMissingSpecials');
   static const imageCacheSize = SettingField(SettingsSection.app, 'imageCacheSize', scope: SettingScope.device);
@@ -327,9 +333,20 @@ abstract final class SettingFields {
   static const posterColors = SettingField(SettingsSection.app, 'dynamicPosterColors', scope: SettingScope.device);
 
   /// Subtitles are read from the sofa or from the desk: their size and
-  /// height go with the screen.
-  static const subtitleSize = SettingField(SettingsSection.subtitles, 'fontSize', scope: SettingScope.device);
-  static const subtitlePosition = SettingField(SettingsSection.subtitles, 'verticalOffset', scope: SettingScope.device);
+  /// height go with the kind of screen.
+  static const subtitleSize = SettingField(SettingsSection.subtitles, 'fontSize', scope: SettingScope.deviceKind);
+  static const subtitlePosition = SettingField(
+    SettingsSection.subtitles,
+    'verticalOffset',
+    scope: SettingScope.deviceKind,
+  );
+
+  /// How bright a book's page is suits this screen and the light around it.
+  static const bookBrightness = SettingField(SettingsSection.books, 'screenBrightness', scope: SettingScope.device);
+
+  /// SyncPlay's clock correction makes up for this device's own lag behind
+  /// the group. The section's other settings are a taste and travel.
+  static const syncPlayTrim = SettingField(SettingsSection.syncPlay, 'timeOffsetMs', scope: SettingScope.device);
 
   // ---- Where this device is, and what it is. ----
 
@@ -343,7 +360,8 @@ abstract final class SettingFields {
   static const lowMemoryMode = SettingField(SettingsSection.app, 'lowMemoryMode', scope: SettingScope.device);
 
   /// A television's wait is not a desk's.
-  static const screensaver = SettingField(SettingsSection.app, 'screensaver', scope: SettingScope.device);
+  static const screensaver = SettingField(SettingsSection.app, 'screensaver', scope: SettingScope.deviceKind);
+
   /// A browser's Cast only runs Jellyfin's receiver, and a television casts
   /// nowhere.
   static const castOriginalFiles = SettingField(
@@ -403,13 +421,13 @@ abstract final class SettingFields {
   static const keyboardLayout = SettingField(
     SettingsSection.app,
     'keyboardLayout',
-    scope: SettingScope.device,
+    scope: SettingScope.deviceKind,
     appliesWhere: _padCanSteer,
   );
   static const keyboardWithArrowKeys = SettingField(
     SettingsSection.app,
     'keyboardWithArrowKeys',
-    scope: SettingScope.device,
+    scope: SettingScope.deviceKind,
     appliesWhere: _padCanSteer,
   );
 
@@ -508,6 +526,7 @@ abstract final class SettingFields {
     gridPosterSize,
     posterZoom,
     episodeView,
+    libraryView,
     missingSpecials,
     imageCacheSize,
     discoverImageCache,
@@ -522,6 +541,8 @@ abstract final class SettingFields {
     posterColors,
     subtitleSize,
     subtitlePosition,
+    bookBrightness,
+    syncPlayTrim,
     downloadFolder,
     windowSize,
     lastViewedUpdate,
@@ -556,11 +577,6 @@ abstract final class SettingFields {
     concurrentDownloads,
   ];
 
-  /// Whole sections that are this device's. SyncPlay's clock correction
-  /// makes up for this device's own lag behind the group.
-  static const deviceSections = {SettingsSection.syncPlay};
-
-  /// The keys of [section] this device keeps to itself.
   /// [section]'s fields shared per kind of device, keyed as they travel.
   static Set<String> perKindIn(SettingsSection section) => {
     for (final field in all)
@@ -573,6 +589,7 @@ abstract final class SettingFields {
       if (field.section == section && field.scope == SettingScope.device) field.key,
   };
 
+  /// The keys of [section] this device keeps to itself.
   static Set<String> stayingHere(SettingsSection section) => {
     for (final field in all)
       if (field.section == section && field.staysHere) field.key,

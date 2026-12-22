@@ -11,6 +11,7 @@ import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/models/settings/episode_view_type.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
+import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/update_notifications_provider.dart';
@@ -149,6 +150,8 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
   }
 
   void setEpisodeViewType(EpisodeDetailsViewType value) => state = state.copyWith(episodeViewType: value);
+
+  void setLibraryViewType(LibraryViewTypes value) => state = state.copyWith(libraryViewType: value);
 
   void setPosterSize(double value) => state = state.copyWith(posterSize: value.clamp(0.5, 1.5));
 

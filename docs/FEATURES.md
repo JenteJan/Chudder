@@ -145,13 +145,16 @@ cannot do.
 Set the app up once. Every device can follow a named profile — TV, Phone, whatever you
 call them — kept with your Jellyfin account, and choose which parts it takes and which
 stay its own. Changes show which device made them and can be undone part by part. What
-the app remembers per show syncs across every device, profile or not, and settings
-also move between devices as a file. Sign-ins never travel, and nor does anything that
+the app remembers for you, such as languages per show, hidden shows and saved library
+filters, syncs across every device, profile or not, and settings also move between
+devices as a file. Sign-ins never travel, and nor does anything that
 only describes one device, like the download folder or the window.
 
 For example, two devices can share the Subtitles section while each keeps its
-own Home layout. SyncPlay clock correction stays local because it compensates
-for the timing of that particular device.
+own Home layout. Sizes and layouts that depend on the screen, like poster and subtitle
+size or a library as a grid or a list, are shared between devices of the same kind: a
+second phone starts out like the first, and the TV keeps its own. SyncPlay clock
+correction stays local because it compensates for the timing of that particular device.
 
 ## Queues and collections
 

@@ -1,9 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/legacy.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:chudder/models/library_filters_model.dart';
-import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/saved_library_filters_provider.dart';
 
 part 'library_filters_provider.g.dart';
 
@@ -11,17 +10,16 @@ part 'library_filters_provider.g.dart';
 class LibraryFilters extends _$LibraryFilters {
   @override
   List<LibraryFiltersModel> build(List<String> ids) => ref.watch(
-        userProvider
-            .select((value) => (value?.libraryFilters ?? []).where((element) => element.containsSameIds(ids)).toList()),
+        userLibraryFilters.select((filters) => filters.where((element) => element.containsSameIds(ids)).toList()),
       );
 
-  void removeFilter(LibraryFiltersModel model) => ref.read(userProvider.notifier).removeFilter(model);
+  void removeFilter(LibraryFiltersModel model) => ref.read(savedLibraryFiltersProvider.notifier).remove(model.id);
 
-  void saveFilter(LibraryFiltersModel model) => ref.read(userProvider.notifier).saveFilter(model);
+  void saveFilter(LibraryFiltersModel model) => ref.read(savedLibraryFiltersProvider.notifier).save(model);
 
-  void deleteAllFilters() => ref.read(userProvider.notifier).deleteAllFilters();
+  void deleteAllFilters() {
+    for (final filter in ref.read(userLibraryFilters)) {
+      ref.read(savedLibraryFiltersProvider.notifier).remove(filter.id);
+    }
+  }
 }
-
-final userLibraryFilters = StateProvider.autoDispose<List<LibraryFiltersModel>>((ref) {
-  return ref.watch(userProvider.select((value) => value?.libraryFilters ?? []));
-});

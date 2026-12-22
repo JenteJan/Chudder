@@ -7,6 +7,7 @@ import 'package:chudder/providers/remembered_queue_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/models/subtitles/subtitle_timing_memory.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
+import 'package:chudder/util/saved_library_filter.dart';
 import 'package:chudder/util/settings_fields.dart';
 
 /// The parts of the app's settings that travel to another device, each the
@@ -24,7 +25,8 @@ enum SettingsSection {
   collectionQueues(rememberedQueuesKey),
   watchedLanguages(watchedLanguagesKey),
   hiddenSeries(hiddenSeriesKey),
-  subtitleTimings(subtitleTimingMemoryKey);
+  subtitleTimings(subtitleTimingMemoryKey),
+  savedFilters(savedLibraryFiltersKey);
 
   const SettingsSection(this.key);
   final String key;
@@ -33,9 +35,6 @@ enum SettingsSection {
   /// here when settings come in from elsewhere: see [SettingFields], the
   /// one table of what is whose.
   Set<String> get deviceOnly => SettingFields.stayingHere(this);
-
-  /// A section that is this device's as a whole: never synced or exported.
-  bool get deviceOwn => SettingFields.deviceSections.contains(this);
 }
 
 /// Settings exported from one Chudder, to be read into another.
@@ -86,7 +85,6 @@ class SettingsBundle {
   static SettingsBundle collect(SharedPreferences preferences, {required String device}) {
     final sections = <SettingsSection, Object?>{};
     for (final section in SettingsSection.values) {
-      if (section.deviceOwn) continue;
       final stored = preferences.getString(section.key);
       if (stored == null || stored.isEmpty) continue;
       Object? value;
@@ -109,8 +107,7 @@ class SettingsBundle {
   /// providers still hold the old values: read them in again afterwards.
   Future<void> writeTo(SharedPreferences preferences, Set<SettingsSection> only) async {
     for (final section in only) {
-      // An export from before such a section stayed home still holds it.
-      if (section.deviceOwn || !sections.containsKey(section)) continue;
+      if (!sections.containsKey(section)) continue;
       var value = sections[section];
       if (value is Map && section.deviceOnly.isNotEmpty) {
         final current = _decodedMap(preferences.getString(section.key));

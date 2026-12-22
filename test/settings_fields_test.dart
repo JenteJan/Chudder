@@ -50,8 +50,6 @@ void main() {
       SettingFields.stayingHere(SettingsSection.app),
       containsAll([
         'requireWifi',
-        'posterSize',
-        'pinchPosterZoom',
         'imageCacheSize',
         'blurPlaceHolders',
         'enableBlurEffects',
@@ -62,10 +60,15 @@ void main() {
         'playerFormats',
         'playerFormatTests',
         'useSystemIME',
-        'keyboardLayout',
       ]),
     );
-    expect(SettingFields.stayingHere(SettingsSection.subtitles), {'fontSize', 'verticalOffset'});
+    expect(SettingFields.stayingHere(SettingsSection.books), {'screenBrightness'});
+    // What goes with the kind of screen is shared by devices of one kind.
+    expect(SettingFields.perKindIn(SettingsSection.subtitles), {'fontSize', 'verticalOffset'});
+    expect(
+      SettingFields.perKindIn(SettingsSection.app),
+      containsAll(['posterSize', 'gridPosterSize', 'libraryViewType', 'episodeViewType', 'screensaver']),
+    );
     // Taste travels.
     expect(SettingFields.stayingHere(SettingsSection.player), isNot(contains('enableSpeedBoost')));
     expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('themeMode')));
@@ -76,19 +79,16 @@ void main() {
     expect(SettingFields.stayingHere(SettingsSection.app), isNot(contains('castStyledSubtitles')));
   });
 
-  test('SyncPlay is not synced and not exported', () async {
-    expect(syncedSettingSections, isNot(contains(SettingsSection.syncPlay)));
-    for (final section in SettingFields.deviceSections) {
-      expect(syncedSettingSections, isNot(contains(section)));
-    }
+  test('SyncPlay\'s clock trim is not exported, its other settings are', () async {
+    expect(syncedSettingSections, contains(SettingsSection.syncPlay));
 
     SharedPreferences.setMockInitialValues({
-      'syncPlaySettings': jsonEncode({'timeOffsetMs': 120}),
+      'syncPlaySettings': jsonEncode({'timeOffsetMs': 120, 'pauseOnDisconnect': true}),
       'videoPlayerSettings': jsonEncode({'hardwareAccel': false, 'enableSpeedBoost': true}),
     });
     final preferences = await SharedPreferences.getInstance();
     final bundle = SettingsBundle.collect(preferences, device: 'test');
-    expect(bundle.sections.containsKey(SettingsSection.syncPlay), isFalse);
+    expect(bundle.sections[SettingsSection.syncPlay], {'pauseOnDisconnect': true});
     expect(bundle.sections[SettingsSection.player], {'enableSpeedBoost': true});
   });
 
@@ -102,12 +102,12 @@ void main() {
       exportedAt: DateTime(2026),
       device: 'other',
       sections: {
-        SettingsSection.syncPlay: {'timeOffsetMs': -500},
+        SettingsSection.syncPlay: {'timeOffsetMs': -500, 'pauseOnDisconnect': true},
         SettingsSection.player: {'hardwareAccel': true, 'enableSpeedBoost': true},
       },
     );
     await incoming.writeTo(preferences, {SettingsSection.syncPlay, SettingsSection.player});
-    expect(jsonDecode(preferences.getString('syncPlaySettings')!), {'timeOffsetMs': 120});
+    expect(jsonDecode(preferences.getString('syncPlaySettings')!), {'timeOffsetMs': 120, 'pauseOnDisconnect': true});
     expect(jsonDecode(preferences.getString('videoPlayerSettings')!), {
       'enableSpeedBoost': true,
       'hardwareAccel': false,
