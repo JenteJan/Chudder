@@ -135,6 +135,8 @@ Future<void> showCastPicker(
     header: (showClose) => _CastPickerHeader(showClose: showClose),
     child: const _CastPickerSheet(),
   );
+  // Closed without a television chosen for AirPlay: that is the cancel.
+  if (container.read(castProvider).choosingTelevision) container.read(castProvider.notifier).cancelConnect();
   final after = container.read(castProvider);
   if (!after.isConnected) return;
   if (!before.isConnected) onConnected?.call();
@@ -219,6 +221,8 @@ class _CastPickerSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(castProvider);
     final notifier = ref.read(castProvider.notifier);
+    // AirPlay on a Mac is offered only with something open.
+    ref.watch(playBackModel.select((model) => model == null));
     final theme = Theme.of(context);
     final busy =
         state.status == CastConnectionStatus.connecting || state.status == CastConnectionStatus.disconnecting;
@@ -301,6 +305,12 @@ class _CastPickerSheet extends ConsumerWidget {
                   if (context.mounted && ref.read(castProvider).isConnected) Navigator.of(context).pop();
                 },
               ),
+            if (state.connectedDeviceId == RemoteDevice.airplay().id)
+              LookActionRow(
+                leading: const Icon(Icons.airplay),
+                title: context.localized.castOtherTelevision,
+                onTap: notifier.showTelevisions,
+              ),
             Divider(height: 17, color: theme.colorScheme.onSurface.withValues(alpha: 0.08)),
           ],
           if (state.error != null)
@@ -322,6 +332,8 @@ class _CastPickerSheet extends ConsumerWidget {
                     child: Text(
                       state.status == CastConnectionStatus.disconnecting
                           ? context.localized.castDisconnecting
+                          : state.choosingTelevision
+                          ? context.localized.castChooseTelevision
                           : switch (state.connectedDeviceName) {
                               final String device => context.localized.castConnectingTo(device),
                               null => context.localized.castConnecting,
@@ -338,6 +350,13 @@ class _CastPickerSheet extends ConsumerWidget {
                     ),
                 ],
               ),
+            ),
+          if (state.choosingTelevision)
+            // The system's list closes on any click beside it.
+            LookActionRow(
+              leading: const Icon(Icons.airplay),
+              title: context.localized.castShowTelevisions,
+              onTap: notifier.showTelevisions,
             ),
           if (state.devices.isEmpty && !state.discovering)
             Padding(
@@ -364,6 +383,8 @@ class _CastPickerSheet extends ConsumerWidget {
                   subtitle: switch (device.kind) {
                     RemoteDeviceKind.chromecast => 'Chromecast',
                     RemoteDeviceKind.dlna => 'DLNA',
+                    RemoteDeviceKind.airplay when notifier.needsFilmFirst(device) =>
+                      context.localized.castAirplayNeedsFilm,
                     RemoteDeviceKind.airplay => context.localized.castAirplayDesc,
                     RemoteDeviceKind.jellyfinSession => switch (device.session!.nowPlaying) {
                         final String title => context.localized.castSessionPlaying(device.session!.client, title),
@@ -371,7 +392,7 @@ class _CastPickerSheet extends ConsumerWidget {
                       },
                   },
                   // Dimmed by the row itself while it has nothing to do.
-                  onTap: busy
+                  onTap: busy || notifier.needsFilmFirst(device)
                       ? null
                       : () async {
                           await notifier.connect(device);

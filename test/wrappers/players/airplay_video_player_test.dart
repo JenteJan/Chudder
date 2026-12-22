@@ -148,4 +148,60 @@ void main() {
       expect(ended, 1);
     });
   });
+
+  group('The television is chosen first', () {
+    late AirPlayVideoPlayer player;
+    String? outcome;
+
+    _Output choose(FakeAsync async) {
+      outcome = null;
+      ended = 0;
+      final output = _Output(onTelevision: false);
+      AirPlayVideoPlayer.connect(
+        streamBuilder: ({audioStreamIndex, subtitleStreamIndex}) async => 'http://server/master.m3u8',
+        onSessionEnded: () => ended++,
+        output: output,
+      ).then((value) => player = value);
+      async.flushMicrotasks();
+      player
+          .takeTelevision(const Duration(seconds: 60))
+          .then((_) => outcome = 'taken', onError: (_) => outcome = 'given up');
+      async.flushMicrotasks();
+      output.tell(onTelevision: false);
+      return output;
+    }
+
+    test('the list may be closed and opened again, and the film starts once', () {
+      fakeAsync((async) {
+        final output = choose(async);
+        expect(output.calls, ['load 60', 'present']);
+        output.closed.add(null);
+        async.elapse(const Duration(minutes: 5));
+        expect((outcome, ended), (null, 0), reason: 'no hurry');
+        player.chooseTelevision();
+        output.tell(onTelevision: true);
+        async.flushMicrotasks();
+        expect(outcome, 'taken');
+        expect(output.calls, isNot(contains('play')));
+
+        output.calls.clear();
+        player.loadVideo('', true, startPosition: const Duration(seconds: 60));
+        async.flushMicrotasks();
+        expect(output.calls, ['play'], reason: 'what was loaded is kept');
+      });
+    });
+
+    test('giving up or a stream that fails ends the wait', () {
+      fakeAsync((async) {
+        choose(async);
+        player.dispose();
+        async.flushMicrotasks();
+        expect((outcome, ended), ('given up', 0));
+
+        choose(async).tell(onTelevision: false, error: 'gone');
+        async.flushMicrotasks();
+        expect((outcome, ended), ('given up', 0));
+      });
+    });
+  });
 }

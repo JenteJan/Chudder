@@ -79,6 +79,12 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   bool _wasOnTelevision = false;
   Timer? _televisionTimer;
 
+  /// Set while the television is still to be chosen (see [takeTelevision]).
+  Completer<void>? _choosing;
+
+  /// What [takeTelevision] loaded is still what is to be played.
+  bool _prepared = false;
+
   /// False only where the player tells that no television has the picture.
   bool get _televisionReady => _output.state.value.onTelevision ?? true;
 
@@ -112,7 +118,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
     VoidCallback? onSessionEnded,
     int? initialAudioStreamIndex,
     int? initialSubtitleStreamIndex,
-    @visibleForTesting AirPlayOutput? output,
+    AirPlayOutput? output,
   }) async {
     _log.info('Preparing AirPlay (AVPlayer) session');
     return AirPlayVideoPlayer._(output ?? AirPlayOutput(), streamBuilder, image, onSessionEnded)
@@ -130,6 +136,16 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
 
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
+    if (_prepared && _loaded) {
+      _prepared = false;
+      _wantsPlaying = play;
+      if ((_output.state.value.position - startPosition).abs() > const Duration(seconds: 2)) {
+        await _output.seek(startPosition);
+      }
+      if (play && _televisionReady) await _output.play();
+      _onState();
+      return;
+    }
     _log.info('loadVideo via AVPlayer (start ${startPosition.inSeconds}s, play=$play)');
     // What the last item still reports is not this one's, also during the
     // (slow) stream resolution below.
@@ -176,9 +192,37 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   /// Opens the system picker for the television.
   Future<void> chooseTelevision() => _output.present();
 
+  /// Loads the film paused at [start], opens the system picker and completes
+  /// once a television has the picture. The picker may be closed and opened
+  /// again ([chooseTelevision]) meanwhile; [dispose] gives up.
+  ///
+  /// Only where the player tells about televisions (macOS).
+  Future<void> takeTelevision(Duration start) async {
+    final choosing = _choosing = Completer<void>();
+    // Given up while the stream was still being made.
+    unawaited(choosing.future.catchError((_) {}));
+    await loadVideo('', false, startPosition: start);
+    if (!_loaded && !choosing.isCompleted) throw StateError('No stream for AirPlay');
+    if (!choosing.isCompleted) await chooseTelevision();
+    await choosing.future;
+    _prepared = true;
+  }
+
+  void _doneChoosing([Object? error]) {
+    final choosing = _choosing;
+    _choosing = null;
+    if (choosing == null || choosing.isCompleted) return;
+    error == null ? choosing.complete() : choosing.completeError(error);
+  }
+
   void _onState() {
     if (!_loaded || _sessionEnded) return;
     final state = _output.state.value;
+    if (state.error != null && _choosing != null) {
+      _log.warning('AVPlayer reported an error: ${state.error}');
+      _doneChoosing(StateError(state.error!));
+      return;
+    }
     if (state.error != null) {
       _log.warning('AVPlayer reported an error: ${state.error}');
       _signalEnded('player error');
@@ -189,9 +233,11 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
       if (!_wasOnTelevision) {
         _wasOnTelevision = true;
         _log.info('A television has the picture');
+        _doneChoosing();
         if (_wantsPlaying) unawaited(_output.play());
       }
-    } else if (state.onTelevision == false && _wasOnTelevision) {
+    } else if (state.onTelevision == false && _wasOnTelevision && state.ready) {
+      // Not while the next film is still on its way to the television.
       _wasOnTelevision = false;
       _log.info('The television let the picture go');
       unawaited(_output.pause());
@@ -212,7 +258,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   }
 
   void _onPickerClosed() {
-    if (_loaded && !_televisionReady) _awaitTelevision();
+    if (_loaded && !_televisionReady && _choosing == null) _awaitTelevision();
   }
 
   /// Ends the session unless a television takes the picture in time.
@@ -320,10 +366,12 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   @override
   Future<void> dispose() async {
     _loaded = false;
+    _doneChoosing(StateError('No television was chosen'));
     _televisionTimer?.cancel();
     _output.state.removeListener(_onState);
-    await _pickerSub.cancel();
+    final picker = _pickerSub.cancel();
     await _output.dispose();
+    await picker;
     if (!_stateController.isClosed) await _stateController.close();
   }
 }

@@ -80,6 +80,12 @@ class _FoundCast extends CastNotifier {
   final connects = <String>[];
 
   @override
+  Future<void> showTelevisions() async => connects.add('list');
+
+  @override
+  void cancelConnect() => connects.add('cancel');
+
+  @override
   Future<void> discover({Duration timeout = const Duration(seconds: 5)}) async {}
 
   @override
@@ -102,6 +108,64 @@ class _FoundCast extends CastNotifier {
 }
 
 void main() {
+  testWidgets('AirPlay: the TV list opens again, another TV can be chosen, closing gives up', (tester) async {
+    late _FoundCast cast;
+    await openDpad(
+      tester,
+      (context) => showCastPicker(context, context as WidgetRef),
+      overrides: [
+        castProvider.overrideWith((ref) => cast = _FoundCast(
+              ref,
+              CastState(
+                devices: [RemoteDevice.airplay(), _tv],
+                status: CastConnectionStatus.connecting,
+                connectedDeviceName: 'AirPlay',
+                choosingTelevision: true,
+              ),
+            )),
+      ],
+    );
+    Future<void> select(String row) async {
+      focusNodeIn(find.widgetWithText(LookActionRow, row)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    expect(find.text('Choose your TV in the AirPlay list'), findsOneWidget);
+    await select('Show the TVs again');
+    expect(cast.connects, ['list']);
+
+    cast.state = CastState(
+      devices: cast.state.devices,
+      status: CastConnectionStatus.connected,
+      connectedDeviceId: RemoteDevice.airplay().id,
+      connectedDeviceName: 'AirPlay',
+    );
+    await tester.pumpAndSettle();
+    await select('Choose another TV');
+    expect(cast.connects, ['list', 'list']);
+
+    cast.state = const CastState(status: CastConnectionStatus.connecting, choosingTelevision: true);
+    Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+    await tester.pumpAndSettle();
+    expect(cast.connects, ['list', 'list', 'cancel']);
+  });
+
+  testWidgets('AirPlay on a Mac with nothing open says so and is no stop', (tester) async {
+    await openDpad(
+      tester,
+      (context) => showCastPicker(context, context as WidgetRef),
+      overrides: [
+        airPlayTelevisionFirstProvider.overrideWithValue(true),
+        castProvider.overrideWith((ref) => _FoundCast(ref, CastState(devices: [RemoteDevice.airplay(), _tv]))),
+      ],
+    );
+    final row = find.widgetWithText(LookActionRow, 'AirPlay');
+    expect(find.text('Start a film first, then choose your TV here'), findsOneWidget);
+    expect(tester.widget<LookActionRow>(row).onTap, isNull);
+  });
+
   testWidgets('what each device plays opens from the picker, on the device cast to, and goes back to it',
       (tester) async {
     await openDpad(

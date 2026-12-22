@@ -10,6 +10,7 @@ import 'package:chopper/chopper.dart' show Response;
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -363,7 +364,8 @@ class _RefOwner {
 final _refOwnerProvider = Provider.family<_RefOwner, SimMember>((ref, member) => _RefOwner(ref, member));
 
 class SimMember {
-  SimMember(this.world, this.name, this.link, SharedPreferences prefs, {SyncPlaySessionStore? sessionStore})
+  SimMember(this.world, this.name, this.link, SharedPreferences prefs,
+      {SyncPlaySessionStore? sessionStore, List<Override> overrides = const []})
       : sim = SimPlayer(world.random),
         sessionStore = sessionStore ?? MemorySyncPlaySessionStore() {
     final account = AccountModel(
@@ -383,6 +385,7 @@ class SimMember {
       videoPlayerProvider.overrideWith((ref) => _Notifier(ref, sim)),
       playbackModelHelper.overrideWith((ref) => _Helper(ref: ref, member: this)),
       syncPlaySessionStoreProvider.overrideWithValue(this.sessionStore),
+      ...overrides,
     ]);
     session = _newSession();
     container.read(isVideoPlayerRouteOpenProvider.notifier).state = true;

@@ -49,6 +49,7 @@ import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/wrappers/players/airplay_output.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
@@ -109,6 +110,15 @@ bool get _dlnaSupported => !kIsWeb;
 /// OS). iOS + macOS — both register a native `AVRoutePickerView`.
 bool get _airPlaySupported => !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 
+/// Whether an AirPlay cast starts once a television has the picture. macOS,
+/// where the player tells; the television is chosen for a film, so one has to
+/// be open. iOS does not tell, and starts right away.
+final airPlayTelevisionFirstProvider = Provider<bool>((ref) => !kIsWeb && Platform.isMacOS);
+
+/// The player behind an AirPlay cast.
+@visibleForTesting
+final airPlayOutputProvider = Provider<AirPlayOutput Function()>((ref) => AirPlayOutput.new);
+
 /// Key of the desktop cast session remembered for rejoining after a restart.
 const _desktopSessionKey = 'castDesktopSession';
 
@@ -124,6 +134,10 @@ class CastState {
   /// Whether the connected device can be left playing on its own (the picker
   /// then offers to disconnect without stopping it).
   final bool canLeavePlaying;
+
+  /// Connecting waits for a television to be picked in the system's AirPlay
+  /// list.
+  final bool choosingTelevision;
   final String? error;
 
   const CastState({
@@ -133,6 +147,7 @@ class CastState {
     this.connectedDeviceName,
     this.connectedDeviceId,
     this.canLeavePlaying = false,
+    this.choosingTelevision = false,
     this.error,
   });
 
@@ -145,6 +160,7 @@ class CastState {
     String? connectedDeviceName,
     String? connectedDeviceId,
     bool? canLeavePlaying,
+    bool? choosingTelevision,
     String? error,
   }) {
     return CastState(
@@ -154,6 +170,9 @@ class CastState {
       connectedDeviceName: connectedDeviceName ?? this.connectedDeviceName,
       connectedDeviceId: connectedDeviceId ?? this.connectedDeviceId,
       canLeavePlaying: canLeavePlaying ?? this.canLeavePlaying,
+      choosingTelevision:
+          (choosingTelevision ?? this.choosingTelevision) &&
+          (status ?? this.status) == CastConnectionStatus.connecting,
       error: error,
     );
   }
@@ -249,6 +268,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
 
   /// Completed by [cancelConnect] to stop waiting on the connect in flight.
   Completer<void>? _connectCancel;
+
+  /// The player of the AirPlay cast that runs or is being set up.
+  AirPlayVideoPlayer? _airPlayer;
 
   /// The kind of the currently-connected device, so the native Cast
   /// session listener only tears down for an actual Chromecast session (not
@@ -577,6 +599,20 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     settings.setCastOriginalFiles(before);
   }
 
+  /// Whether [device] can only be picked with something open to play: AirPlay
+  /// where the television is chosen first, which it is for a film.
+  bool needsFilmFirst(RemoteDevice device) =>
+      device.kind == RemoteDeviceKind.airplay &&
+      ref.read(airPlayTelevisionFirstProvider) &&
+      ref.read(playBackModel) == null;
+
+  /// Opens the system's AirPlay list (again): while the television is being
+  /// chosen, or to move a running AirPlay cast to another one.
+  Future<void> showTelevisions() async {
+    final player = _airPlayer;
+    if (player != null) await _presentAirPlayPicker(player);
+  }
+
   Future<void> connect(RemoteDevice device) async {
     // Asked for again: whatever was left playing may be joined once more.
     _leftCast = null;
@@ -597,6 +633,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       );
       return;
     }
+    if (needsFilmFirst(device)) return;
     _log.info('Connecting to ${device.kind.name} device "${device.name}"');
     final cancel = Completer<void>();
     _connectCancel = cancel;
@@ -668,13 +705,28 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           // cast starts with the same audio/subtitle selection (it always
           // transcodes, so the chosen audio is safe to bake in directly).
           final current = ref.read(playBackModel);
-          return await AirPlayVideoPlayer.connect(
-            streamBuilder: _airplayStreamUrl,
+          final player = await AirPlayVideoPlayer.connect(
+            output: ref.read(airPlayOutputProvider)(),
+            streamBuilder: airplayStreamUrl,
             image: _currentItemImage(),
             onSessionEnded: _handleExternalCastEnd,
             initialAudioStreamIndex: current?.mediaStreams?.defaultAudioStreamIndex,
             initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
           );
+          _airPlayer = player;
+          if (ref.read(airPlayTelevisionFirstProvider)) {
+            state = state.copyWith(choosingTelevision: true);
+            var chosen = false;
+            unawaited(cancel.future.then((_) => chosen ? null : player.dispose()));
+            try {
+              await player.takeTelevision(ref.read(videoPlayerProvider).castStartPosition);
+              chosen = true;
+            } catch (_) {
+              await player.dispose();
+              rethrow;
+            }
+          }
+          return player;
         } else {
           // Seed the client's current selection so the cast starts matching it.
           // Audio only overrides when it differs from the renderer's native
@@ -709,7 +761,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       // AirPlay has no per-device target — the AVPlayer is now live with
       // external playback on; open the system picker so the user can route it to
       // an Apple TV. Video follows the route automatically.
-      if (player is AirPlayVideoPlayer) unawaited(_presentAirPlayPicker(player));
+      if (player is AirPlayVideoPlayer && !ref.read(airPlayTelevisionFirstProvider)) {
+        unawaited(_presentAirPlayPicker(player));
+      }
 
       // Connected with nothing playing locally: if the receiver already has a
       // stream in progress (started earlier or by another sender, e.g. the
@@ -748,6 +802,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           : state.copyWith(status: CastConnectionStatus.error, error: _connectErrorText(device, error));
     } finally {
       if (identical(_connectCancel, cancel)) _connectCancel = null;
+      if (!state.isConnected || device.kind != RemoteDeviceKind.airplay) _airPlayer = null;
       await ref.read(videoPlayerProvider).holdForCastConnect(false);
     }
   }
@@ -1316,7 +1371,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// [airplayProfile]). [audioStreamIndex]/[subtitleStreamIndex] select tracks
   /// for mid-play switching; the subtitle is burned in because AVPlayer over HLS
   /// shows that most reliably. Returns null if there's no item or no transcode.
-  Future<String?> _airplayStreamUrl({int? audioStreamIndex, int? subtitleStreamIndex}) async {
+  @visibleForTesting
+  Future<String?> airplayStreamUrl({int? audioStreamIndex, int? subtitleStreamIndex}) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
     final hasSubtitle = subtitleStreamIndex != null && subtitleStreamIndex >= 0;
@@ -1765,6 +1821,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// against connectedDeviceId).
   void _resetToIdle() {
     _streamCheck?.cancel();
+    _airPlayer = null;
     _drawSubtitles = null;
     _subtitleAsked = null;
     _convertedAnyway = null;

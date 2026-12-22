@@ -980,6 +980,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   bool get remoteReportsProgress =>
       _remoteSessionHandoff || (_player is RemotePlayer && (_player as RemotePlayer).reportsOwnProgress);
 
+  /// Where a cast started now begins.
+  Duration get castStartPosition => _castHandoffPosition ?? _player?.lastState.position ?? Duration.zero;
+
   /// Hands off the currently playing item to a connected remote [remotePlayer]
   /// (Chromecast or DLNA), keeping the local player around so playback can resume
   /// on disconnect.
@@ -1001,7 +1004,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // A previous teardown for a device *switch* stashed the receiver's position
     // without reloading the local player, so prefer that over the local
     // player's own (stale) position.
-    final position = _castHandoffPosition ?? _player?.lastState.position ?? Duration.zero;
+    final position = castStartPosition;
     _castHandoffPosition = null;
     final remoteOwnsSession = remotePlayer is RemotePlayer && (remotePlayer as RemotePlayer).reportsOwnProgress;
 
