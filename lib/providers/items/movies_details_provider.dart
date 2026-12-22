@@ -17,6 +17,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/film_collection_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/items/movie_details_prefetch_provider.dart';
+import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
@@ -104,6 +105,7 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
       final fetched = response.bodyOrThrow as MovieModel;
       MovieModel newState = fetched.copyWith(
         related: state?.related ?? const [],
+        specialFeatures: state?.specialFeatures ?? const [],
         seerrRelated: state?.seerrRelated ?? const [],
         seerrRecommended: state?.seerrRecommended ?? const [],
         // The tracks picked on this page stay picked. The page fetches the
@@ -138,6 +140,10 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
         specialFeatures: specialFeatureModel,
       );
       state = newState;
+      // As the server and the collection have the tracks, not as picked here.
+      final streams = newState.mediaStreams.pickedByHand ? fetched.mediaStreams : newState.mediaStreams;
+      void keep() => ref.read(shownDetailsProvider).keepFilm(state ?? newState, streams);
+      keep();
 
       final seerrCreds = ref.read(userProvider)?.seerrCredentials;
       final tmdbId = newState.tmdbId;
@@ -169,6 +175,7 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
             seerrUrl: seerrUrl,
           ),
         );
+        keep();
       }
       return null;
     } catch (e) {

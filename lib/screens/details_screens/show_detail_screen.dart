@@ -22,6 +22,7 @@ import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/providers/items/series_details_provider.dart';
 import 'package:chudder/providers/items/series_next_up_provider.dart';
+import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/providers/external_ratings_provider.dart';
 import 'package:chudder/screens/details_screens/components/detail_poster.dart';
@@ -166,6 +167,13 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
 
   SeriesModel? _buildSeed() {
     final cache = ref.read(seriesNextUpProvider);
+    // This page as it was when it was last open, episodes and all. The next-up
+    // episode's own copy goes with it only while it still is the next one.
+    final shown = ref.read(shownDetailsProvider).show(seriesId);
+    if (shown != null) {
+      final next = cache.of(seriesId);
+      return next != null && next.id == shown.nextUp?.id ? shown.copyWith(selectedEpisode: next) : shown;
+    }
     // The show from the cache before whatever handed us the page: an episode
     // knows the show's name and poster, the cache knows its genres and its
     // overview too, and the header is complete on the first frame either way.

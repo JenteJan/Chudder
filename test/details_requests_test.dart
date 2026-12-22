@@ -16,10 +16,12 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/items/item_prefetch_provider.dart';
 import 'package:chudder/providers/items/movies_details_provider.dart';
 import 'package:chudder/providers/items/series_details_provider.dart';
 import 'package:chudder/providers/items/series_next_up_provider.dart';
+import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
@@ -150,6 +152,7 @@ class _NoUpdates extends StateNotifier<UserDataUpdate?> implements UserDataUpdat
   final Ref ref;
   @override
   void note(String id, UserData data) {}
+  void say(String id, UserData data) => state = UserDataUpdate({id: data});
 }
 
 MovieModel _moviePoster() => MovieModel(
@@ -175,12 +178,14 @@ MovieModel _moviePoster() => MovieModel(
 void main() {
   late _Server server;
   late ProviderContainer container;
+  late _NoUpdates updates;
 
   setUp(() {
     container = ProviderContainer(overrides: [
       jellyApiProvider.overrideWith(() => _Api((ref) => server = _Server(ref))),
       relatedUtilityProvider.overrideWith(_Related.new),
-      userDataUpdatesProvider.overrideWith(_NoUpdates.new),
+      offlineStateProvider.overrideWithValue(false),
+      userDataUpdatesProvider.overrideWith((ref) => updates = _NoUpdates(ref)),
     ]);
     // Held open, as the page would: the api provider is autoDispose.
     container.listen(jellyApiProvider, (_, _) {});
@@ -281,5 +286,41 @@ void main() {
     expect(notifier.episodeStillFilling('e2'), isFalse);
     expect(show!.availableEpisodes!.firstWhere((episode) => episode.id == 'e2').overview.people, isEmpty);
     subscription.close();
+  });
+
+  test('a show opened again has what its page showed last, less what was filled in for one episode', () async {
+    final first = container.listen(seriesDetailsProvider('show'), (_, _) {});
+    await container.read(seriesDetailsProvider('show').notifier).fetchDetails('show');
+    first.close();
+    await container.pump();
+
+    updates.say('e1', const UserData(played: true));
+    final shown = container.read(shownDetailsProvider).show('show');
+    expect(shown?.availableEpisodes?.map((episode) => episode.id), ['e1', 'e2', 'e3']);
+    expect(shown?.availableEpisodes?.map((episode) => episode.userData.played), [true, false, false]);
+    expect(shown?.availableEpisodes?.expand((episode) => episode.overview.people), isEmpty);
+    expect(shown?.selectedEpisode, isNull);
+
+    // And the page asks again all the same.
+    server.requests.clear();
+    final second = container.listen(seriesDetailsProvider('show'), (_, _) {});
+    await container.read(seriesDetailsProvider('show').notifier).fetchDetails('show', seed: shown);
+    expect(server.requests, containsAll(['item show', 'episodes show', 'seasons show']));
+    second.close();
+  });
+
+  test('a film opened again has it without the tracks picked on its page', () async {
+    final subscription = container.listen(movieDetailsProvider('movie'), (_, _) {});
+    final notifier = container.read(movieDetailsProvider('movie').notifier);
+    await notifier.fetchDetails(_moviePoster());
+    notifier.setMediaStreamHelper(MediaStreamsModel(defaultSubStreamIndex: 7, versionStreams: const []));
+    await notifier.fetchDetails(_moviePoster());
+    subscription.close();
+    await container.pump();
+
+    final shown = container.read(shownDetailsProvider).film('movie');
+    expect(shown?.name, 'A film');
+    expect(shown?.mediaStreams.pickedByHand, isFalse);
+    expect(shown?.mediaStreams.defaultSubStreamIndex, isNot(7));
   });
 }
