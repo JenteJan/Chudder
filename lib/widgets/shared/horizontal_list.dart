@@ -17,6 +17,7 @@ import 'package:chudder/util/sticky_header_text.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/follow_scroll.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
@@ -233,7 +234,7 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
   ConsumerState<ConsumerStatefulWidget> createState() => _HorizontalListState();
 }
 
-class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProviderStateMixin {
+class _HorizontalListState extends ConsumerState<HorizontalList> {
   final FocusNode parentNode = FocusNode();
   FocusNode? lastFocused;
   final GlobalKey _listViewKey = GlobalKey();
@@ -278,7 +279,6 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
   /// centre on the picture, which is the band your eye reads as the row.
   double _artworkFraction = 1.0;
 
-  AnimationController? _scrollAnimation;
 
   @override
   void initState() {
@@ -451,7 +451,6 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
     _canScrollBack.dispose();
     _canScrollOn.dispose();
     _hovered.dispose();
-    _scrollAnimation?.dispose();
     super.dispose();
   }
 
@@ -526,7 +525,6 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
     final index = _indexOfNode(from);
     final target = index + step;
     if (index == -1 || target < 0 || target >= _itemCount || !_scrollController.hasClients) return false;
-    _scrollAnimation?.stop();
     final offset = _revealOffset(target);
     if (offset != null) _scrollController.jumpTo(offset);
     _focusItem(target, onFocused: () => _onItemFocused(target));
@@ -684,49 +682,12 @@ class _HorizontalListState extends ConsumerState<HorizontalList> with TickerProv
   Future<void> _animateTo(double target, {Duration? duration, bool instant = false}) async {
     if (!_scrollController.hasClients) return;
 
-    final follow = followScroll(
-      moving: _scrollAnimation?.isAnimating ?? false,
-      duration: duration ?? scrollMaxDuration,
-    );
-    _scrollAnimation?.stop();
-
     if (instant) {
-      if (_scrollController.hasClients) _scrollController.jumpTo(target);
-      _settleWithinExtent();
-      return;
+      _scrollController.jumpTo(target);
+    } else {
+      await followScroll(_scrollController.position, target, duration: duration ?? scrollMaxDuration);
     }
-
-    final controller = AnimationController(
-      vsync: this,
-      duration: follow.duration,
-    );
-
-    _scrollAnimation = controller;
-
-    final tween = Tween<double>(
-      begin: _scrollController.offset,
-      end: target,
-    );
-
-    final animation = CurvedAnimation(
-      parent: controller,
-      curve: follow.curve,
-    );
-
-    controller.addListener(() {
-      // Re-clamped per frame rather than once up front: the extent can still
-      // be settling while this runs, and an animation is just as able to walk
-      // the row off the end as a jump is.
-      if (_scrollController.hasClients) {
-        _scrollController.jumpTo(_clampToExtent(tween.evaluate(animation)));
-      }
-    });
-
-    await controller.forward();
     _settleWithinExtent();
-
-    if (_scrollAnimation == controller) _scrollAnimation = null;
-    controller.dispose();
   }
 
   @override

@@ -14,6 +14,7 @@ import 'package:chudder/screens/video_player/components/player_notice_pill.dart'
 import 'package:chudder/screens/video_player/components/subtitle_clock.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
 
 /// The subtitles over the picture. The player draws them - except while
 /// they are moved in time on a player that cannot move them itself; then
@@ -97,7 +98,7 @@ class _PictureSubtitlesReadingState extends ConsumerState<PictureSubtitlesReadin
     return PlayerNoticePill(
       visible: _visible && past,
       alignment: const Alignment(0, 0.8),
-      icon: const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      icon: const LookSpinner(size: 16),
       text: context.localized.subtitlesReading,
     );
   }

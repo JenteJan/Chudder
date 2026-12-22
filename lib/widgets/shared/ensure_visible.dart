@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/widgets/shared/follow_scroll.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart' show debugTraceFocusMoves;
 
@@ -42,20 +43,6 @@ Future<void> claimScroll(
   return position.animateTo(offset, duration: duration, curve: curve).whenComplete(() => _claimed[position] = null);
 }
 
-/// How a page or a row scrolls after the selection: a glide from standing
-/// still, or, when it was still on its way ([moving]), the rest of a movement.
-///
-/// A held button moves the selection every 50 ms. Each glide starts slowly, so
-/// started anew that often none of them got anywhere: the page stood still
-/// while the selection ran off it, and followed once the button was let go.
-({Duration duration, Curve curve}) followScroll({
-  required bool moving,
-  Duration duration = const Duration(milliseconds: 275),
-  Curve curve = Curves.fastOutSlowIn,
-}) => moving
-    ? (duration: const Duration(milliseconds: 120), curve: Curves.easeOutSine)
-    : (duration: duration, curve: curve);
-
 extension EnsureVisibleHelper on BuildContext {
   /// Where a focused thing should come to rest, given what this spot would
   /// like when there is a pointer.
@@ -76,12 +63,6 @@ extension EnsureVisibleHelper on BuildContext {
     // Somewhere else to be already, for the control that asked first.
     if (_claimed[scrollable.position] == true) return Future.value();
 
-    final follow = followScroll(
-      moving: scrollable.position.isScrollingNotifier.value,
-      duration: duration,
-      curve: curve,
-    );
-
     // An alignment passed in is what this spot wants on a pointer; on a remote
     // every spot wants the same thing.
     final resolved = focusRestAlignment(alignment ?? 0.5);
@@ -94,14 +75,7 @@ extension EnsureVisibleHelper on BuildContext {
     if (onlyNearest && renderObject != null) {
       final viewport = RenderAbstractViewport.of(renderObject);
       final offset = viewport.getOffsetToReveal(renderObject, resolved).offset;
-      return scrollable.position.animateTo(
-        offset.clamp(
-          scrollable.position.minScrollExtent,
-          scrollable.position.maxScrollExtent,
-        ),
-        duration: follow.duration,
-        curve: follow.curve,
-      );
+      return followScroll(scrollable.position, offset, duration: duration, curve: curve);
     }
     // Under a pinned heading - a poster in a grid that has scrolled up under
     // its group's name - the part of the view the heading covers is no place
@@ -115,18 +89,9 @@ extension EnsureVisibleHelper on BuildContext {
       final position = Scrollable.maybeOf(this, axis: Axis.vertical)?.position;
       if (viewport != null && position != null) {
         final offset = viewport.getOffsetToReveal(renderObject, resolved).offset - heading * (1 - resolved);
-        return position.animateTo(
-          offset.clamp(position.minScrollExtent, position.maxScrollExtent),
-          duration: follow.duration,
-          curve: follow.curve,
-        );
+        return followScroll(position, offset, duration: duration, curve: curve);
       }
     }
-    return Scrollable.ensureVisible(
-      this,
-      duration: follow.duration,
-      alignment: resolved,
-      curve: follow.curve,
-    );
+    return followIntoView(this, alignment: resolved, duration: duration, curve: curve);
   }
 }

@@ -166,4 +166,30 @@ void main() {
     }
     expect(_focusIn('film'), isTrue);
   });
+
+  // A television's frames can take longer than its keys take to repeat.
+  for (final (name, repeats, frame) in [('one', 1, 60), ('four', 4, 200)]) {
+    testWidgets('holding down scrolls along when a slow frame holds $name of the repeats', (tester) async {
+      await pumpDpad(tester, child: _page([_many('film', 900, BaseItemKind.movie)]));
+      final view = tester.getRect(find.byType(CustomScrollView));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump(const Duration(milliseconds: 400));
+      final offsets = <double>[];
+      for (var i = 0; i < 12; i++) {
+        for (var repeat = 0; repeat < repeats; repeat++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+        }
+        await tester.pump(Duration(milliseconds: frame));
+        final card = FocusManager.instance.primaryFocus!;
+        expect(card.rect.overlaps(view), isTrue, reason: 'frame $i: selected at ${card.rect}, page is $view');
+        offsets.add(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      for (var i = 2; i < offsets.length; i++) {
+        expect(offsets[i], greaterThan(offsets[i - 1]), reason: 'the page stood still at frame $i: $offsets, end ${tester.state<ScrollableState>(find.byType(Scrollable).first).position.maxScrollExtent}');
+      }
+      await tester.pumpAndSettle();
+      expect(_focusIn('film'), isTrue);
+    });
+  }
 }
