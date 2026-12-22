@@ -19,14 +19,19 @@ import 'package:chudder/wrappers/players/remote_device.dart';
 import '../dpad/dpad_walk.dart' show focusNodeIn;
 import 'harness/screen_app.dart';
 
-final _livingRoom = RemoteDevice.desktopChromecast(
+/// As a scan lists it: a new entry each time.
+RemoteDevice _found() => RemoteDevice.desktopChromecast(
   const CastDeviceInfo(id: 'living', name: 'Living room', host: '192.0.2.7', port: 8009, model: 'Chromecast HD'),
 );
+
+final _livingRoom = _found();
 
 class _Cast extends CastNotifier {
   _Cast(super.ref) {
     state = CastState(devices: [_livingRoom]);
   }
+
+  void listed(List<RemoteDevice> devices) => state = CastState(devices: devices);
 
   @override
   Future<void> discover({Duration timeout = const Duration(seconds: 5)}) async {}
@@ -36,6 +41,20 @@ class _Cast extends CastNotifier {
 class _Asking extends FormatTester {
   _Asking() : super(open: (_, _) async => throw UnimplementedError());
   final List<HeardAnswer> answers = [];
+  bool dropped = false;
+
+  void finish(Map<PlaybackFormat, bool> found) {
+    results.addAll(found);
+    asking = false;
+    phase = FormatTestPhase.done;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    dropped = true;
+    super.dispose();
+  }
 
   @override
   Future<bool> run() async {
@@ -77,16 +96,26 @@ void main() {
     if (r.size == ScreenSize.tv || find.text('Device').evaluate().isEmpty) return;
     await r.tester.tap(find.text('Device'));
     await r.settle();
-    await r.tester.tap(find.text('Living room').last);
+    await r.tester.tap(find.text('Living room (Chromecast HD)').last);
     await r.settle();
-    expect(find.text('Sent as it is · tested here'), findsOneWidget);
-    expect(find.text('Converted by the server · tested here'), findsOneWidget);
+    expect(find.text('Plays here, sent as it is'), findsOneWidget);
+    expect(find.text('Does not play here, converted'), findsOneWidget);
+    expect(find.text('Tested'), findsNWidgets(2));
     await r.capture('device_formats_cast');
   });
 
   renderScreen('device_formats_remote', sizes: const [ScreenSize.deskKeys], (r) async {
-    final asking = _Asking();
-    final settings = await _open(r, more: [formatTesterProvider.overrideWith((ref, device) => asking)]);
+    late _Asking asking;
+    final settings = await _open(
+      r,
+      more: [
+        formatTesterProvider.overrideWith((ref, device) {
+          asking = _Asking();
+          ref.onDispose(asking.dispose);
+          return asking;
+        }),
+      ],
+    );
     Future<void> pick(String row, String choice) async {
       focusNodeIn(find.ancestor(of: find.text(row), matching: find.byType(SettingsListTile)).first).requestFocus();
       await r.tester.pump();
@@ -98,7 +127,17 @@ void main() {
       await r.settle();
     }
 
-    await pick('Device', 'Living room');
+    await pick('Device', 'Living room (Chromecast HD)');
+    // The switch over it: off, there is nothing to choose; on again by remote.
+    settings.setCastOriginalFiles(false);
+    await r.settle();
+    expect(find.text('AV1'), findsNothing);
+    await r.capture('device_formats_off');
+    focusNodeIn(find.widgetWithText(SettingsListTile, 'Play original files')).requestFocus();
+    await r.tester.pump();
+    await press(r, LogicalKeyboardKey.enter);
+    await r.settle();
+    expect(settings.state.castOriginalFiles, isTrue);
     await pick('AV1', 'Original');
     expect(settings.state.castFormats.of(_livingRoom.id), {
       PlaybackFormat.dolby: FormatChoice.original,
@@ -113,7 +152,26 @@ void main() {
     await r.settle();
     expect(find.text('Do you hear a tone?'), findsOneWidget);
     await r.capture('device_formats_question');
+    // A scan ends meanwhile: the same device listed anew, then missed.
+    final cast = r.container.read(castProvider.notifier) as _Cast;
+    for (final devices in [
+      [_found()],
+      <RemoteDevice>[],
+    ]) {
+      cast.listed(devices);
+      await r.settle();
+      expect(asking.dropped, isFalse);
+      expect(find.text('Do you hear a tone?'), findsOneWidget);
+    }
     await press(r, LogicalKeyboardKey.enter);
     expect(asking.answers, [HeardAnswer.yes]);
+
+    // Done: what came of it is said by name.
+    asking.finish({PlaybackFormat.hevc: true, PlaybackFormat.hdr: true, PlaybackFormat.uhd: false});
+    await r.settle();
+    expect(find.textContaining('Plays here: HEVC, HDR'), findsOneWidget);
+    expect(find.textContaining('Converted from now on: 4K'), findsOneWidget);
+    expect(find.textContaining('Automatic now follows these test results'), findsOneWidget);
+    await r.capture('device_formats_done');
   });
 }

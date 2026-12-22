@@ -179,6 +179,28 @@ final castReceiverAppIdProvider = Provider<String>((ref) {
   return (picked == null || picked.isEmpty) ? jellyfinReceiverAppId : picked;
 });
 
+/// Those of [devices] that take a connection at their address.
+@visibleForTesting
+Future<List<T>> stillReachable<T>(Iterable<T> devices, (String, int) Function(T device) address) async {
+  final asked = [
+    for (final device in devices)
+      () async {
+        final (host, port) = address(device);
+        try {
+          (await Socket.connect(host, port, timeout: const Duration(milliseconds: 1500))).destroy();
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }(),
+  ];
+  final answers = await Future.wait(asked);
+  return [
+    for (final (index, device) in devices.indexed)
+      if (answers[index]) device,
+  ];
+}
+
 final _log = Logger('Cast');
 
 final castProvider = StateNotifierProvider<CastNotifier, CastState>((ref) => CastNotifier(ref));
@@ -491,9 +513,25 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
 
       await desktopScan;
       await sessionScan;
-      // Only what this scan actually found.
-      if (_dlnaSupported) _dlnaRenderers = List.of(renderers);
-      _desktopCastDevices = _desktopCastDevices.where((device) => freshDesktopIds.contains(device.id)).toList();
+      // What this scan found, and what it missed but is there all the same: an
+      // answer to a scan gets lost easily, and a television in use would go
+      // from the list.
+      if (_dlnaSupported) {
+        final missed = previousRenderers.where((previous) => renderers.every((found) => found.id != previous.id));
+        _dlnaRenderers = [
+          ...renderers,
+          ...await stillReachable(missed, (renderer) {
+            final address = renderer.avTransportControlUrl;
+            return (address.host, address.port);
+          }),
+        ];
+      }
+      final missed = _desktopCastDevices.where((device) => !freshDesktopIds.contains(device.id)).toList();
+      final there = await stillReachable(missed, (device) => (device.host, device.port));
+      _desktopCastDevices = [
+        for (final device in _desktopCastDevices)
+          if (freshDesktopIds.contains(device.id) || there.contains(device)) device,
+      ];
       _publishDevices();
       _log.info('Discovery complete: ${state.devices.length} device(s)');
     } catch (error, stack) {
