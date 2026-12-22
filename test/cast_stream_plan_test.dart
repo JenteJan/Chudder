@@ -62,6 +62,17 @@ void main() {
         expect(_video(body.deviceProfile!).audioCodec, 'aac');
       });
 
+      test('sound is not copied beside an encoded picture from the middle of a film', () {
+        bool? copies({int? burnIn, Duration start = Duration.zero}) => CastStreamRequest(
+          device: device,
+          burnInSubtitle: burnIn,
+          startPosition: start,
+        ).playbackInfo().allowAudioStreamCopy;
+        expect(copies(burnIn: 3, start: const Duration(minutes: 5)), isFalse);
+        expect(copies(burnIn: 3), isNull);
+        expect(copies(start: const Duration(minutes: 5)), isNull);
+      });
+
       test('no subtitle is said out loud', () {
         expect(CastStreamRequest(device: device).playbackInfo().subtitleStreamIndex, -1);
         final drawn = CastStreamRequest(device: device, burnInSubtitle: 3).playbackInfo();

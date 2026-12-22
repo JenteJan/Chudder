@@ -87,7 +87,10 @@ class CastStreamRequest {
       // Without these the server sends the very same video again when it is
       // told that the original does not play.
       allowVideoStreamCopy: step == CastStreamStep.safe ? false : null,
-      allowAudioStreamCopy: step == CastStreamStep.safe ? false : null,
+      // Copied beside an encoded picture, the sound of a conversion begun in
+      // the middle starts at the keyframe before it, seconds ahead of the
+      // first picture.
+      allowAudioStreamCopy: step == CastStreamStep.safe || (encodes && startPosition > Duration.zero) ? false : null,
       startTimeTicks: startPosition > Duration.zero ? startPosition.inMicroseconds * 10 : null,
       maxStreamingBitrate: maxBitrate ?? (encodes ? device.encodeBitrateFor(sourceVideoBitrate) : device.maxBitrate),
       deviceProfile: device.deviceProfile(step, encodesVideo: encodes),

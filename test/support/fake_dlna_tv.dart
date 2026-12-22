@@ -42,6 +42,15 @@ class FakeDlnaTv {
   /// How many seeks are still answered with OK and not carried out.
   int ignoredSeeks = 0;
 
+  /// How long it takes over an address before it answers. A command that comes
+  /// in meanwhile is refused and counted in [talkedOver], as webOS does.
+  Duration takesItsTime = Duration.zero;
+  bool _taking = false;
+  final List<String> talkedOver = [];
+
+  /// How many addresses are still refused with 701, letting go of the last.
+  int busyFor = 0;
+
   /// Commands sent in a way some renderers lose: over a connection meant for
   /// reuse, or without their length.
   final List<String> unsafeRequests = [];
@@ -93,6 +102,10 @@ class FakeDlnaTv {
     if (!action.startsWith('Get')) actions.add(action);
     if (request.persistentConnection || request.contentLength < 0) unsafeRequests.add(action);
     String tag(String name) => _unescape(RegExp('<$name>(.*?)</$name>', dotAll: true).firstMatch(body)?.group(1) ?? '');
+    if (_taking && !action.startsWith('Get')) {
+      talkedOver.add(action);
+      return _error(request, 701);
+    }
     switch (action) {
       case 'GetTransportInfo':
         return _reply(request, 200, '<CurrentTransportState>$state</CurrentTransportState>');
@@ -116,6 +129,13 @@ class FakeDlnaTv {
         _halt('STOPPED');
       case 'SetAVTransportURI':
         if (state == 'PLAYING' || state == 'TRANSITIONING') return _error(request, 701);
+        if (busyFor > 0) {
+          busyFor--;
+          return _error(request, 701);
+        }
+        _taking = true;
+        await Future<void>.delayed(takesItsTime);
+        _taking = false;
         final uri = Uri.parse(tag('CurrentURI'));
         final metadata = tag('CurrentURIMetaData');
         final stream = await _fetch(uri, metadata);

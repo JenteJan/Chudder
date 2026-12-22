@@ -565,7 +565,11 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   Future<void> _handOver(SubStreamModel sub) async {
     final playback = ref.read(playBackModel);
     if (playback == null) return;
-    await ref.read(videoPlayerProvider).setSubtitleTrack(sub, playback);
+    final player = ref.read(videoPlayerProvider);
+    // A cast began while it was being read: the device shows its subtitles
+    // itself, and has the pick already.
+    if (player.isCasting) return;
+    await player.setSubtitleTrack(sub, playback);
   }
 
   /// Where [sub] of [playback] can be read from, if it is a PGS track the

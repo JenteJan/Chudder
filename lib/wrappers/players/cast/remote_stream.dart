@@ -11,6 +11,7 @@ class RemoteStream {
     this.format,
     this.step = CastStreamStep.original,
     this.subtitleStreamIndex,
+    this.drawsSubtitle = false,
   });
 
   final String url;
@@ -33,6 +34,9 @@ class RemoteStream {
   /// The subtitle that goes with it where that is not the one asked for: a
   /// text one in its place, or -1 for none (see CastSubtitleChoice).
   final int? subtitleStreamIndex;
+
+  /// The subtitle is part of the picture already: nothing goes beside it.
+  final bool drawsSubtitle;
 }
 
 /// What a device may show of the item it plays.

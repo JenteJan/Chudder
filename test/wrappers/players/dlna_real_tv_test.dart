@@ -1,11 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 
 import '../../support/fake_dlna_tv.dart';
+
+class _Playback extends Fake implements PlaybackModel {}
+
+SubStreamModel _subtitle(int index) => SubStreamModel.no().copyWith(index: index);
 
 void main() {
   late FakeDlnaTv tv;
@@ -14,9 +20,13 @@ void main() {
   var ended = 0;
 
   final built = <CastStreamStep>[];
+  final subtitles = <int?>[];
+  final learned = <String>[];
 
   Future<void> cast(FakeDlnaTv television, {Duration start = Duration.zero, RemoteMedia? media}) async {
     built.clear();
+    subtitles.clear();
+    learned.clear();
     tv = television;
     ended = 0;
     server = FakeMediaServer();
@@ -32,6 +42,7 @@ void main() {
       streamBuilder:
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
             built.add(step);
+            subtitles.add(subtitleStreamIndex);
             return step != CastStreamStep.original
                 ? RemoteStream(
                     server.url(step == CastStreamStep.safe ? 'safe.mkv' : 'repacked.mkv'),
@@ -43,6 +54,7 @@ void main() {
                 : RemoteStream(server.url('film.mp4'), transcoding: false, format: 'mp4/hevc/dts');
           },
       media: () => media,
+      ladder: RemoteStreamLadder(onLearned: (format, _) => learned.add(format)),
       onSessionEnded: () => ended++,
       knownDuration: () => const Duration(hours: 1),
     );
@@ -122,6 +134,55 @@ void main() {
     expect(player.lastState.buffering, isFalse);
     expect(built, CastStreamStep.values);
     expect(ended, 0);
+  });
+
+  group('a subtitle picked while the TV is still taking the film', () {
+    for (final wait in const [0, 100, 600, 1800]) {
+      test('after $wait ms: the pick wins, nothing is talked over, and the film is not held to be unplayable', () async {
+        late Future<void> first;
+        final television = FakeDlnaTv()..takesItsTime = const Duration(milliseconds: 800);
+        first = cast(television, start: const Duration(minutes: 20));
+        await until(() => built.isNotEmpty);
+        await Future<void>.delayed(Duration(milliseconds: wait));
+        await player.setSubtitleTrack(_subtitle(2), _Playback());
+        await first;
+        expect(await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 1)), isTrue);
+        expect(tv.state, 'PLAYING');
+        expect(tv.talkedOver, isEmpty);
+        expect(subtitles.last, 2);
+        expect(built, everyElement(CastStreamStep.original));
+        expect(learned, isEmpty);
+        expect(player.lastState.error, isFalse);
+        expect(ended, 0);
+      });
+    }
+  });
+
+  test('the subtitle that is on already is not loaded again, nor is none', () async {
+    await cast(FakeDlnaTv());
+    await player.setSubtitleTrack(SubStreamModel.no(), _Playback());
+    expect(built, hasLength(1));
+    await player.setSubtitleTrack(_subtitle(2), _Playback());
+    await player.setSubtitleTrack(_subtitle(2), _Playback());
+    expect(built, hasLength(2));
+  });
+
+  test('a TV that is busy for some seconds is asked again, and the film not converted for it', () async {
+    await cast(FakeDlnaTv()..busyFor = 3);
+    expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing), isTrue);
+    expect(built, [CastStreamStep.original]);
+    expect(learned, isEmpty);
+  });
+
+  test('paused before the TV had the film: it stays paused, and plays when asked', () async {
+    final first = cast(FakeDlnaTv()..takesItsTime = const Duration(milliseconds: 800));
+    await until(() => built.isNotEmpty);
+    await player.pause();
+    await first;
+    expect(tv.actions, isNot(contains('Play')));
+    expect(tv.talkedOver, isEmpty);
+    await player.play();
+    expect(await until(() => tv.state == 'PLAYING'), isTrue);
   });
 
   test('commands do not go over a connection the TV may have closed', () async {

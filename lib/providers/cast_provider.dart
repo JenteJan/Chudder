@@ -1355,9 +1355,16 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
 
   /// Whether a device this app feeds gets the subtitle as part of the picture.
   /// One the server does not list is left to the server.
-  bool _drawnIn(PlaybackModel model, int index) =>
+  ///
+  /// Styled text only from the start of the film: into a conversion begun at
+  /// [from] the server draws it over a picture from twice as far in. There it
+  /// goes beside the film as plain text.
+  bool _drawnIn(PlaybackModel model, int index, {Duration from = Duration.zero}) =>
       index >= 0 &&
-      (_subtitleOf(model, index)?.isDrawnIn(styled: ref.read(clientSettingsProvider).castStyledSubtitles) ?? true);
+      (_subtitleOf(model, index)?.isDrawnIn(
+            styled: from == Duration.zero && ref.read(clientSettingsProvider).castStyledSubtitles,
+          ) ??
+          true);
 
   /// What the viewer said in this cast of subtitles that cost the picture:
   /// it holds for the episodes after this one too.
@@ -1373,13 +1380,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   bool subtitleConvertsPicture(SubStreamModel sub) {
     final current = ref.read(playBackModel);
     if (current == null || sub.index < 0 || current.item.id == _convertedAnyway) return false;
+    final at = ref.read(videoPlayerProvider).lastState?.position ?? Duration.zero;
     return switch (_activeKind) {
       null => false,
       // Every picture sent there is a conversion.
       RemoteDeviceKind.airplay => false,
-      RemoteDeviceKind.dlna => _drawnIn(current, sub.index),
+      RemoteDeviceKind.dlna => _drawnIn(current, sub.index, from: at),
       RemoteDeviceKind.chromecast =>
-        _activeReceiverPlayer == null ? _drawnIn(current, sub.index) : sub.isDrawnIn(styled: false),
+        _activeReceiverPlayer == null ? _drawnIn(current, sub.index, from: at) : sub.isDrawnIn(styled: false),
       _ => false,
     };
   }
@@ -1420,8 +1428,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   }
 
   /// Builds the Jellyfin SRT URL for a text subtitle stream, for the DLNA
-  /// sidecar (CaptionInfoEx) path. Null when the track isn't text-based —
-  /// the caller then falls back to the burn-in transcode.
+  /// sidecar (CaptionInfoEx) path. Only asked for a stream that does not have
+  /// the subtitle in its picture (see [RemoteStream.drawsSubtitle]).
   ///
   /// [startOffset] shifts the cues by where the stream begins (the server's
   /// `startPositionTicks` route segment), so the subtitles of a transcode begun
@@ -1431,7 +1439,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// ([correctedSubtitleText]): the television cannot retime it.
   Future<RemoteSubtitle?> _remoteSubtitle(int subtitleStreamIndex, Duration startOffset) async {
     final current = ref.read(playBackModel);
-    if (current == null || _drawnIn(current, subtitleStreamIndex)) return null;
+    if (current == null) return null;
     final mediaSourceId = current.mediaSourceId;
     final startTicks = startOffset.inMicroseconds * 10;
     final url = subtitleStreamUrl(
@@ -1505,7 +1513,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (current == null) return null;
     // A text subtitle rides along beside the video, which can go out as it
     // is; an image one (PGS/VOBSUB) is drawn in.
-    final drawn = subtitleStreamIndex != null && _drawnIn(current, subtitleStreamIndex);
+    final drawn = subtitleStreamIndex != null && _drawnIn(current, subtitleStreamIndex, from: startPosition ?? Duration.zero);
     CastStreamRequest requestWith({int? burnIn}) => CastStreamRequest(
       device: device,
       step: step,
@@ -1556,6 +1564,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           format: _fileFormat(stream.source),
           step: stream.step,
           subtitleStreamIndex: insteadSubtitle,
+          drawsSubtitle: request.burnInSubtitle != null,
         );
       }
       return RemoteStream(

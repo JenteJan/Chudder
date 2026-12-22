@@ -191,7 +191,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _proxy.subtitleUpstreamUrl = null;
     _proxy.subtitleText = null;
     final subtitle = _subtitleStreamIndex;
-    if (subtitle != null && subtitle >= 0 && subtitleBuilder != null) {
+    if (!stream.drawsSubtitle && subtitle != null && subtitle >= 0 && subtitleBuilder != null) {
       final sidecar = await subtitleBuilder!(subtitle, stream.startOffset);
       if (load != _load || _closed) return;
       if (sidecar != null) {
