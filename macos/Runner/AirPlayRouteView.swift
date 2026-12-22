@@ -2,48 +2,199 @@ import AVKit
 import Cocoa
 import FlutterMacOS
 
-/// macOS counterpart of the iOS `AirPlayController`: opens the system AirPlay
-/// picker on demand. `AVRoutePickerView` (an `NSView` on macOS) has no public
-/// "present()" API, so we keep one offscreen and trigger its internal button
-/// when Flutter calls `present`. The active `AVPlayer` (AirPlayVideoPlayer, with
-/// external playback enabled) then follows the chosen route to the Apple TV.
+/// The `AVPlayer` of an AirPlay session on macOS, and the system picker that
+/// sends it to a television.
 ///
-/// NOTE: unlike iOS there's no app-wide audio session — routing the specific
-/// `AVPlayer` (owned by the `video_player` plugin) to the picked device needs
-/// on-device validation; if video stays local, the picker has to be bound to
-/// that player's `AVPlayer` directly.
-final class AirPlayController: NSObject {
+/// The player is our own rather than the `video_player` plugin's: macOS has no
+/// app-wide audio session, so a picker only moves the picture of the player it
+/// is bound to (`AVRoutePickerView.player`), and the plugin keeps its player to
+/// itself. Unbound, the picker moved the sound of the Mac and nothing else.
+///
+/// The Dart half is `MacAirPlayOutput`; what to do with a chosen or lost
+/// television is decided there.
+final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   private let channel: FlutterMethodChannel
   private let routePicker = AVRoutePickerView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
   private weak var hostView: NSView?
+
+  private var player: AVPlayer?
+  private var playerObservers: [NSKeyValueObservation] = []
+  private var itemObservers: [NSKeyValueObservation] = []
+  private var timeObserver: Any?
+  private var endObserver: NSObjectProtocol?
+  private var speed: Float = 1
+  private var completed = false
+  /// Where to start once the item can be played; nil when it is there.
+  private var pendingStart: CMTime?
 
   init(messenger: FlutterBinaryMessenger, hostView: NSView?) {
     channel = FlutterMethodChannel(name: "uk.jentejan.chudder/airplay", binaryMessenger: messenger)
     self.hostView = hostView
     super.init()
     routePicker.isRoutePickerButtonBordered = false
+    routePicker.delegate = self
     channel.setMethodCallHandler { [weak self] call, result in
-      switch call.method {
-      case "present":
-        result(self?.present() ?? false)
-      case "stop":
-        // macOS has no app-wide audio session to deactivate; the AVPlayer
-        // teardown (Dart side) is what ends the route here.
-        result(true)
-      default:
-        result(FlutterMethodNotImplemented)
-      }
+      self?.handle(call, result)
     }
   }
 
-  /// Opens the system AirPlay sheet by clicking the (hidden) picker's button.
-  @discardableResult
+  private func handle(_ call: FlutterMethodCall, _ result: FlutterResult) {
+    let arguments = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "load":
+      guard let text = arguments["url"] as? String, let url = URL(string: text) else {
+        result(FlutterError(code: "url", message: "Not an address to play", details: nil))
+        return
+      }
+      load(url, startMs: arguments["position"] as? Int ?? 0)
+      result(nil)
+    case "present":
+      result(present())
+    case "play":
+      player?.rate = speed
+      result(nil)
+    case "pause":
+      player?.pause()
+      result(nil)
+    case "seek":
+      seek(toMs: arguments["position"] as? Int ?? 0)
+      result(nil)
+    case "volume":
+      player?.volume = Float(arguments["volume"] as? Double ?? 1)
+      result(nil)
+    case "speed":
+      speed = Float(arguments["speed"] as? Double ?? 1)
+      if let player = player, player.timeControlStatus != .paused { player.rate = speed }
+      result(nil)
+    case "stop":
+      release()
+      result(true)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// Plays [url] in the session's player, which stays the same one from item to
+  /// item: the television is chosen for the player, not for what it plays.
+  private func load(_ url: URL, startMs: Int) {
+    let player = self.player ?? makePlayer()
+    dropItem()
+    completed = false
+    pendingStart = startMs > 0 ? CMTime(value: CMTimeValue(startMs), timescale: 1000) : nil
+    player.pause()
+    let item = AVPlayerItem(url: url)
+    itemObservers = [
+      item.observe(\.status) { [weak self] item, _ in
+        DispatchQueue.main.async { self?.statusChanged(item) }
+      }
+    ]
+    endObserver = NotificationCenter.default.addObserver(
+      forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+    ) { [weak self] _ in
+      self?.completed = true
+      self?.report()
+    }
+    player.replaceCurrentItem(with: item)
+  }
+
+  private func makePlayer() -> AVPlayer {
+    let player = AVPlayer()
+    player.allowsExternalPlayback = true
+    let changed: () -> Void = { [weak self] in
+      DispatchQueue.main.async { self?.report() }
+    }
+    playerObservers = [
+      player.observe(\.timeControlStatus) { _, _ in changed() },
+      player.observe(\.isExternalPlaybackActive) { _, _ in changed() },
+    ]
+    timeObserver = player.addPeriodicTimeObserver(
+      forInterval: CMTime(value: 1, timescale: 2), queue: .main
+    ) { [weak self] _ in self?.report() }
+    routePicker.player = player
+    self.player = player
+    return player
+  }
+
+  private func statusChanged(_ item: AVPlayerItem) {
+    guard item === player?.currentItem else { return }
+    if item.status == .readyToPlay, let start = pendingStart {
+      player?.seek(to: start, toleranceBefore: .zero, toleranceAfter: .positiveInfinity) {
+        [weak self] _ in
+        DispatchQueue.main.async {
+          self?.pendingStart = nil
+          self?.report()
+        }
+      }
+    }
+    report()
+  }
+
+  private func seek(toMs: Int) {
+    completed = false
+    let time = CMTime(value: CMTimeValue(toMs), timescale: 1000)
+    if pendingStart != nil, player?.currentItem?.status != .readyToPlay {
+      pendingStart = time
+      return
+    }
+    player?.seek(to: time) { [weak self] _ in
+      DispatchQueue.main.async { self?.report() }
+    }
+  }
+
+  private func report() {
+    guard let player = player, let item = player.currentItem else { return }
+    var state: [String: Any] = [
+      "ready": item.status == .readyToPlay && pendingStart == nil,
+      "playing": player.timeControlStatus != .paused,
+      "waiting": player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+      "external": player.isExternalPlaybackActive,
+      "completed": completed,
+    ]
+    let position = pendingStart ?? player.currentTime()
+    if position.isNumeric { state["position"] = Int(position.seconds * 1000) }
+    if item.duration.isNumeric { state["duration"] = Int(item.duration.seconds * 1000) }
+    if item.status == .failed {
+      state["error"] = item.error?.localizedDescription ?? "unknown"
+    }
+    channel.invokeMethod("state", arguments: state)
+  }
+
+  private func dropItem() {
+    itemObservers.forEach { $0.invalidate() }
+    itemObservers = []
+    if let endObserver = endObserver { NotificationCenter.default.removeObserver(endObserver) }
+    endObserver = nil
+  }
+
+  /// Ends the session. The route belongs to the player, so the television is
+  /// let go with it and the sound of the Mac stays where it was.
+  private func release() {
+    dropItem()
+    playerObservers.forEach { $0.invalidate() }
+    playerObservers = []
+    if let timeObserver = timeObserver { player?.removeTimeObserver(timeObserver) }
+    timeObserver = nil
+    player?.pause()
+    player?.replaceCurrentItem(with: nil)
+    routePicker.player = nil
+    player = nil
+    speed = 1
+  }
+
+  /// Opens the system AirPlay picker. `AVRoutePickerView` has no public call for
+  /// it, so its button is pressed for the user, at the pointer: that is where
+  /// the AirPlay row was just clicked, and where the list then opens.
   private func present() -> Bool {
-    guard let host = hostView ?? NSApp.keyWindow?.contentView else { return false }
+    guard let host = hostView ?? NSApp.keyWindow?.contentView, let window = host.window else { return false }
+    if player == nil { _ = makePlayer() }
     if routePicker.superview == nil {
       routePicker.alphaValue = 0.0
       host.addSubview(routePicker)
     }
+    let pointer = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+    let room = host.bounds.insetBy(dx: 160, dy: 120)
+    routePicker.setFrameOrigin(
+      room.contains(pointer) ? pointer : NSPoint(x: host.bounds.midX, y: host.bounds.midY))
     for subview in routePicker.subviews {
       if let button = subview as? NSButton {
         button.performClick(nil)
@@ -51,5 +202,9 @@ final class AirPlayController: NSObject {
       }
     }
     return false
+  }
+
+  func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+    channel.invokeMethod("pickerClosed", arguments: nil)
   }
 }
