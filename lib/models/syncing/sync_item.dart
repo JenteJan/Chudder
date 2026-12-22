@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:background_downloader/background_downloader.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -183,26 +185,41 @@ abstract class SyncedItem with _$SyncedItem {
   /// a hundred episode cards, each watching its own row, used to read and
   /// decode a hundred files on the UI isolate every time a download made
   /// progress. Two stats per row now, and a decode only when a file changed.
-  static final Map<String, ({int stamp, ItemBaseModel model})> _decoded = {};
+  static final Map<String, ({_FilesStamp stamp, ItemBaseModel model})> _decoded = {};
+
+  /// Reads and decodes the files of [rows] away from the screen's thread, and
+  /// makes their models a few at a time, for the conversions that follow to
+  /// find. Only those not decoded before.
+  ///
+  /// A data.json is some thirty kilobytes, and a list of downloads converts
+  /// every row there is: the first time, that stood the whole app still while
+  /// a hundred files were read and decoded.
+  static Future<void> decodeAhead(Iterable<({String id, String? path})> rows, Ref ref) async {
+    final folders = {
+      for (final row in rows)
+        if (row.path case final path? when !_decoded.containsKey(row.id)) path: row.id,
+    };
+    if (folders.length < _worthAnIsolate) return;
+    final read = await compute(_readFolders, folders.keys.toList());
+    for (final some in read.entries.slices(8)) {
+      for (final MapEntry(key: folder, value: (:stamp, :dto)) in some) {
+        _decoded[folders[folder]!] = (stamp: stamp, model: ItemBaseModel.fromBaseDto(dto, ref));
+      }
+      // Whatever is waiting - a frame, a key - goes in between.
+      await Future<void>.delayed(Duration.zero);
+      if (!ref.mounted) return;
+    }
+  }
 
   ItemBaseModel? createItemModel(Ref ref) {
-    if (!dataFile.existsSync()) return null;
-    final hasOverlay = overlayFile.existsSync();
-    final stamp = Object.hash(
-      dataFile.lastModifiedSync().millisecondsSinceEpoch,
-      hasOverlay ? overlayFile.lastModifiedSync().millisecondsSinceEpoch : null,
-    );
+    final stamp = _stampOf("$path");
+    if (stamp == null) return null;
     final cached = _decoded[id];
     ItemBaseModel itemModel;
     if (cached != null && cached.stamp == stamp) {
       itemModel = cached.model;
     } else {
-      BaseItemDto itemDto = BaseItemDto.fromJson(jsonDecode(dataFile.readAsStringSync()));
-      if (hasOverlay) {
-        final overlay = jsonDecode(overlayFile.readAsStringSync()) as Map<String, dynamic>;
-        itemDto = _applyOverlay(itemDto, overlay);
-      }
-      itemModel = ItemBaseModel.fromBaseDto(itemDto, ref);
+      itemModel = ItemBaseModel.fromBaseDto(_readDto("$path", stamp), ref);
       _decoded[id] = (stamp: stamp, model: itemModel);
     }
     return itemModel.copyWith(
@@ -211,6 +228,57 @@ abstract class SyncedItem with _$SyncedItem {
     );
   }
 }
+
+/// When a download's data.json and overlay.json were last written; no overlay
+/// is null.
+typedef _FilesStamp = ({int data, int? overlay});
+
+/// From how many files on another isolate is quicker than starting one.
+const _worthAnIsolate = 8;
+
+/// Null where [folder] has no data.json.
+_FilesStamp? _stampOf(String folder) {
+  int? modified(String name) {
+    final stat = FileStat.statSync(joinAll([folder, name]));
+    return stat.type == FileSystemEntityType.notFound ? null : stat.modified.millisecondsSinceEpoch;
+  }
+
+  final data = modified("data.json");
+  return data == null ? null : (data: data, overlay: modified("overlay.json"));
+}
+
+BaseItemDto _readDto(String folder, _FilesStamp stamp) {
+  Object? read(String name) => jsonDecode(File(joinAll([folder, name])).readAsStringSync());
+  final dto = BaseItemDto.fromJson(read("data.json") as Map<String, dynamic>);
+  return stamp.overlay == null ? dto : SyncedItem._applyOverlay(dto, read("overlay.json") as Map<String, dynamic>);
+}
+
+Map<String, ({_FilesStamp stamp, BaseItemDto dto})> _readFolders(List<String> folders) {
+  final read = <String, ({_FilesStamp stamp, BaseItemDto dto})>{};
+  for (final folder in folders) {
+    try {
+      final stamp = _stampOf(folder);
+      if (stamp != null) read[folder] = (stamp: stamp, dto: _readDto(folder, stamp));
+    } catch (_) {
+      // Left to the conversion, which reads it itself and fails as it would.
+    }
+  }
+  return read;
+}
+
+/// The size of each of [paths] on disk, null for one that is not there. Away
+/// from the screen's thread when there are many: a phone's shared storage
+/// takes its time over every one.
+Future<List<int?>> fileSizesOf(List<String> paths) async =>
+    paths.length < _worthAnIsolate ? _fileSizes(paths) : compute(_fileSizes, paths);
+
+List<int?> _fileSizes(List<String> paths) => [
+      for (final path in paths)
+        switch (FileStat.statSync(path)) {
+          FileStat(type: FileSystemEntityType.file, :final size) => size,
+          _ => null,
+        },
+    ];
 
 extension StatusExtension on TaskStatus {
   IconData get icon => switch (this) {

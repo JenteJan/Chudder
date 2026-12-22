@@ -226,10 +226,6 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     }
   }
 
-  List<SyncedItem> _rootSyncItems(List<SyncedItem> items) {
-    return items.where((item) => item.parentId == null).toList();
-  }
-
   Future<void> cleanupTemporaryFiles() async {
     final activeDownloads = ref.read(activeDownloadTasksProvider);
     if (activeDownloads.isNotEmpty) return;
@@ -356,7 +352,15 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     super.dispose();
   }
 
-  Future<void> refresh() async => state = state.copyWith(items: _rootSyncItems(await _db.getAllItems.get()));
+  /// The roots again, as [_initializeQueryStream] has them.
+  Future<void> refresh() async => state = state.copyWith(items: await _db.getParentItems.get());
+
+  /// Everything under each of [roots], in their order, with the files behind
+  /// it read off the screen's thread first.
+  Future<List<List<SyncedItem>>> getNestedChildrenOf(List<SyncedItem> roots) async {
+    await _db.decodeAhead();
+    return [for (final root in roots) await getNestedChildren(root)];
+  }
 
   Future<List<SyncedItem>> getNestedChildren(SyncedItem? item) async {
     if (item == null) return [];
@@ -390,9 +394,11 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   /// whose video file is actually present are returned, so a queued or failed
   /// download never appears as something that can be played.
   Future<List<ItemBaseModel>> allDownloadedItems({Set<FladderItemType>? types}) async {
+    await _db.decodeAhead(downloadedOnly: true);
     final items = await _db.getDownloadedItems.get();
+    final sizes = await fileSizesOf([for (final item in items) item.videoFile.path]);
     return items
-        .where((item) => item.videoFile.existsSync())
+        .whereIndexed((index, _) => sizes[index] != null)
         .map((item) => item.itemModel)
         .nonNulls
         .where((model) => types == null || types.contains(model.type))

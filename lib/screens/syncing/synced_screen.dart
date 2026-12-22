@@ -11,6 +11,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/syncing/download_stream.dart';
 import 'package:chudder/providers/sync/downloads_overview_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/routes/page_transition.dart';
 import 'package:chudder/screens/home_screen.dart';
@@ -53,6 +54,15 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
   _LibraryFilter filter = _LibraryFilter.all;
 
   @override
+  void initState() {
+    super.initState();
+    // Opens on the overview from last time, and goes over the disk once more
+    // behind it. Only when there is one: the first is worked out as the page
+    // asks for it, and a refresh on top of that did it all two more times.
+    if (ref.read(downloadsOverviewProvider.exists)) ref.invalidate(downloadsOverviewProvider);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final roots = ref.watch(syncProvider.select((value) => value.items));
     final overview = ref.watch(downloadsOverviewProvider);
@@ -64,7 +74,11 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
     ref.watch(downloadQueueProvider.select(_queueShape));
     final queue = ref.read(downloadQueueProvider);
     final padding = AdaptiveLayout.adaptivePadding(context);
-    final data = overview.value;
+    final userId = ref.watch(userProvider.select((user) => user?.id));
+    final data = switch (overview.value) {
+      final value? when value.isOf(userId) => value,
+      _ => null,
+    };
 
     final all = data?.entries ?? const <DownloadedEntry>[];
     // "On this device" means on this device: a download that has nothing
@@ -77,10 +91,12 @@ class _SyncedScreenState extends ConsumerState<SyncedScreen> {
     final shown = entries.where((entry) => filter == _LibraryFilter.all || _filterOf(entry.model) == filter).toList();
 
     return PullToRefresh(
-      refreshOnStart: true,
+      refreshOnStart: false,
       onRefresh: () async {
         await ref.read(syncProvider.notifier).refresh();
+        if (!context.mounted) return;
         ref.invalidate(downloadsOverviewProvider);
+        await ref.read(downloadsOverviewProvider.future);
       },
       child: (context) => NestedScaffold(
         background: BackgroundImage(images: roots.map((value) => value.images).nonNulls.toList()),

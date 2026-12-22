@@ -89,10 +89,12 @@ void main() {
       itemModel: model,
     );
     final rootsOf = <SyncedItem>[];
+    var workedOut = 0;
     await r.open(
       '/synced',
       overrides: [
         downloadsOverviewProvider.overrideWith((ref) async {
+          workedOut++;
           DownloadedEntry entry(String id, [List<String> children = const []]) {
             final root = synced(ItemBaseModel.fromBaseDto(r.cat.get(id), ref));
             rootsOf.add(root);
@@ -124,6 +126,8 @@ void main() {
       ],
       synced: rootsOf,
     );
+    // Once: opening the page used to go over every download three times.
+    expect(workedOut, 1);
     await r.capture('downloads');
   });
 

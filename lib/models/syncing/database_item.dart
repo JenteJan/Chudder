@@ -103,6 +103,19 @@ class AppDatabase extends _$AppDatabase {
         ..orderBy([(t) => OrderingTerm(expression: t.sortName)]))
       .map(databaseConverter);
 
+  /// Reads the files of every row there is - or, with [downloadedOnly], of
+  /// those [getDownloadedItems] is about to give - away from the screen's
+  /// thread, before [databaseConverter] needs them.
+  Future<void> decodeAhead({bool downloadedOnly = false}) async {
+    final mine = databaseItems.userId.equals(userId);
+    final rows = await (selectOnly(databaseItems)
+          ..addColumns([databaseItems.id, databaseItems.path])
+          ..where(downloadedOnly ? mine & databaseItems.fileSize.isBiggerThanValue(0) : mine))
+        .map((row) => (id: row.read(databaseItems.id)!, path: row.read(databaseItems.path)))
+        .get();
+    await SyncedItem.decodeAhead(rows, ref);
+  }
+
   /// Every row's id, folder and artwork, for filling in pictures a download
   /// did not save.
   Selectable<({String id, String? path, ImagesData? images})> get getArtworkRows =>
@@ -141,6 +154,23 @@ class AppDatabase extends _$AppDatabase {
             ..orderBy([(t) => OrderingTerm(expression: t.sortName)]))
           .map(databaseConverter);
 
+  /// What [getChildren] gives for each of [parentIds], one after the other, in
+  /// one query: an artist or a long show is a query per album or season
+  /// otherwise.
+  Future<List<SyncedItem>> _childrenOfAll(List<String> parentIds) async {
+    if (parentIds.length == 1) return getChildren(parentIds.single).get();
+    final rows = await ((select(databaseItems)
+          ..where((tbl) => tbl.parentId.isIn(parentIds) & tbl.userId.equals(userId)))
+          ..orderBy([(t) => OrderingTerm(expression: t.sortName)]))
+        .map(databaseConverter)
+        .get();
+    final byParent = <String, List<SyncedItem>>{};
+    for (final row in rows) {
+      (byParent[row.parentId!] ??= []).add(row);
+    }
+    return [for (final id in parentIds) ...?byParent[id]];
+  }
+
   Future<int> insertItem(SyncedItem item) async {
     final itemExists = await getItem(item.id).getSingleOrNull();
     if (itemExists != null) {
@@ -172,10 +202,7 @@ class AppDatabase extends _$AppDatabase {
     }
 
     for (var i = 0; i < maxDepth; i++) {
-      final futures = toProcess.map((item) => getChildren(item.id).get());
-      final resultsList = await Future.wait(futures);
-
-      final children = resultsList.expand((r) => r).toList();
+      final children = await _childrenOfAll([for (final item in toProcess) item.id]);
 
       if (children.isEmpty) break;
 

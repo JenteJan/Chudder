@@ -77,7 +77,7 @@ class DownloadedItemView extends ConsumerWidget {
 
     final files = entry?.files ?? const <SyncedItem>[];
     final several = entry?.hasSeveral ?? false;
-    final missing = files.where((file) => !file.videoFile.existsSync()).length;
+    final missing = files.length - (entry?.onDevice.length ?? 0);
     final watchedOnDevice = entry?.watchedOnDevice ?? 0;
     final next = entry?.next?.itemModel;
     final single = !several ? files.firstOrNull : null;

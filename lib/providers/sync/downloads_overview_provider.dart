@@ -62,13 +62,20 @@ class DownloadsOverview {
   final int pendingUserData;
 
   int get bytes => entries.fold(0, (sum, entry) => sum + entry.bytes);
+
+  /// Whether this is [userId]'s: the last one worked out is kept while the
+  /// next is on its way, which after a change of account is somebody else's.
+  bool isOf(String? userId) => entries.every((entry) => entry.root.userId == userId);
 }
 
 /// Everything the Downloads tab lists, worked out from the database and the
 /// files on disk. Recomputed when the roots change or a download changes
 /// state - not on every progress tick, which the queue rows follow by
 /// themselves.
-final downloadsOverviewProvider = FutureProvider.autoDispose<DownloadsOverview>((ref) async {
+///
+/// Kept once worked out, so the tab opens on what it showed last and goes over
+/// it again behind that; nothing is worked out while nobody is looking.
+final downloadsOverviewProvider = FutureProvider<DownloadsOverview>((ref) async {
   final roots = ref.watch(syncProvider.select((value) => value.items));
   // A download finishing or failing changes what is on the device.
   ref.watch(downloadQueueProvider.select((queue) {
@@ -77,28 +84,30 @@ final downloadsOverviewProvider = FutureProvider.autoDispose<DownloadsOverview>(
   }));
   final notifier = ref.read(syncProvider.notifier);
 
+  final shown = roots.where((root) => !root.markedForDelete).toList();
+  final children = await notifier.getNestedChildrenOf(shown);
+  final filesOf = [
+    for (final (index, root) in shown.indexed)
+      [
+        if (root.hasVideoFile) root,
+        ...children[index].where((child) => child.hasVideoFile),
+      ],
+  ];
+  final paths = {for (final files in filesOf) for (final file in files) file.videoFile.path}.toList();
+  final sizes = Map.fromIterables(paths, await fileSizesOf(paths));
+
   final entries = <DownloadedEntry>[];
   final labels = <String, ({SyncedItem file, SyncedItem root})>{};
-  for (final root in roots) {
-    if (root.markedForDelete) continue;
-    final children = await notifier.getNestedChildren(root);
-    final files = [
-      if (root.hasVideoFile) root,
-      ...children.where((child) => child.hasVideoFile),
-    ];
+  for (final (index, root) in shown.indexed) {
+    final files = filesOf[index];
     // A playlist is in the order its maker put it in.
     sortForPlaying(files, keepOrder: root.itemModel?.type == FladderItemType.playlist);
     for (final file in files) {
       labels[file.id] = (file: file, root: root);
     }
 
-    final onDevice = files.where((file) => file.videoFile.existsSync()).toList();
-    int bytes = 0;
-    for (final file in onDevice) {
-      try {
-        bytes += file.videoFile.lengthSync();
-      } catch (_) {}
-    }
+    final onDevice = files.where((file) => sizes[file.videoFile.path] != null).toList();
+    final bytes = onDevice.fold(0, (sum, file) => sum + sizes[file.videoFile.path]!);
     final watched = onDevice.where((file) => file.userData?.played == true).length;
 
     final first = onDevice.firstOrNull;
