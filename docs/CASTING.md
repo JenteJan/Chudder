@@ -1,40 +1,49 @@
-# Casting — Key Findings & Architecture
+# Casting
 
-Findings from building Chromecast + DLNA casting for Chudder (branch
-`feat/chromecast-android`, June 2026). This documents how the implementation
-works, the hard limits we ran into, how much control we actually have over the
-remote player, and how casting interacts with everything else (SyncPlay,
-sessions, networks).
+How casting works in Chudder: which player drives which device, who decides
+what the server sends, and the limits of each path. The findings about
+Jellyfin's receiver (sections 2, 5 and 6) date from the first version in June
+2026 and still hold.
 
 ---
 
 ## 1. Architecture overview
 
-Casting hands the current playback off to a remote device by swapping the
-active `BasePlayer` inside `MediaControlsWrapper` (`startCasting()` /
-`stopCasting()` reuse the existing `_previousPlayer` swap mechanism). The rest
-of the app — controls UI, progress reporting, playback model — keeps working
-against the same `BasePlayer` interface and doesn't know it's remote.
+Casting hands the current playback to a remote device by swapping the active
+`BasePlayer` inside `MediaControlsWrapper`. The controls, the progress
+reporting and the playback model keep working against the same interface.
 
-There are **three remote player implementations**:
+| Path | Player | Who picks the stream |
+|---|---|---|
+| Chromecast, Jellyfin's receiver (`F007D354`) | `jellyfin_receiver_player.dart` | The receiver, with its own profile |
+| Chromecast, Google's receiver (`CC1AD845`), with "Play original files" on | `cast_media_player.dart` | Chudder |
+| DLNA / UPnP | `dlna_player.dart` | Chudder |
+| AirPlay (iOS, macOS) | `airplay_video_player.dart` | Chudder, always a conversion |
+| Another Jellyfin app | `jellyfin_session_player.dart` | That app |
 
-| Path | Player | Devices | How media gets there |
-|---|---|---|---|
-| Jellyfin Cast receiver (`F007D354`) | `JellyfinCastPlayer` | Chromecast 2nd-gen+, Google TV | Receiver fetches from the server itself (server-side PlaybackInfo + transcode) |
-| Default Cast receiver (`CC1AD845`) | `CastPlayer` | Every Chromecast generation incl. 1st-gen | Phone asks Jellyfin for a progressive H.264/AAC MP4 transcode, re-serves it over plain HTTP via `LocalMediaProxy` |
-| DLNA / UPnP | `DlnaPlayer` | webOS/Tizen TVs, Sonos, generic renderers | Same on-device proxy; AVTransport SOAP commands |
+A Chromecast is reached through Google's SDK on Android and iOS, through
+Chudder's own Cast v2 connection on Windows, macOS and Linux
+(`cast/desktop`), and through the browser on the web (`cast/web`, Jellyfin's
+receiver only).
 
-Key files:
+### What a device is sent
 
-- `lib/providers/cast_provider.dart` — discovery, connection, receiver
-  selection, stream-URL/context building
-- `lib/wrappers/players/jellyfin_cast_player.dart` — custom-receiver protocol
-- `lib/wrappers/players/cast_player.dart` — default-receiver path
-- `lib/wrappers/players/dlna_player.dart` + `dlna_discovery.dart` — DLNA
-- `lib/wrappers/players/local_media_proxy.dart` — on-device HTTP proxy
-- `lib/wrappers/players/jellyfin_cast_channel.dart` +
-  `android/.../MainActivity.kt` — custom-namespace Cast messaging bridge
-- `lib/profiles/chromecast_profile.dart` — default-receiver device profile
+Shared by Google's receiver and DLNA:
+
+- `lib/profiles/cast_devices.dart` says what a model can play, as a start.
+- The settings page "What each device plays" adds to that: the outcome of the
+  format test (`format_tester.dart`) and the choices made by hand
+  (`format_choices.dart`).
+- `lib/profiles/cast_stream_plan.dart` turns it into steps: the original file,
+  the original picture with only the sound converted, and last a conversion
+  every device plays. A device that does not play one step gets the next, and
+  the next episode of the same format starts where that ended.
+- `lib/profiles/cast_subtitle_plan.dart` weighs a subtitle that can only be
+  drawn into the picture: that costs a conversion, and HDR. The setting is to
+  keep the quality, to always show it, or to be asked.
+- `lib/wrappers/players/local_media_proxy.dart` serves the file to a device
+  that cannot fetch it from the server itself. While it does, Chudder has to
+  stay open.
 
 ### Discovery
 
@@ -127,13 +136,11 @@ protocol.
 
 ## 3. Hard limits
 
-### One receiver app id per process
+### Changing receivers on a phone
 
-`CastContext` reads the receiver app id **once**, when the singleton is first
-created (during discovery init). Re-setting options later is a no-op. So we
-cannot pick custom-vs-default receiver per device at connect time — it's a
-compile-time choice (`_useJellyfinReceiver` in `cast_provider.dart`, currently
-`true`). Changing it requires an app restart to take effect even in dev.
+Google's SDK works with one receiver at a time. Chudder sets it when
+"Play original files" is turned on or off; a session of the old receiver has to
+end first (`cast_session_start.dart`).
 
 ### Receiver hardware floor
 
@@ -188,11 +195,6 @@ Watchdogs/timeouts must allow for this (we use 45 s before declaring failure).
   plugin's CastOptions; a previous session can be silently rejoined.
 - An active Bluetooth audio route (headphones) can make the *first* connect
   attempt flaky (`Skip setBluetoothA2dpOn`); retrying connects fine.
-- Cast SDK is wired on **Android and iOS**. iOS uses the same custom-namespace
-  bridge pattern (Swift `AppDelegate.swift` mirrors Kotlin `MainActivity.kt`),
-  `IOSGoogleCastOptions` with `initWithApplicationID` for the receiver, and
-  `GCKCastChannel` subclassing for incoming messages. macOS, Windows and Linux
-  have no Google-provided SDK; on those the picker shows DLNA targets only.
 - **iOS prerequisites** wired in this branch: bumped `IPHONEOS_DEPLOYMENT_TARGET`
   to 15 (Cast SDK requirement), added `NSLocalNetworkUsageDescription` + the
   `_googlecast._tcp` (and receiver-specific `_F007D354._googlecast._tcp`,
@@ -200,57 +202,14 @@ Watchdogs/timeouts must allow for this (we use 45 s before declaring failure).
   `com.apple.developer.networking.multicast` entitlement (also required for
   DLNA SSDP). Apple gates the multicast entitlement: works immediately for
   dev/TestFlight, requires their request form for App Store.
-- **iOS AirPlay** is surfaced via `AVRoutePickerView` wrapped in a Flutter
-  `UiKitView` (`lib/screens/video_player/components/airplay_route_button.dart`).
-  Audio routes through the OS once the user picks a target — but we don't get
-  video AirPlay because media-kit/mpv isn't `AVPlayer` (would require either
-  switching iOS playback to AVPlayer or implementing the AirPlay video
-  protocol).
 
-  ⚠️ **Confirmed on device (2026-06-14):** with mpv as the player, the audio
-  route picker connects the Apple TV as an audio device and routes **neither
-  audio nor video** — mpv drives CoreAudio directly and does not follow the
-  system AirPlay route. The plain audio-picker affordance is therefore a dead
-  end and is being superseded by the video-AirPlay path below.
+### AirPlay
 
-### Video AirPlay (via `AVPlayer`)
-
-Real AirPlay *video* only works through `AVPlayer`, so it's implemented as a
-swapped-in remote `BasePlayer` — same pattern as Chromecast/DLNA — backed by the
-existing `video_player` dependency (AVFoundation on iOS/macOS). Playback is
-*local*: the phone's `AVPlayer` fetches a Jellyfin **HLS** transcode and the OS
-routes it out to the Apple TV when a route is selected.
-
-- `lib/wrappers/players/airplay_video_player.dart` — `AirPlayVideoPlayer`
-  (`VideoPlayerController`), phone-side progress (`reportsOwnProgress = false`).
-- `lib/profiles/airplay_profile.dart` — HLS / H.264 / AAC profile (AVPlayer's
-  native path); higher bitrate ceiling than Chromecast (≤ 20 Mbps, up to 4K).
-- Surfaced as a fixed **"AirPlay"** entry in the cast picker (iOS only for now);
-  selecting it swaps in the AVPlayer path. Wired in `cast_provider.dart`
-  (`_airplayStreamUrl` + the `RemoteDeviceKind.airplay` branch).
-
-**Limitations (by design / v1):**
-- **Two-step interaction.** There's no public API to open the system AirPlay
-  picker programmatically, so the user selects "AirPlay" (swaps to AVPlayer),
-  then picks the actual Apple TV via the route button / Control Center. Until a
-  route is active, the HLS stream plays *locally* through AVPlayer.
-- **Transcode-only / format limits.** AVPlayer is pickier than mpv — content is
-  served as HLS H.264/AAC. No mpv niceties (advanced subtitle rendering, broad
-  codec/container direct play, audio passthrough) on this path.
-- **No mid-play track switching.** Changing audio/subtitle track needs a fresh
-  transcode URL; not wired in v1 (the baked-in track plays). `setAudioTrack`/
-  `setSubtitleTrack` are no-ops returning the requested index, mirroring DLNA.
-- **No screenshots; playback rate** works on AVPlayer but some receivers ignore
-  it.
-- **macOS** now has the AppKit route picker (`macos/Runner/AirPlayRouteView.swift`
-  + `AppKitView`), so the same `AirPlayVideoPlayer` path is offered there. ⚠️
-  Bigger unknown than iOS: macOS has no app-wide audio session, so the picker may
-  need to be bound to the specific `AVPlayer` to route it — if route selection
-  doesn't hand video to the TV, the picker must be wired to `video_player`'s
-  `AVPlayer`. Needs on-device validation.
-- **Needs on-device validation** that `video_player`'s AVPlayer keeps
-  `allowsExternalPlayback` enabled (the default) so route selection actually
-  hands off video — if not, a small native shim to set it is required.
+Only `AVPlayer` sends video over AirPlay, so the film moves from mpv to an
+`AVPlayer` on this device, which plays a conversion made by the server (HLS,
+H.264 and stereo AAC, at most 20 Mbps). Subtitles are drawn into the picture;
+another track means a new conversion. The film waits until a television has
+been chosen in the system's own picker.
 
 ---
 
@@ -267,7 +226,7 @@ control. Mapping of `BasePlayer` operations:
 | position | `playbackprogress` every few seconds + 1 s local interpolation | ~±2 s accuracy |
 | duration | `NowPlayingItem.RunTimeTicks` | Exact |
 | audio/sub tracks | `SetAudioStreamIndex` / `SetSubtitleStreamIndex` | Receiver re-negotiates stream |
-| volume | **Not via protocol** (receiver stubs) — must use Cast SDK device volume | Not wired up yet |
+| volume | **Not via protocol** (receiver stubs): the device's own volume, over the Cast connection | Good |
 | playback rate | **No protocol command** — not possible on this path | None |
 | screenshots/subtitle overlay | n/a remotely | None |
 
@@ -275,13 +234,9 @@ What we *cannot* control on the custom-receiver path: the stream selection
 (bitrate/codec decisions happen receiver-side via its own device profile),
 playback rate, and frame-accurate position.
 
-With the **default receiver**, control inverts: we own the stream URL (and thus
-quality, via `chromecastProfile` — H.264 ≤ L4.1, ≤ 1080p, ≤ 8 Mbps, AAC stereo,
-progressive MP4 over the proxy), and the Cast SDK's `RemoteMediaClient` gives
-play/pause/seek/rate and a media status stream. But we lose server-side track
-switching (audio/subtitle changes require building a new transcode URL and
-reloading) and the receiver reports against *our* URL, not a Jellyfin play
-session.
+With **Google's receiver** control inverts: Chudder picks the stream and hears
+from the receiver what it plays. A text subtitle goes along as a track of its
+own, in the app's subtitle style. Another audio track may need a new stream.
 
 ### Session identity (matters for everything server-side)
 
@@ -334,37 +289,13 @@ tight control of position/rate. Consequences:
 - **Isolation test pattern that paid off**: cast a known-good public HLS URL
   (Apple's bipbop) through the default receiver. It separates
   device/SDK/network problems from server/stream problems in one move.
-  Kept available via `_castDiagnosticMode` in `cast_player.dart`.
-- **DLNA specifics** (webOS verified working): renderers commonly can't fetch
-  HTTPS (no/old TLS stacks) → the proxy is the safe default. *Caveat:* our
-  webOS "can't fetch HTTPS" diagnosis (error 716 on the direct URL) predates
-  discovering the network-level blocking — the TV may have been rejected by
-  the reverse proxy, not by TLS. Retest direct HTTPS before treating the proxy
-  as mandatory for webOS; if direct works, prefer direct-with-proxy-fallback
-  (frees the phone from the data path). Seeking
-  requires advertising `DLNA.ORG_OP=01` + flags in both the DIDL `protocolInfo`
-  and the `contentFeatures.dlna.org` response header, plus honoring Range.
-  webOS needs `REL_TIME` seek with zero-padded `hh:mm:ss` (falls back to
-  `ABS_TIME`).
+- **DLNA specifics**: many renderers can't fetch HTTPS, so the file goes
+  through the proxy. Seeking needs `DLNA.ORG_OP=01` and flags in both the DIDL
+  `protocolInfo` and the `contentFeatures.dlna.org` header, plus Range support.
+  webOS needs `REL_TIME` seek with zero-padded `hh:mm:ss`, and an answered
+  command is not always a followed one: the player asks again.
 - **The proxy** binds an ephemeral port on `anyIPv4`, picks the phone's private
   LAN IP, forwards Range/HEAD, and adds DLNA + CORS headers. It serves exactly
   one upstream at a time (`?t=` token busts renderer caches). HLS is *not*
   proxyable as-is (playlists carry absolute server URLs — would need rewriting);
   that's why the default-receiver path requests a **progressive MP4** transcode.
-- **Mixed content caveat (untested)**: a modern receiver page is HTTPS; whether
-  it may load plain-HTTP media from the proxy was never confirmed on real
-  hardware (the 3rd-gen ended up on the custom-receiver path instead). If the
-  default-receiver+proxy path is ever needed on a modern device, verify this
-  first — a 2013 device predates strict mixed-content blocking, newer firmware
-  may not.
-
-## 7. Open follow-ups
-
-- Resume-on-cast: pass the local position as `startPositionTicks` in `PlayNow`
-  (currently starts where `loadVideo` is told to; verify end-to-end).
-- Suppress the phone's own progress reporting while the custom receiver path is
-  active (avoid duplicate sessions).
-- Device volume control via the Cast SDK (protocol stubs make this sender-side).
-- Next-episode handoff (receiver supports queueing via `PlayNext`/`PlayLast`).
-- iOS support; Identify-based reconnect to an already-playing receiver.
-- SyncPlay × casting mutual exclusion in the UI.

@@ -8,7 +8,7 @@ documented in [`CASTING.md`](./CASTING.md). Scope chosen with the maintainer:
 3. **macOS AirPlay picker**
 4. **Desktop DLNA hardening**
 
-Status: *plan only — no code yet.*
+Status: built; kept for the reasoning. [`CASTING.md`](./CASTING.md) says how it works now.
 
 ---
 
