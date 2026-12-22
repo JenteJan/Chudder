@@ -8,8 +8,11 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/favourites_snapshot.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 
@@ -37,6 +40,7 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
       if (state.loading) return;
 
       state = state.copyWith(loading: true);
+      if (!state.loaded && state.favourites.isEmpty) _showLastTimes().ignore();
       // Two separate rows of the page; neither waits for the other.
       await Future.wait([
         _fetchMoviesAndSeries(),
@@ -46,6 +50,19 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
       state = state.copyWith(loading: false, loaded: true);
     }
   }
+
+  /// Last session's favourites until the server has answered, which is the
+  /// one time the page has nothing of its own to show meanwhile.
+  Future<void> _showLastTimes() async {
+    final items = await ref.read(favouritesSnapshotProvider).read();
+    if (items == null || !mounted || state.loaded || state.favourites.isNotEmpty) return;
+    if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
+    state = state.copyWith(favourites: items.groupedItems);
+  }
+
+  /// What the server sent for the favourites on their way, by id, for
+  /// [FavouritesSnapshot]. Null once a part of them did not come.
+  Map<String, BaseItemDto>? _sent;
 
   Future<void> _fetchMoviesAndSeries() async {
     // No server: the favourites that still mean anything are the ones whose
@@ -59,6 +76,8 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
     }
 
     final views = ref.read(viewsProvider);
+    _sent = views.dashboardViews.isEmpty ? null : {};
+    final owner = homeSnapshotOwner(ref.read(userProvider));
 
     final mappedList = await Future.wait([
       ...views.dashboardViews.map((viewModel) => _loadLibrary(viewModel: viewModel)),
@@ -75,6 +94,13 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
                 .cast<ItemBaseModel>()
                 .toList())
             .groupedItems);
+    final sent = _sent;
+    _sent = null;
+    if (sent == null) return;
+    ref
+        .read(favouritesSnapshotProvider)
+        .write(owner, [for (final item in state.favourites.values.expand((items) => items)) ?sent[item.id]])
+        .ignore();
   }
 
   /// What a library's favourites are made of, in the order the page lists
@@ -150,22 +176,32 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
     String? id,
     List<BaseItemKind>? includeItemTypes, {
     required int limit,
-  }) =>
-      api.itemsGet(
-        parentId: id,
-        isFavorite: true,
-        recursive: true,
-        limit: limit,
-        fields: [
-          ItemFields.overview,
-          ItemFields.genres,
-          ItemFields.parentid,
-        ],
-        includeItemTypes: includeItemTypes,
-        sortOrder: [SortOrder.ascending],
-        sortBy: [ItemSortBy.seriessortname, ItemSortBy.sortname, ItemSortBy.datelastcontentadded],
-        enableTotalRecordCount: true,
-      );
+  }) async {
+    final response = await api.itemsGet(
+      parentId: id,
+      isFavorite: true,
+      recursive: true,
+      limit: limit,
+      fields: [
+        ItemFields.overview,
+        ItemFields.genres,
+        ItemFields.parentid,
+      ],
+      includeItemTypes: includeItemTypes,
+      sortOrder: [SortOrder.ascending],
+      sortBy: [ItemSortBy.seriessortname, ItemSortBy.sortname, ItemSortBy.datelastcontentadded],
+      enableTotalRecordCount: true,
+    );
+    final body = response.body;
+    if (body == null) {
+      _sent = null;
+    } else {
+      for (final item in body.sources) {
+        if (item.id case final itemId?) _sent?[itemId] = item;
+      }
+    }
+    return response;
+  }
 
   Future<Response<List<ItemBaseModel>>?> _fetchPeople() async {
     // People are server-only - none of them are ever downloaded - so offline

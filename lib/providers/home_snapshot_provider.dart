@@ -579,7 +579,6 @@ class HomeSnapshotStore {
 
   /// A thing as the snapshot keeps it: the server's answer, less what Home
   /// does not draw.
-  @visibleForTesting
   static String encodeItem(BaseItemDto item) => jsonEncode({
     for (final entry in item.toJson().entries)
       if (!_leftOut.contains(entry.key)) entry.key: entry.value,
