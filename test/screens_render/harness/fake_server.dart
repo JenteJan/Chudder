@@ -1046,6 +1046,16 @@ class ScreenFakeApi implements JellyfinOpenApi {
           return Future.value(chopper.Response<BaseItemDtoQueryResult>(http.Response('', 503), null));
         }
         return _f(_page(_query(a), a));
+      case 'userFavoriteItemsItemIdPost':
+      case 'userFavoriteItemsItemIdDelete':
+      case 'userPlayedItemsItemIdPost':
+      case 'userPlayedItemsItemIdDelete':
+        final item = cat.get(a[#itemId] as String);
+        final before = item.userData ?? const UserItemDataDto();
+        final on = name.endsWith('Post');
+        final data = name.startsWith('userFavorite') ? before.copyWith(isFavorite: on) : before.copyWith(played: on);
+        cat.save(item.copyWith(userData: data));
+        return _f(data);
       case 'usersUserIdItemsLatestGet':
         final parentId = a[#parentId] as String?;
         var items = parentId == null ? cat.all : cat.childrenOf(parentId, recursive: true);

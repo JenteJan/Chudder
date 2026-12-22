@@ -216,6 +216,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   @override
   void dispose() {
     _liveSearch?.cancel();
+    // An answer still on its way to a page that was left is dropped like one
+    // a newer refresh has overtaken.
+    _generation++;
     super.dispose();
   }
 

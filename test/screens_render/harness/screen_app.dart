@@ -230,6 +230,8 @@ class NoSync extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
   @override
   dynamic noSuchMethod(Invocation invocation) {
     if (invocation.isGetter) return null;
+    // Nothing is downloaded, so a mark has nothing to change here.
+    if (const [#updateFavoriteItem, #updatePlayedItem].contains(invocation.memberName)) return Future<void>.value();
     return Completer<Never>().future;
   }
 }

@@ -20,6 +20,7 @@ import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/library_cache/library_cache_database.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library/library_screen.dart';
 import 'package:chudder/screens/library_search/library_search_screen.dart';
@@ -304,6 +305,34 @@ void main() {
       });
       final fields = jsonDecode(stored!.read<String>('data')) as Map;
       expect((fields['u'] as Map?)?['f'] == 1, marked, reason: 'on disk');
+    } finally {
+      await _close(r, db);
+    }
+  });
+
+  // Jellyfin 12 sends no word of a mark back, so the app has to tell itself.
+  testWidgets('a mark made in the app is in the kept library and on the grid at once', (tester) async {
+    final file = await _databaseFile(tester);
+    final r = _render(tester, ScreenSize.desktop);
+    final db = await _open(r, file);
+    try {
+      await _openFilmsKept(r);
+      final user = r.container.read(userProvider.notifier);
+      bool kept() => _cache(r).peekList('lib-movies')!['movie-1']!.userData.favourite;
+      bool shown() => _page(r).state.posters.firstWhere((poster) => poster.id == 'movie-1').userData.isFavourite;
+      final before = kept();
+      for (final favourite in [!before, before]) {
+        // Nothing the server lists from here on: only the mark's own answer.
+        r.cat.requests.clear();
+        user.setAsFavorite(favourite, 'movie-1').ignore();
+        await _frames(r, 10);
+        expect(r.cat.requests.where(_isListing), isEmpty);
+        expect(kept(), favourite, reason: 'in the kept library');
+        expect(shown(), favourite, reason: 'on the grid');
+      }
+      user.markAsPlayed(true, 'movie-1').ignore();
+      await _frames(r, 10);
+      expect(_cache(r).peekList('lib-movies')!['movie-1']!.userData.played, isTrue);
     } finally {
       await _close(r, db);
     }
