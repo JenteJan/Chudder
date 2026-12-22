@@ -246,15 +246,15 @@ jobs:
 
       - name: Swap in the HDR engine
         # Stock Flutter cannot draw HDR on Windows. Chudder's engine is Flutter
-        # 3.47.9 with one HDR commit on top (the window surface and half-float
-        # textures only; the Dart VM is untouched), so its flutter_windows.dll
+        # 3.47.9 with a few commits on top (HDR, resizing without flashes, and
+        # less drawing and graphics memory; the Dart VM is untouched), so its flutter_windows.dll
         # replaces the stock one in a normal build. It must match .fvmrc exactly:
         # rebuild and re-upload it, and update the hash, whenever Flutter moves.
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          ENGINE_TAG: engine-3.47.9-hdr
-          ENGINE_SHA256: 6a8b095494cb516e293b7cb850adc46c962124b45f2327fdbe53af51ee754ec1
+          ENGINE_TAG: engine-3.47.9-hdr2
+          ENGINE_SHA256: 533808dd7965c4402886bbed8d6d46d3c98ad06973fc9145f24ff25782d17fed
         run: |
           $flutter = (Get-Content .fvmrc | ConvertFrom-Json).flutter
           if (-not $env:ENGINE_TAG.StartsWith("engine-$flutter-")) {
