@@ -211,6 +211,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
     _subtitlePicked = false;
+    _gotStuck = false;
     _ladder.newItem();
   }
 
@@ -230,6 +231,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// Whether the newest load has yet to hand its stream over. What is asked for
   /// meanwhile is only noted ([_wantsPlay]): the load carries it out.
   bool _handingOver = false;
+
+  /// This item was handed over again already because the renderer hung on it.
+  bool _gotStuck = false;
   bool _wantsPlay = false;
 
   /// The last of the commands that change what the renderer does; see
@@ -355,7 +359,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     // the poll would otherwise mistake for an external stop and tear down the
     // whole cast (dropping playback back to the phone).
     // An older load may have handed its stream over just now.
-    final wasActive = _wasActive || _loading;
+    final overtakes = _loading;
+    final wasActive = _wasActive || overtakes;
     _loading = true;
     _statusPoll?.cancel();
     _wasActive = false;
@@ -365,6 +370,20 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     lastState = lastState.update(buffering: true, playing: _wantsPlay, position: startPosition);
     _stateController.add(lastState);
 
+    // The proxy serves one stream: changed under a television that is still
+    // opening the last one, webOS never got out of its transition again and
+    // refused everything after it. So first its answer, then its start, then
+    // its stop.
+    //
+    // The stop also because it takes a new address only when STOPPED, and
+    // answers 701 to one while playing. On an idle one it does nothing.
+    await _lastCommand;
+    if (overtakes) await _waitWhileStarting();
+    if (overtaken()) return;
+    await _command('Stop', '<InstanceID>0</InstanceID>');
+    if (overtaken()) return;
+    if (wasActive) await _waitUntilStopped();
+    if (overtaken()) return;
     final mediaUrl = await _resolveMediaUrl(resolved.url);
     if (overtaken()) return;
     final mime = _proxy.isRunning ? _proxy.contentType : _mimeFor(mediaUrl);
@@ -417,16 +436,6 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       audio: media?.audio ?? false,
       duration: streamLength,
     );
-
-    // Stop before setting a new URI. When this is a reload (track/quality change
-    // while already playing), the renderer is in the PLAYING state and rejects
-    // SetAVTransportURI with UPnP 701 "Transition not available" — it only
-    // accepts a new URI from STOPPED. Best-effort: on a fresh, idle connect the
-    // Stop is a harmless no-op.
-    await _command('Stop', '<InstanceID>0</InstanceID>');
-    if (overtaken()) return;
-    if (wasActive) await _waitUntilStopped();
-    if (overtaken()) return;
 
     _lastSoapErrors.remove('SetAVTransportURI');
     Future<String?> handOver() => _command(
@@ -531,9 +540,28 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     bool overtaken() => load != _loadGeneration || _disposed;
     for (var attempt = 1; attempt <= 4 && !_disposed; attempt++) {
       final result =
-          await _command('Play', innerXml, timeout: _slowActionTimeout, unless: overtaken);
+          await _command(
+            'Play',
+            innerXml,
+            // The server has nothing to start for the file itself.
+            timeout: _isTranscoding ? _slowActionTimeout : fileActionTimeout,
+            unless: overtaken,
+          );
       // Another stream is on its way: what this one did no longer counts.
       if (overtaken()) return;
+      // webOS now and then gets stuck on a stream it plays the next time: no
+      // answer, and no way out of its transition. That says nothing about the
+      // file, so the same goes out once more.
+      if (result == null && _lastSoapErrors['Play'] == null && !_wasActive && !_gotStuck) {
+        final state = await _transportState();
+        if (overtaken()) return;
+        if (state?.contains('TRANSITIONING') ?? false) {
+          _gotStuck = true;
+          _log.warning('"${renderer.name}" is stuck on the stream; handing it over again');
+          await loadVideo('', true, startPosition: _startPosition);
+          return;
+        }
+      }
       if (result != null) {
         resumed = true;
         break;
@@ -1021,6 +1049,16 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     }
   }
 
+  /// Gives the renderer time to finish starting what it was told to play. No
+  /// longer than it should need: it may be hanging on it.
+  Future<void> _waitWhileStarting() async {
+    final waited = Stopwatch()..start();
+    while (!_disposed && waited.elapsed < const Duration(seconds: 8)) {
+      if (await _transportState() != 'TRANSITIONING') return;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+  }
+
   void _startStatusPoll() {
     _statusPoll?.cancel();
     _statusPoll = Timer.periodic(const Duration(seconds: 1), (_) => _pollStatus());
@@ -1211,6 +1249,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// before it answers, which for a transcode that is just starting takes
   /// several seconds.
   static const _slowActionTimeout = Duration(seconds: 20);
+
+  /// The same for playing a file as it is.
+  @visibleForTesting
+  Duration fileActionTimeout = const Duration(seconds: 12);
 
   /// A status read. Three in a row unanswered is a television that is gone.
   static const _pollTimeout = Duration(seconds: 5);
