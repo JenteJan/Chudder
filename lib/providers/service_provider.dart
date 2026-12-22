@@ -27,6 +27,7 @@ import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/unsent_progress_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/jellyfin_extension.dart';
 import 'package:chudder/util/trailers.dart';
@@ -874,15 +875,24 @@ class JellyService {
 
   /// A playback report the server refused, in the log: every caller lets the
   /// answer go, so a resume point that never moved left no trace of why.
-  Future<Response> _reported(String kind, String? itemId, Future<Response> call) async {
+  ///
+  /// One with a [position] that did not arrive is kept, and sent once the
+  /// server can be reached again (see [UnsentProgress]).
+  Future<Response> _reported(String kind, String? itemId, Future<Response> call, {int? position}) async {
     try {
       final response = await call;
       if (!response.isSuccessful) {
         _playbackLog.warning('Playback $kind report for $itemId refused: ${response.statusCode} ${response.error}');
+        // The server's own trouble, or a proxy's in front of it. What it
+        // refuses for good it would refuse again.
+        if (response.statusCode >= 500) ref.read(unsentProgressProvider).keep(itemId, position);
+      } else if (position != null) {
+        ref.read(unsentProgressProvider).reached(itemId);
       }
       return response;
     } catch (error) {
       _playbackLog.warning('Playback $kind report for $itemId failed: $error');
+      ref.read(unsentProgressProvider).keep(itemId, position);
       rethrow;
     }
   }
@@ -905,12 +915,12 @@ class JellyService {
     }
     _playbackLog.info('Playback stop reported for ${body?.itemId} at '
         '${positionTicks == null ? '-' : Duration(microseconds: positionTicks ~/ 10)}');
-    return _reported('stop', body?.itemId, api.sessionsPlayingStoppedPost(body: body));
+    return _reported('stop', body?.itemId, api.sessionsPlayingStoppedPost(body: body), position: positionTicks);
   }
 
   Future<Response> sessionsPlayingProgressPost({required PlaybackProgressInfo? body}) async {
     if (ref.read(incognitoProvider)) return Response(http.Response("", 200), null);
-    return _reported('progress', body?.itemId, api.sessionsPlayingProgressPost(body: body));
+    return _reported('progress', body?.itemId, api.sessionsPlayingProgressPost(body: body), position: body?.positionTicks);
   }
 
   Future<Response<PlaybackInfoResponse>> itemsItemIdPlaybackInfoPost({

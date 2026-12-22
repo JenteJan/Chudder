@@ -11,6 +11,7 @@ import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/unsent_progress_provider.dart';
 import 'package:chudder/providers/window_title_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_sync.dart';
@@ -266,8 +267,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
 /// Picks up what the last run of the app left going: a cast that is still
 /// running - the TV kept playing after the app was closed, and its controls
-/// belong on screen again - and a SyncPlay group it was in (see
-/// [SyncPlaySessionOfferHost]). Once per run of the app.
+/// belong on screen again - a SyncPlay group it was in (see
+/// [SyncPlaySessionOfferHost]), and progress the server never got (see
+/// [UnsentProgress]). Once per run of the app.
 class _LaunchSessionRestore extends ConsumerStatefulWidget {
   const _LaunchSessionRestore({required this.child});
 
@@ -287,6 +289,7 @@ class _LaunchSessionRestoreState extends ConsumerState<_LaunchSessionRestore> {
     _launchHandled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      ref.read(unsentProgressProvider).start();
       // The session this device left running, or else any cast of ours
       // playing in the house.
       unawaited(() async {
