@@ -14,6 +14,7 @@ class DownloadedEntry {
     required this.root,
     required this.files,
     required this.onDevice,
+    this.sizes = const {},
     required this.bytes,
     required this.watchedOnDevice,
     this.heightLabel,
@@ -29,6 +30,10 @@ class DownloadedEntry {
 
   /// The ones actually on the device.
   final List<SyncedItem> onDevice;
+
+  /// How much each of those takes up, by id. Asked of the disk once, for the
+  /// page's rows to read as often as they are built.
+  final Map<String, int> sizes;
 
   /// What those take up.
   final int bytes;
@@ -107,7 +112,7 @@ final downloadsOverviewProvider = FutureProvider<DownloadsOverview>((ref) async 
     }
 
     final onDevice = files.where((file) => sizes[file.videoFile.path] != null).toList();
-    final bytes = onDevice.fold(0, (sum, file) => sum + sizes[file.videoFile.path]!);
+    final sizeOf = {for (final file in onDevice) file.id: sizes[file.videoFile.path]!};
     final watched = onDevice.where((file) => file.userData?.played == true).length;
 
     final first = onDevice.firstOrNull;
@@ -122,7 +127,8 @@ final downloadsOverviewProvider = FutureProvider<DownloadsOverview>((ref) async 
       root: root,
       files: files,
       onDevice: onDevice,
-      bytes: bytes,
+      sizes: sizeOf,
+      bytes: onDevice.fold(0, (sum, file) => sum + sizeOf[file.id]!),
       watchedOnDevice: watched,
       heightLabel: height != null && height > 0 ? '${height}p' : null,
       transcoded: first?.isTranscoded ?? false,
