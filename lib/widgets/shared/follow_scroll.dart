@@ -88,7 +88,13 @@ class _FollowActivity extends ScrollActivity {
   /// Time in which about two thirds of the distance is covered.
   static const _reach = 45.0;
 
+  /// How long it stays after it has arrived, for the next press of a held
+  /// button: a new glide each time is what this is instead of. A few frames at
+  /// least, however slow they are.
+  static const _linger = 200.0;
+
   double target;
+  double _idle = 0;
   late final Ticker _ticker;
   final Completer<void> _done = Completer<void>();
   Duration? _last;
@@ -114,7 +120,9 @@ class _FollowActivity extends ScrollActivity {
     if (!isGoing) return;
     if (overscroll.abs() > precisionErrorTolerance) {
       delegate.goIdle();
-    } else if (step == left) {
+    } else if (step != left) {
+      _idle = 0;
+    } else if ((_idle += math.min(ms, 70)) > _linger) {
       _velocity = 0;
       delegate.goBallistic(0);
     }

@@ -146,13 +146,19 @@ bool _selectionElsewhereOnPage(BuildContext gridContext) {
 /// delegate decides its columns at layout from its own width, so they are
 /// read back from where the cards are rather than handed in at build.
 ({List<FocusNode> nodes, int columns}) _childNodes(FocusNode node) {
-  final nodes = node.descendants.where((n) => n.canRequestFocus && isLiveFocusNode(n)).toList()
-    ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
+  // Each card's place worked out once: a rectangle is a walk up the whole
+  // tree, and asked for in every comparison it cost a television some 100 ms
+  // a press, twice what a held button leaves.
+  final rects = {
+    for (final n in node.descendants)
+      if (n.canRequestFocus && isLiveFocusNode(n)) n: n.rect,
+  };
+  final nodes = rects.keys.toList()..sort((a, b) => rects[a]!.top.compareTo(rects[b]!.top));
   final lines = <FocusNode, int>{};
   var line = 0;
   double? lineTop;
   for (final n in nodes) {
-    final rect = n.rect;
+    final rect = rects[n]!;
     if (lineTop == null || rect.top - lineTop > rect.height * 0.5) {
       line++;
       lineTop = rect.top;
@@ -166,7 +172,7 @@ bool _selectionElsewhereOnPage(BuildContext gridContext) {
   final columns = perLine.values.fold(1, (most, count) => count > most ? count : most);
   nodes.sort((a, b) {
     final dy = lines[a]!.compareTo(lines[b]!);
-    return dy != 0 ? dy : a.rect.center.dx.compareTo(b.rect.center.dx);
+    return dy != 0 ? dy : rects[a]!.center.dx.compareTo(rects[b]!.center.dx);
   });
   return (nodes: nodes, columns: columns);
 }
