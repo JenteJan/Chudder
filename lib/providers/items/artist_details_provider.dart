@@ -12,19 +12,20 @@ import 'package:chudder/models/items/artist_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 
 final artistDetailsProvider =
     StateNotifierProvider.autoDispose.family<ArtistDetailsNotifier, ArtistModel?, String>((ref, id) {
-  return ArtistDetailsNotifier(ref);
+  return ArtistDetailsNotifier(ref, ref.read(shownDetailsProvider).artist(id));
 });
 
 /// Every await below is followed by a look at [mounted]: the page can be left
 /// while a request is out, and its answer written into the notifier the page
 /// took with it threw.
 class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
-  ArtistDetailsNotifier(this.ref) : super(null);
+  ArtistDetailsNotifier(this.ref, [super.shown]);
 
   final Ref ref;
   late final JellyService api = ref.read(jellyApiProvider);
@@ -66,6 +67,8 @@ class ArtistDetailsNotifier extends StateNotifier<ArtistModel?> {
     );
     state = newState;
     await _fetchRows();
+    final shown = mounted ? state : null;
+    if (shown != null) ref.read(shownDetailsProvider).keepArtist(shown);
     return response;
   }
 

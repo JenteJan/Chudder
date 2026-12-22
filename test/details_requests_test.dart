@@ -11,6 +11,9 @@ import 'package:http/http.dart' as http;
 import 'package:chudder/fake/fake_jellyfin_open_api.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/album_model.dart';
+import 'package:chudder/models/items/artist_model.dart';
+import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
@@ -322,5 +325,24 @@ void main() {
     expect(shown?.name, 'A film');
     expect(shown?.mediaStreams.pickedByHand, isFalse);
     expect(shown?.mediaStreams.defaultSubStreamIndex, isNot(7));
+  });
+
+  test('an album and an artist kept take in what was marked since, and only that', () {
+    final kept = container.read(shownDetailsProvider);
+    T model<T>(String id, BaseItemKind type) => ItemBaseModel.fromBaseDto(BaseItemDto(id: id, type: type), null) as T;
+    final album = model<AlbumModel>('album', BaseItemKind.musicalbum);
+    kept.keepAlbum(
+      album.copyWith(tracks: [
+        for (final id in ['t1', 't2']) model<AudioModel>(id, BaseItemKind.audio),
+      ]),
+    );
+    kept.keepArtist(model<ArtistModel>('artist', BaseItemKind.musicartist).copyWith(albums: [album]));
+
+    updates.say('t2', const UserData(isFavourite: true));
+    updates.say('album', const UserData(isFavourite: true));
+    expect(kept.album('album')?.tracks.map((track) => track.userData.isFavourite), [false, true]);
+    expect(kept.album('album')?.userData.isFavourite, isTrue);
+    expect(kept.artist('artist')?.albums.single.userData.isFavourite, isTrue);
+    expect(kept.artist('artist')?.userData.isFavourite, isFalse);
   });
 }
