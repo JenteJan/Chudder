@@ -24,8 +24,9 @@ import 'package:chudder/models/items/media_source_choice.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:chudder/profiles/airplay_profile.dart';
+import 'package:chudder/profiles/cast_devices.dart';
+import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/profiles/chromecast_profile.dart';
-import 'package:chudder/profiles/dlna_profile.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/remote_control/server_session_link.dart';
@@ -632,7 +633,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
               (selectedAudio != null && selectedAudio != _nativeDefaultAudioIndex(current)) ? selectedAudio : null;
           return await DlnaPlayer.connect(
             device.dlna!,
-            streamBuilder: _dlnaStreamUrl,
+            streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) =>
+                _dlnaStreamUrl(
+              dlnaCastProfile(manufacturer: device.dlna!.manufacturer, model: device.dlna!.model),
+              audioStreamIndex: audioStreamIndex,
+              subtitleStreamIndex: subtitleStreamIndex,
+              maxBitrate: maxBitrate,
+              startPosition: startPosition,
+              step: step,
+            ),
             image: _currentItemImage(),
             castServerBase: ref.read(clientSettingsProvider).castServerUrl,
             onSessionEnded: _handleExternalCastEnd,
@@ -1289,9 +1298,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     };
   }
 
-  /// Builds a DLNA-compatible stream URL for the current item: a Jellyfin
-  /// progressive MP4 transcode constrained to what renderers decode (H.264/AAC
-  /// — see [dlnaProfile]). Returns null if there's no item or no transcode.
   /// "Original" quality maps to this sentinel cap (see [applyCastQuality]); at or
   /// above it we don't force a transcode, so the file can direct-play.
   static const _dlnaOriginalBitrate = 1000000000;
@@ -1357,127 +1363,89 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     );
   }
 
-  Future<DlnaStream?> _dlnaStreamUrl({
+  /// Asks the server for a stream of the current item; null when it has none
+  /// for the device.
+  Future<CastStream?> _castStream(CastStreamRequest request) async {
+    final current = ref.read(playBackModel);
+    if (current == null) return null;
+    final stream = await resolveCastStream(
+      request,
+      (body) async {
+        final response = await ref.read(jellyApiProvider).itemsItemIdPlaybackInfoPost(
+              itemId: current.item.id,
+              body: body,
+            );
+        return response.body?.mediaSources.sourceFor(current.mediaSourceId);
+      },
+      userId: ref.read(userProvider)?.id,
+      mediaSourceId: current.mediaSourceId,
+    );
+    if (stream == null) _log.warning('The server has no stream for ${request.device.name}');
+    return stream;
+  }
+
+  Future<DlnaStream?> _dlnaStreamUrl(
+    CastDeviceProfile device, {
     int? audioStreamIndex,
     int? subtitleStreamIndex,
     int? maxBitrate,
     Duration? startPosition,
-    bool forceTranscode = false,
+    CastStreamStep step = CastStreamStep.original,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
-
+    // A text subtitle rides along as an SRT sidecar (CaptionInfoEx), so the
+    // video can go out as it is; an image one (PGS/VOBSUB) is drawn in.
     final hasSubtitle = subtitleStreamIndex != null && subtitleStreamIndex >= 0;
-    // A text subtitle rides along as an SRT sidecar (CaptionInfoEx) so the
-    // video can direct-play — burning it in means a live transcode that webOS
-    // frequently refuses to start. Only image subs (PGS/VOBSUB) still need
-    // the burn-in path.
-    final sidecarSubtitle = hasSubtitle && _isTextSubtitle(current, subtitleStreamIndex);
-    // A real quality cap (anything below the "original" sentinel) forces a
-    // transcode; null/auto/original leave the file direct-playable.
-    final cappedBitrate = (maxBitrate != null && maxBitrate < _dlnaOriginalBitrate) ? maxBitrate : null;
-    // The renderer can't switch embedded tracks or burn subs itself, so any of
-    // these selections requires a server-side transcode.
-    final convert = forceTranscode ||
-        (hasSubtitle && !sidecarSubtitle) ||
-        (audioStreamIndex != null && !current.isAudioPlayback) ||
-        cappedBitrate != null;
-    final burnInSubtitle = hasSubtitle && !sidecarSubtitle;
-
+    final request = CastStreamRequest(
+      device: device,
+      step: step,
+      audioStreamIndex: current.isAudioPlayback ? null : audioStreamIndex,
+      burnInSubtitle: hasSubtitle && !_isTextSubtitle(current, subtitleStreamIndex) ? subtitleStreamIndex : null,
+      // At or above the "original" sentinel nothing was picked.
+      maxBitrate: maxBitrate != null && maxBitrate < _dlnaOriginalBitrate ? maxBitrate : null,
+      startPosition: startPosition ?? Duration.zero,
+      sourceVideoCodec: current.mediaStreams?.videoStreams.firstOrNull?.codec,
+      sourceVideoBitrate: current.mediaStreams?.videoStreams.firstOrNull?.bitRate,
+    );
     try {
-      final response = await ref.read(jellyApiProvider).itemsItemIdPlaybackInfoPost(
-            itemId: current.item.id,
-            body: PlaybackInfoDto(
-              userId: ref.read(userProvider)?.id,
-              autoOpenLiveStream: true,
-              enableTranscoding: true,
-              // Begin a transcode at the resume position (1 tick = 100ns) so it
-              // plays from the right place — a live transcode can't be
-              // time-seeked afterwards. Sent even when we don't force one: the
-              // server may still transcode a source the renderer can't take.
-              // Ignored by a direct stream.
-              startTimeTicks: startPosition != null && startPosition > Duration.zero
-                  ? startPosition.inMicroseconds * 10
-                  : null,
-              // Prefer handing the renderer the original file: capable TVs
-              // (webOS/Tizen) play it directly, whereas a forced *live*
-              // transcode often can't start on them (it answers UPnP 501 then
-              // 701 — it fetches the stream but never transitions to PLAYING).
-              // Direct play is disabled only when a track/quality override needs
-              // a transcode; otherwise it stays on for compatible sources.
-              enableDirectPlay: !convert,
-              enableDirectStream: !convert,
-              maxStreamingBitrate: cappedBitrate ??
-                  (convert
-                      ? dlnaTranscodeBitrate(current.mediaStreams?.videoStreams.firstOrNull?.bitRate)
-                      : dlnaDirectBitrate),
-              deviceProfile: convert ? dlnaProfile : dlnaDirectProfile,
-              // Without mediaSourceId the server ignores the track indexes.
-              mediaSourceId: current.mediaSourceId,
-              audioStreamIndex: audioStreamIndex,
-              // A sidecar subtitle is fetched separately by the TV — telling
-              // the server about it here would force a transcode for nothing.
-              // "None" has to be said as -1: given no index at all the server
-              // picks a subtitle by the account's own preferences, and an
-              // image one (DVD, PGS) turned a file the TV plays as it is into
-              // a burned-in transcode nobody had asked for.
-              subtitleStreamIndex: burnInSubtitle ? subtitleStreamIndex : -1,
-              alwaysBurnInSubtitleWhenTranscoding: burnInSubtitle,
-            ),
-          );
-      final mediaSource = response.body?.mediaSources.sourceFor(current.mediaSourceId);
-      if (mediaSource == null) {
-        _log.warning('No media source returned for DLNA');
-        return null;
-      }
-
-      // Direct stream: the same static-file URL the local player uses. A
-      // complete file with Range support is what DLNA renderers reliably play.
-      if (!convert &&
-          ((mediaSource.supportsDirectStream ?? false) || (mediaSource.supportsDirectPlay ?? false))) {
-        final url = buildServerUrl(
-          ref,
-          pathSegments: [current.isAudioPlayback ? 'Audio' : 'Videos', mediaSource.id!, 'stream'],
-          queryParameters: {
-            'Static': 'true',
-            'mediaSourceId': mediaSource.id,
-            ...authQueryParameters(ref.read(userProvider)?.credentials.token),
-            if (mediaSource.eTag != null) 'Tag': mediaSource.eTag,
-            if (mediaSource.liveStreamId != null) 'LiveStreamId': mediaSource.liveStreamId,
-          },
-        );
-        _log.info('DLNA direct stream resolved');
-        return DlnaStream(url, transcoding: false, format: _dlnaFormat(mediaSource));
-      }
-
-      // The server converts it although the file was asked for: once more, at
-      // a bitrate worth encoding at rather than the file's own ceiling.
-      if (!convert && !current.isAudioPlayback) {
-        return await _dlnaStreamUrl(
-          audioStreamIndex: audioStreamIndex,
-          subtitleStreamIndex: subtitleStreamIndex,
-          maxBitrate: maxBitrate,
-          startPosition: startPosition,
-          forceTranscode: true,
+      final stream = await _castStream(request);
+      if (stream == null) return null;
+      _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
+      if (stream.conversionUrl case final conversion?) {
+        return DlnaStream(
+          buildServerUrl(ref, relativeUrl: conversion),
+          transcoding: true,
+          startOffset: request.startPosition,
+          format: _dlnaFormat(stream.source),
+          step: stream.step,
         );
       }
-
-      final transcodingUrl = mediaSource.transcodingUrl;
-      if (transcodingUrl == null) {
-        _log.warning('No DLNA stream URL (no direct support, no transcode)');
-        return null;
-      }
-      _log.info('DLNA transcode stream resolved${convert ? '' : ' (source not directly playable)'}');
       return DlnaStream(
-        buildServerUrl(ref, relativeUrl: transcodingUrl),
-        transcoding: true,
-        startOffset: startPosition ?? Duration.zero,
+        _originalFileUrl(stream.source, audio: current.isAudioPlayback),
+        transcoding: false,
+        format: _dlnaFormat(stream.source),
+        step: stream.step,
       );
     } catch (error, stack) {
       _log.warning('Failed to resolve DLNA stream URL', error, stack);
       return null;
     }
   }
+
+  /// The whole file of [source] with Range support, as the app's own player
+  /// fetches it.
+  String _originalFileUrl(MediaSourceInfo source, {required bool audio}) => buildServerUrl(
+        ref,
+        pathSegments: [audio ? 'Audio' : 'Videos', source.id!, 'stream'],
+        queryParameters: {
+          'Static': 'true',
+          'mediaSourceId': source.id,
+          ...authQueryParameters(ref.read(userProvider)?.credentials.token),
+          if (source.eTag != null) 'Tag': source.eTag,
+          if (source.liveStreamId != null) 'LiveStreamId': source.liveStreamId,
+        },
+      );
 
   /// The container and codecs of [source], as [DlnaStream.format].
   static String _dlnaFormat(MediaSourceInfo source) {

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 
@@ -11,7 +12,7 @@ void main() {
   late DlnaPlayer player;
   var ended = 0;
 
-  final built = <bool>[];
+  final built = <CastStreamStep>[];
 
   Future<void> cast(FakeDlnaTv television, {Duration start = Duration.zero, DlnaMedia? media}) async {
     built.clear();
@@ -28,12 +29,14 @@ void main() {
         renderingControlDescriptionUrl: tv.renderingControlDescription,
       ),
       streamBuilder:
-          ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async {
-            built.add(forceTranscode);
-            return forceTranscode
+          ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async {
+            built.add(step);
+            return step != CastStreamStep.original
                 ? DlnaStream(
-                    server.url('converted.mkv'),
+                    server.url(step == CastStreamStep.safe ? 'safe.mkv' : 'repacked.mkv'),
                     transcoding: true,
+                    step: step,
+                    format: 'mp4/hevc/dts',
                     startOffset: startPosition ?? Duration.zero,
                   )
                 : DlnaStream(server.url('film.mp4'), transcoding: false, format: 'mp4/hevc/dts');
@@ -84,7 +87,7 @@ void main() {
       expect(player.transcoding, isTrue);
       expect(player.lastState.error, isFalse);
       expect(ended, 0);
-      expect(built, [false, true]);
+      expect(built, [CastStreamStep.original, CastStreamStep.keepVideo]);
 
       // The next episode is of the same make: no second failure.
       player.updateTrackSelection();
@@ -98,15 +101,24 @@ void main() {
     await cast(FakeDlnaTv(judge: (stream) => onlyConverted(stream, TvVerdict.hangs)));
     player.startLimit = const Duration(seconds: 4);
     expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing), isTrue);
-    expect(built, [false, true]);
+    expect(built, [CastStreamStep.original, CastStreamStep.keepVideo]);
     expect(ended, 0);
+  });
+
+  test('a TV that also refuses the repacked file gets it encoded, and the next episode does at once', () async {
+    await cast(FakeDlnaTv(judge: (_) => built.last == CastStreamStep.safe ? TvVerdict.plays : TvVerdict.refuses));
+    expect(await until(() => player.lastState.playing && tv.state == 'PLAYING', seconds: 20), isTrue);
+    expect(built, CastStreamStep.values);
+    player.updateTrackSelection();
+    await player.loadVideo('', true);
+    expect(built.skip(3), [CastStreamStep.original, CastStreamStep.safe]);
   });
 
   test('a TV that plays nothing at all says so, once', () async {
     await cast(FakeDlnaTv(judge: (_) => TvVerdict.dropsIt));
     expect(await until(() => player.lastState.error, seconds: 20), isTrue);
     expect(player.lastState.buffering, isFalse);
-    expect(built, [false, true]);
+    expect(built, CastStreamStep.values);
     expect(ended, 0);
   });
 
@@ -127,7 +139,7 @@ void main() {
     await until(() => player.lastState.position > const Duration(seconds: 1));
     tv.state = 'STOPPED';
     expect(await until(() => ended == 1, seconds: 4), isTrue);
-    expect(built, [false]);
+    expect(built, [CastStreamStep.original]);
   });
 
   test('music goes out as a track, with its cover', () async {

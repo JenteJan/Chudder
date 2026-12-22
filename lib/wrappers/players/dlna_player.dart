@@ -13,6 +13,7 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -26,7 +27,17 @@ final _log = Logger('Cast.dlna');
 
 /// What the renderer is handed for the current item.
 class DlnaStream {
-  const DlnaStream(this.url, {required this.transcoding, this.startOffset = Duration.zero, this.format});
+  const DlnaStream(
+    this.url, {
+    required this.transcoding,
+    this.startOffset = Duration.zero,
+    this.format,
+    this.step = CastStreamStep.original,
+  });
+
+  /// The step this stream came from; a renderer that does not play it gets
+  /// the one after.
+  final CastStreamStep step;
 
   final String url;
 
@@ -63,14 +74,14 @@ class DlnaMedia {
 /// which can't switch embedded tracks themselves — still honour the choice.
 /// A text subtitle rides along as a sidecar instead.
 ///
-/// With [forceTranscode] the original file is ruled out: the renderer has
-/// shown it cannot play it.
+/// [step] is how much of the file may be changed: raised once the renderer has
+/// shown it cannot play what it got before.
 typedef DlnaStreamBuilder = Future<DlnaStream?> Function({
   int? audioStreamIndex,
   int? subtitleStreamIndex,
   int? maxBitrate,
   Duration? startPosition,
-  bool forceTranscode,
+  CastStreamStep step,
 });
 
 /// Resolves a text subtitle stream to an SRT URL on the server, shifted to
@@ -241,13 +252,13 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   /// The current item, for the renderer's own now-playing display.
   DlnaMedia? Function()? _media;
 
-  /// Set once the renderer has refused or dropped the current item's file:
-  /// every stream of it from then on is converted by the server.
-  bool _convertItem = false;
+  /// Raised each time the renderer refuses or drops a stream of the current
+  /// item; every stream of it from then on starts at this step.
+  CastStreamStep _step = CastStreamStep.original;
 
-  /// The [DlnaStream.format]s this renderer could not play, so the next
-  /// episode does not have to fail first.
-  final Set<String> _unplayableFormats = {};
+  /// The [DlnaStream.format]s this renderer could not play and the step that
+  /// came after, so the next episode does not have to fail first.
+  final Map<String, CastStreamStep> _unplayableFormats = {};
 
   /// When the renderer was told to play a stream it has not begun yet; null
   /// once it plays.
@@ -275,7 +286,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
-    _convertItem = false;
+    _step = CastStreamStep.original;
   }
 
   /// Resolves a text subtitle stream to an SRT URL on the Jellyfin server, or
@@ -384,12 +395,13 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
           subtitleStreamIndex: _subtitleStreamIndex,
           maxBitrate: _maxBitrate,
           startPosition: startPosition,
-          forceTranscode: _convertItem,
+          step: _step,
         );
     var resolved = await build();
-    if (resolved != null && !resolved.transcoding && _unplayableFormats.contains(resolved.format)) {
+    final known = _unplayableFormats[resolved?.format];
+    if (resolved != null && !resolved.transcoding && known != null) {
       _log.info('"${renderer.name}" could not play ${resolved.format} before - having the server convert it');
-      _convertItem = true;
+      _step = known;
       resolved = await build();
     }
     if (resolved == null) {
@@ -413,6 +425,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     _startAskedAt = null;
     _resumeCheck = null;
     _isTranscoding = resolved.transcoding;
+    _format = resolved.format;
+    _triedStep = resolved.step;
     lastState = lastState.update(buffering: true, playing: play, position: startPosition);
     _stateController.add(lastState);
 
@@ -494,7 +508,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       accepted = await handOver();
     }
-    if (accepted == null && !_disposed && _lastSoapErrors['SetAVTransportURI'] != null && _convertAfterFailure(resolved)) {
+    if (accepted == null && !_disposed && _lastSoapErrors['SetAVTransportURI'] != null && _convertAfterFailure()) {
       await loadVideo('', play, startPosition: startPosition);
       return;
     }
@@ -510,7 +524,6 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     }
     _hasMedia = true;
     _handedOver = Uri.tryParse(mediaUrl);
-    _format = resolved.format;
 
     final generation = _loadGeneration;
     if (play) await this.play();
@@ -574,7 +587,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
       }
       // Some take any address and only look at the file when told to play it.
       if (!_wasActive && _refusedFormat('Play')) {
-        if (_convertAfterFailure(DlnaStream('', transcoding: _isTranscoding, format: _format))) {
+        if (_convertAfterFailure()) {
           await loadVideo('', true, startPosition: _startPosition);
           return;
         }
@@ -979,17 +992,22 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
     onSessionEnded?.call();
   }
 
-  /// The file [stream] was refused or dropped: from here on the item is
-  /// converted by the server, which every renderer plays. False when that is
-  /// what was tried already.
-  bool _convertAfterFailure(DlnaStream stream) {
-    if (stream.transcoding || _convertItem) return false;
-    _convertItem = true;
-    if (stream.format case final format?) _unplayableFormats.add(format);
-    _log.info('"${renderer.name}" cannot play the file (${stream.format ?? 'unknown format'}) - '
-        'having the server convert it');
+  /// The stream handed over was refused or dropped: from here on the item
+  /// goes out at the next step. False when nothing is left to try.
+  bool _convertAfterFailure() {
+    final next = _triedStep.next;
+    if (next == null) return false;
+    _step = next;
+    if (_format case final format? when !_isTranscoding || _unplayableFormats.containsKey(format)) {
+      _unplayableFormats[format] = next;
+    }
+    _log.info('"${renderer.name}" cannot play this (${_format ?? 'unknown format'}, ${_triedStep.name}) - '
+        'having the server make it ${next.name}');
     return true;
   }
+
+  /// The step of the stream the renderer was last handed.
+  CastStreamStep _triedStep = CastStreamStep.original;
 
   /// Whether [action] was last answered with 704 or 714: not a kind of file
   /// the renderer plays.
@@ -1019,7 +1037,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer {
 
     _startAskedAt = null;
     _log.warning('"${renderer.name}" did not start the ${_isTranscoding ? 'transcode' : 'file'} (last said $state)');
-    if (_convertAfterFailure(DlnaStream('', transcoding: _isTranscoding, format: _format))) {
+    if (_convertAfterFailure()) {
       await loadVideo('', true, startPosition: _startPosition);
       return;
     }

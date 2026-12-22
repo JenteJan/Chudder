@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/profiles/cast_stream_plan.dart';
+
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 
@@ -42,7 +44,7 @@ void main() {
   Future<void> loadWith({Duration? knownDuration}) async {
     player = await DlnaPlayer.connect(
       DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control),
-      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async =>
+      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async =>
           const DlnaStream('http://server/stream', transcoding: false),
       castServerBase: 'http://127.0.0.1:1',
       onSessionEnded: () => sessionEnds++,

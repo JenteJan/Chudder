@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
@@ -259,7 +261,7 @@ DlnaPlayer _dlna({Uri? renderingControl}) => DlnaPlayer(
     avTransportControlUrl: Uri.parse('http://127.0.0.1:9/avt'),
     renderingControlUrl: renderingControl,
   ),
-  ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async => null,
+  ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async => null,
 );
 
 /// The test binding answers every request with a 400; these talk to a real

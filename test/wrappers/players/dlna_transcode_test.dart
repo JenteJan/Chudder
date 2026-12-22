@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:chudder/profiles/dlna_profile.dart';
+import 'package:chudder/profiles/cast_stream_plan.dart';
+
+import 'package:chudder/profiles/cast_devices.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 
@@ -66,7 +68,7 @@ void main() {
   Future<void> connect({bool transcoding = true}) async {
     player = await DlnaPlayer.connect(
       DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control),
-      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async {
+      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async {
         starts.add(startPosition);
         return DlnaStream(
           'http://server/stream',
@@ -192,7 +194,7 @@ void main() {
   test('the television\'s own volume is what the volume keys step from', () async {
     player = await DlnaPlayer.connect(
       DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control, renderingControlUrl: tv.control),
-      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, forceTranscode = false}) async =>
+      streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original}) async =>
           const DlnaStream('http://server/stream', transcoding: false),
       castServerBase: 'http://127.0.0.1:1',
     );
@@ -215,11 +217,11 @@ void main() {
 
   test('a forced transcode asks for what the source is worth', () {
     // A small HEVC film is not blown up to the ceiling.
-    expect(dlnaTranscodeBitrate(2500000), 6000000);
-    expect(dlnaTranscodeBitrate(5000000), 11000000);
+    expect(televisionCastProfile.encodeBitrateFor(2500000), 6000000);
+    expect(televisionCastProfile.encodeBitrateFor(5000000), 11000000);
     // A remux stays under it.
-    expect(dlnaTranscodeBitrate(30000000), dlnaMaxBitrate);
+    expect(televisionCastProfile.encodeBitrateFor(30000000), televisionCastProfile.maxEncodeBitrate);
     // Nothing known about the source: as before.
-    expect(dlnaTranscodeBitrate(null), dlnaMaxBitrate);
+    expect(televisionCastProfile.encodeBitrateFor(null), televisionCastProfile.maxEncodeBitrate);
   });
 }

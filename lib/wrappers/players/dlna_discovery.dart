@@ -37,7 +37,14 @@ class DlnaRenderer {
     this.renderingControlUrl,
     this.renderingControlDescriptionUrl,
     this.supportsVideo = true,
+    this.manufacturer,
+    this.model,
   });
+
+  /// Who made it and what it calls itself, which is what tells one kind of
+  /// renderer from another (see `dlnaCastProfile`).
+  final String? manufacturer;
+  final String? model;
 }
 
 /// Discovers DLNA renderers via SSDP (the UPnP discovery protocol).
@@ -247,6 +254,8 @@ class DlnaDiscovery {
         renderingControlUrl: renderingControl,
         renderingControlDescriptionUrl: renderingControlDescription,
         supportsVideo: supportsVideo,
+        manufacturer: upnpTag(body, 'manufacturer'),
+        model: upnpTag(body, 'modelName'),
       );
     } catch (error) {
       _log.fine('Failed to describe $location: $error');
