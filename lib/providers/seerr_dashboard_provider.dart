@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
@@ -10,24 +11,29 @@ import 'package:chudder/seerr/seerr_models.dart';
 
 part 'seerr_dashboard_provider.g.dart';
 
-@riverpod
+/// Kept, so the tab opens on the rows it had and asks for them again behind
+/// that. Another account, or another Seerr, starts over.
+@Riverpod(keepAlive: true)
 class SeerrDashboard extends _$SeerrDashboard {
   @override
   SeerrDashboardModel build() {
+    ref.watch(userProvider.select((user) => (user?.id, user?.seerrCredentials?.serverUrl)));
     return const SeerrDashboardModel();
   }
 
   SeerrService get api => ref.read(seerrApiProvider);
 
   Future<void> fetchDashboard() async {
-    // Who the user is decides a couple of rows, not whether there are any.
+    // Who the user is decides only whether there is a recently added row; the
+    // others go out at once, and so does that one when the user is known.
     // Failing here - Seerr out of reach, as it is away from home without a
-    // connection - threw before a single row was asked for.
-    try {
-      await ref.read(seerrUserProvider.notifier).refreshUser();
-    } catch (_) {}
+    // connection - is not the rows' failure.
+    final user = ref
+        .read(seerrUserProvider.notifier)
+        .refreshUser()
+        .then<void>((_) {}, onError: (_) {});
     await Future.wait([
-      fetchRecentlyAdded(),
+      if (ref.read(seerrUserProvider) != null) ...[user, fetchRecentlyAdded()] else user.then((_) => fetchRecentlyAdded()),
       fetchRecentRequests(),
       fetchTrending(),
       fetchPopularMovies(),
