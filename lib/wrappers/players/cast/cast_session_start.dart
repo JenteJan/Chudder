@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 import 'package:logging/logging.dart';
+
+import 'package:chudder/wrappers/players/jellyfin_cast_channel.dart';
 
 final _log = Logger('Cast.session');
 
@@ -28,6 +31,33 @@ class CastConnectException implements Exception {
   String toString() => 'CastConnectException(${failure.name}${detail == null ? '' : ': $detail'})';
 }
 
+/// Waits until [events] has been silent for [quiet], at most [limit].
+///
+/// After a change of receiver Android publishes its Cast devices anew, in a
+/// few rounds over most of a second. A device chosen in between is connected
+/// and dropped again with the entry it was chosen by.
+Future<void> untilQuiet(
+  Stream<Object?> events, {
+  Duration quiet = const Duration(milliseconds: 800),
+  Duration limit = const Duration(seconds: 4),
+}) async {
+  final done = Completer<void>();
+  void finish() {
+    if (!done.isCompleted) done.complete();
+  }
+
+  var silence = Timer(quiet, finish);
+  final end = Timer(limit, finish);
+  final sub = events.listen((_) {
+    silence.cancel();
+    silence = Timer(quiet, finish);
+  }, onError: (_) {});
+  await done.future;
+  silence.cancel();
+  end.cancel();
+  unawaited(sub.cancel());
+}
+
 /// Asks the Cast SDK for a session with [device] and waits until it is
 /// connected.
 ///
@@ -35,12 +65,25 @@ class CastConnectException implements Exception {
 /// connecting back to no session), when [cancel] completes, or after
 /// [timeout]. In every give-up case the SDK's own attempt is ended too, so a
 /// slow TV can't pop up connected a minute after the user moved on.
+///
+/// [clearStale] lets go of a device left chosen by a try that came to nothing.
 Future<void> startCastSession(
   GoogleCastDevice device, {
   required Duration timeout,
   Future<void>? cancel,
+  Future<bool> Function()? clearStale,
   GoogleCastSessionManagerPlatformInterface? sessionManager,
 }) async {
+  clearStale ??= Platform.isAndroid ? JellyfinCastChannel.instance.clearStaleRoute : null;
+  Future<void> letGo() async {
+    try {
+      if (await clearStale?.call() ?? false) _log.info('Let go of a device chosen before without a session');
+    } catch (error) {
+      _log.fine('Clearing the chosen device: $error');
+    }
+  }
+
+  await letGo();
   final sessions = sessionManager ?? GoogleCastSessionManager.instance;
   final outcome = Completer<CastConnectFailure?>();
   var started = false;
@@ -61,9 +104,11 @@ Future<void> startCastSession(
   final timer = Timer(timeout, () {
     if (!outcome.isCompleted) outcome.complete(CastConnectFailure.noAnswer);
   });
-  unawaited(cancel?.then((_) {
-    if (!outcome.isCompleted) outcome.complete(CastConnectFailure.cancelled);
-  }));
+  unawaited(
+    cancel?.then((_) {
+      if (!outcome.isCompleted) outcome.complete(CastConnectFailure.cancelled);
+    }),
+  );
 
   try {
     await sessions.startSessionWithDevice(device);
@@ -72,13 +117,16 @@ Future<void> startCastSession(
     }
     final failure = await outcome.future;
     if (failure == null) return;
-    _log.warning('Cast session to "${device.friendlyName}" did not start: ${failure.name}'
-        '${failure == CastConnectFailure.noAnswer ? ' after ${timeout.inSeconds}s' : ''}');
+    _log.warning(
+      'Cast session to "${device.friendlyName}" did not start: ${failure.name}'
+      '${failure == CastConnectFailure.noAnswer ? ' after ${timeout.inSeconds}s' : ''}',
+    );
     try {
       await sessions.endSession().timeout(const Duration(seconds: 3));
     } catch (error) {
       _log.fine('Ending the unfinished Cast session: $error');
     }
+    await letGo();
     throw CastConnectException(failure);
   } finally {
     timer.cancel();

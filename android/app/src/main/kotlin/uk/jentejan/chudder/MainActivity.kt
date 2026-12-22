@@ -33,10 +33,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.CastDevice
+import com.google.android.gms.cast.MediaError
 import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.android.FlutterActivityLaunchConfigs
 import io.flutter.embedding.engine.FlutterEngine
@@ -230,6 +232,49 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
         }
     }
 
+    // What Google's receiver says of the media it plays. flutter_chrome_cast
+    // relays the status without what it is about, without the picture and
+    // without errors, which are the three things that tell whether a file
+    // plays: a codec the device lacks runs with sound and a black screen.
+    private var castMediaClient: RemoteMediaClient? = null
+
+    private val castMediaCallback = object : RemoteMediaClient.Callback() {
+        override fun onStatusUpdated() = sendCastMediaStatus()
+
+        override fun onMediaError(error: MediaError) {
+            val event = mapOf(
+                "error" to (error.detailedErrorCode ?: 0),
+                "type" to error.type,
+                "reason" to error.reason,
+            )
+            runOnUiThread { castChannel?.invokeMethod("onMediaStatus", event) }
+        }
+    }
+
+    private val castMediaProgress = RemoteMediaClient.ProgressListener { _, _ -> sendCastMediaStatus() }
+
+    private fun sendCastMediaStatus() {
+        val client = castMediaClient ?: return
+        val status = client.mediaStatus ?: return
+        val event = mapOf(
+            "contentId" to status.mediaInfo?.contentId,
+            "playerState" to status.playerState,
+            "idleReason" to status.idleReason,
+            "position" to client.approximateStreamPosition,
+            "duration" to client.streamDuration,
+            "picture" to (status.videoInfo != null),
+        )
+        runOnUiThread { castChannel?.invokeMethod("onMediaStatus", event) }
+    }
+
+    private fun watchCastMedia(client: RemoteMediaClient?) {
+        castMediaClient?.unregisterCallback(castMediaCallback)
+        castMediaClient?.removeProgressListener(castMediaProgress)
+        castMediaClient = client
+        client?.registerCallback(castMediaCallback)
+        client?.addProgressListener(castMediaProgress, 500)
+    }
+
     private fun sendCastSessionEvent(event: String, detail: Any? = null) {
         Log.d("FladderCast", "session event: $event ($detail)")
         runOnUiThread {
@@ -331,6 +376,12 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                         result.success(true)
                     }
                 }
+                "watchMedia" -> {
+                    val on = call.argument<Boolean>("on") == true
+                    val client = if (on) session?.remoteMediaClient else null
+                    watchCastMedia(client)
+                    result.success(client != null)
+                }
                 "startSessionMonitoring" -> {
                     try {
                         startCastSessionMonitoring()
@@ -357,6 +408,17 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                         }
                         result.success(applied)
                     }
+                }
+                // A device stays the router's choice when connecting to it came
+                // to nothing, and choosing the chosen one again does nothing:
+                // every later try waited out its time. Let go of a choice that
+                // has no session behind it.
+                "clearStaleRoute" -> {
+                    val router = MediaRouter.getInstance(applicationContext)
+                    val stale = session == null && !router.selectedRoute.isDefault &&
+                        CastDevice.getFromBundle(router.selectedRoute.extras) != null
+                    if (stale) router.unselect(MediaRouter.UNSELECT_REASON_DISCONNECTED)
+                    result.success(stale)
                 }
                 "currentSession" -> {
                     val device = session?.castDevice

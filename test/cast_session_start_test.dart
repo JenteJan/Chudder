@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -128,5 +129,47 @@ void main() {
     expect(await _run(sessions, cancel: cancel.future), CastConnectFailure.cancelled);
     expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
     expect(sessions.endCalls, 1);
+  });
+
+  test('a device left chosen is let go before a try and after a failed one', () async {
+    final order = <String>[];
+    final sessions = _FakeSessions((s) => order.add('start'));
+    await expectLater(
+      startCastSession(
+        _device,
+        timeout: const Duration(milliseconds: 50),
+        sessionManager: sessions,
+        clearStale: () async {
+          order.add('clear');
+          return true;
+        },
+      ),
+      throwsA(isA<CastConnectException>()),
+    );
+    expect(order, ['clear', 'start', 'clear']);
+  });
+
+  test('a changed receiver waits for the device list to be quiet, not forever', () {
+    fakeAsync((async) {
+      final devices = StreamController<int>.broadcast();
+      var quiet = false;
+      untilQuiet(devices.stream).then((_) => quiet = true);
+      async.elapse(const Duration(milliseconds: 300));
+      devices.add(1);
+      async.elapse(const Duration(milliseconds: 600));
+      devices.add(2);
+      async.elapse(const Duration(milliseconds: 700));
+      expect(quiet, isFalse);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(quiet, isTrue);
+
+      var gaveUp = false;
+      untilQuiet(devices.stream).then((_) => gaveUp = true);
+      for (var i = 0; i < 10; i++) {
+        devices.add(i);
+        async.elapse(const Duration(milliseconds: 500));
+      }
+      expect(gaveUp, isTrue);
+    });
   });
 }

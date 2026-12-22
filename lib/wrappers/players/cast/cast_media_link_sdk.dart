@@ -15,9 +15,49 @@ import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _log = Logger('Cast.media.sdk');
 
+/// The status in an [event] of [JellyfinCastChannel.mediaStatus], for the load
+/// named [contentId]; null when it is about another one, or says nothing yet.
+/// [seen] is whether that load was heard of before.
+@visibleForTesting
+CastMediaStatus? androidMediaStatus(Map<Object?, Object?> event, {required String contentId, required bool seen}) {
+  if (event['error'] case final int error) {
+    // The load before this one, given up for it.
+    if (event['type'] == 'LOAD_CANCELLED') return null;
+    return CastMediaStatus(CastMediaState.failed, error: error);
+  }
+  if (event['contentId'] != contentId) return null;
+  // The numbers of the SDK's MediaStatus.
+  final state = switch ((event['playerState'], event['idleReason'])) {
+    (2, _) => CastMediaState.playing,
+    (3, _) => CastMediaState.paused,
+    (4, _) => CastMediaState.buffering,
+    (5, _) => CastMediaState.loading,
+    (1, 1) when seen => CastMediaState.finished,
+    (1, 2) when seen => CastMediaState.stopped,
+    (1, 4) => CastMediaState.failed,
+    _ => null,
+  };
+  if (state == null) return null;
+  Duration? time(String key) => switch (event[key]) {
+    final int ms when ms >= 0 => Duration(milliseconds: ms),
+    _ => null,
+  };
+  final duration = time('duration');
+  return CastMediaStatus(
+    state,
+    position: time('position'),
+    duration: duration == Duration.zero ? null : duration,
+    hasPicture: event['picture'] as bool?,
+  );
+}
+
 /// [CastMediaLink] over the Google Cast SDK, on phones and tablets.
 class SdkCastMediaLink implements CastMediaLink {
-  SdkCastMediaLink._() {
+  SdkCastMediaLink._({required bool androidStatus}) {
+    if (androidStatus) {
+      _subs.add(JellyfinCastChannel.instance.mediaStatus.listen(_onAndroidStatus));
+      return;
+    }
     _subs.add(_client.mediaStatusStream.listen(_onStatus));
     _subs.add(
       _client.playerPositionStream.listen((position) {
@@ -36,14 +76,20 @@ class SdkCastMediaLink implements CastMediaLink {
         _log.warning('Could not start native session monitoring: $error');
       }
     }
-    return SdkCastMediaLink._();
+    final link = SdkCastMediaLink._(androidStatus: Platform.isAndroid);
+    if (Platform.isAndroid) await JellyfinCastChannel.instance.watchMedia(true);
+    return link;
   }
 
   // The session, its volume and its end are the SDK's whatever the receiver.
   final NativeCastTransport _session = NativeCastTransport();
   final _status = StreamController<CastMediaStatus>.broadcast();
   final List<StreamSubscription<Object?>> _subs = [];
-  String? _url;
+
+  /// Names the load the receiver's status is about. The address does not: the
+  /// app serves every file at the same one.
+  String? _contentId;
+  int _loads = 0;
   bool _seen = false;
   CastMediaState? _state;
 
@@ -57,12 +103,12 @@ class SdkCastMediaLink implements CastMediaLink {
 
   @override
   Future<void> load(CastMediaLoad media) async {
-    _url = media.url;
+    final id = _contentId = '${++_loads} ${media.url}';
     _seen = false;
     _state = null;
     await _client.loadMedia(
       GoogleCastMediaInformation(
-        contentId: media.url,
+        contentId: id,
         contentUrl: Uri.parse(media.url),
         contentType: media.contentType,
         streamType: CastMediaStreamType.buffered,
@@ -91,10 +137,10 @@ class SdkCastMediaLink implements CastMediaLink {
   }
 
   void _onStatus(GoggleCastMediaStatus? status) {
-    if (status == null || _url == null) return;
+    if (status == null || _contentId == null) return;
     final id = status.mediaInformation?.contentId;
     // Still about the item before this one.
-    if (id != null && id.isNotEmpty && id != _url) return;
+    if (id != null && id.isNotEmpty && id != _contentId) return;
     final state = switch ((status.playerState, status.idleReason)) {
       (CastMediaPlayerState.playing, _) => CastMediaState.playing,
       (CastMediaPlayerState.paused, _) => CastMediaState.paused,
@@ -112,6 +158,16 @@ class SdkCastMediaLink implements CastMediaLink {
     _add(CastMediaStatus(state, duration: status.mediaInformation?.duration));
   }
 
+  void _onAndroidStatus(Map<Object?, Object?> event) {
+    final load = _contentId;
+    if (load == null) return;
+    final status = androidMediaStatus(event, contentId: load, seen: _seen);
+    if (status == null) return;
+    _seen = true;
+    _state = status.state;
+    _add(status);
+  }
+
   void _add(CastMediaStatus status) {
     if (!_status.isClosed) _status.add(status);
   }
@@ -124,7 +180,7 @@ class SdkCastMediaLink implements CastMediaLink {
 
   @override
   Future<void> stop() {
-    _url = null;
+    _contentId = null;
     return _client.stop();
   }
 
@@ -151,6 +207,7 @@ class SdkCastMediaLink implements CastMediaLink {
     for (final sub in _subs) {
       await sub.cancel();
     }
+    if (Platform.isAndroid) await JellyfinCastChannel.instance.watchMedia(false);
     await _session.close(stopReceiver: stopReceiver);
     await _status.close();
   }

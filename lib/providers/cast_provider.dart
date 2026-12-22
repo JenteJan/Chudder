@@ -391,6 +391,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (await JellyfinCastChannel.instance.setReceiverAppId(appId)) {
         _log.info('Cast SDK moved to receiver $appId');
         _sdkAppId = appId;
+        await untilQuiet(GoogleCastDiscoveryManager.instance.devicesStream);
         return true;
       }
     } catch (error) {
@@ -679,9 +680,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       // AirPlay has no per-device target — the AVPlayer is now live with
       // external playback on; open the system picker so the user can route it to
       // an Apple TV. Video follows the route automatically.
-      if (device.kind == RemoteDeviceKind.airplay) {
-        unawaited(_presentAirPlayPicker());
-      }
+      if (player is AirPlayVideoPlayer) unawaited(_presentAirPlayPicker(player));
 
       // Connected with nothing playing locally: if the receiver already has a
       // stream in progress (started earlier or by another sender, e.g. the
@@ -1131,9 +1130,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// now-active AVPlayer session. Best-effort: if the native side can't present
   /// it (older OS, no route button), the AVPlayer still plays locally and the
   /// user can route via Control Center.
-  Future<void> _presentAirPlayPicker() async {
+  Future<void> _presentAirPlayPicker(AirPlayVideoPlayer player) async {
     try {
-      await _airplayChannel.invokeMethod<void>('present');
+      await player.chooseTelevision();
     } catch (error) {
       _log.warning('Could not open the system AirPlay picker: $error');
     }

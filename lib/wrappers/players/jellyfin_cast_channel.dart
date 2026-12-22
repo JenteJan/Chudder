@@ -33,6 +33,7 @@ class JellyfinCastChannel {
   static const _channel = MethodChannel('uk.jentejan.chudder/cast');
   final StreamController<String> _messages = StreamController<String>.broadcast();
   final StreamController<CastSessionEvent> _sessionEvents = StreamController<CastSessionEvent>.broadcast();
+  final StreamController<Map<Object?, Object?>> _mediaStatus = StreamController.broadcast();
   bool _handlerInstalled = false;
 
   /// Raw JSON messages received from the receiver on the registered namespace.
@@ -41,6 +42,16 @@ class JellyfinCastChannel {
   /// Session lifecycle events from the native Cast SDK listener (Android).
   /// Only flows after [startSessionMonitoring].
   Stream<CastSessionEvent> get sessionEvents => _sessionEvents.stream;
+
+  /// What Google's receiver says of the media it plays, as MainActivity puts
+  /// it (Android). Only flows while [watchMedia] is on.
+  Stream<Map<Object?, Object?>> get mediaStatus => _mediaStatus.stream;
+
+  /// Turns [mediaStatus] on for the session there is, or off.
+  Future<bool> watchMedia(bool on) async {
+    _ensureHandler();
+    return await _channel.invokeMethod<bool>('watchMedia', {'on': on}) ?? false;
+  }
 
   void _ensureHandler() {
     if (_handlerInstalled) return;
@@ -51,6 +62,8 @@ class JellyfinCastChannel {
         case 'onCastMessage':
           final message = args?['message'] as String?;
           if (message != null && !_messages.isClosed) _messages.add(message);
+        case 'onMediaStatus':
+          if (args != null && !_mediaStatus.isClosed) _mediaStatus.add(args);
         case 'onSessionEvent':
           final event = CastSessionEvent.fromName(args?['event'] as String?);
           _log.info('SDK session event: ${args?['event']} (detail: ${args?['detail']})');
@@ -88,6 +101,13 @@ class JellyfinCastChannel {
   Future<bool> setReceiverAppId(String appId) async {
     _ensureHandler();
     return await _channel.invokeMethod<bool>('setReceiverAppId', {'appId': appId}) ?? false;
+  }
+
+  /// Lets go of a device the system still has chosen though no session came of
+  /// it (Android), so that it can be chosen again. Returns whether there was.
+  Future<bool> clearStaleRoute() async {
+    _ensureHandler();
+    return await _channel.invokeMethod<bool>('clearStaleRoute') ?? false;
   }
 
   /// Whether the session's device takes volume commands (Android): `fixed`,
