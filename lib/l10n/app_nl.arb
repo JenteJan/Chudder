@@ -2701,7 +2701,7 @@
     "castConnecting": "Verbinden…",
     "castDisconnecting": "Verbinding verbreken…",
     "castNoDevices": "Geen apparaten gevonden op je netwerk.",
-    "castAirplayDesc": "Video afspelen op een Apple TV",
+    "castAirplayDesc": "Video afspelen op een tv met AirPlay",
     "castHelpGotIt": "Begrepen",
     "castHelpNetworkTitle": "Zelfde netwerk",
     "castHelpNetworkBody": "Je apparaat en de tv of speaker moeten op hetzelfde wifinetwerk zitten.",
@@ -2712,7 +2712,7 @@
     "castHelpDlnaTitle": "DLNA-tv's (LG, Samsung, …)",
     "castHelpDlnaBody": "Android, Windows, macOS en Linux. Op iOS heeft DLNA-detectie een recht van Apple nodig en werkt het alleen in officiële builds, niet in zelf geïnstalleerde versies. Niet beschikbaar op het web.",
     "castHelpAirplayTitle": "AirPlay",
-    "castHelpAirplayBody": "Alleen iOS en macOS. Kies hier AirPlay, en daarna je Apple TV in de kiezer van het systeem.",
+    "castHelpAirplayBody": "Alleen iOS en macOS. Kies hier AirPlay, en daarna je tv in de kiezer van het systeem.",
     "castHelpWebTitle": "Web",
     "castHelpWebBody": "Casten werkt alleen in Chromium-browsers (Chrome, Edge, Brave) via HTTPS.",
     "castHelpStillNothingTitle": "Nog steeds niets?",
@@ -3353,5 +3353,10 @@
   "castSubtitleAskBody": "{subtitle} bestaat uit afbeeldingen. Dit apparaat kan die alleen tonen als de server de film converteert.",
   "castSubtitleAskText": "{subtitle} gebruiken",
   "castSubtitleAskDraw": "Toch tonen",
-  "castSubtitleAskWithout": "Geen ondertitels"
+  "castSubtitleAskWithout": "Geen ondertitels",
+  "castErrorPermission": "Chudder heeft toegang tot het lokale netwerk nodig om apparaten te vinden. Sta dit toe in de systeeminstellingen voor Chudder en zoek daarna opnieuw.",
+  "castErrorStopAirplay": "Stop eerst AirPlay en kies daarna {name}.",
+  "castErrorNoAnswer": "{name} reageerde niet. Controleer of het aanstaat en op dezelfde wifi zit als dit apparaat, en probeer het opnieuw.",
+  "castErrorRefused": "{name} kon niet beginnen met casten. Probeer het opnieuw, of herstart de tv als het blijft gebeuren.",
+  "castErrorConnect": "Kon geen verbinding maken met {name}. Probeer het zo nog eens."
 }

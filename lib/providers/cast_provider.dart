@@ -6,7 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart'
-    show AppLifecycleState, ImageProvider, WidgetsBinding, WidgetsBindingObserver;
+    show Locale, AppLifecycleState, ImageProvider, WidgetsBinding, WidgetsBindingObserver;
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -17,6 +17,7 @@ import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_corrected_copy.dart';
 import 'package:chudder/providers/subtitles/subtitle_fix_service.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
@@ -466,8 +467,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       final sessionScan = _findSessionTargets();
       if (!await _ensureDiscoveryPermissions()) {
         await sessionScan;
-        failure = 'Chudder needs local network access to find Chromecast and DLNA devices. '
-            'Grant it under Settings → Apps → Chudder → Permissions, then scan again.';
+        failure = _l10n.castErrorPermission;
         return;
       }
 
@@ -565,12 +565,13 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     // no public API to deselect it, so we'd end up routed to two targets at
     // once. Block it and tell the user to stop AirPlay first (the system picker
     // / Control Center), rather than silently fighting the OS.
-    if (_activeKind == RemoteDeviceKind.airplay &&
+    // Not on macOS, where the route belongs to our player and goes with it.
+    if (Platform.isIOS &&
+        _activeKind == RemoteDeviceKind.airplay &&
         device.kind != RemoteDeviceKind.airplay &&
         ref.read(videoPlayerProvider).isCasting) {
       state = state.copyWith(
-        error: 'Stop AirPlay first — tap "${state.connectedDeviceName ?? 'AirPlay'}" above to '
-            'disconnect, then choose ${device.name}.',
+        error: _l10n.castErrorStopAirplay(device.name),
       );
       return;
     }
@@ -758,19 +759,22 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   }
 
   /// A sentence for the picker; the technical detail stays in the cast log.
+  /// The app's language; English before there is a screen to take it from.
+  AppLocalizations get _l10n =>
+      ref.read(localizationContextProvider)?.localized ?? lookupAppLocalizations(const Locale('en'));
+
   String _connectErrorText(RemoteDevice device, Object error) {
     final name = device.name;
     final noAnswer = error is TimeoutException ||
         error is SocketException ||
         (error is CastConnectException && error.failure == CastConnectFailure.noAnswer);
     if (noAnswer) {
-      return "$name didn't respond. Check that it's switched on and on the same Wi-Fi as this device, "
-          'then try again.';
+      return _l10n.castErrorNoAnswer(name);
     }
     if (error is CastConnectException && error.failure == CastConnectFailure.refused) {
-      return "$name couldn't start casting. Try again, or restart the TV if it keeps happening.";
+      return _l10n.castErrorRefused(name);
     }
-    return "Couldn't connect to $name. Try again in a moment.";
+    return _l10n.castErrorConnect(name);
   }
 
   Timer? _streamCheck;
@@ -1577,8 +1581,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     switch (plan) {
       case CastSubtitleStep.text when text != null:
         _markSubtitle(model.item.id, text.index);
-        final l10n = ref.read(localizationContextProvider)?.localized;
-        if (l10n != null) FladderSnack.show(l10n.castSubtitleTextInstead);
+        FladderSnack.show(_l10n.castSubtitleTextInstead);
         _log.info('The text subtitle ${text.index} goes in place of ${picked.index}, which the picture would be converted for');
         return text.index;
       case CastSubtitleStep.without:
