@@ -3332,6 +3332,8 @@
   "formatTestBusyHere": "Stop eerst wat er speelt",
   "formatTestNothingHere": "Zelfs het gewone fragment speelde niet, dus er is niets veranderd",
   "formatTestRunningHere": "{format} speelt",
+  "castFewerTranscodes": "Minder transcoderen? Speel originele bestanden af",
+  "castFewerTranscodesDesc": "Gaat verder waar je was. Chudder moet open blijven.",
   "castChangeTranscoding": "Transcodeergedrag van apparaten wijzigen",
   "formatTestSkipSound": "Nee, sla het geluid over",
   "castSubtitlesEveryDevice": "Voor elk apparaat waarnaar je cast",

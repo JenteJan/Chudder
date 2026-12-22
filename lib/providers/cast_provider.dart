@@ -555,6 +555,28 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   bool playFollowsConnect = false;
 
   /// Connects to [device] and hands the current playback off to it.
+  /// The Chromecast cast to, while Jellyfin's receiver plays there and this
+  /// device could feed it the original files instead; null otherwise.
+  RemoteDevice? get couldPlayOriginals => _activeReceiverPlayer == null || !SettingFields.castOriginalFiles.appliesHere
+      ? null
+      : state.devices.firstWhereOrNull(
+          (device) => device.kind == RemoteDeviceKind.chromecast && device.id == state.connectedDeviceId,
+        );
+
+  /// Has the Chromecast cast to play original files from here on, and what it
+  /// plays now too, from where it is. When it can't be reached that way the
+  /// choice is taken back.
+  Future<void> playOriginals() async {
+    final device = couldPlayOriginals;
+    if (device == null) return;
+    final settings = ref.read(clientSettingsProvider.notifier);
+    final before = ref.read(clientSettingsProvider).castOriginalFiles;
+    settings.setCastOriginalFiles(true);
+    await connect(device);
+    if (!mounted || state.isConnected) return;
+    settings.setCastOriginalFiles(before);
+  }
+
   Future<void> connect(RemoteDevice device) async {
     // Asked for again: whatever was left playing may be joined once more.
     _leftCast = null;

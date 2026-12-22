@@ -291,6 +291,16 @@ class _CastPickerSheet extends ConsumerWidget {
                   if (playerOpen && root.mounted && container.read(isVideoPlayerRouteOpenProvider)) await root.maybePop();
                 },
               ),
+            if (notifier.couldPlayOriginals != null)
+              _PickerTextButton(
+                label: context.localized.castFewerTranscodes,
+                note: context.localized.castFewerTranscodesDesc,
+                onTap: () async {
+                  await notifier.playOriginals();
+                  // Kept open when it failed, so the error shows.
+                  if (context.mounted && ref.read(castProvider).isConnected) Navigator.of(context).pop();
+                },
+              ),
             Divider(height: 17, color: theme.colorScheme.onSurface.withValues(alpha: 0.08)),
           ],
           if (state.error != null)
@@ -377,23 +387,48 @@ class _CastPickerSheet extends ConsumerWidget {
           if (DeviceCan.cast)
             // Beside the devices, not one of them. The page opens over the
             // sheet, which is there again after it.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: LookButton(
-                  role: LookRole.plain,
-                  height: null,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  onTap: () => showDeviceFormats(context, device: _formatsOf(state)),
-                  child: Text(
-                    context.localized.castChangeTranscoding,
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                ),
-              ),
+            _PickerTextButton(
+              label: context.localized.castChangeTranscoding,
+              onTap: () => showDeviceFormats(context, device: _formatsOf(state)),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// A small text button of the picker, in line with its rows' text.
+class _PickerTextButton extends StatelessWidget {
+  const _PickerTextButton({required this.label, required this.onTap, this.note});
+
+  final String label;
+  final String? note;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final quiet = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: LookButton(
+          role: LookRole.plain,
+          height: null,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          onTap: onTap,
+          child: note == null
+              ? Text(label, style: quiet)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: quiet?.copyWith(color: theme.colorScheme.primary)),
+                    Text(note!, style: quiet),
+                  ],
+                ),
+        ),
       ),
     );
   }
