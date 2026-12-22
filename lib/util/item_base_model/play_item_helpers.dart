@@ -44,6 +44,7 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/fladder_image.dart';
+import 'package:chudder/util/item_base_model/loading_cards.dart';
 import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/action_site.dart';
@@ -1105,10 +1106,12 @@ int _indexOfStart(List<ItemBaseModel> items, String? startId) {
 /// These call sites all mean "close the loader", but a bare pop closes
 /// whatever happens to be on top — and the loader is often already gone,
 /// because the cancel button closes it itself. That popped the page
-/// underneath instead, which is how cancelling left a blank screen.
+/// underneath instead, which is how cancelling left a blank screen. Nor every
+/// dialog that is open: a question the film itself brought up while it loaded
+/// (a cast's, about its subtitle) went with it, unanswered.
 void _closeLoadingDialog(BuildContext context) {
   try {
-    Navigator.of(context, rootNavigator: true).popUntil((route) => route is! RawDialogRoute);
+    LoadingCards.closeAll();
   } catch (e) {
     log('Error closing loading dialog: $e');
   }
@@ -1120,9 +1123,7 @@ Future<void> _showLoadingIndicator(
   CancelableOperation op, {
   bool autoCloseOnComplete = false,
 }) async {
-  return showDialog(
-    barrierDismissible: false,
-    useRootNavigator: true,
+  return LoadingCards.show(
     // A film playing on minimized is not dimmed with the page: the card is
     // about the page, and the film went dark under it as if it had stopped.
     routeSettings: ModalDim.sparesPlayer,
