@@ -36,6 +36,7 @@ import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 
 import 'dpad_fakes.dart';
@@ -558,6 +559,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(upscalingSubjectProvider).choice, UpscalingContent.film);
     expect(container.read(upscalingSubjectProvider).animation, isFalse, reason: 'the person goes before the genres');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('an interlaced film can have its comb lines left in, with the arrows', (tester) async {
+    addTearDown(() => interlacedFilm.value = const InterlacedFilm());
+    await _openOptions(tester);
+    expect(find.text('Remove comb lines'), findsNothing, reason: 'nothing to remove');
+    interlacedFilm.value = const InterlacedFilm(interlaced: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Remove comb lines'), findsOneWidget);
+    (await walkDpad(tester)).expectAllReachable(within: find.byType(VideoOptions));
+    await tester.tap(find.text('Remove comb lines'));
+    await tester.pumpAndSettle();
+    expect(interlacedFilm.value.deinterlace, isFalse);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('no sharper scaling in the menu elsewhere', (tester) async {

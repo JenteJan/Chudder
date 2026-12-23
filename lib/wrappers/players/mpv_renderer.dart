@@ -3,6 +3,10 @@ import 'package:flutter/foundation.dart';
 /// mpv's newer renderer, the one that shows Dolby Vision profile 5 right.
 const mpvGpuNext = 'gpu-next';
 
+/// Its older one. Both draw with Direct3D 11 on Windows; media_kit's `sw`
+/// does not.
+const mpvGpu = 'gpu';
+
 /// Where media_kit puts the renderer its video output drew with: gpu,
 /// gpu-next or sw.
 const mpvRendererProperty = 'user-data/media-kit/renderer';

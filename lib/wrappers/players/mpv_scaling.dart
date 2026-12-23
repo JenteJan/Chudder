@@ -50,20 +50,26 @@ const mpvDefaultScaling = {
   'scale': 'bilinear',
   'cscale': '',
   'dscale': 'bilinear',
+  'correct-downscaling': 'no',
   'glsl-shaders': '',
 };
+
+/// How a picture is made smaller, at every tier: a 4K film in a small window
+/// shimmered with media_kit's plain bilinear, which skips most of the picture.
+const mpvDownscaling = {'dscale': 'hermite', 'correct-downscaling': 'yes'};
 
 /// The mpv properties for [tier]: every key of [mpvDefaultScaling], so one
 /// tier replaces the last whole.
 ///
-/// Each only changes how a picture is enlarged: mpv's `scale` is only used
+/// A tier only changes how a picture is enlarged: mpv's `scale` is only used
 /// when the video is smaller than the window, and every shader carries its
 /// own condition (FSRCNNX at more than 1.3x, Anime4K at more than 1.2x).
 /// `cscale` is held at lanczos: unset it follows `scale`, and chroma is
 /// enlarged at every size - a 4K film's too, where EWA chroma cost 0.5 ms
 /// more a frame for nothing to see. A [large] video (4K) gets no shader
 /// either: Anime4K's skipped passes still cost 0.1 ms there. So a 4K film
-/// on a 1440p screen is drawn exactly as before, at the same cost.
+/// on a 1440p screen is drawn the same at every tier. [mpvDownscaling] costs
+/// up to 0.25 ms on a 4K film, next to nothing on the rest.
 ///
 /// Measured (RTX 3070 at 1680 MHz, 2560x1440 target, median GPU ms per
 /// frame, everything mpv draws; off / Sharp / Best):
@@ -72,7 +78,8 @@ const mpvDefaultScaling = {
 /// - 1920x1080 lines: 0.63 / 1.27 / 3.07 (FSRCNNX); Anime4K 1.37
 /// - 3840x1608 film: 1.13 / 1.13 / 1.13 - and the same picture.
 ///
-/// [animation] picks the animation shader for [VideoUpscaling.best].
+/// [animation] picks the animation shader for [VideoUpscaling.best], and a
+/// [poorFile] gets none (see [isPoorVideo]).
 /// [hdr]: the shaders work on the picture before tone mapping, in the
 /// film's own PQ or HLG coding; drawn to the HDR output they left NaN
 /// specks in the picture. An HDR film gets the sharp filter only.
@@ -81,15 +88,17 @@ Map<String, String> mpvScalingOptions(
   required bool animation,
   required bool hdr,
   bool large = false,
+  bool poorFile = false,
   required String shaderDir,
 }) {
   final shaders = switch (tier) {
-    VideoUpscaling.best when !hdr && !large =>
+    VideoUpscaling.best when !hdr && !large && !poorFile =>
       animation ? animationShaders : filmShaders,
     _ => const <String>[],
   };
   return {
     ...mpvDefaultScaling,
+    ...mpvDownscaling,
     if (tier != VideoUpscaling.off) ...{
       'scale': 'ewa_lanczossharp',
       'cscale': 'lanczos',
@@ -105,6 +114,33 @@ Map<String, String> mpvScalingOptions(
 /// up (a 4K scope film is 3840 x 1600).
 bool isLargeVideo(double width, double height) =>
     width >= 3200 || height >= 2000;
+
+/// The bits per pixel under which a file is poor, by how far its codec makes
+/// them go. Measured with chudder-lab/bench/picture_ideas (sweep.py) on a CG
+/// film at set bitrates and three film scenes at set qualities: there Best
+/// loses to Sharp, as its shaders sharpen the blocks and noise too. A clean
+/// film gets by with half as much, a grainy one needs twice as much.
+double _poorBitsPerPixel(String codec) => switch (codec.toLowerCase()) {
+  'hevc' || 'h265' || 'av1' || 'vp9' => 0.025,
+  'mpeg2video' || 'mpeg2' || 'mpeg1video' => 0.12,
+  'mpeg4' || 'msmpeg4v3' || 'msmpeg4v2' || 'h263' || 'wmv1' || 'wmv2' => 0.1,
+  _ => 0.05,
+};
+
+/// Whether a file is so tightly compressed that Best's shaders make it worse.
+/// False when the server does not know its bitrate. More than 30 frames a
+/// second count as 30: the extra ones differ little and cost few bits.
+bool isPoorVideo({
+  required String codec,
+  required int width,
+  required int height,
+  required double frameRate,
+  required int? bitRate,
+}) {
+  if (bitRate == null || bitRate <= 0 || width <= 0 || height <= 0) return false;
+  final frames = frameRate > 0 ? frameRate.clamp(1, 30) : 24;
+  return bitRate / (width * height * frames) < _poorBitsPerPixel(codec);
+}
 
 /// What to set on mpv to go from [applied] to [wanted]: only what differs.
 /// [applied] null is a new context, at mpv's own scaling - so with sharper
@@ -137,12 +173,19 @@ class UpscalingSubject {
   const UpscalingSubject({
     this.choice = UpscalingContent.auto,
     this.genresSayAnimation = false,
+    this.poorFile = false,
   });
 
   final UpscalingContent choice;
 
   /// What the item's genres say (its series' for an episode without any).
   final bool genresSayAnimation;
+
+  /// Whether the file is too poor for the shaders (see [isPoorVideo]).
+  final bool poorFile;
+
+  /// Whether that decides: not once the person says film or animation.
+  bool get poorFileCounts => poorFile && choice == UpscalingContent.auto;
 
   /// Whether to use the animation shader.
   bool get animation => switch (choice) {
@@ -154,17 +197,20 @@ class UpscalingSubject {
   UpscalingSubject copyWith({
     UpscalingContent? choice,
     bool? genresSayAnimation,
+    bool? poorFile,
   }) => UpscalingSubject(
     choice: choice ?? this.choice,
     genresSayAnimation: genresSayAnimation ?? this.genresSayAnimation,
+    poorFile: poorFile ?? this.poorFile,
   );
 
   @override
   bool operator ==(Object other) =>
       other is UpscalingSubject &&
       other.choice == choice &&
-      other.genresSayAnimation == genresSayAnimation;
+      other.genresSayAnimation == genresSayAnimation &&
+      other.poorFile == poorFile;
 
   @override
-  int get hashCode => Object.hash(choice, genresSayAnimation);
+  int get hashCode => Object.hash(choice, genresSayAnimation, poorFile);
 }

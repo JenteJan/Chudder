@@ -56,6 +56,7 @@ import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
 import 'package:chudder/wrappers/players/mpv_renderer.dart';
+import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/mpv_shader_cache.dart';
 import 'package:chudder/wrappers/players/playback_diagnostics.dart';
@@ -615,6 +616,12 @@ class LibMPV extends BasePlayer {
       _hdr.attach();
       GameInFront.notifier.removeListener(_onGameInFront);
       GameInFront.notifier.addListener(_onGameInFront);
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        for (final Listenable changed in [interlacedFilm, mpvRendererInUse]) {
+          changed.removeListener(_onInterlacedFilm);
+          changed.addListener(_onInterlacedFilm);
+        }
+      }
       // The probe may answer after the film has started.
       MpvAudioFilters.probed.removeListener(_onAudioFilters);
       MpvAudioFilters.probed.addListener(_onAudioFilters);
@@ -631,6 +638,14 @@ class LibMPV extends BasePlayer {
         await nativePlayer.observeProperty('hwdec-current', (String _) async => _scheduleHwdecCheck());
       }
       await nativePlayer.observeProperty('audio-out-params', (String _) async => _logAudioOutput());
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        await nativePlayer.observeProperty('video-frame-info/interlaced', (String value) async {
+          if (value == 'yes' && !interlacedFilm.value.interlaced) {
+            _log.info('interlaced frames in this film');
+            interlacedFilm.value = interlacedFilm.value.copyWith(interlaced: true);
+          }
+        });
+      }
 
       setupAudioSession();
       _watchOutputs();
@@ -765,11 +780,42 @@ class LibMPV extends BasePlayer {
     _debandApplied = null;
     await _applyDeband();
     await _applyScaling();
+    _filterApplied = '';
+    await _applyDeinterlace();
   }
+
+  /// What mpv's `vf` was last set to.
+  String _filterApplied = '';
+
+  /// Filter changes run one after another, each on the latest state.
+  Future<void> _filterUpdates = Future.value();
+
+  void _onInterlacedFilm() => unawaited(_applyDeinterlace());
+
+  /// The deinterlacer for an interlaced film (see [InterlacedFilm]). Where
+  /// mpv does not draw with Direct3D 11 (media_kit's software output, or
+  /// before it is known) there is none.
+  Future<void> _applyDeinterlace() => _filterUpdates = _filterUpdates.then((_) async {
+        if (defaultTargetPlatform != TargetPlatform.windows || _player?.platform is! mpv.NativePlayer) return;
+        final renderer = mpvRendererInUse.value;
+        final wanted = interlacedFilm.value.filter(canFilter: renderer == mpvGpuNext || renderer == mpvGpu);
+        if (wanted == _filterApplied) return;
+        try {
+          await (_player!.platform as dynamic).setProperty('vf', wanted);
+          _filterApplied = wanted;
+          _log.info(wanted.isEmpty ? 'deinterlacing off' : 'deinterlacing on');
+        } catch (error) {
+          log('Unable to set the deinterlacer: $error');
+        }
+      });
 
   /// Whether the film playing is upscaled with the animation shader (see
   /// [setUpscaling]).
   bool _upscaleAnimation = false;
+
+  /// Whether the film playing is too poor a file for the shaders (see
+  /// [isPoorVideo]).
+  bool _upscalePoorFile = false;
 
   /// What [mpvScalingOptions] last set on this context; null while it has
   /// mpv's own scaling, as a new context does.
@@ -781,14 +827,14 @@ class LibMPV extends BasePlayer {
   /// Scaling changes run one after another, each on the latest state.
   Future<void> _scalingUpdates = Future.value();
 
-  /// Sets what the scaling tier asks for, only the properties that change:
-  /// with sharper scaling never switched on, mpv is not touched at all.
+  /// Sets what the scaling tier asks for, only the properties that change.
   Future<void> _applyScaling() => _scalingUpdates = _scalingUpdates.then((_) async {
         if (_player?.platform is! mpv.NativePlayer) return;
-        final scaling = SettingFields.upscaling.appliesHere
+        final scaling = SettingFields.upscaling.appliesHere && !GameInFront.value
             ? mpvScalingOptions(
-                GameInFront.value ? VideoUpscaling.off : _settings.upscaling,
+                _settings.upscaling,
                 animation: _upscaleAnimation,
+                poorFile: _upscalePoorFile,
                 hdr: _hdrContent,
                 large: _largeVideo,
                 shaderDir: mpvShaderDir(),
@@ -823,9 +869,10 @@ class LibMPV extends BasePlayer {
   }
 
   @override
-  Future<void> setUpscaling(VideoUpscaling tier, {required bool animation}) async {
+  Future<void> setUpscaling(VideoUpscaling tier, {required bool animation, required bool poorFile}) async {
     _settings = _settings.copyWith(upscaling: tier);
     _upscaleAnimation = animation;
+    _upscalePoorFile = poorFile;
     await _applyScaling();
   }
 
@@ -1315,6 +1362,8 @@ class LibMPV extends BasePlayer {
     if (layer != null) unawaited(layer.detach());
     _hdr.detach();
     GameInFront.notifier.removeListener(_onGameInFront);
+    interlacedFilm.removeListener(_onInterlacedFilm);
+    mpvRendererInUse.removeListener(_onInterlacedFilm);
     MpvAudioFilters.probed.removeListener(_onAudioFilters);
     _hdr.stop();
     _hwdecCheck?.cancel();

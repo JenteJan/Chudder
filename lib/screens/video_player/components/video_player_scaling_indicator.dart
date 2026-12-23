@@ -92,6 +92,7 @@ String upscalingNotice(
   final localized = context.localized;
   final name = '${localized.upscalingTitle}: ${tier.label(context)}';
   if (tier != VideoUpscaling.best) return name;
+  if (subject.poorFileCounts) return '$name · ${localized.upscalingPoorFile}';
   final kind = subject.animation
       ? UpscalingContent.animation
       : UpscalingContent.film;

@@ -31,10 +31,11 @@ List<String> _shaders(Map<String, String> options) => options['glsl-shaders']!
 void main() {
   group('the tiers', () {
     test(
-      'off is mpv\'s own scaling, and a new context is not touched for it',
+      'off enlarges as mpv does by itself, and only makes a picture smaller properly',
       () {
-        expect(_options(VideoUpscaling.off), mpvDefaultScaling);
-        expect(mpvScalingChanges(null, _options(VideoUpscaling.off)), isEmpty);
+        expect(_options(VideoUpscaling.off), {...mpvDefaultScaling, ...mpvDownscaling});
+        expect(mpvScalingChanges(null, _options(VideoUpscaling.off)), mpvDownscaling);
+        expect(mpvDownscaling.keys, everyElement(isIn(mpvDefaultScaling.keys)), reason: 'game mode sets them back');
       },
     );
 
@@ -46,8 +47,7 @@ void main() {
         final sharp = _options(VideoUpscaling.sharp);
         expect(
           mpvScalingChanges(null, sharp).keys,
-          unorderedEquals(['scale', 'cscale']),
-          reason: 'Sharp leaves a picture made smaller as it was',
+          unorderedEquals(['scale', 'cscale', ...mpvDownscaling.keys]),
         );
         expect(mpvScalingChanges(sharp, _options(VideoUpscaling.off)), {
           'scale': 'bilinear',
@@ -67,8 +67,8 @@ void main() {
       );
       expect(
         options['dscale'],
-        mpvDefaultScaling['dscale'],
-        reason: 'a picture made smaller is left as it was',
+        _options(VideoUpscaling.off)['dscale'],
+        reason: 'a picture is made smaller the same at every tier',
       );
       expect(_shaders(options), isEmpty);
     });
@@ -125,7 +125,7 @@ void main() {
         final best = _options(VideoUpscaling.best);
         expect(
           mpvScalingChanges(null, best).keys,
-          unorderedEquals(['scale', 'cscale', 'glsl-shaders']),
+          unorderedEquals(['scale', 'cscale', 'glsl-shaders', ...mpvDownscaling.keys]),
         );
         expect(
           mpvScalingChanges(
@@ -141,6 +141,38 @@ void main() {
         });
       },
     );
+  });
+
+  group('a poor file', () {
+    bool poor(String codec, int width, int height, int? bitRate, {double frameRate = 24}) =>
+        isPoorVideo(codec: codec, width: width, height: height, frameRate: frameRate, bitRate: bitRate);
+
+    test('is one with few bits for its size, by codec', () {
+      expect(poor('h264', 720, 540, 290000), isTrue);
+      expect(poor('h264', 1280, 536, 2500000), isFalse);
+      expect(poor('hevc', 1280, 536, 600000), isFalse, reason: 'HEVC does with half');
+      expect(poor('h264', 1280, 536, 600000), isTrue);
+      expect(poor('mpeg2video', 720, 576, 5000000, frameRate: 25), isFalse, reason: 'an ordinary DVD');
+      expect(poor('mpeg2video', 720, 576, 1000000, frameRate: 25), isTrue);
+    });
+
+    test('is not told from an unknown bitrate, nor from a high frame rate', () {
+      expect(poor('h264', 720, 540, null), isFalse);
+      expect(poor('h264', 0, 0, 290000), isFalse);
+      expect(poor('h264', 1920, 1080, 3500000, frameRate: 30), isFalse);
+      expect(poor('h264', 1920, 1080, 3500000, frameRate: 60), isFalse);
+    });
+
+    test('gets Sharp at Best, unless the person says what it is', () {
+      expect(
+        mpvScalingOptions(VideoUpscaling.best, animation: false, hdr: false, poorFile: true, shaderDir: _dir),
+        _options(VideoUpscaling.sharp),
+      );
+      const subject = UpscalingSubject(poorFile: true);
+      expect(subject.poorFileCounts, isTrue);
+      expect(subject.copyWith(choice: UpscalingContent.film).poorFileCounts, isFalse);
+      expect(subject.copyWith(genresSayAnimation: true).poorFileCounts, isTrue);
+    });
   });
 
   group('film or animation', () {
