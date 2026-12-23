@@ -91,6 +91,14 @@ abstract class CastMediaLink {
   ValueListenable<RemoteVolumeControl> get volumeControl;
   Future<void> refreshVolumeControl();
 
+  /// Whether [restart] can do something now.
+  bool get canRestart;
+
+  /// Starts the receiver on the device anew, for one that is stuck: nothing
+  /// else gets it to play again. The cast goes on, so no [linkEvents] tell of
+  /// it, unless it does not come back: then this is false and the session over.
+  Future<bool> restart();
+
   Future<void> close({required bool stopReceiver});
 }
 
@@ -103,7 +111,8 @@ class MessageCastMediaLink implements CastMediaLink {
     });
     // The receiver tells of changes, not of time passing.
     _poll = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_mediaSession != null) _send({'type': 'GET_STATUS'});
+      // And of a load only once, in an answer that can get lost.
+      if (_mediaSession != null || _loadRequest != null) _send({'type': 'GET_STATUS'});
     });
   }
 
@@ -284,12 +293,29 @@ class MessageCastMediaLink implements CastMediaLink {
   Future<void> refreshVolumeControl() => _transport.refreshVolumeControl();
 
   @override
+  bool get canRestart => switch (_transport) {
+    final RestartsReceiver receiver => !_closed && receiver.canRestart,
+    _ => false,
+  };
+
+  @override
+  Future<bool> restart() async {
+    _url = null;
+    _mediaSession = null;
+    _loadRequest = null;
+    return switch (_transport) {
+      final RestartsReceiver receiver => receiver.restartReceiver(),
+      _ => false,
+    };
+  }
+
+  @override
   Future<void> close({required bool stopReceiver}) async {
     if (_closed) return;
     _closed = true;
     _poll.cancel();
-    await _messages.cancel();
-    await _links.cancel();
+    unawaited(_messages.cancel());
+    unawaited(_links.cancel());
     await _transport.close(stopReceiver: stopReceiver);
     await _status.close();
   }

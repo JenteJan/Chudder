@@ -125,6 +125,63 @@ abstract interface class RemoteStreamPlayer {
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex, int? maxBitrate});
 }
 
+/// Tells a stream that broke off - the network, the server - from a file a
+/// device cannot play, and how long to wait before it goes out again. Without
+/// it a film that broke off twice was held against the file, and once the
+/// server was gone for a moment the cast was over.
+class RemoteStreamRetries {
+  static const _waits = [0, 2, 5, 10, 20, 30, 30, 30, 30];
+
+  /// The step at which this item has played, so the device can.
+  CastStreamStep? playedStep;
+
+  /// Whether the device has played anything in this session: no stream from
+  /// the server is then the server being away for a moment.
+  bool devicePlays = false;
+  int _breaks = 0;
+  int _sameSpot = 0;
+  Duration? _at;
+  int _slowStarts = 0;
+
+  void newItem() {
+    playedStep = null;
+    tryAfresh();
+  }
+
+  /// Someone asks for it again.
+  void tryAfresh() {
+    _breaks = 0;
+    _sameSpot = 0;
+    _slowStarts = 0;
+    _at = null;
+  }
+
+  /// The stream has played for [length] by now.
+  void played(CastStreamStep? step, Duration length) {
+    if (length > const Duration(seconds: 15)) {
+      playedStep = step;
+      devicePlays = true;
+    }
+    if (length > const Duration(minutes: 1)) {
+      _breaks = 0;
+      _slowStarts = 0;
+    }
+  }
+
+  /// Whether a stream that did not begin in time is worth the same wait again.
+  bool slowStart() => _slowStarts++ < 1;
+
+  /// The wait before the stream goes out again from [from]; null when that was
+  /// done often enough, or when it breaks at this very place each time.
+  Duration? next(Duration from, {required bool began}) {
+    final at = _at;
+    _sameSpot = began && at != null && (from - at).abs() < const Duration(seconds: 10) ? _sameSpot + 1 : 0;
+    _at = from;
+    if (_sameSpot >= 3 || _breaks >= (!devicePlays ? 2 : _waits.length)) return null;
+    return Duration(seconds: _waits[_breaks++]);
+  }
+}
+
 /// Finds the stream a device plays, one step at a time (see [CastStreamStep]),
 /// and remembers per kind of file what it took: the next episode does not
 /// have to fail first.
@@ -137,20 +194,47 @@ class RemoteStreamLadder {
   final void Function(String format, CastStreamStep step)? onLearned;
   CastStreamStep _step = CastStreamStep.original;
   RemoteStream? _tried;
+
+  /// Counts [open]s: two picks in quick succession ask twice, and the answer
+  /// to the first can come last.
+  int _opened = 0;
   final Map<String, CastStreamStep> _learned;
   String? _unconfirmed;
 
   /// The stream last handed out.
   RemoteStream? get current => _tried;
 
+  /// What did play on this device, by kind of file: it can, so when it fails
+  /// to later that is the stream or the network.
+  final _proven = <(String?, CastStreamStep)>{};
+
+  /// Never began, once: slow, or not able to.
+  final _slow = <(String?, CastStreamStep)>{};
+
+  /// The step to go back to once the one below it has played: that was a way
+  /// round one bad start, not what the rest of the film has to look like.
+  CastStreamStep? _backTo;
+  bool _detourPlayed = false;
+
+  (String?, CastStreamStep) _kind(RemoteStream stream) => (stream.format, stream.step);
+
+  /// Whether the device has played this kind of stream before.
+  bool get hasPlayed => switch (_tried) {
+    final tried? => tried.format != null && _proven.contains(_kind(tried)),
+    null => false,
+  };
+
   /// Another item: it starts from the original again.
   void newItem() {
     _step = CastStreamStep.original;
     _unconfirmed = null;
+    _backTo = null;
   }
 
   /// The stream from [open] plays.
   void played() {
+    if (_tried case final tried?) _proven.add(_kind(tried));
+    _detourPlayed = _backTo != null;
     final format = _unconfirmed;
     _unconfirmed = null;
     if (format != null) onLearned?.call(format, _learned[format]!);
@@ -158,22 +242,35 @@ class RemoteStreamLadder {
 
   /// The stream to play now, from [build].
   Future<RemoteStream?> open(Future<RemoteStream?> Function(CastStreamStep step) build) async {
+    final opened = ++_opened;
+    if (_backTo case final before? when _detourPlayed) {
+      _step = before;
+      _backTo = null;
+    }
     var stream = await build(_step);
+    if (opened != _opened) return stream;
     final known = _learned[stream?.format];
     if (stream != null && known != null && known.index > stream.step.index) {
       _step = known;
       stream = await build(_step);
+      if (opened != _opened) return stream;
     }
     return _tried = stream;
   }
 
   /// The device did not play the stream from [open]: whether there is
-  /// another to try, which the next [open] then brings.
-  bool failed() {
+  /// another to try, which the next [open] then brings. Not [certain] when all
+  /// it did was not begin in time.
+  bool failed({bool certain = true}) {
     final tried = _tried;
     final next = tried?.step.next;
     if (tried == null || next == null) return false;
     _step = next;
+    if (hasPlayed || (!certain && _slow.add(_kind(tried)))) {
+      _backTo ??= tried.step;
+      _detourPlayed = false;
+      return true;
+    }
     if (tried.format case final format?) {
       _learned[format] = next;
       _unconfirmed = format;
