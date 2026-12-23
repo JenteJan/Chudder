@@ -44,6 +44,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/video_player/components/cast_still.dart';
+import 'package:chudder/services/battery_optimization.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -138,6 +139,9 @@ class CastState {
   /// Connecting waits for a television to be picked in the system's AirPlay
   /// list.
   final bool choosingTelevision;
+
+  /// How the connected device gets what it plays; null while not known.
+  final RemoteFeed? feed;
   final String? error;
 
   const CastState({
@@ -148,6 +152,7 @@ class CastState {
     this.connectedDeviceId,
     this.canLeavePlaying = false,
     this.choosingTelevision = false,
+    this.feed,
     this.error,
   });
 
@@ -161,6 +166,7 @@ class CastState {
     String? connectedDeviceId,
     bool? canLeavePlaying,
     bool? choosingTelevision,
+    RemoteFeed? feed,
     String? error,
   }) {
     return CastState(
@@ -173,6 +179,7 @@ class CastState {
       choosingTelevision:
           (choosingTelevision ?? this.choosingTelevision) &&
           (status ?? this.status) == CastConnectionStatus.connecting,
+      feed: (status ?? this.status) == CastConnectionStatus.connected ? feed ?? this.feed : null,
       error: error,
     );
   }
@@ -252,7 +259,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// of trusting whatever the app believed when it was frozen.
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
+    if (lifecycleState == AppLifecycleState.paused) _away = true;
     if (lifecycleState != AppLifecycleState.resumed) return;
+    // What was lost meanwhile shows in the first moments back.
+    _backSoon?.cancel();
+    _backSoon = Timer(const Duration(seconds: 30), () => _away = false);
     final player = _activeReceiverPlayer;
     if (player == null || !state.isConnected) {
       // Back in the app with nothing cast: a cast of ours playing in the house
@@ -943,7 +954,67 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       connectedDeviceId: id,
       canLeavePlaying: player is RemotePlayer && (player as RemotePlayer).canLeavePlaying,
     );
+    if (player is JellyfinReceiverPlayer) state = state.copyWith(feed: RemoteFeed.direct);
+    if (player is FedPlayer) watchFeed(player as FedPlayer, id: id, name: name);
   }
+
+  /// The app is in the background, or was until a moment ago.
+  bool _away = false;
+  Timer? _backSoon;
+
+  /// A cast that went through this app ended while nobody looked at it. Where
+  /// Android saves battery on the app, that is the likely reason, and one the
+  /// viewer can do something about.
+  Future<void> _tellInterrupted() async {
+    if (!tellsFeed || await batterySaved() != true) return;
+    FladderSnack.show(
+      _l10n.castInterruptedBattery,
+      duration: const Duration(seconds: 12),
+      actionLabel: _l10n.castInterruptedBatteryAction,
+      onActionPressed: BatteryOptimization.openBatteryOptimizationSettings,
+      tag: 'castInterrupted',
+    );
+  }
+
+  @visibleForTesting
+  Future<bool> batterySaved() async =>
+      !kIsWeb && Platform.isAndroid && !await BatteryOptimization.isIgnoringBatteryOptimizations();
+
+  void Function()? _stopWatchingFeed;
+
+  /// Follows how the device gets what it plays, which can change while it
+  /// plays: one that turns out not to reach the server gets it from here.
+  @visibleForTesting
+  void watchFeed(FedPlayer player, {required String id, required String name}) {
+    _stopWatchingFeed?.call();
+    final feed = player.feed;
+    void changed() {
+      final now = feed.value;
+      if (now == null || !mounted || !state.isConnected || state.connectedDeviceId != id) return;
+      state = state.copyWith(feed: now, canLeavePlaying: (player as RemotePlayer).canLeavePlaying);
+      if (now != RemoteFeed.throughApp || !tellsFeed) return;
+      final told = ref.read(clientSettingsProvider).castFeedTold;
+      if (told.contains(id)) return;
+      ref.read(clientSettingsProvider.notifier).update((settings) => settings.copyWith(castFeedTold: {...told, id}));
+      tellFeed(name);
+    }
+
+    feed.addListener(changed);
+    _stopWatchingFeed = () => feed.removeListener(changed);
+    changed();
+  }
+
+  /// Only a phone or a tablet goes to sleep in someone's pocket.
+  @visibleForTesting
+  bool get tellsFeed => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  /// Says once that [device] stops when this phone does.
+  @visibleForTesting
+  void tellFeed(String device) => FladderSnack.show(
+    _l10n.castFeedThroughNotice(device),
+    duration: const Duration(seconds: 10),
+    tag: 'castFeed',
+  );
 
   /// The receiver started another item by itself — the next one of its queue
   /// when one ended (also with this app closed, in which case this runs when
@@ -1838,6 +1909,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   void _resetToIdle() {
     _streamCheck?.cancel();
     _airPlayer = null;
+    _stopWatchingFeed?.call();
+    _stopWatchingFeed = null;
     _drawSubtitles = null;
     _subtitleAsked = null;
     _convertedAnyway = null;
@@ -1854,6 +1927,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// ends the session) doesn't re-enter.
   void _handleExternalCastEnd() {
     if (state.status == CastConnectionStatus.idle || state.status == CastConnectionStatus.disconnecting) return;
+    if (_away && state.feed == RemoteFeed.throughApp) unawaited(_tellInterrupted());
     _log.info('Cast session ended externally — putting the video back here, paused');
     unawaited(disconnect(external: true));
   }
@@ -1864,6 +1938,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     _castSessionSub?.cancel();
     _castDevicesSub?.cancel();
     _streamCheck?.cancel();
+    _backSoon?.cancel();
+    _stopWatchingFeed?.call();
     super.dispose();
   }
 }

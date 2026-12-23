@@ -57,6 +57,7 @@ void main() {
         'dynamicPosterColors',
         'castServerUrl',
         'castLearned',
+        'castFeedTold',
         'playerFormats',
         'playerFormatTests',
         'useSystemIME',
