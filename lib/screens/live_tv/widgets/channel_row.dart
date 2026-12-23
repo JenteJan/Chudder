@@ -41,19 +41,19 @@ class ChannelRowState extends ConsumerState<ChannelRow> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(liveTvProvider.notifier).fetchPrograms(widget.channel));
+    Future.microtask(() => ref.read(liveTvProvider.notifier).wantPrograms(widget.channel));
   }
 
   @override
   void didUpdateWidget(covariant ChannelRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    Future.microtask(() => ref.read(liveTvProvider.notifier).fetchPrograms(widget.channel));
+    Future.microtask(() => ref.read(liveTvProvider.notifier).wantPrograms(widget.channel));
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    Future.microtask(() => ref.read(liveTvProvider.notifier).fetchPrograms(widget.channel));
+    Future.microtask(() => ref.read(liveTvProvider.notifier).wantPrograms(widget.channel));
   }
 
   @override

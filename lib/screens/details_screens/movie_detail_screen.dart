@@ -35,6 +35,7 @@ import 'package:chudder/widgets/shared/defer_until_settled.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/subtle_icon_button.dart';
 import 'package:chudder/util/studio_navigation.dart';
+import 'package:chudder/util/same.dart';
 import 'package:chudder/util/widget_extensions.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
@@ -110,7 +111,9 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final details = ref.watch(providerInstance) ?? _seed;
+    // The provider is handed the seed a moment after the page has drawn it,
+    // which is nothing to build the page again for.
+    final details = ref.watch(providerInstance.select((value) => Same(value ?? _seed))).value;
     // Subtitle files changed in the player on top of this page: list what is
     // there now, not what was.
     ref.listen(subtitleChangeProvider, (_, next) {
