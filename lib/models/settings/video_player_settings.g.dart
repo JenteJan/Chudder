@@ -71,10 +71,10 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   upscaling:
       $enumDecodeNullable(
         _$VideoUpscalingEnumMap,
-        json['upscaling'],
-        unknownValue: VideoUpscaling.off,
+        _readUpscaling(json, 'upscalingQuality'),
+        unknownValue: VideoUpscaling.sharp,
       ) ??
-      VideoUpscaling.off,
+      VideoUpscaling.sharp,
   compatibilityRenderer: json['compatibilityRenderer'] as bool? ?? false,
   enableEdgeGestures: json['enableEdgeGestures'] as bool? ?? true,
   enablePictureInPicture: json['enablePictureInPicture'] as bool? ?? true,
@@ -153,7 +153,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'hdrVideo': instance.hdrVideo,
   'hdrBrightness': _$HdrBrightnessEnumMap[instance.hdrBrightness]!,
   'debanding': instance.debanding,
-  'upscaling': _$VideoUpscalingEnumMap[instance.upscaling]!,
+  'upscalingQuality': _$VideoUpscalingEnumMap[instance.upscaling]!,
   'compatibilityRenderer': instance.compatibilityRenderer,
   'enableEdgeGestures': instance.enableEdgeGestures,
   'enablePictureInPicture': instance.enablePictureInPicture,

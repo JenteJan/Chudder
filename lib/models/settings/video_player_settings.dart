@@ -75,7 +75,7 @@ enum VideoHotKeys {
   }
 
   /// Whether the shortcut does anything here, to be listed in the settings:
-  /// sharper scaling is on Windows only.
+  /// upscaling quality is on Windows only.
   bool get appliesHere => switch (this) {
     VideoHotKeys.cycleUpscaling => SettingFields.upscaling.appliesHere,
     _ => true,
@@ -159,8 +159,11 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     /// areas and skies. Costs GPU time and softens fine grain a little.
     @Default(false) bool debanding,
     /// How mpv enlarges a video smaller than the window, on Windows (see
-    /// mpvScalingOptions). Off is mpv's own default, as before.
-    @JsonKey(unknownEnumValue: VideoUpscaling.off) @Default(VideoUpscaling.off) VideoUpscaling upscaling,
+    /// mpvScalingOptions). Stepped down for a film the graphics card cannot
+    /// keep up with (see UpscalingGuard).
+    @JsonKey(name: 'upscalingQuality', readValue: _readUpscaling, unknownEnumValue: VideoUpscaling.sharp)
+    @Default(VideoUpscaling.sharp)
+    VideoUpscaling upscaling,
     /// mpv draws with its older renderer, gpu, instead of gpu-next (Windows;
     /// see [mpvRenderer]). A way back for a graphics card or driver that
     /// shows a problem with gpu-next.
@@ -418,7 +421,13 @@ enum DialogueBoost {
   DialogueBoost get next => DialogueBoost.values[(index + 1) % DialogueBoost.values.length];
 }
 
-/// "Sharper scaling": how a video smaller than the window is enlarged.
+/// The upscaling as stored. Up to 0.17 it was stored as `upscaling` with
+/// everything else, off unless changed: an `off` there is the old default and
+/// takes the new one.
+Object? _readUpscaling(Map<dynamic, dynamic> json, String key) =>
+    json[key] ?? (json['upscaling'] == 'off' ? null : json['upscaling']);
+
+/// "Upscaling quality": how a video smaller than the window is enlarged.
 enum VideoUpscaling {
   /// mpv's default filters, as Chudder always had.
   off,

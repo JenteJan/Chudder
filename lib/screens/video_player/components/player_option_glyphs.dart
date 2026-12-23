@@ -21,6 +21,7 @@ enum PlayerOptionIcon {
   rotate('M20 12a8 8 0 11-2.3-5.7M20 4v4h-4'),
   rotateLocked('M15 10V4a1 1 0 00-1-1H7a1 1 0 00-1 1v16a1 1 0 001 1h7M16 15v-2a2 2 0 014 0v2M15 15h6v5h-6z'),
   deband('M3 16c3-6 6-6 9 0s6 6 9 0'),
+  deinterlace('M3 5h18M3 9h18M3 15h18M3 19h18'),
   upscale('M3 14h7v7H3zM14 4h6v6M20 4l-7 7'),
   upscaleSubject('M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z'),
   volume('M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 010 6'),

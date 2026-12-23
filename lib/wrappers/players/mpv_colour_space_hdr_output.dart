@@ -105,7 +105,7 @@ class MpvHdrGain {
 }
 
 /// The picture shaders mpv gets: [scaling]'s (mpvScalingOptions, or its
-/// defaults where sharper scaling does not apply) with the HDR brightness
+/// defaults where upscaling quality does not apply) with the HDR brightness
 /// [gain] after them, while there is one. [separator] is mpv's list
 /// separator for paths (`;` on Windows, `:` elsewhere).
 Map<String, String> mpvPictureShaders(Map<String, String> scaling, MpvHdrGain? gain, {required String separator}) {

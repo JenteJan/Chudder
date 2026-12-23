@@ -36,7 +36,9 @@ import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
+import 'package:chudder/wrappers/players/upscaling_guard.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -512,7 +514,7 @@ void main() {
     walk.expectAllReachable(within: panel);
   });
 
-  testWidgets('sharper scaling on Windows: by remote from the menu, and Best asks film or animation', (tester) async {
+  testWidgets('upscaling quality on Windows: by remote from the menu, and Best asks film or animation', (tester) async {
     final overrides = await _withPreferences();
     late BuildContext page;
     await openDpad(tester, (context) {
@@ -520,12 +522,12 @@ void main() {
       showVideoPlayerOptions(context);
     }, overrides: overrides);
     final container = ProviderScope.containerOf(page);
-    expect(find.text('Sharper scaling'), findsOneWidget);
+    expect(find.text('Upscaling quality'), findsOneWidget);
     expect(find.text('Upscale for'), findsNothing, reason: 'only the trained upscaler asks');
     (await walkDpad(tester)).expectAllReachable(within: find.byType(VideoOptions));
 
     // OK on the row opens the tiers in the menu's place; a tier takes.
-    final row = find.ancestor(of: find.text('Sharper scaling'), matching: find.byType(FocusButton)).first;
+    final row = find.ancestor(of: find.text('Upscaling quality'), matching: find.byType(FocusButton)).first;
     await tester.ensureVisible(row);
     focusNodeIn(row).requestFocus();
     await tester.pump();
@@ -560,10 +562,37 @@ void main() {
     expect(container.read(upscalingSubjectProvider).animation, isFalse, reason: 'the person goes before the genres');
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('no sharper scaling in the menu elsewhere', (tester) async {
+  testWidgets('an interlaced film can have its comb lines left in, with the arrows', (tester) async {
+    addTearDown(() => interlacedFilm.value = const InterlacedFilm());
+    await _openOptions(tester);
+    expect(find.text('Remove comb lines'), findsNothing, reason: 'nothing to remove');
+    interlacedFilm.value = const InterlacedFilm(interlaced: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Remove comb lines'), findsOneWidget);
+    (await walkDpad(tester)).expectAllReachable(within: find.byType(VideoOptions));
+    await tester.tap(find.text('Remove comb lines'));
+    await tester.pumpAndSettle();
+    expect(interlacedFilm.value.deinterlace, isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('a film stepped down says so in the menu, and picking a tier tries it afresh', (tester) async {
+    addTearDown(() => upscalingHeldAt.value = null);
+    await _openOptions(tester);
+    upscalingHeldAt.value = VideoUpscaling.off;
+    await tester.pumpAndSettle();
+    expect(find.text('Now Off: the graphics card can\'t keep up'), findsOneWidget);
+    (await walkDpad(tester)).expectAllReachable(within: find.byType(VideoOptions));
+    await tester.tap(find.text('Upscaling quality'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(LookChoiceRow, 'Sharp'));
+    await tester.pumpAndSettle();
+    expect(upscalingHeldAt.value, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('no upscaling quality in the menu elsewhere', (tester) async {
     await _openOptions(tester);
     expect(find.text('Reduce banding'), findsOneWidget);
-    expect(find.text('Sharper scaling'), findsNothing);
+    expect(find.text('Upscaling quality'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   test('debanding is stored, and settings from before it read as off', () {
