@@ -175,6 +175,29 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// where a Next up episode never started goes among the films.
   Map<String, DateTime> _showsPlayedAt = const {};
 
+  /// The same, for the libraries' own Continue rows.
+  Map<String, DateTime> get showsPlayedAt => _showsPlayedAt;
+
+  /// Due shortly after something was marked or watched that moves what is
+  /// next; see [_refetchSoon].
+  Timer? _refetch;
+
+  /// The rows asked for again in a moment, once for a batch of changes. An
+  /// episode marked as watched left the row, and the one after it only came
+  /// with the next refresh, up to two minutes later.
+  void _refetchSoon() {
+    _refetch?.cancel();
+    _refetch = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) refetchContinue().ignore();
+    });
+  }
+
+  @override
+  void dispose() {
+    _refetch?.cancel();
+    super.dispose();
+  }
+
   /// Which kinds of rows the last fetch from the server asked for, once it knew
   /// the libraries; null while offline or while a fetch has not got that far.
   _RowKinds? _rowsBuiltFor;
@@ -186,6 +209,23 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// things already in them from waiting on the next fetch.
   void _applyUserData(UserDataUpdate? update) {
     if (update == null) return;
+
+    // Watched or not is what decides which episode is next, and that is the
+    // server's to say. For something in no row here - an episode marked on
+    // its show's page - there is no telling whether it changed.
+    if (_continueAnswered) {
+      final shown = {
+        for (final item in [
+          ...state.resumeVideo,
+          ...state.resumeAudio,
+          ...state.resumeBooks,
+          ...state.nextUp,
+          ...state.continueWatching,
+        ])
+          item.id: item.userData.played,
+      };
+      if (update.byId.entries.any((entry) => shown[entry.key] != entry.value.played)) _refetchSoon();
+    }
 
     // One pass per row, and the same list back when the update says nothing
     // about anything in it. A row is a hundred items now and there are as many
@@ -676,7 +716,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     final books = downloaded.whereType<BookModel>().cast<ItemBaseModel>().toList();
 
     final resumed = [...video.where(started), ...audio.where(started), ...books.where(started)];
-    final next = video.where((item) => !started(item) && !item.userData.played).toList();
+    final next = downloadedNextUp(video);
+    _showsPlayedAt = showsPlayedAtOf(video);
 
     state = state.copyWith(
       activePrograms: [],
@@ -684,7 +725,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       resumeAudio: audio.where(started).toList(),
       resumeBooks: books.where(started).toList(),
       nextUp: next,
-      continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes),
+      continueWatching:
+          combineContinueRow(next, resumed, episodes: _continueEpisodes, showsPlayedAt: _showsPlayedAt),
       // Not last session's rows any more, nor the server's: see
       // [HomeSnapshotStore], which writes none of this.
       fromSnapshot: false,
@@ -931,6 +973,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   }
 
   void clear() {
+    _refetch?.cancel();
     // Whatever is under way belongs to the account that is leaving.
     _generation++;
     _inFlight = null;

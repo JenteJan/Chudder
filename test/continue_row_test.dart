@@ -10,7 +10,15 @@ import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/util/continue_row.dart';
 
-EpisodeModel _episode(String id, String show, {DateTime? lastPlayed, int season = 1, int episode = 1}) =>
+EpisodeModel _episode(
+  String id,
+  String show, {
+  DateTime? lastPlayed,
+  int season = 1,
+  int episode = 1,
+  double progress = 0,
+  bool played = false,
+}) =>
     EpisodeModel(
       seriesName: show,
       season: season,
@@ -24,7 +32,7 @@ EpisodeModel _episode(String id, String show, {DateTime? lastPlayed, int season 
       images: null,
       childCount: null,
       primaryRatio: null,
-      userData: UserData(lastPlayed: lastPlayed),
+      userData: UserData(lastPlayed: lastPlayed, progress: progress, played: played),
       parentImages: null,
       mediaStreams: MediaStreamsModel(versionStreams: const []),
       canDownload: null,
@@ -153,6 +161,62 @@ void main() {
     test('a skipped earlier episode does not join them', () {
       final e1 = _episode('e1', 'show', episode: 1);
       expect(_ids(combineContinueRow([e1], resume, episodes: ContinueEpisodes.all)), ['e4', 'film', 'e2']);
+    });
+  });
+
+  group('which episode of a show, by when it was watched', () {
+    EpisodeModel half(int number, DateTime at) =>
+        _episode('e$number', 'show', episode: number, lastPlayed: at, progress: 40);
+    final yesterday = DateTime(2026, 12, 22);
+    final today = DateTime(2026, 12, 23);
+
+    test('an old half-watched one carried on with since is the last watched, wherever Resume had it', () {
+      final row = combineContinueRow([], [half(4, yesterday), half(2, today)]);
+      expect(_ids(row), ['e2']);
+    });
+
+    test('the next episode stays out when one was left half-way after finishing', () {
+      // Finished 5 yesterday, then went back into 2 today.
+      final row = combineContinueRow([_episode('e6', 'show', episode: 6)], [half(2, today)],
+          showsPlayedAt: {'show': today});
+      expect(_ids(row), ['e2']);
+    });
+
+    test('the next episode is there after finishing one, though a later one was left half-way before', () {
+      final row = combineContinueRow([_episode('e6', 'show', episode: 6)], [half(8, yesterday)],
+          showsPlayedAt: {'show': today});
+      expect(_ids(row), ['e6', 'e8']);
+    });
+
+    test('an episode begun just now, known to Next up alone, is the last watched', () {
+      final row = combineContinueRow([half(6, today)], [half(4, yesterday)], showsPlayedAt: {'show': today});
+      expect(_ids(row), ['e6']);
+    });
+
+    test('seen long ago, the next episode still goes by when its show was watched', () {
+      final row = combineContinueRow(
+        [_episode('e6', 'show', episode: 6, lastPlayed: DateTime(2020))],
+        [_movie('film', lastPlayed: yesterday)],
+        showsPlayedAt: {'show': today},
+      );
+      expect(_ids(row), ['e6', 'film']);
+    });
+
+    test('a show watched before all the dates there are does not lead the row', () {
+      final row = combineContinueRow(
+        [_episode('old', 'old show'), _episode('e6', 'show', episode: 6)],
+        [_movie('film', lastPlayed: yesterday)],
+        showsPlayedAt: {'show': DateTime(2026, 12, 20)},
+      );
+      expect(_ids(row).first, 'film');
+    });
+
+    test('from the downloads, one episode a show: the one to go on with', () {
+      final seen = _episode('e1', 'show', episode: 1, lastPlayed: today, played: true);
+      final videos = [for (final n in [4, 3, 2]) _episode('e$n', 'show', episode: n), seen, _movie('film')];
+      expect(_ids(downloadedNextUp(videos)), ['e2', 'film']);
+      // Nothing offered beside the one left half-way.
+      expect(_ids(downloadedNextUp([half(2, today), _episode('e3', 'show', episode: 3)])), isEmpty);
     });
   });
 

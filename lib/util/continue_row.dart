@@ -21,20 +21,24 @@ List<ItemBaseModel> combineContinueRow(
   ContinueEpisodes episodes = ContinueEpisodes.last,
   Map<String, DateTime> showsPlayedAt = const {},
 }) {
-  // A show's half-watched episodes, newest first as Resume sends them.
+  // A show's half-watched episodes: Resume's, and one only Next up knows of
+  // yet - started a moment ago, or past the end of Resume's list.
   final unfinished = <String, List<EpisodeModel>>{};
-  for (final episode in resume.whereType<EpisodeModel>()) {
+  final resumed = resume.map((item) => item.id).toSet();
+  final started = nextUp.where((item) => item.userData.progress > 0 && !resumed.contains(item.id));
+  for (final episode in [...resume, ...started].whereType<EpisodeModel>()) {
     final show = episode.parentId;
     if (show != null) (unfinished[show] ??= []).add(episode);
   }
 
-  // Which of them stand in the row, as the setting asks. The last watched is
-  // the one Resume sends first.
+  // Which of them stand in the row, as the setting asks. The last watched
+  // goes by its date, not its place: Resume sends that one first, but one
+  // watched since keeps its old place until the rows are fetched again.
   final kept = <String>{};
   for (final list in unfinished.values) {
     switch (episodes) {
       case ContinueEpisodes.last:
-        kept.add(list.first.id);
+        kept.add(_lastWatched(list).id);
       case ContinueEpisodes.first:
         kept.add(list.reduce((a, b) => _order(b, a) < 0 ? b : a).id);
       case ContinueEpisodes.all:
@@ -43,17 +47,20 @@ List<ItemBaseModel> combineContinueRow(
   }
 
   // Next Up's episode for a show with half-watched ones is either one of them
-  // or an episode never started. A never-started one after all of them is
-  // the one after the episode you finished last - finishing was the last
-  // thing you did there - and joins them. One before them is an episode that
-  // was skipped or left behind, and showing it hid the one with the progress
-  // on it.
+  // or an episode never started. A never-started one joins them when
+  // finishing the one before it was the last thing you did there: when the
+  // show was watched after the last of its half-watched ones. Without dates
+  // to tell, when it comes after all of them; one before them is then an
+  // episode that was skipped or left behind.
   final next = nextUp.where((item) {
     if (item is! EpisodeModel) return true;
-    final started = unfinished[item.parentId];
-    if (started == null) return true;
-    if (started.any((episode) => episode.id == item.id)) return kept.contains(item.id);
-    return started.every((episode) => _order(episode, item) < 0);
+    final halfway = unfinished[item.parentId];
+    if (halfway == null) return true;
+    if (halfway.any((episode) => episode.id == item.id)) return kept.contains(item.id);
+    final leftAt = _lastWatched(halfway).userData.lastPlayed;
+    final watchedAt = showsPlayedAt[item.parentId];
+    if (leftAt != null && watchedAt != null) return watchedAt.isAfter(leftAt);
+    return halfway.every((episode) => _order(episode, item) < 0);
   }).toList();
 
   final taken = next.map((item) => item.id).toSet();
@@ -63,6 +70,49 @@ List<ItemBaseModel> combineContinueRow(
 
   final played = {..._playedAt(next, showsPlayedAt), ..._playedAt(rest, showsPlayedAt)};
   return [...next, ...rest]..sort((a, b) => (played[b.id] ?? DateTime(0)).compareTo(played[a.id] ?? DateTime(0)));
+}
+
+/// The one of [episodes] watched last; the first of them where dates do not
+/// say.
+EpisodeModel _lastWatched(List<EpisodeModel> episodes) => episodes.reduce((a, b) {
+      final (first, second) = (a.userData.lastPlayed, b.userData.lastPlayed);
+      return second != null && (first == null || second.isAfter(first)) ? b : a;
+    });
+
+/// What to start next out of [videos] that are all on the device: every film
+/// not seen or begun, and one episode a show - the one its own page would go
+/// on with. All of a show's unseen episodes used to be there, a card each.
+List<ItemBaseModel> downloadedNextUp(List<ItemBaseModel> videos) {
+  final shows = <String, List<EpisodeModel>>{};
+  for (final episode in videos.whereType<EpisodeModel>()) {
+    final show = episode.parentId;
+    if (show != null) (shows[show] ??= []).add(episode);
+  }
+  EpisodeModel? nextOf(List<EpisodeModel> episodes) {
+    episodes.sort(_order);
+    final next = episodes.nextUp;
+    if (next != null && !next.userData.played) return next;
+    return episodes.where((episode) => !episode.userData.played).firstOrNull;
+  }
+
+  final next = {for (final show in shows.entries) show.key: nextOf(show.value)?.id};
+  return videos.where((item) {
+    if (item.userData.played || item.userData.progress > 0) return false;
+    return item is! EpisodeModel || item.parentId == null || next[item.parentId] == item.id;
+  }).toList();
+}
+
+/// When each show among [items] was last watched, by its episodes' dates.
+Map<String, DateTime> showsPlayedAtOf(Iterable<ItemBaseModel> items) {
+  final dates = <String, DateTime>{};
+  for (final episode in items.whereType<EpisodeModel>()) {
+    final show = episode.parentId;
+    final played = episode.userData.lastPlayed;
+    if (show == null || played == null) continue;
+    final known = dates[show];
+    if (known == null || played.isAfter(known)) dates[show] = played;
+  }
+  return dates;
 }
 
 /// Where two episodes of one show stand in its order: season, then episode.
@@ -78,8 +128,10 @@ int _order(EpisodeModel a, EpisodeModel b) =>
 /// less, which leaves it exactly where the server put it and still lets the
 /// other list slot in around it.
 ///
-/// Best of all, an episode never started takes the moment its show was last
-/// watched ([showsPlayedAt]: when the episode before it was finished). Only
+/// Best of all, an episode not begun takes the moment its show was last
+/// watched ([showsPlayedAt]: when the episode before it was finished) - over
+/// an older date of its own too, from when it was seen before. A show not
+/// among those dates was watched before the oldest of them. Only
 /// without that does it borrow from above, and one with nothing dated above it
 /// is at the head of its list and goes to the front - which put every show at
 /// the top of Next up ahead of a film watched since, as Next up does not come
@@ -87,9 +139,17 @@ int _order(EpisodeModel a, EpisodeModel b) =>
 Map<String, DateTime> _playedAt(List<ItemBaseModel> items, Map<String, DateTime> showsPlayedAt) {
   final dates = <String, DateTime>{};
   var above = DateTime(9999);
+  final oldest = showsPlayedAt.values.fold<DateTime?>(
+      null, (oldest, date) => oldest == null || date.isBefore(oldest) ? date : oldest);
   for (final item in items) {
-    final show = item is EpisodeModel ? showsPlayedAt[item.parentId] : null;
-    above = item.userData.lastPlayed ?? show ?? above.subtract(const Duration(microseconds: 1));
+    final own = item.userData.lastPlayed;
+    final show = item is EpisodeModel && item.userData.progress == 0 ? showsPlayedAt[item.parentId] : null;
+    if (own != null || show != null) {
+      above = own == null || (show != null && show.isAfter(own)) ? show! : own;
+    } else {
+      if (item is EpisodeModel && oldest != null && above.isAfter(oldest)) above = oldest;
+      above = above.subtract(const Duration(microseconds: 1));
+    }
     dates[item.id] = above;
   }
   return dates;
@@ -112,6 +172,7 @@ List<RecommendedModel> libraryContinueRows(
   List<RecommendedModel> rows, {
   required bool combine,
   ContinueEpisodes episodes = ContinueEpisodes.last,
+  Map<String, DateTime> showsPlayedAt = const {},
 }) {
   final resume = rows.where((row) => row.name is Continue).expand((row) => row.posters).toList();
   final nextUp = rows.where((row) => row.name is NextUp).expand((row) => row.posters).toList();
@@ -125,7 +186,10 @@ List<RecommendedModel> libraryContinueRows(
       result.add(row.name is NextUp ? row.copyWith(posters: nextUpBesideResume(row.posters, resume)) : row);
     } else if (!placed) {
       placed = true;
-      result.add(RecommendedModel(name: const Continue(), posters: combineContinueRow(nextUp, resume, episodes: episodes)));
+      result.add(RecommendedModel(
+        name: const Continue(),
+        posters: combineContinueRow(nextUp, resume, episodes: episodes, showsPlayedAt: showsPlayedAt),
+      ));
     }
   }
   return result..removeWhere((row) => row.posters.isEmpty);
