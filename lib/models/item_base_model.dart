@@ -45,6 +45,7 @@ import 'package:chudder/screens/photo_viewer/photo_viewer_screen.dart';
 import 'package:chudder/src/video_player_helper.g.dart' show SimpleItemModel;
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/string_extensions.dart';
+import 'package:chudder/widgets/shared/focus_hero.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
 part 'item_base_model.mapper.dart';
@@ -236,6 +237,7 @@ class ItemBaseModel with ItemBaseModelMappable {
   }
 
   Future<void> navigateTo(BuildContext context, {WidgetRef? ref, Object? tag}) async {
+    FocusHero.willOpen(tag);
     // Whatever the page will need first, asked for before the page exists. A
     // card that prefetched on hover has already made this a no-op; one that
     // did not still gets the request a transition ahead of the page's own.
