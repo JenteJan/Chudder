@@ -96,7 +96,6 @@ List<Widget> buildSettingsSearchResults(
   WidgetRef ref,
   String query, {
   required Function setState,
-  required TextEditingController nextUpDaysEditor,
   required void Function(PageRouteInfo route) onNavigate,
 }) {
   final hits = searchSettings(
@@ -104,7 +103,6 @@ List<Widget> buildSettingsSearchResults(
     ref,
     query,
     setState: setState,
-    nextUpDaysEditor: nextUpDaysEditor,
   );
 
   if (hits.isEmpty) return [noResultsState(context, query: query)];
@@ -140,7 +138,6 @@ List<SettingsSearchHit> searchSettings(
   WidgetRef ref,
   String query, {
   required Function setState,
-  required TextEditingController nextUpDaysEditor,
   int limit = 50,
 }) {
   final tokens = _tokenize(query);
@@ -154,7 +151,6 @@ List<SettingsSearchHit> searchSettings(
             context,
             ref,
             setState: setState,
-            nextUpDaysEditor: nextUpDaysEditor,
           ),
     ),
     (

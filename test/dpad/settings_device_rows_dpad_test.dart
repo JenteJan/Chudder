@@ -221,7 +221,7 @@ void main() {
     }, variant: _windows);
 
     testWidgets('the library page size goes up to all at once', (tester) async {
-      await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref, TextEditingController()));
+      await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref));
       await _open(tester, _english.libraryPageSizeTitle);
       await _pick(tester, _english.libraryPageSizeAll);
       expect(_ref.read(clientSettingsProvider).libraryPageSize, 0);
@@ -376,18 +376,18 @@ void main() {
       expect(find.descendant(of: row, matching: find.text('Headset')), findsOneWidget);
     }, variant: _windows);
 
-    testWidgets('a Windows computer picks sharper scaling by remote, off until it does', (tester) async {
+    testWidgets('a Windows computer picks an upscaling quality by remote, Sharp until it does', (tester) async {
       final container = await _playerSettings(tester);
       final row = find.widgetWithText(SettingsListTileEnum, _english.upscalingTitle);
       await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
-      expect(find.descendant(of: row, matching: find.text(_english.off)), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text(_english.upscalingSharp)), findsOneWidget);
       await _open(tester, _english.upscalingTitle);
       final walk = await walkDpad(tester);
       walk.expectAllReachable(
         within: find.ancestor(of: find.text(_english.upscalingBest), matching: find.byType(ListView)).first,
       );
-      await _pick(tester, _english.upscalingSharp);
-      expect(container.read(videoPlayerSettingsProvider).upscaling, VideoUpscaling.sharp);
+      await _pick(tester, _english.upscalingBest);
+      expect(container.read(videoPlayerSettingsProvider).upscaling, VideoUpscaling.best);
       await _saved(tester);
     }, variant: _windows);
 
@@ -605,7 +605,7 @@ void main() {
 
       testWidgets('poster zoom $where', (tester) async {
         leanBackMode = television;
-        await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref, TextEditingController()));
+        await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref));
         final seen = await _everything(tester);
         expect(seen.contains(_english.settingsPosterPinch), !television);
       }, variant: _windows);

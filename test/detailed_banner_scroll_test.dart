@@ -212,4 +212,32 @@ void main() {
     await tester.pump(kDetailedBannerInterval + const Duration(milliseconds: 100));
     expect(shown, hasLength(picked + 1));
   });
+
+  testWidgets('stepping along the row leaves its cards alone and turns the banner once at rest', (tester) async {
+    final shown = <String>[];
+    await _pumpHome(tester, onSelect: (item) => shown.add(item.id));
+    await _selectBannerCard(tester);
+    shown.clear();
+    var rows = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is PosterRow) rows++;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    for (var step = 0; step < 3; step++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(shown, isEmpty, reason: 'still on its way');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(shown, ['banner-3']);
+    final row = tester.widget(find.byWidgetPredicate((w) => w is PosterRow && w.label == 'Continue watching'));
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(shown.last, 'banner-2');
+    expect(
+      tester.widget(find.byWidgetPredicate((w) => w is PosterRow && w.label == 'Continue watching')),
+      same(row),
+    );
+    expect(rows, 0);
+    debugOnRebuildDirtyWidget = null;
+  });
 }

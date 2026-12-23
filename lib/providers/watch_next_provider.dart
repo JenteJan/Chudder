@@ -229,8 +229,7 @@ class WatchNextSync {
       offline: ref.read(connectivityStatusProvider) == ConnectionState.offline,
       playerOpen: ref.read(isVideoPlayerRouteOpenProvider),
       home: ref.read(dashboardProvider),
-      nextUpCutoff:
-          ref.read(clientSettingsProvider.select((value) => value.nextUpDateCutoff)) ?? const Duration(days: 28),
+      nextUpCutoff: ref.read(clientSettingsProvider).nextUpWindow,
       hiddenSeries: _hiddenSeriesIds(ref),
     );
   }

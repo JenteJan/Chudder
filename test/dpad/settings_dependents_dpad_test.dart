@@ -217,9 +217,9 @@ void main() {
     // Its rows by remote: the key buttons beside the names.
     await _downToRowOf(tester, 'Subtitles later');
     if (defaultTargetPlatform == TargetPlatform.windows) {
-      await _downToRowOf(tester, 'Next sharper scaling');
+      await _downToRowOf(tester, 'Next upscaling quality');
     } else {
-      expect(find.text('Next sharper scaling'), findsNothing);
+      expect(find.text('Next upscaling quality'), findsNothing);
     }
     final walk = await walkDpad(tester, maxStops: 400);
     walk.expectAllReachable(within: find.byType(PlayerSettingsPage));

@@ -185,7 +185,7 @@ abstract final class SettingFields {
   /// Windows.
   static const upscaling = SettingField(
     SettingsSection.player,
-    'upscaling',
+    'upscalingQuality',
     scope: SettingScope.device,
     appliesWhere: _windowsApp,
   );

@@ -322,6 +322,7 @@ class VideoStreamModel extends StreamModel {
   final int height;
   final int? bitRate;
   final double frameRate;
+  final bool isInterlaced;
   final String? videoDoViTitle;
   final VideoRangeType? videoRangeType;
   VideoStreamModel({
@@ -336,6 +337,7 @@ class VideoStreamModel extends StreamModel {
     required this.width,
     required this.height,
     required this.frameRate,
+    this.isInterlaced = false,
   });
 
   factory VideoStreamModel.fromMediaStream(dto.MediaStream stream) {
@@ -349,6 +351,7 @@ class VideoStreamModel extends StreamModel {
       width: stream.width ?? 0,
       height: stream.height ?? 0,
       frameRate: stream.realFrameRate ?? 24,
+      isInterlaced: stream.isInterlaced ?? false,
       isExternal: stream.isExternal ?? false,
       index: stream.index ?? -1,
     );

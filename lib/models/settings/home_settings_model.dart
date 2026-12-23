@@ -98,19 +98,23 @@ enum HomeNextUp {
       };
 }
 
-/// Which of a show's half-watched episodes the combined Continue watching row
-/// holds. Whatever the choice, the episode after the one you finished joins
-/// them when finishing was the last thing you did in that show.
+/// What Continue watching and Next up hold of one show.
 enum ContinueEpisodes {
-  /// The earliest in the show's order.
+  /// One card: the earliest half-watched episode in the show's order, or the
+  /// next one when there is none.
   first,
 
-  /// The one you watched most recently.
+  /// One card: where you left off. The episode you watched last if it is not
+  /// finished, else the one after it.
   last,
 
-  /// Every one of them.
+  /// Every half-watched episode, and the next one when you finished the last
+  /// one you watched.
   all,
   ;
+
+  /// In the order they are offered: the default first.
+  static const offered = [last, first, all];
 
   const ContinueEpisodes();
 

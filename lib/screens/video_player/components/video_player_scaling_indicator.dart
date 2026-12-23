@@ -11,7 +11,7 @@ import 'package:chudder/util/input_handler.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 
-/// The sharper scaling shortcut ([VideoHotKeys.cycleUpscaling]): each press
+/// The upscaling quality shortcut ([VideoHotKeys.cycleUpscaling]): each press
 /// steps the tier on, Off - Sharp - Best and round, on the film playing at
 /// once, and names the tier now in use in the middle of the picture, so the
 /// three can be compared on the same frame. A press sets the tier as the
@@ -82,7 +82,7 @@ class _VideoPlayerScalingIndicatorState
   }
 }
 
-/// "Sharper scaling: Best · Animation": [tier] by name, and at Best what
+/// "Upscaling quality: Best · Animation": [tier] by name, and at Best what
 /// its shader is tuned for on this film ([subject]).
 String upscalingNotice(
   BuildContext context,
@@ -92,6 +92,7 @@ String upscalingNotice(
   final localized = context.localized;
   final name = '${localized.upscalingTitle}: ${tier.label(context)}';
   if (tier != VideoUpscaling.best) return name;
+  if (subject.poorFileCounts) return '$name · ${localized.upscalingPoorFile}';
   final kind = subject.animation
       ? UpscalingContent.animation
       : UpscalingContent.film;

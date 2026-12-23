@@ -8,7 +8,6 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
-import 'package:chudder/screens/shared/input_fields.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
@@ -19,7 +18,6 @@ import 'package:chudder/widgets/shared/look_tile.dart';
 List<Widget> buildClientSettingsVisual(
   BuildContext context,
   WidgetRef ref,
-  TextEditingController nextUpDaysEditor,
 ) {
   final clientSettings = ref.watch(clientSettingsProvider);
   Locale currentLocale = WidgetsBinding.instance.platformDispatcher.locale;
@@ -126,20 +124,6 @@ List<Widget> buildClientSettingsVisual(
         choices: BackgroundType.values,
         labelOf: (context, type) => type.label(context),
         onChanged: (type) => ref.read(clientSettingsProvider.notifier).update((cb) => cb.copyWith(backgroundImage: type)),
-      ),
-      SettingsListTile(
-        label: Text(context.localized.settingsNextUpCutoffDays),
-        trailing: IntInputField(
-          suffix: context.localized.days(clientSettings.nextUpDateCutoff?.inDays ?? 1),
-          controller: nextUpDaysEditor,
-          onSubmitted: (value) {
-            if (value != null) {
-              ref.read(clientSettingsProvider.notifier).update((current) => current.copyWith(
-                    nextUpDateCutoff: Duration(days: value),
-                  ));
-            }
-          },
-        ),
       ),
       SettingsListTileEnum.choice(
         context,

@@ -14,6 +14,7 @@ import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_screen_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
@@ -145,6 +146,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
       libraryScreenState.recommendations,
       combine: combineContinue,
       episodes: continueEpisodes,
+      showsPlayedAt: ref.read(dashboardProvider.notifier).showsPlayedAt,
     );
     final favourites = libraryScreenState.favourites;
     final selectedView = libraryScreenState.selectedViewModel;

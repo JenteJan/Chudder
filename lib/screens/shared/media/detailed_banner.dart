@@ -249,6 +249,7 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   @override
   void dispose() {
     _timer?.cancel();
+    _settling?.cancel();
     _tickerMode?.removeListener(_onTickerMode);
     appInUse.removeListener(_syncTimer);
     _previews.session.removeListener(_syncTimer);
@@ -313,7 +314,28 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
     _step(1);
   }
 
+  /// How long the selection rests on a card before the banner turns to it.
+  static const _settleTime = Duration(milliseconds: 250);
+  Timer? _settling;
+
+  /// Turns to the card selected in the row; with a remote, once the selection
+  /// has come to rest there.
+  ///
+  /// Every step along the row used to swap the words and fade one picture the
+  /// width of the screen into the next, while the row was still moving. On a
+  /// television that was most of what made it stutter, for pictures passed by.
+  void _showSelected(ItemBaseModel item) {
+    if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.dPad) return _show(item);
+    _settling?.cancel();
+    _settling = Timer(_settleTime, () {
+      // The row may have been handed new copies, or lost it, meanwhile.
+      final current = widget.posters.where((other) => other.id == item.id).firstOrNull;
+      if (mounted && current != null) _show(current);
+    });
+  }
+
   void _show(ItemBaseModel item) {
+    _settling?.cancel();
     _shown.reset();
     _syncTimer(restart: true);
     if (item.id == _selected.id) return;
@@ -375,7 +397,9 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
     // holding the selection. Made out here, not in the builder below: that
     // builder runs on every step of a window resize, and the row - most of
     // the banner - came out of it new each time and was built again in full.
-    final row = MouseRegion(
+    // And kept while it shows the same things: turning to another card is not
+    // a change to the row, whose every card was built again for it.
+    final row = _row.of((widget.posters, widget.label), () => MouseRegion(
       onEnter: (_) {
         _hovering = true;
         _syncTimer();
@@ -400,13 +424,13 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
               posters: widget.posters,
               onFocused: (poster) {
                 _revealTop(context);
-                _show(poster);
+                _showSelected(poster);
               },
             ),
           );
         }),
       ),
-    );
+    ));
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -523,6 +547,7 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   // resize, and the words - logo, facts, summary - the dots and the arrows'
   // buttons were built again with it, though on a desktop none of them change.
   final _header = KeptWidget<(ItemBaseModel, bool, double)>();
+  final _row = KeptWidget<(List<ItemBaseModel>, String)>();
   final _dots = KeptWidget<(int, int, bool)>();
   final _picture = KeptWidget<(ItemBaseModel, bool, double)>();
   final _backArrow = KeptWidget<void>();
@@ -604,7 +629,24 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   }
 }
 
-/// The item's picture, crossfading to the next one's, and faded into the page
+/// Fades in with [parent] and does not fade out again: on the way out it holds
+/// how far in it got.
+class _FadeOver extends Animation<double> with AnimationWithParentMixin<double> {
+  _FadeOver(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  double _in = 0;
+
+  @override
+  double get value {
+    if (parent.status.isForwardOrCompleted) _in = parent.value;
+    return _in;
+  }
+}
+
+/// The item's picture, the next one's fading in over it, and faded into the page
 /// at its foot.
 ///
 /// On a wide window it runs the whole width under the words, faded only at
@@ -635,6 +677,10 @@ class _BannerPicture extends StatelessWidget {
         fit: StackFit.expand,
         children: [...previous, ?current],
       ),
+      // Over the last one, which stays as it is until it is covered: this is
+      // drawn in several parts - above the foot, in its fade, behind the words
+      // - and two pictures blending in each were a dozen layers a frame.
+      transitionBuilder: (child, animation) => FadeTransition(opacity: _FadeOver(animation), child: child),
       child: WideCardImage(
         key: ValueKey(item.id),
         item: item,

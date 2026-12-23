@@ -35,9 +35,6 @@ class ClientSettingsPage extends ConsumerStatefulWidget {
 }
 
 class _ClientSettingsPageState extends ConsumerState<ClientSettingsPage> {
-  late final nextUpDaysEditor = TextEditingController(
-      text: ref.read(clientSettingsProvider.select((value) => value.nextUpDateCutoff?.inDays ?? 14)).toString());
-
   @override
   Widget build(BuildContext context) {
     return SettingsScaffold(
@@ -46,7 +43,6 @@ class _ClientSettingsPageState extends ConsumerState<ClientSettingsPage> {
         context,
         ref,
         setState: setState,
-        nextUpDaysEditor: nextUpDaysEditor,
       ),
     );
   }
@@ -58,7 +54,6 @@ List<Widget> buildClientSettingsItems(
   BuildContext context,
   WidgetRef ref, {
   required Function setState,
-  required TextEditingController nextUpDaysEditor,
 }) {
   return [
     ...buildClientSettingsDownload(context, ref, setState),
@@ -72,7 +67,7 @@ List<Widget> buildClientSettingsItems(
     const SizedBox(height: 12),
     ...buildClientSettingsContinue(context, ref),
     const SizedBox(height: 12),
-    ...buildClientSettingsVisual(context, ref, nextUpDaysEditor),
+    ...buildClientSettingsVisual(context, ref),
     const SizedBox(height: 12),
     ...buildClientSettingsTheme(context, ref),
     const SizedBox(height: 12),

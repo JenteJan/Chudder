@@ -18,6 +18,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
+import 'package:chudder/wrappers/players/upscaling_guard.dart';
 
 final videoPlayerSettingsProvider =
     StateNotifierProvider<VideoPlayerSettingsProviderNotifier, VideoPlayerSettingsModel>((ref) {
@@ -329,9 +330,11 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     ref.read(videoPlayerProvider).setDebanding(value);
   }
 
-  /// Sharper scaling, on the playing film at once.
+  /// Upscaling quality, on the playing film at once, also when it was stepped
+  /// down for it.
   void setUpscaling(VideoUpscaling value) {
     state = state.copyWith(upscaling: value);
+    upscalingHeldAt.value = null;
     ref.read(videoPlayerProvider).applyUpscaling();
   }
 
