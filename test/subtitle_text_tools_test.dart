@@ -17,6 +17,16 @@ JOHN: Out.
 ''';
 
 void main() {
+  test('a file for a stream begun further on starts there', () {
+    const file = '1\r\n00:00:01,000 --> 00:00:02,000\r\nGone\r\n\r\n'
+        '2\r\n00:06:30,000 --> 00:06:35,500\r\nOn the edge\r\n\r\n3\r\n00:07:00,250 --> 00:07:01,000\r\nTwo\r\nlines\r\n';
+    expect(
+      subtitleFrom(file, const Duration(seconds: 393)),
+      '2\n00:00:00,000 --> 00:00:02,500\nOn the edge\n\n3\n00:00:27,250 --> 00:00:28,000\nTwo\nlines\n',
+    );
+    expect(subtitleFrom(file, Duration.zero), file);
+  });
+
   group('shiftSubtitle', () {
     test('moves SubRip cues later, across the hour', () {
       final out = shiftSubtitle(_srt, SubtitleTextFormat.srt, const Duration(milliseconds: 250));

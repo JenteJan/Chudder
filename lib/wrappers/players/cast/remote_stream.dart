@@ -1,4 +1,5 @@
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/wrappers/players/local_media_proxy.dart';
 
 /// A resolved stream for a device this app feeds itself (a DLNA renderer, a
 /// Chromecast on Google's receiver): the URL plus whether the server is
@@ -13,6 +14,7 @@ class RemoteStream {
     this.subtitleStreamIndex,
     this.drawsSubtitle = false,
     this.playlistSubtitle,
+    this.filmTimes = false,
   });
 
   final String url;
@@ -42,7 +44,18 @@ class RemoteStream {
   /// Which of the playlist's subtitles is to be shown, counted from 0; null for
   /// none. Not by the one marked as default there: `AVPlayer` names another.
   final int? playlistSubtitle;
+
+  /// The stream runs on the film's own clock instead of its own from 0:00
+  /// (see [withFilmTimes]). [startOffset] is then zero, for a subtitle beside
+  /// it as well.
+  final bool filmTimes;
 }
+
+/// The conversion at [url] on the film's own clock. One whose picture is
+/// copied cannot begin where it was asked to, only at the keyframe before it,
+/// up to ten seconds early, and does not say so: counted from the place asked
+/// for, subtitles came that much too soon.
+String withFilmTimes(String url) => '$url${url.contains('?') ? '&' : '?'}CopyTimestamps=true';
 
 /// What a device may show of the item it plays.
 class RemoteMedia {
@@ -76,10 +89,11 @@ typedef RemoteStreamBuilder =
       bool subtitlePicked,
     });
 
-/// Resolves a text subtitle stream to an SRT URL on the server, shifted to
-/// begin at [startOffset] like the transcode it goes with; null for a track
-/// that can't be served as a sidecar (image subtitles).
-typedef RemoteSubtitleBuilder = Future<RemoteSubtitle?> Function(int subtitleStreamIndex, Duration startOffset);
+/// Resolves a text subtitle stream to an SRT URL on the server, on the film's
+/// times (the proxy moves them for a stream that begins further on, see
+/// [LocalMediaProxy.subtitleStart]); null for a track that can't be served as
+/// a sidecar (image subtitles).
+typedef RemoteSubtitleBuilder = Future<RemoteSubtitle?> Function(int subtitleStreamIndex);
 
 /// A text subtitle handed to the device: the server's [url], or - for a file
 /// corrected while playing, which no device can retime - the corrected [text]

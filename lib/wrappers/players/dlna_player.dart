@@ -398,11 +398,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     _proxy.subtitleText = null;
     final subIndex = _subtitleStreamIndex;
     if (!resolved.drawsSubtitle && subIndex != null && subIndex >= 0 && _subtitleSidecarBuilder != null) {
-      // A transcode begun at the resume point has its clock start there, so
-      // its subtitles have to be shifted by the same amount or they run late.
-      final sidecar = await _subtitleSidecarBuilder!(subIndex, resolved.startOffset);
+      final sidecar = await _subtitleSidecarBuilder!(subIndex);
       if (overtaken()) return;
       if (sidecar != null) {
+        // A transcode begun at the resume point has its clock start there, so
+        // its subtitles have to be shifted by the same amount or they run late.
+        _proxy.subtitleStart = resolved.startOffset;
         subtitleUrl = _resolveSubtitleUrl(sidecar, mediaUrl);
         if (subtitleUrl != null) _log.info('Subtitle sidecar for renderer: $subtitleUrl');
       }

@@ -55,6 +55,7 @@ import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link_sdk.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
+import 'package:chudder/wrappers/players/cast/matroska_start.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
@@ -1319,6 +1320,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             startPosition: startPosition,
             step: step,
             subtitlePicked: subtitlePicked,
+            // A Chromecast goes by the times in the stream. A television over
+            // DLNA counts from 0:00 whatever they say.
+            playsFilmTimes: device.kind == RemoteDeviceKind.chromecast,
           );
 
   /// Google's receiver started on a Chromecast.
@@ -1490,30 +1494,24 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// sidecar (CaptionInfoEx) path. Only asked for a stream that does not have
   /// the subtitle in its picture (see [RemoteStream.drawsSubtitle]).
   ///
-  /// [startOffset] shifts the cues by where the stream begins (the server's
-  /// `startPositionTicks` route segment), so the subtitles of a transcode begun
-  /// at the resume point are not that far out of step.
-  ///
   /// A file corrected while playing goes as its corrected text instead
   /// ([correctedSubtitleText]): the television cannot retime it.
-  Future<RemoteSubtitle?> _remoteSubtitle(int subtitleStreamIndex, Duration startOffset) async {
+  Future<RemoteSubtitle?> _remoteSubtitle(int subtitleStreamIndex) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
     final mediaSourceId = current.mediaSourceId;
-    final startTicks = startOffset.inMicroseconds * 10;
     final url = subtitleStreamUrl(
       ref,
       itemId: current.item.id,
       mediaSourceId: mediaSourceId,
       index: subtitleStreamIndex,
       extension: 'srt',
-      startTicks: startTicks,
     );
     final sub = current.subStreams?.firstWhereOrNull((s) => s.index == subtitleStreamIndex);
     String? corrected;
     if (sub != null && sub.isExternal && subtitleTextFormatOf(sub.codec) == SubtitleTextFormat.srt) {
       try {
-        corrected = await correctedSubtitleText(ref, subtitleFileRefOf(current, sub), startOffset: startOffset);
+        corrected = await correctedSubtitleText(ref, subtitleFileRefOf(current, sub));
       } catch (error) {
         _log.warning('The corrected subtitle could not be made for the television: $error');
       }
@@ -1568,6 +1566,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     CastStreamStep step = CastStreamStep.original,
     bool subtitlePicked = false,
     bool drawsText = false,
+    bool playsFilmTimes = false,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
@@ -1625,10 +1624,22 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (!drawn) _convertedAnyway = request.encodesVideo(stream.decision) ? current.item.id : null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
+        // A picture kept as it is begins before the place asked for; see
+        // [withFilmTimes]. Whether the server keeps it is only half known here.
+        final midFilm = request.startPosition > Duration.zero &&
+            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv');
+        final url = buildServerUrl(ref, relativeUrl: conversion);
+        final address = midFilm ? withFilmTimes(url) : url;
+        final filmTimes = midFilm && playsFilmTimes;
+        final begins = midFilm && !playsFilmTimes ? await readConversionStart(address) : null;
+        if (midFilm && !playsFilmTimes) {
+          _log.info('The stream from ${request.startPosition.inMilliseconds}ms begins at ${begins?.inMilliseconds ?? 'an unknown place'}');
+        }
         return RemoteStream(
-          buildServerUrl(ref, relativeUrl: conversion),
+          address,
           transcoding: true,
-          startOffset: request.startPosition,
+          startOffset: filmTimes ? Duration.zero : begins ?? request.startPosition,
+          filmTimes: filmTimes,
           format: _fileFormat(stream.source),
           step: stream.step,
           subtitleStreamIndex: insteadSubtitle,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 import 'package:logging/logging.dart';
 
 final _log = Logger('Cast.proxy');
@@ -32,6 +33,9 @@ class LocalMediaProxy {
   /// The sidecar's text itself, served instead of [subtitleUpstreamUrl]'s: a
   /// subtitle corrected while playing, which exists only here.
   String? subtitleText;
+
+  /// Where in the film the stream begins that the sidecar goes with.
+  Duration subtitleStart = Duration.zero;
   /// Upstream for the `/art.jpg` route: the picture a renderer shows beside
   /// what it plays. Null when there is none.
   String? artUpstreamUrl;
@@ -192,7 +196,9 @@ class LocalMediaProxy {
           final upstreamResp = await upstreamReq.close();
           raw = await upstreamResp.transform(const Utf8Decoder(allowMalformed: true)).join();
         }
-        final srt = _sanitizeSubtitleMarkup(raw);
+        // Here and not by the server: asked for SubRip from a place on, it
+        // sends a SubRip file from its beginning, times and all.
+        final srt = subtitleFrom(_sanitizeSubtitleMarkup(raw), subtitleStart);
         final data = utf8.encode(asVtt ? srtToVtt(srt) : srt);
         response.statusCode = HttpStatus.ok;
         response.headers.set(HttpHeaders.contentTypeHeader, asVtt ? 'text/vtt; charset=utf-8' : 'text/srt');

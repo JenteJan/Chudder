@@ -861,13 +861,16 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final lastPosition = currentState.lastPosition;
     final diff = (position.inMilliseconds - lastPosition.inMilliseconds).abs();
 
-    final justLoaded = state.reloadPosition(position) != position;
-    if (diff > const Duration(seconds: 10).inMilliseconds && justLoaded) {
+    final loading = state.reloadPosition(position);
+    final justLoaded = loading != position;
+    if (justLoaded) {
       // The 0:00 a stream reads right after a load, before the player is at
-      // where it was loaded: shown, not reported. Reported, it put the
+      // where it was loaded: not shown, not reported. Shown, a film put back at
+      // where a cast had ended read 0:00 for as long as it took to load, as if
+      // the place was lost. Reported, it put the
       // session at 0:00 - for a transcode whose job had not started yet, as
       // a direct play - and the way back was another jump to report.
-      mediaState.update((value) => value.copyWith(position: event));
+      mediaState.update((value) => value.copyWith(position: loading));
     } else if (diff > const Duration(seconds: 10).inMilliseconds) {
       mediaState.update((value) => value.copyWith(
             position: event,
@@ -1074,7 +1077,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // _isLoadingForSyncPlay docstring above).
       await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay);
       _watchFirstFrame = true;
-      _playbackLog.info('load: player opened after ${loadTimer.elapsedMilliseconds}ms');
+      _playbackLog.info('load: player opened after ${loadTimer.elapsedMilliseconds}ms, '
+          'at ${effectiveStartPosition.inSeconds}s');
       onOpened?.call();
       // Opened paused, the player reports no position of its own, and where
       // it stands is what the group's resume is timed against.

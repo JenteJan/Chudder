@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
@@ -24,12 +27,13 @@ void main() {
     CastVerdict Function(int load)? judge, {
     Duration start = Duration.zero,
     bool converted = false,
+    Duration? filmBegins,
     int? subtitle,
     bool play = true,
   }) async {
     built.clear();
     ended = 0;
-    receiver = FakeCastReceiver(judge: judge);
+    receiver = FakeCastReceiver(judge: judge)..streamBegins = filmBegins;
     server = FakeMediaServer();
     await server.start();
     player = CastMediaPlayer(
@@ -37,8 +41,9 @@ void main() {
       'TV',
       deviceHost: '127.0.0.1',
       initialSubtitleStreamIndex: subtitle,
-      subtitleBuilder: (index, offset) async =>
-          const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n'),
+      subtitleBuilder: (index) async {
+        return const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n\n2\n00:06:35,000 --> 00:06:37,000\nLater\n');
+      },
       streamBuilder:
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
             built.add((step, startPosition ?? Duration.zero));
@@ -47,7 +52,8 @@ void main() {
             return RemoteStream(
               server.url(original ? 'film.mkv' : 'converted.mkv'),
               transcoding: !original,
-              startOffset: original ? Duration.zero : startPosition ?? Duration.zero,
+              startOffset: original || filmBegins != null ? Duration.zero : startPosition ?? Duration.zero,
+              filmTimes: !original && filmBegins != null,
               step: original ? step : (step == CastStreamStep.original ? CastStreamStep.keepVideo : step),
               format: 'mkv/hevc',
             );
@@ -74,6 +80,13 @@ void main() {
   List<CastStreamStep> steps() => [for (final (step, _) in built) step];
   Map<String, dynamic> media(int load) => receiver.loads[load]['media'] as Map<String, dynamic>;
 
+  Future<String> sidecar(int load) async {
+    final url = ((media(load)['tracks'] as List).single as Map)['trackContentId'] as String;
+    // The address is this computer's on the network; the proxy listens on all.
+    final request = await HttpClient().getUrl(Uri.parse(url).replace(host: '127.0.0.1'));
+    return utf8.decodeStream(await request.close());
+  }
+
   test('the file itself goes out, resumed where the phone was, without the sign-in', () async {
     await cast(null, start: const Duration(minutes: 20));
     expect(await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 1)), isTrue);
@@ -98,6 +111,29 @@ void main() {
     expect(await until(() => receiver.loads.length == 2), isTrue);
     expect(built.last.$2, const Duration(minutes: 40));
     expect(receiver.commands, isNot(contains('SEEK')));
+  });
+
+  test('a conversion that begins at the keyframe before says where it is, and its subtitles go by the film', () async {
+    await cast(
+      null,
+      start: const Duration(seconds: 393),
+      converted: true,
+      filmBegins: const Duration(seconds: 384),
+      subtitle: 3,
+    );
+    expect(player.lastState.position, const Duration(seconds: 393), reason: 'the place asked for until it plays');
+    expect(await until(() => player.lastState.playing && !player.lastState.buffering), isTrue);
+    expect(player.lastState.position.inSeconds, inInclusiveRange(384, 387));
+    expect(await sidecar(0), contains('00:06:35.000 --> 00:06:37.000\nLater'), reason: 'as in the film');
+    expect(receiver.loads.single['currentTime'], 393, reason: 'from 0:00 it waits for the first picture');
+    expect(media(0)['duration'], 3600);
+  });
+
+  test('the subtitles of a stream with a clock of its own begin where it does', () async {
+    await cast(null, start: const Duration(seconds: 393), converted: true, subtitle: 3);
+    final text = await sidecar(0);
+    expect(text, contains('00:00:02.000 --> 00:00:04.000\nLater'));
+    expect(text, isNot(contains('Hello')), reason: 'over before the stream begins');
   });
 
   test('a seek in the file is a seek', () async {

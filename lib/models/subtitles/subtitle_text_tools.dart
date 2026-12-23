@@ -22,6 +22,20 @@ SubtitleTextFormat? subtitleTextFormatOf(String? codecOrExtension) =>
 String shiftSubtitle(String text, SubtitleTextFormat format, Duration offset) =>
     _mapTimes(text, format, (time) => time + offset);
 
+/// SubRip [text] for a stream that begins [start] into the film: every cue
+/// that much earlier, and those over by then left out.
+String subtitleFrom(String text, Duration start) {
+  if (start <= Duration.zero) return text;
+  final kept = <String>[];
+  for (final block in text.replaceAll('\r\n', '\n').split(RegExp(r'\n\s*\n'))) {
+    final timing = block.split('\n').firstWhere((line) => line.contains('-->'), orElse: () => '');
+    final end = _srtTime.allMatches(timing).lastOrNull;
+    if (end != null && _time(end[1], end[2], end[3], end[4]!) <= start) continue;
+    if (block.trim().isNotEmpty) kept.add(block.trim());
+  }
+  return shiftSubtitle('${kept.join('\n\n')}\n', SubtitleTextFormat.srt, -start);
+}
+
 /// Retimes a file made for [from] frames per second to play at [to]: a
 /// 25 fps subtitle on a 23.976 film runs about 4% fast and drifts minutes out
 /// by the end; this stretches it back.

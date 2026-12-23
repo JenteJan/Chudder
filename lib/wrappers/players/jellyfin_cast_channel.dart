@@ -5,6 +5,8 @@ import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 
+import 'package:chudder/wrappers/players/cast/cast_drop_check.dart';
+
 final _log = Logger('Cast.session');
 
 /// A granular Cast SDK session lifecycle event, relayed from the native
@@ -58,6 +60,23 @@ class JellyfinCastChannel {
   Future<void> setTextTrackStyle(Map<String, Object> style) =>
       _channel.invokeMethod('setTextTrackStyle', {'style': jsonEncode(style)});
 
+  /// The names of the SDK's `CastReasonCodes`.
+  static Object? _reasonName(Object? reason) => switch (reason) {
+        0 => 'unknown',
+        1 => 'internal error',
+        2 => 'stopped',
+        3 => 'receiver app not running',
+        4 => 'start failed',
+        5 => 'resume failed',
+        6 => 'socket error: network lost or device off',
+        7 => 'timeout',
+        8 => 'network error',
+        9 => 'route changed',
+        10 => 'app launch error',
+        11 => 'cancelled',
+        _ => reason,
+      };
+
   void _ensureHandler() {
     if (_handlerInstalled) return;
     _handlerInstalled = true;
@@ -71,7 +90,12 @@ class JellyfinCastChannel {
           if (args != null && !_mediaStatus.isClosed) _mediaStatus.add(args);
         case 'onSessionEvent':
           final event = CastSessionEvent.fromName(args?['event'] as String?);
-          _log.info('SDK session event: ${args?['event']} (detail: ${args?['detail']})');
+          _log.info('SDK session event: ${args?['event']} (detail: ${args?['detail']}'
+              '${args?['reason'] == null ? '' : ', reason: ${_reasonName(args?['reason'])}'})');
+          // 2 is a session stopped on purpose, 11 one called off.
+          if (args case {'address': final String address, 'reason': final int reason} when reason != 2 && reason != 11) {
+            unawaited(checkAfterDrop(address));
+          }
           if (event != null && !_sessionEvents.isClosed) _sessionEvents.add(event);
       }
     });
