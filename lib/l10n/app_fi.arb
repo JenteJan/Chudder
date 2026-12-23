@@ -902,13 +902,6 @@
             }
         }
     },
-    "videoScaling": "Videon skaalaus",
-    "videoScalingContain": "Sovita sisään",
-    "videoScalingCover": "Peitä",
-    "videoScalingFill": "Täytä",
-    "videoScalingFillScreenDesc": "Täytä navigointi- ja tilapalkki",
-    "videoScalingFillScreenNotif": "Koko näytön täyttö korvaa videon sovituksen vaakasuunnassa",
-    "videoScalingFillScreenTitle": "Täytä näyttö",
     "pictureInPictureTitle": "Kuva kuvassa",
     "@pictureInPictureTitle": {
         "description": "Tooltip on the in-player PiP button"
@@ -925,9 +918,6 @@
     "@pictureInPictureNotSupported": {
         "description": "Snackbar shown when the user taps the PiP button and the OS reports it unsupported"
     },
-    "videoScalingFitHeight": "Sovita korkeus",
-    "videoScalingFitWidth": "Sovita leveys",
-    "videoScalingScaleDown": "Pienennä",
     "viewPhotos": "Näytä valokuvat",
     "writer": "{count, plural, other{Käsikirjoittaja} two{Käsikirjoittajat}}",
     "@writer": {
@@ -1060,7 +1050,6 @@
     "screenBrightness": "Näytön kirkkaus",
     "enableEdgeGesturesTitle": "Ota reunaeleet käyttöön",
     "enableEdgeGesturesDesc": "Säädä kirkkautta ja äänenvoimakkuutta liu'uttamalla ylös ja alas näytön reunoilla",
-    "scale": "Skaala",
     "playBackSettings": "Toistoasetukset",
     "settingsAutoNextTitle": "Seuraavaksi-esikatselu",
     "settingsAutoNextDesc": "Näyttää seuraavaksi-esikatselun lopun lähestyessä, jos jonossa on toinen kohde",

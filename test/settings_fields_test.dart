@@ -121,25 +121,25 @@ void main() {
     expect(SettingFields.speedBoost.appliesHere, isFalse);
     expect(
       SettingFields.stayingHere(SettingsSection.player),
-      containsAll(['enableSpeedBoost', 'hotKeys', 'fillScreen']),
+      containsAll(['enableSpeedBoost', 'hotKeys', 'cameraArea']),
     );
     expect(SettingFields.stayingHere(SettingsSection.app), containsAll(['shortcuts', 'askDownloadQuality']));
 
     final held = SettingFields.withFixedValues(SettingsSection.player, {
       'enableSpeedBoost': true,
-      'fillScreen': true,
+      'cameraArea': true,
       'allowedOrientations': ['portraitUp'],
       'hardwareAccel': false,
     });
     final settings = VideoPlayerSettingsModel.fromJson(held);
     expect(settings.enableSpeedBoost, isFalse);
-    expect(settings.fillScreen, isFalse);
+    expect(settings.cameraArea, isFalse);
     expect(settings.allowedOrientations, isNull);
     expect(settings.hardwareAccel, isFalse);
   });
 
   test('off a television nothing is held', () {
-    final json = {'enableSpeedBoost': true, 'fillScreen': true};
+    final json = {'enableSpeedBoost': true, 'cameraArea': true};
     expect(SettingFields.withFixedValues(SettingsSection.player, json), json);
   });
 

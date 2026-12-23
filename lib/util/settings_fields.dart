@@ -447,14 +447,15 @@ abstract final class SettingFields {
   );
   static const speedBoostRate = SettingField(SettingsSection.player, 'speedBoostRate', appliesWhere: _notTelevision);
 
-  /// A television fills its screen with no bars to draw under, and filling
-  /// it only cropped the film.
-  /// How the picture fits: contain, cover, stretch.
-  static const videoFit = SettingField(SettingsSection.player, 'videoFit', scope: SettingScope.deviceKind);
+  /// How the film sits on the screen: a phone's answer is none for a
+  /// television.
+  static const pictureSize = SettingField(SettingsSection.player, 'pictureSize', scope: SettingScope.deviceKind);
 
-  static const fillScreen = SettingField(
+  /// Whether the picture may use the room around the camera: only a phone's
+  /// or a tablet's screen has one.
+  static const cameraArea = SettingField(
     SettingsSection.player,
-    'fillScreen',
+    'cameraArea',
     appliesWhere: _handheld,
     fixed: FixedValue(false),
   );
@@ -565,8 +566,8 @@ abstract final class SettingFields {
     remoteControl,
     speedBoost,
     speedBoostRate,
-    fillScreen,
-    videoFit,
+    cameraArea,
+    pictureSize,
     playerShortcuts,
     minimizedVideoAsWindow,
     appShortcuts,

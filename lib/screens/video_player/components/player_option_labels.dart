@@ -58,17 +58,6 @@ String qualityLabel(BuildContext context, Bitrate bitrate) {
   return '$text Mbps';
 }
 
-/// One line under each fit in the scale picker.
-String fitDescription(BuildContext context, BoxFit fit) => switch (fit) {
-  BoxFit.contain => context.localized.videoScalingContainDesc,
-  BoxFit.cover => context.localized.videoScalingCoverDesc,
-  BoxFit.fill => context.localized.videoScalingFillDesc,
-  BoxFit.fitWidth => context.localized.videoScalingFitWidthDesc,
-  BoxFit.fitHeight => context.localized.videoScalingFitHeightDesc,
-  BoxFit.none => context.localized.videoScalingNoneDesc,
-  BoxFit.scaleDown => context.localized.videoScalingScaleDownDesc,
-};
-
 /// A codec as people know it: "Dolby Digital+", "AAC", "SubRip".
 String codecName(String codec) {
   final value = codec.trim().toLowerCase();

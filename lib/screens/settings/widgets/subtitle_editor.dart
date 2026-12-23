@@ -21,10 +21,9 @@ class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(subtitleSettingsProvider);
-    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillsScreen));
+    final cameraArea = ref.watch(videoPlayerSettingsProvider.select((value) => value.usesCameraArea));
     final padding = MediaQuery.paddingOf(context);
     final fakeText = context.localized.subtitleConfiguratorPlaceHolder;
-    double lastScale = 0.0;
 
     return Padding(
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
@@ -41,19 +40,7 @@ class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
               ],
             ),
             Flexible(
-              child: GestureDetector(
-                onScaleUpdate: (details) {
-                  lastScale = details.scale;
-                },
-                onScaleEnd: (details) {
-                  if (lastScale < 1.0) {
-                    ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
-                  } else if (lastScale > 1.0) {
-                    ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: context);
-                  }
-                  lastScale = 0.0;
-                },
-                child: Row(
+              child: Row(
                   children: [
                     Expanded(
                       flex: 3,
@@ -62,7 +49,7 @@ class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
                         child: Stack(
                           children: [
                             Padding(
-                              padding: (fillScreen
+                              padding: (cameraArea
                                   ? EdgeInsets.zero
                                   : EdgeInsets.only(left: padding.left, right: padding.right)),
                               child: Center(
@@ -94,7 +81,6 @@ class _SubtitleEditorState extends ConsumerState<SubtitleEditor> {
                     ),
                   ],
                 ),
-              ),
             ),
           ],
         ),

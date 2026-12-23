@@ -41,7 +41,7 @@ object PlayerSettingsObject : PlayerSettingsPigeon {
         settings?.acceptedOrientations ?: emptyList()
     }
 
-    val fillScreen = settings.map { settings -> settings?.fillScreen ?: false }
+    val cameraArea = settings.map { settings -> settings?.cameraArea ?: false }
 
     val videoFit = settings.map { settings -> settings?.videoFit.toExoPlayerFit }
 

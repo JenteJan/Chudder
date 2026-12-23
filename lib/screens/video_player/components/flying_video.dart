@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
@@ -33,7 +32,7 @@ import 'package:chudder/wrappers/players/video_hole.dart';
 class FlyingVideo extends ConsumerStatefulWidget {
   const FlyingVideo({
     required this.videoSize,
-    required this.fit,
+    required this.fitIn,
     required this.padding,
     required this.child,
     this.band,
@@ -52,13 +51,14 @@ class FlyingVideo extends ConsumerStatefulWidget {
   /// The stream's own frame size. Null lays the picture over the whole area.
   final Size? videoSize;
 
-  /// How the settled picture sits in the area.
-  final BoxFit fit;
+  /// How the settled picture sits in the area it is given: the size chosen
+  /// can depend on how much of the picture filling that area would cut off.
+  final BoxFit Function(Size area) fitIn;
 
   /// What the settled picture keeps clear of at the edges.
   final EdgeInsets padding;
 
-  /// The player's video widget, built with [textureFit] of [fit].
+  /// The player's video widget, built with [textureFit] of the fit.
   final Widget child;
 
   /// The fit to build [child] with: the picture is laid out in the rect [fit]
@@ -70,13 +70,7 @@ class FlyingVideo extends ConsumerStatefulWidget {
   static Rect settledRect(Size area, EdgeInsets padding, Size? video, BoxFit fit) {
     final inner = padding.deflateRect(Offset.zero & area);
     if (video == null || video.isEmpty || inner.isEmpty) return inner;
-    final destination = switch (fit) {
-      BoxFit.fill => inner.size,
-      BoxFit.none => video,
-      BoxFit.scaleDown => video * min(1.0, min(inner.width / video.width, inner.height / video.height)),
-      _ => applyBoxFit(fit, video, inner.size).destination,
-    };
-    return Alignment.center.inscribe(destination, inner);
+    return Alignment.center.inscribe(applyBoxFit(fit, video, inner.size).destination, inner);
   }
 
   @override
@@ -157,9 +151,10 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final band = widget.band?.call(constraints.biggest);
-        final target = band != null
-            ? FlyingVideo.settledRect(band.size, EdgeInsets.zero, widget.videoSize, widget.fit).shift(band.topLeft)
-            : FlyingVideo.settledRect(constraints.biggest, widget.padding, widget.videoSize, widget.fit);
+        final area = band?.size ?? constraints.biggest;
+        final padding = band != null ? EdgeInsets.zero : widget.padding;
+        final fit = widget.fitIn(padding.deflateSize(area));
+        final target = FlyingVideo.settledRect(area, padding, widget.videoSize, fit).shift(band?.topLeft ?? Offset.zero);
         // Into or out of the band - the phone turned - the picture grows out of
         // it, or back into it, rather than jumping; any other change of size
         // (a window being dragged) follows at once.
@@ -175,7 +170,7 @@ class _FlyingVideoState extends ConsumerState<FlyingVideo> {
           // Marked as the picture, for subtitles placed on it.
           child: VideoPictureArea(
             videoSize: widget.videoSize,
-            fit: FlyingVideo.textureFit(widget.fit),
+            fit: FlyingVideo.textureFit(fit),
             child: widget.child,
           ),
           builder: (context, moving, child) => AnimatedBuilder(

@@ -19,6 +19,10 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/screens/video_player/components/flying_video.dart';
 import 'package:chudder/screens/video_player/components/player_error_view.dart';
+import 'package:chudder/models/playback/picture_size.dart';
+import 'package:chudder/providers/picture_size_provider.dart';
+import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/screens/video_player/components/picture_size_view.dart';
 import 'package:chudder/screens/video_player/components/portrait_player_layout.dart';
 import 'package:chudder/screens/video_player/components/video_player_guide_wrapper.dart';
 import 'package:chudder/screens/video_player/components/video_player_next_wrapper.dart';
@@ -37,28 +41,6 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
 
 
-/// How the picture fits the screen.
-///
-/// Portrait is always Contain: a film is wider than a phone is tall, so Cover
-/// or Fill there crops it to a thin slice or stretches it, whatever was saved
-/// (a setting made on a tablet, or synced from another device, then follows
-/// the phone into portrait). Landscape follows the saved fit, and the
-/// "fill screen" switch fills it.
-///
-/// One exception upright: a film wider than 16:9 in the upright player's
-/// band ([widerThanBand]) is letterboxed in it, and the pinch that fills a
-/// landscape screen fills the band - a 2.39:1 film cropped to 16:9, never a
-/// thin slice.
-BoxFit playerFit({
-  required bool portrait,
-  required bool fillScreen,
-  required BoxFit saved,
-  bool widerThanBand = false,
-}) {
-  if (portrait) return widerThanBand && fillScreen ? BoxFit.cover : BoxFit.contain;
-  return fillScreen ? BoxFit.cover : saved;
-}
-
 /// Whether a picture of [video] laid in [area] by [fit] covers all of it -
 /// no bars at the sides or top and bottom, within a pixel.
 bool pictureFillsArea(BoxFit fit, Size video, Size area) {
@@ -73,17 +55,17 @@ bool pictureFillsArea(BoxFit fit, Size video, Size area) {
 /// would show, but its hidden copy of the video was drawn every frame and
 /// captured every few seconds all film long. While the film is paused or
 /// nobody looks at the app it takes no new captures; a seek while paused
-/// takes one. [fit] null (the upright band) always glows.
+/// takes one. [choice] null (the upright band) always glows.
 class _PlayerAmbience extends ConsumerWidget {
   const _PlayerAmbience({
     required this.controller,
-    required this.fit,
+    required this.choice,
     required this.serverSize,
     required this.sidePadding,
   });
 
   final MediaControlsWrapper controller;
-  final BoxFit? fit;
+  final PictureChoice? choice;
   final Size? serverSize;
   final double sidePadding;
 
@@ -93,11 +75,11 @@ class _PlayerAmbience extends ConsumerWidget {
     // Only changes while paused, and then only by a seek.
     final pausedAt = ref.watch(mediaPlaybackProvider.select((value) => value.playing ? null : value.position));
     Widget glow(Size? videoSize) => LayoutBuilder(builder: (context, constraints) {
-          final fit = this.fit;
-          if (fit != null &&
+          final area = constraints.biggest;
+          if (choice != null &&
               videoSize != null &&
               sidePadding == 0 &&
-              pictureFillsArea(fit, videoSize, constraints.biggest)) {
+              pictureFillsArea(choice!.fitFor(videoSize, area), videoSize, area)) {
             return const SizedBox.shrink();
           }
           return ValueListenableBuilder<bool>(
@@ -126,7 +108,31 @@ class VideoPlayer extends ConsumerStatefulWidget {
 }
 
 class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingObserver {
-  double lastScale = 0.0;
+  double _lastScale = 1;
+
+  /// As it was last built with, for the pinch.
+  late PictureChoice _pictureChoice;
+
+  /// A pinch on a phone or tablet: the film playing fills the screen, or is
+  /// whole. The setting stays, and where it can do nothing - upright, but for
+  /// a film wider than the band - nothing is noted that would come out later.
+  void _onPinched() {
+    final scale = _lastScale;
+    _lastScale = 1;
+    if (!SettingFields.cameraArea.appliesHere || (scale - 1).abs() < 0.05) return;
+    final now = PictureNow.on(
+      context,
+      choice: _pictureChoice,
+      video:
+          ref.read(videoPlayerProvider).shownVideoSize?.value ??
+          serverPictureSize(ref.read(playBackModel)?.mediaStreams),
+      camera: ref.read(videoPlayerSettingsProvider).usesCameraArea,
+    );
+    if (!now.applies) return;
+    final filled = scale > 1;
+    if (now.fit == (filled ? BoxFit.cover : BoxFit.contain)) return;
+    ref.read(pictureFilledProvider.notifier).pinched(filled: filled);
+  }
 
   late PlaybackModel? currentPlaybackModel = ref.read(playBackModel);
 
@@ -324,8 +330,8 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     final waiting = _showsOpening;
     ref.listen(mediaPlaybackProvider.select((s) => s.state), (_, _) => _guardEmptyPlayer());
 
-    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillsScreen));
-    final videoFit = ref.watch(videoPlayerSettingsProvider.select((value) => value.videoFit));
+    final cameraArea = ref.watch(videoPlayerSettingsProvider.select((value) => value.usesCameraArea));
+    final pictureChoice = _pictureChoice = watchPictureChoice(context, ref);
     // The padding alone: the whole MediaQuery rebuilt the player - the video
     // widget with it - for every change to any of it.
     final padding = MediaQuery.paddingOf(context);
@@ -377,30 +383,21 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
     // a film whose stream says 16:9 around a wider picture, or whose pixels
     // are not square, and the server's shape laid out with the fill the
     // picture uses cropped or stretched it whatever the fit said.
-    final serverSize = ref.watch(playBackModel.select((value) {
-      final video = value?.mediaStreams?.videoStreams.firstOrNull;
-      if (video == null || video.width <= 0 || video.height <= 0) return null;
-      return Size(video.width.toDouble(), video.height.toDouble());
-    }));
-    final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
+    final serverSize = ref.watch(playBackModel.select((value) => serverPictureSize(value?.mediaStreams)));
     final split = portraitSplitFor(context, ref);
     // What a pull moves: the upright video, or the cast remote held upright.
     final pullable = split || castPullable(context, ref);
 
     Widget picture(Size? videoSize) {
-      final fit = playerFit(
-        portrait: portrait,
-        fillScreen: fillScreen,
-        saved: videoFit,
-        widerThanBand: split && videoSize != null && videoSize.width / videoSize.height > portraitBandMinAspect + 0.01,
-      );
+      // Filled or whole is a matter of the area it lands in; stretched is not.
+      final stretched = pictureChoice.shownAs(videoSize) == PictureSize.stretch;
       return FlyingVideo(
         videoSize: videoSize,
-        fit: fit,
+        fitIn: (area) => pictureChoice.fitFor(videoSize, area),
         band: split ? (area) => portraitVideoRect(area, padding, videoSize) : null,
-        padding: fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
+        padding: cameraArea ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right),
         inLayer: playerController.pictureInLayer,
-        child: playerController.videoWidget(const Key("VideoPlayer"), FlyingVideo.textureFit(fit)) ??
+        child: playerController.videoWidget(const Key("VideoPlayer"), stretched ? BoxFit.fill : BoxFit.cover) ??
             const SizedBox.shrink(),
       );
     }
@@ -440,17 +437,8 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
               child: FadeTransition(
                 opacity: _entrance,
                 child: GestureDetector(
-                  onScaleUpdate: (details) {
-                    lastScale = details.scale;
-                  },
-                  onScaleEnd: (details) {
-                    if (lastScale < 1.0) {
-                      ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(false, context: context);
-                    } else if (lastScale > 1.0) {
-                      ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(true, context: context);
-                    }
-                    lastScale = 0.0;
-                  },
+                  onScaleUpdate: (details) => _lastScale = details.scale,
+                  onScaleEnd: (_) => _onPinched(),
                   child: Stack(children: [
                     Positioned.fill(
                       child: FadeTransition(
@@ -478,9 +466,9 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
                               ref.watch(videoPlayerSettingsProvider.select((value) => value.ambientBlur)))
                             _PlayerAmbience(
                               controller: playerController,
-                              fit: split ? null : playerFit(portrait: portrait, fillScreen: fillScreen, saved: videoFit),
+                              choice: split ? null : pictureChoice,
                               serverSize: serverSize,
-                              sidePadding: fillScreen ? 0 : padding.left + padding.right,
+                              sidePadding: cameraArea ? 0 : padding.left + padding.right,
                             ),
                           if (!waiting)
                             switch (currentPlaybackModel) {

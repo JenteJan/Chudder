@@ -6,7 +6,6 @@
     "syncRemoveDataDesc": "Eşitlenmiş video verileri silinsin mi? Bu işlem kalıcıdır ve dosyaları yeniden eşitlemeniz gerekecektir",
     "syncRemoveDataTitle": "Eşitlenmiş veriler kaldırılsın mı?",
     "syncedItems": "Eşitlenmiş öğeler",
-    "videoScalingFill": "Doldur",
     "addedToPlaylist": "{playlistName} oynatma listesine eklendi",
     "@addedToPlaylist": {
         "placeholders": {
@@ -24,7 +23,6 @@
             }
         }
     },
-    "scale": "Ölçek",
     "removeFilterForLibrary": "{filter} kaldırılsın mı?",
     "@removeFilterForLibrary": {
         "description": "removeFilterForLibrary",
@@ -451,17 +449,8 @@
     "unableToReverseAction": "Bu işlem geri alınamaz. Tüm ayarları kaldıracaktır.",
     "unknown": "Bilinmiyor",
     "useDefaults": "Varsayılanları kullan",
-    "videoScalingContain": "Sığdır",
     "userName": "Kullanıcı adı",
     "video": "{count, plural, one{Video} other{Videolar}}",
-    "videoScaling": "Video ölçeklendirme",
-    "videoScalingCover": "Kapla",
-    "videoScalingFillScreenDesc": "Gezinme ve durum çubuğunu doldur",
-    "videoScalingFillScreenNotif": "Tam ekran, yatay döndürmede video sığdırma ayarını geçersiz kılar",
-    "videoScalingFillScreenTitle": "Ekranı doldur",
-    "videoScalingFitHeight": "Yüksekliğe Sığdır",
-    "videoScalingFitWidth": "Genişliğe Sığdır",
-    "videoScalingScaleDown": "Küçülterek Sığdır",
     "viewPhotos": "Fotoğrafları görüntüle",
     "watchOn": "Şurada izle",
     "writer": "{count, plural, one{Yazar} other{Yazarlar}}",

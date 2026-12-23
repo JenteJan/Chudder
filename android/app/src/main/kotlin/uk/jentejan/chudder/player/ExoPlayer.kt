@@ -256,7 +256,7 @@ internal fun ExoPlayer(
     }
 
     val acceptedOrientations by PlayerSettingsObject.acceptedOrientations.collectAsState(emptyList())
-    val fillScreen by PlayerSettingsObject.fillScreen.collectAsState(false)
+    val cameraArea by PlayerSettingsObject.cameraArea.collectAsState(false)
     val videoFit by PlayerSettingsObject.videoFit.collectAsState(AspectRatioFrameLayout.RESIZE_MODE_FIT)
 
     val isTVPlayback by VideoPlayerObject.implementation.isTVMode.collectAsState(false)
@@ -268,7 +268,7 @@ internal fun ExoPlayer(
             modifier = Modifier
                 .fillMaxSize()
                 .background(color = Color.Black)
-                .conditional(!fillScreen) {
+                .conditional(!cameraArea) {
                     displayCutoutPadding()
                 },
             factory = {
@@ -296,6 +296,7 @@ internal fun ExoPlayer(
                 }
             },
             update = { view ->
+                view.resizeMode = videoFit
                 nativeSubtitleSettings?.let { subtitleSettings ->
                     view.subtitleView?.apply {
                         setApplyEmbeddedFontSizes(false)

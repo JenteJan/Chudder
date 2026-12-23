@@ -70,7 +70,9 @@ import 'package:chudder/screens/video_player/components/video_player_queue.dart'
 import 'package:chudder/screens/video_player/components/video_subtitle_controls.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/box_fit_extension.dart';
+import 'package:chudder/models/playback/picture_size.dart';
+import 'package:chudder/providers/picture_size_provider.dart';
+import 'package:chudder/screens/video_player/components/picture_size_view.dart';
 import 'package:chudder/util/device_orientation_extension.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
@@ -284,6 +286,9 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
     final showRotation = !layout.isDesktop && !kIsWeb && !AdaptiveLayout.televisionOf(context);
     final allowed = videoSettings.allowedOrientations;
 
+    final picture = PictureNow.watch(context, ref);
+    final pictureShown = picture.choice.shownAs(picture.video);
+
     final tiles = <Widget>[
       PlayerQuickTile(
         icon: const PlayerOptionGlyph(PlayerOptionIcon.subtitles),
@@ -320,11 +325,11 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         onTap: () => _then((host) => showSpeedPicker(host, anchorKey: anchorKey)),
       ),
       PlayerQuickTile(
-        icon: PlayerOptionGlyph(PlayerOptionIcon.forFit(videoSettings.videoFit)),
-        value: videoSettings.videoFit.label(context),
-        label: localized.scale,
-        changed: videoSettings.videoFit != BoxFit.contain,
-        onTap: () => _then((host) => showScalePicker(host, anchorKey: anchorKey)),
+        icon: PlayerOptionGlyph(PlayerOptionIcon.forPicture(pictureShown)),
+        value: pictureShown.shortLabel(context),
+        label: localized.pictureSizeTitle,
+        changed: pictureShown != PictureSize.platformDefault,
+        onTap: () => _then((host) => showPictureSizePicker(host, anchorKey: anchorKey)),
       ),
       if (showRotation)
         // Pressed it locks or frees the turning; held, it opens the choice
@@ -390,16 +395,18 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
       controller: widget.controller,
       padding: const EdgeInsets.fromLTRB(0, 8, 0, 12),
       children: [
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: grid),
+        _StartsTheList(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: grid)),
         const SizedBox(height: 8),
-        // On a phone or tablet, the picture filling the screen. The film's glow
-        // round the picture is set once, in the player settings.
-        if (SettingFields.fillScreen.appliesHere)
+        // On a phone or tablet, where the picture may be; how it is scaled is
+        // the picture size's. The film's glow round the picture is set once, in
+        // the player settings.
+        if (SettingFields.cameraArea.appliesHere)
           _SwitchRow(
-            icon: PlayerOptionIcon.scaleCover,
-            title: localized.videoScalingFill,
-            value: videoSettings.fillScreen,
-            onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setFillScreen(value),
+            icon: PlayerOptionIcon.camera,
+            title: localized.cameraAreaTitle,
+            subtitle: localized.cameraAreaDesc,
+            value: videoSettings.cameraArea,
+            onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setCameraArea(value),
             beside: showDebanding ? const SizedBox(width: _besideSlot) : null,
           ),
         if (showDebanding) ...[
@@ -737,6 +744,35 @@ class _SwitchRow extends StatelessWidget {
       beside: beside,
     );
   }
+}
+
+/// The top of a list: a remote coming back up to it brings the list back to
+/// its start. Scrolled only as far as the control itself, its focus mark was
+/// cut off by the top of the menu.
+class _StartsTheList extends StatelessWidget {
+  const _StartsTheList({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (focused) {
+      if (!focused) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        final position = Scrollable.maybeOf(context)?.position;
+        if (position == null || position.pixels <= position.minScrollExtent) return;
+        position.animateTo(
+          position.minScrollExtent,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOut,
+        );
+      });
+    },
+    child: child,
+  );
 }
 
 /// A row holding a slider of its own (brightness, volume): the slider is the
@@ -1718,18 +1754,20 @@ Future<void> showSpeedPicker(BuildContext context, {GlobalKey? anchorKey}) {
 Future<void> showPlaybackSpeed(BuildContext context, {GlobalKey? anchorKey}) =>
     showSpeedPicker(context, anchorKey: anchorKey);
 
-/// How the picture fills the screen: the seven fits by their names and a
-/// line on what each does.
-Future<void> showScalePicker(BuildContext context, {GlobalKey? anchorKey}) {
-  final fit = ProviderScope.containerOf(context, listen: false).read(videoPlayerSettingsProvider).videoFit;
+/// How the picture sits on the screen: the four sizes, and for the film
+/// playing what each does here.
+Future<void> showPictureSizePicker(BuildContext context, {GlobalKey? anchorKey}) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final setting = container.read(videoPlayerSettingsProvider).wantedPictureSize;
   return _showPicker(
     context,
-    title: context.localized.scale,
-    subtitle: fit.label(context),
+    title: context.localized.pictureSizeTitle,
+    subtitle: PictureChoice(setting, filled: container.read(pictureFilledProvider)).asked.label(context),
     anchorKey: anchorKey,
     builder: (context) => Consumer(
       builder: (context, ref, child) {
-        final current = ref.watch(videoPlayerSettingsProvider.select((value) => value.videoFit));
+        final now = PictureNow.watch(context, ref);
+        final note = now.note(context);
         final picker = ModalRoute.of(context);
         return ListView(
           // Every row built, not only those in sight: the chosen one is where
@@ -1738,21 +1776,19 @@ Future<void> showScalePicker(BuildContext context, {GlobalKey? anchorKey}) {
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
-            for (final value in const [
-              BoxFit.contain,
-              BoxFit.cover,
-              BoxFit.fill,
-              BoxFit.fitWidth,
-              BoxFit.fitHeight,
-              BoxFit.none,
-              BoxFit.scaleDown,
-            ])
+            if (note != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Text(note, style: Theme.of(context).textTheme.bodyMedium),
+              ),
+            for (final value in PictureSize.values)
               LookChoiceRow(
                 title: value.label(context),
-                subtitle: fitDescription(context, value),
-                selected: current == value,
+                subtitle: now.description(context, value),
+                subtitleLines: 3,
+                selected: now.choice.asked == value,
                 onTap: () {
-                  ref.read(videoPlayerSettingsProvider.notifier).setFitType(value);
+                  ref.read(videoPlayerSettingsProvider.notifier).setPictureSize(value);
                   _closeChoice(context, picker);
                 },
               ),
