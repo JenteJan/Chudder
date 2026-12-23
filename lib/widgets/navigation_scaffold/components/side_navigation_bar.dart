@@ -161,6 +161,19 @@ ScrollPosition? _verticalScrollableAt(BuildContext rail, Offset globalPosition) 
   return found;
 }
 
+/// Whether the bar has a blurred picture behind it: the settings ask for one
+/// and the page on screen takes it.
+///
+/// Asked of every page on the way down as well as of the root: to the root
+/// router, a details page opened on a tab is just Home, and the page on
+/// top of Settings is whichever of its own it has open.
+bool barHasBlur(WidgetRef ref, StackRouter router) =>
+    ref.watch(clientSettingsProvider.select(
+      (value) => value.backgroundImage == BackgroundType.blurred && value.enableBlurEffects,
+    )) &&
+    !topBarNoBlurRoutes.contains(router.current.name) &&
+    !router.root.currentSegments.any((segment) => topBarNoBlurRoutes.contains(segment.name));
+
 /// The side bar's measurements, for the pages that keep clear of it.
 ///
 /// Full width with labels, or folded to its icons - the chevron at the top of
@@ -261,18 +274,8 @@ class SideNavigationRailOverlay extends ConsumerWidget {
     // a name because the padding helpers below still read as a question.
     const hasOverlay = true;
 
-    // Asked of every page on the way down as well as of the root: to the root
-    // router, a details page opened on a tab is just Home, and the page on
-    // top of Settings is whichever of its own it has open.
-    final useBlurredBackground = ref.watch(clientSettingsProvider.select(
-          (value) => value.backgroundImage == BackgroundType.blurred && value.enableBlurEffects,
-        )) &&
-        !topBarNoBlurRoutes.contains(context.router.current.name) &&
-        !context.router.root.currentSegments.any((segment) => topBarNoBlurRoutes.contains(segment.name));
-
     final blurWidth = (shouldExpand ? expandedWidth : collapsedWidth) + 25;
 
-    final surfaceColor = Theme.of(context).colorScheme.surface;
     final railAction = _railAction(context);
 
     return Stack(
@@ -284,41 +287,7 @@ class SideNavigationRailOverlay extends ConsumerWidget {
               child: AnimatedOpacity(
                 duration: const Duration(milliseconds: 250),
                 opacity: !fullScreenChildRoute ? 1 : 0,
-                child: IgnorePointer(
-                  child: Container(
-                    width: blurWidth,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: isRtl ? Alignment.centerRight : Alignment.centerLeft,
-                        end: isRtl ? Alignment.centerLeft : Alignment.centerRight,
-                        colors: [
-                          surfaceColor.withAlpha(255),
-                          surfaceColor.withAlpha(175),
-                          surfaceColor.withAlpha(0),
-                        ],
-                      ),
-                    ),
-                    child: useBlurredBackground
-                        ? EdgeSafeShaderMask(
-                            shaderCallback: (bounds) {
-                              return LinearGradient(
-                                begin: isRtl ? Alignment.centerRight : Alignment.centerLeft,
-                                end: isRtl ? Alignment.centerLeft : Alignment.centerRight,
-                                colors: [
-                                  Colors.white.withAlpha(255),
-                                  Colors.white.withAlpha(175),
-                                  Colors.white.withAlpha(0),
-                                ],
-                              ).createShader(
-                                Rect.fromLTRB(0, 0, blurWidth, bounds.height),
-                              );
-                            },
-                            blendMode: BlendMode.dstIn,
-                            child: const BackgroundImage(),
-                          )
-                        : null,
-                  ),
-                ),
+                child: _RailBacking(width: blurWidth),
               ),
             ),
           ),
@@ -442,6 +411,67 @@ class SideNavigationRailOverlay extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Tells the bar's backing whether to have a blurred picture in it (see
+/// [barHasBlur]): that goes with the page on screen, and only the backing is
+/// built again for it, not the buttons.
+class RailBlur extends InheritedWidget {
+  const RailBlur({required this.blurred, required super.child, super.key});
+
+  final bool blurred;
+
+  @override
+  bool updateShouldNotify(RailBlur oldWidget) => blurred != oldWidget.blurred;
+}
+
+/// What fades the page out under the bar's buttons.
+class _RailBacking extends StatelessWidget {
+  const _RailBacking({required this.width});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final blurred = context.dependOnInheritedWidgetOfExactType<RailBlur>()?.blurred ?? false;
+    final surfaceColor = Theme.of(context).colorScheme.surface;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    return IgnorePointer(
+      child: Container(
+        width: width,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: isRtl ? Alignment.centerRight : Alignment.centerLeft,
+            end: isRtl ? Alignment.centerLeft : Alignment.centerRight,
+            colors: [
+              surfaceColor.withAlpha(255),
+              surfaceColor.withAlpha(175),
+              surfaceColor.withAlpha(0),
+            ],
+          ),
+        ),
+        child: blurred
+            ? EdgeSafeShaderMask(
+                shaderCallback: (bounds) {
+                  return LinearGradient(
+                    begin: isRtl ? Alignment.centerRight : Alignment.centerLeft,
+                    end: isRtl ? Alignment.centerLeft : Alignment.centerRight,
+                    colors: [
+                      Colors.white.withAlpha(255),
+                      Colors.white.withAlpha(175),
+                      Colors.white.withAlpha(0),
+                    ],
+                  ).createShader(
+                    Rect.fromLTRB(0, 0, width, bounds.height),
+                  );
+                },
+                blendMode: BlendMode.dstIn,
+                child: const BackgroundImage(),
+              )
+            : null,
+      ),
     );
   }
 }

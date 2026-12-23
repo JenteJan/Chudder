@@ -15,6 +15,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/destination_model
 import 'package:chudder/widgets/navigation_scaffold/components/minimized_player_overlay.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_bar.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 import 'package:chudder/widgets/navigation_scaffold/home_destinations.dart';
 import 'package:chudder/widgets/shared/modal_dim.dart';
 
@@ -195,7 +196,16 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
     super.dispose();
   }
 
+  /// The bar as last built, for as long as nothing it shows of where the app
+  /// is has changed. A page opening on a tab, or closing, changes nothing: the
+  /// same entry stays lit. Every button of the bar was built again for it, in
+  /// the very frame the page was. What else the bar shows - the libraries, the
+  /// settings, the theme - it watches itself.
+  final _rail = KeptWidget<Object>();
+
   void _navigateTab(HomeTabs tab) => showHomeTab(widget.router, tab);
+
+  void _navigateRoute(PageRouteInfo route) => widget.router.push(route);
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +237,7 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
       ref,
       navigateTab: _navigateTab,
       // Onto the tab on screen, like everything else opened from it.
-      navigateRoute: (route) => widget.router.push(route),
+      navigateRoute: _navigateRoute,
     );
     // On Home the lit entry is the active tab, asked of the tabs router; on
     // any other page it is whichever entry claims that page, if one does.
@@ -275,17 +285,26 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
               // underlined - and ink had nothing to draw on.
               child: Material(
                 type: MaterialType.transparency,
-                child: SideNavigationRailOverlay(
-                  currentIndex: currentIndex,
-                  destinations: destinations,
-                  currentLocation: routeName,
-                  // Nodes of this bar's own, one per entry; the shared one is
-                  // the drawer's.
-                  useNavFocusNode: false,
-                  focusNodeFor: _entryNode,
-                  settingsSelected: settingsSelected,
-                  settingsFocusNode: _tabNode(HomeTabs.settings),
-                  litEntryNode: _litLibraryNode,
+                child: RailBlur(
+                  blurred: barHasBlur(ref, widget.router),
+                  child: _rail.of(
+                    (
+                      routeName,
+                      currentIndex,
+                      settingsSelected,
+                      libraryPageParents(widget.router)?.join('\n'),
+                    ),
+                    () => _Rail(
+                      currentIndex: currentIndex,
+                      currentLocation: routeName,
+                      settingsSelected: settingsSelected,
+                      navigateTab: _navigateTab,
+                      navigateRoute: _navigateRoute,
+                      focusNodeFor: _entryNode,
+                      settingsFocusNode: _tabNode(HomeTabs.settings),
+                      litEntryNode: _litLibraryNode,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -294,4 +313,48 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
       ),
     );
   }
+}
+
+/// The bar's buttons, with the entries they are made of asked for in here, so
+/// that a change in which there are builds the bar again though its place in
+/// the app did not change.
+class _Rail extends ConsumerWidget {
+  const _Rail({
+    required this.currentIndex,
+    required this.currentLocation,
+    required this.settingsSelected,
+    required this.navigateTab,
+    required this.navigateRoute,
+    required this.focusNodeFor,
+    required this.settingsFocusNode,
+    required this.litEntryNode,
+  });
+
+  final int currentIndex;
+  final String currentLocation;
+  final bool settingsSelected;
+  final void Function(HomeTabs tab) navigateTab;
+  final void Function(PageRouteInfo route) navigateRoute;
+
+  /// Nodes of this bar's own, one per entry; the shared one is the drawer's.
+  final FocusNode Function(DestinationModel destination) focusNodeFor;
+  final FocusNode settingsFocusNode;
+  final FocusNode litEntryNode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SideNavigationRailOverlay(
+        currentIndex: currentIndex,
+        destinations: buildHomeDestinations(
+          context,
+          ref,
+          navigateTab: navigateTab,
+          navigateRoute: navigateRoute,
+        ),
+        currentLocation: currentLocation,
+        useNavFocusNode: false,
+        focusNodeFor: focusNodeFor,
+        settingsSelected: settingsSelected,
+        settingsFocusNode: settingsFocusNode,
+        litEntryNode: litEntryNode,
+      );
 }

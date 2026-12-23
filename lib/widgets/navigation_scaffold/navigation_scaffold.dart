@@ -342,7 +342,11 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
           duration: const Duration(milliseconds: 250),
           child: PhoneBottomBars(
             playerBar: playerBarOverPhoneBar ? const FloatingPlayerBar() : null,
-            phoneBar: phoneBar(scaffoldContext),
+            // Only a phone has one. Hidden, it was still built everywhere else,
+            // and again for every page opened or closed.
+            phoneBar: AdaptiveLayout.viewSizeOf(scaffoldContext) == ViewSize.phone
+                ? phoneBar(scaffoldContext)
+                : const SizedBox.shrink(),
           ),
         ),
         body: widget.nestedChild != null
