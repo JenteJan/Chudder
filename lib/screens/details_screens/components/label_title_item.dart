@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:chudder/widgets/shared/selectable_label.dart';
 
 class LabelTitleItem extends ConsumerWidget {
   final Text? title;
@@ -27,9 +28,7 @@ class LabelTitleItem extends ConsumerWidget {
                   color: Colors.transparent, textStyle: Theme.of(context).textTheme.titleMedium, child: title)),
           const SizedBox(width: 12),
           label != null
-              ? SelectableText(
-                  label!,
-                )
+              ? SelectableLabel(label!)
               : content!,
         ].nonNulls.toList(),
       ),

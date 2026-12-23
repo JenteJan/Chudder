@@ -37,6 +37,7 @@ import 'package:chudder/widgets/shared/route_of.dart';
 import 'package:chudder/widgets/shared/theme_overwrite.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
+import 'package:chudder/util/recent_cache.dart';
 
 /// The smallest the artwork a detail page opens with is allowed to be.
 ///
@@ -190,6 +191,9 @@ class DetailScaffold extends ConsumerStatefulWidget {
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _DetailScaffoldState();
 }
+
+/// The colours pages were last shown in, by the picture each came from.
+final RecentCache<String, Color> _imageColors = RecentCache(200);
 
 class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   late ItemBaseModel? item = widget.item;
@@ -407,10 +411,19 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
     if (newImage == null || newKey == _lastColorImage) return;
     _lastColorImage = newKey;
 
+    // Known from the last time it was shown: the page opens in its colour,
+    // rather than being built again in it a moment later.
+    final known = _imageColors.get(newKey!);
+    if (known != null) {
+      dominantColor = known;
+      return;
+    }
+
     final provider = newImage.imageProvider;
     _lastRequestedImage = provider;
 
     final newColor = await getDominantColor(provider);
+    if (newColor != null) _imageColors[newKey] = newColor;
 
     if (!mounted || !identical(_lastRequestedImage, provider)) {
       return;
@@ -691,7 +704,11 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                                   // Reload lives in the menu rather than as a
                                   // button of its own: pull-to-refresh and every
                                   // action already reload the page.
-                                  final newActions = [
+                                  //
+                                  // Made when the menu is asked for: it is a
+                                  // dozen buttons, made again on every build of
+                                  // the page for a menu that is hardly opened.
+                                  List<ItemAction> menu() => [
                                     ...?widget.actions?.call(context),
                                     if (widget.onRefresh != null) ...[
                                       ItemActionDivider(),
@@ -709,18 +726,22 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
                                   return ChromeIconButton(
                                     background: true,
                                     tooltip: context.localized.moreOptions,
-                                    onTap: newActions.isEmpty
-                                        ? () {}
-                                        : () => pageItem != null
-                                            ? showItemActionsSheet(context, ref, pageItem, actions: newActions)
-                                            : showBottomSheetPill(
-                                                context: context,
-                                                content: (context, scrollController) => ListView(
-                                                  controller: scrollController,
-                                                  shrinkWrap: true,
-                                                  children: newActions.listTileItems(context, useIcons: true),
-                                                ),
-                                              ),
+                                    onTap: () {
+                                      final actions = menu();
+                                      if (actions.isEmpty) return;
+                                      if (pageItem != null) {
+                                        showItemActionsSheet(context, ref, pageItem, actions: actions);
+                                        return;
+                                      }
+                                      showBottomSheetPill(
+                                        context: context,
+                                        content: (context, scrollController) => ListView(
+                                          controller: scrollController,
+                                          shrinkWrap: true,
+                                          children: actions.listTileItems(context, useIcons: true),
+                                        ),
+                                      );
+                                    },
                                     icon: const Icon(Icons.more_vert_rounded),
                                   );
                                 },

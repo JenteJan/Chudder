@@ -34,6 +34,7 @@ import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
 import 'package:chudder/widgets/shared/scroll_when_short.dart';
+import 'package:chudder/widgets/shared/selectable_label.dart';
 
 /// What the header's row of buttons stands at once the play button and the
 /// stream pickers have arrived - reserved from the first frame so their arrival
@@ -899,7 +900,7 @@ class MetadataLabels extends StatelessWidget {
         if (icon != null) Icon(icon, size: 17, color: iconColor ?? textColor, shadows: shadows),
         // Gives way rather than overflowing when one label is wider than
         // the line on its own.
-        Flexible(child: SelectableText(value, style: style, maxLines: 1)),
+        Flexible(child: SelectableLabel(value, style: style, maxLines: 1)),
       ],
     );
 

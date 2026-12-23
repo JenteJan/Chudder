@@ -322,6 +322,13 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
             .toList(),
       );
 
+      // Opened again, or refreshed: what is there is as good as the same, so
+      // it waits a moment for the rest and the page is built once for both.
+      if (state?.availableEpisodes?.isNotEmpty == true) {
+        await belowTheFold.timeout(const Duration(milliseconds: 200), onTimeout: () => const []);
+        if (!mounted) return null;
+      }
+
       // The whole page in one go, so nothing below the header moves twice.
       state = newState;
 

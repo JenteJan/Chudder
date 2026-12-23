@@ -58,6 +58,7 @@ import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/shimmer.dart';
 import 'package:chudder/widgets/shared/shimmer_poster_row.dart';
 import 'package:chudder/widgets/shared/sliver_swipe_pages.dart';
+import 'package:chudder/util/same.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/subtitles/subtitle_track_actions.dart';
@@ -350,7 +351,9 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final details = ref.watch(providerId) ?? _seed;
+    // The provider is handed the seed a moment after the page has drawn it,
+    // which is nothing to build the page again for.
+    final details = ref.watch(providerId.select((value) => Same(value ?? _seed))).value;
     // Subtitle files changed in the player on top of this page: list what is
     // there now, not what was.
     ref.listen(subtitleChangeProvider, (_, next) {
