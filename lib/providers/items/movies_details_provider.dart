@@ -127,6 +127,13 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
           return newState;
         },
       );
+      // Open before, the page already shows all of this: a moment's wait for
+      // the rows under it has it built once instead of twice.
+      if (shown != null && shown.mediaStreams.versionStreams.isNotEmpty && shown.related.isNotEmpty) {
+        await Future.wait([specialFeaturesRequest, relatedRequest])
+            .then<void>((_) {}, onError: (_) {})
+            .timeout(const Duration(milliseconds: 200), onTimeout: () {});
+      }
       state = newState;
       if (collectionLanguagesLate) unawaited(_applyCollectionLanguages(newState));
 
