@@ -15,6 +15,7 @@ import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -1000,5 +1001,37 @@ void main() {
     await settle();
     expect(api.count('nextup'), 2);
     expect(api.count('resume-Video'), 2);
+  });
+
+  // The episode left the row at once, and the one after it came with the next
+  // idle refresh, up to two minutes later.
+  test('an episode marked as watched has the rows fetched again, once for a batch', () async {
+    final done = refresh();
+    await settle();
+    api.answer('views', _libraries([('shows', CollectionType.tvshows)]));
+    api.answer('me', _FakeService.ok(const UserDto(id: 'user', name: 'someone')));
+    await settle();
+    api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+    for (final name in ['resume-Video', 'resume-Audio', 'resume-Book']) {
+      api.answer(name, _emptyItems);
+    }
+    api.answer(
+      'nextup',
+      _FakeService.ok(const BaseItemDtoQueryResult(items: [
+        BaseItemDto(id: 'e2', name: 'e2', type: BaseItemKind.episode, seriesId: 'show'),
+      ])),
+    );
+    await done;
+    expect(api.count('nextup'), 1);
+
+    final updates = container.read(userDataUpdatesProvider.notifier);
+    updates.note('e2', const UserData(isFavourite: true));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(api.count('nextup'), 1, reason: 'a heart moves nothing');
+
+    updates.note('e2', const UserData(played: true));
+    updates.note('e3', const UserData(played: true));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(api.count('nextup'), 2);
   });
 }

@@ -95,19 +95,10 @@ void main() {
     await tester.pump();
     expect(
       container.read(videoPlayerSettingsProvider).upscaling,
-      VideoUpscaling.sharp,
-    );
-    expect(find.text('Sharper scaling: Sharp'), findsOneWidget);
-    expect(_opacity(tester), 1);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
-    await tester.pump();
-    expect(
-      container.read(videoPlayerSettingsProvider).upscaling,
       VideoUpscaling.best,
     );
-    // At Best, what the shader is tuned for on this film.
-    expect(find.text('Sharper scaling: Best · Film'), findsOneWidget);
+    expect(find.text('Upscaling quality: Best · Film'), findsOneWidget);
+    expect(_opacity(tester), 1);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
     await tester.pump();
@@ -115,7 +106,15 @@ void main() {
       container.read(videoPlayerSettingsProvider).upscaling,
       VideoUpscaling.off,
     );
-    expect(find.text('Sharper scaling: Off'), findsOneWidget);
+    expect(find.text('Upscaling quality: Off'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+    await tester.pump();
+    expect(
+      container.read(videoPlayerSettingsProvider).upscaling,
+      VideoUpscaling.sharp,
+    );
+    expect(find.text('Upscaling quality: Sharp'), findsOneWidget);
 
     // Gone a moment after the last press.
     await tester.pump(const Duration(milliseconds: 1600));
@@ -138,13 +137,13 @@ void main() {
     await tester.pump();
     expect(
       container.read(videoPlayerSettingsProvider).upscaling,
-      VideoUpscaling.off,
+      VideoUpscaling.sharp,
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.keyY);
     await tester.pump();
     expect(
       container.read(videoPlayerSettingsProvider).upscaling,
-      VideoUpscaling.sharp,
+      VideoUpscaling.best,
     );
     await tester.pump(const Duration(seconds: 2));
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
@@ -155,7 +154,7 @@ void main() {
     await tester.pump();
     expect(
       container.read(videoPlayerSettingsProvider).upscaling,
-      VideoUpscaling.off,
+      VideoUpscaling.sharp,
     );
     expect(_opacity(tester), 0);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));

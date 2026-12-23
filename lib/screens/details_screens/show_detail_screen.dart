@@ -884,37 +884,37 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                           height: castMetrics.height,
                         ),
                       if (details.overview.people.isNotEmpty)
-                        PeopleRow(
+                        _footRow('cast', 1, PeopleRow(
                           people: details.overview.people,
                           contentPadding: padding,
-                        ),
+                        )),
                       if (details.specialFeatures?.isNotEmpty ?? false)
-                        SpecialFeaturesRow(
+                        _footRow('features', 2, SpecialFeaturesRow(
                             contentPadding: padding,
                             label: detailsContext.localized.specialFeature(details.specialFeatures?.length ?? 2),
-                            specialFeatures: details.specialFeatures ?? []),
+                            specialFeatures: details.specialFeatures ?? [])),
                       if (details.related.isNotEmpty)
-                        PosterRow(
+                        _footRow('related', 3, PosterRow(
                           posters: details.related,
                           contentPadding: padding,
                           label: detailsContext.localized.related,
-                        ),
+                        )),
                       // Last: these are things to request elsewhere, not things in
                       // the library you can press play on.
                       if (details.seerrRecommended.isNotEmpty)
-                        SeerrPosterRow(
+                        _footRow('seerr-recommended', 4, SeerrPosterRow(
                           posters: details.seerrRecommended,
                           label:
                               "${detailsContext.localized.discover} ${detailsContext.localized.recommended.toLowerCase()}",
                           contentPadding: padding,
-                        ),
+                        )),
                       if (details.seerrRelated.isNotEmpty)
-                        SeerrPosterRow(
+                        _footRow('seerr-related', 5, SeerrPosterRow(
                           posters: details.seerrRelated,
                           label:
                               "${detailsContext.localized.discover} ${detailsContext.localized.related.toLowerCase()}",
                           contentPadding: padding,
-                        )
+                        ))
                     ].addPadding(const EdgeInsets.symmetric(vertical: sectionSpacing / 2)),
                   ),
                 ),
@@ -1147,3 +1147,10 @@ class ShowEpisodeSection extends StatelessWidget {
     );
   }
 }
+
+/// A row at the foot of the page, [order] frames after the first of them:
+/// every poster of the cast, the related shows and Seerr's built together was
+/// a frame of its own several frames long. Keyed by [name], as rows come and
+/// go above one that may hold the selection.
+Widget _footRow(String name, int order, Widget row) =>
+    DeferUntilSettled(key: ValueKey('foot-$name'), order: order, child: row);

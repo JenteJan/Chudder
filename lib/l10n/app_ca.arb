@@ -540,7 +540,6 @@
     "settingsPlayerNativeLibassAccelDesc": "Utilitzar renderitzador de subtítols libass del reproductor",
     "settingsPlayerNativeLibassAccelTitle": "Subtítols libass natius",
     "settingsPlayerBufferSizeTitle": "Mida del buffer de video",
-    "settingsNextUpCutoffDays": "Últims dies de proxims",
     "settingsPlayerBufferSizeDesc": "Configurar el tamany de bufer per reproducció de vídeo, determinant la quantitat de dades carregades a la memòria cau.",
     "settingsPlayerTitle": "Reproductor",
     "settingsPlayerVideoHWAccelDesc": "Utilitzar la GPU per renderitzar vídeo (recomanat)",

@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
@@ -40,30 +42,30 @@ void main() {
         }),
       ),
     );
-    expect(find.text('Half-watched episodes'), findsOneWidget);
-    expect(find.text('Last watched'), findsOneWidget);
+    expect(find.text('Episodes per show'), findsOneWidget);
+    expect(find.text('Where you left off'), findsOneWidget);
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(ListView));
 
-    focusNodeIn(find.widgetWithText(SettingsListTile, 'Half-watched episodes')).requestFocus();
+    focusNodeIn(find.widgetWithText(SettingsListTile, 'Episodes per show')).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.text('All unfinished'), findsOneWidget);
+    expect(find.text('Everything under way'), findsOneWidget);
 
     // The sheet's choices are all in reach of the arrows.
-    final sheet = find.ancestor(of: find.text('All unfinished'), matching: find.byType(ListView)).first;
+    final sheet = find.ancestor(of: find.text('Everything under way'), matching: find.byType(ListView)).first;
     final menu = await walkDpad(tester);
     menu.expectAllReachable(within: sheet);
 
-    Focus.of(tester.element(find.text('All unfinished'))).requestFocus();
+    Focus.of(tester.element(find.text('Everything under way'))).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(widgetRef.read(homeSettingsProvider).continueEpisodes, ContinueEpisodes.all);
   });
 
-  testWidgets('with the rows apart the choice is not offered', (tester) async {
+  testWidgets('with the rows apart the choice is there too', (tester) async {
     late WidgetRef widgetRef;
     await pumpDpad(
       tester,
@@ -77,7 +79,7 @@ void main() {
     );
     widgetRef.read(homeSettingsProvider.notifier).update((value) => value.copyWith(nextUp: HomeNextUp.separate));
     await tester.pumpAndSettle();
-    expect(find.text('Half-watched episodes'), findsNothing);
+    expect(find.text('Episodes per show'), findsOneWidget);
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(ListView));
   });
@@ -117,5 +119,37 @@ void main() {
     expect(find.text('Show A'), findsNothing);
     // The push of the change to the account.
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('how long shows stay: three months unless chosen, days typed before are kept', (tester) async {
+    late WidgetRef widgetRef;
+    await pumpDpad(
+      tester,
+      overrides: await _overrides(),
+      child: Material(
+        child: Consumer(builder: (context, ref, _) {
+          widgetRef = ref;
+          return ListView(children: buildClientSettingsContinue(context, ref));
+        }),
+      ),
+    );
+    expect(find.text('Three months'), findsOneWidget);
+    final settings = widgetRef.read(clientSettingsProvider.notifier);
+    settings.update((value) => value.copyWith(nextUpDateCutoff: const Duration(days: 45)));
+    await tester.pumpAndSettle();
+    expect(find.text('45 days'), findsOneWidget);
+
+    focusNodeIn(find.widgetWithText(SettingsListTile, 'Keep shows on Home for')).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    Focus.of(tester.element(find.text('Always'))).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(widgetRef.read(clientSettingsProvider).nextUpWindow, ClientSettingsModel.nextUpAlways);
+    expect(find.text('Always'), findsOneWidget);
+    // The settings are written a second after the last change.
+    await tester.pump(const Duration(seconds: 1));
   });
 }

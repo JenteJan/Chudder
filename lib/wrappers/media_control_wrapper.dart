@@ -55,6 +55,7 @@ import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
@@ -749,6 +750,20 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         // Each item by its own genres, the last one's override gone.
         ref.read(upscalingSubjectProvider.notifier).state = UpscalingSubject(
           genresSayAnimation: genresSayAnimation(model.item.overview.genres),
+          poorFile: video != null &&
+              isPoorVideo(
+                codec: video.codec,
+                width: video.width,
+                height: video.height,
+                frameRate: video.frameRate,
+                bitRate: video.bitRate,
+              ),
+        );
+        // Off by hand stays off for the same film, opened again at another
+        // quality or place.
+        interlacedFilm.value = InterlacedFilm(
+          interlaced: video?.isInterlaced ?? false,
+          deinterlace: _upscalingFor?.id != model.item.id || interlacedFilm.value.deinterlace,
         );
         _upscalingFor = model.item;
         _upscalingGenresAsked = false;
@@ -786,12 +801,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// Whether its genres were asked of the server already.
   bool _upscalingGenresAsked = false;
 
-  /// Sharper scaling as set, for the film playing as its genres or the
+  /// Upscaling quality as set, for the film playing as its genres or the
   /// person have it (see [upscalingSubjectProvider]).
   Future<void> applyUpscaling() async {
     final tier = ref.read(videoPlayerSettingsProvider).upscaling;
     if (tier == VideoUpscaling.best) unawaited(_askUpscalingGenres());
-    await _player?.setUpscaling(tier, animation: ref.read(upscalingSubjectProvider).animation);
+    final subject = ref.read(upscalingSubjectProvider);
+    await _player?.setUpscaling(tier, animation: subject.animation, poorFile: subject.poorFileCounts);
   }
 
   /// An item opened from a list may come without its genres, and an
@@ -815,6 +831,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       await _player?.setUpscaling(
         ref.read(videoPlayerSettingsProvider).upscaling,
         animation: subject.state.animation,
+        poorFile: subject.state.poorFileCounts,
       );
     } catch (error) {
       log('genres of ${item.id} not known: $error');

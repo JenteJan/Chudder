@@ -7,7 +7,6 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/auth_provider.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/update_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
@@ -40,26 +39,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final searchController = TextEditingController();
   String searchQuery = "";
 
-  // The client settings rows need these; the search builds those rows too, so
-  // they live here rather than only on the page itself.
-  //
-  // Made in initState, not lazily: a lazy initialiser that reads `ref` resolves
-  // on first use, and when nothing had built the rows that first use was
-  // dispose - where `ref` is already gone and throws mid-unmount, leaving a
-  // tree that cannot build another frame.
-  late final TextEditingController nextUpDaysEditor;
-
-  @override
-  void initState() {
-    super.initState();
-    final settings = ref.read(clientSettingsProvider);
-    nextUpDaysEditor = TextEditingController(text: (settings.nextUpDateCutoff?.inDays ?? 14).toString());
-  }
-
   @override
   void dispose() {
     searchController.dispose();
-    nextUpDaysEditor.dispose();
     scrollController.dispose();
     super.dispose();
   }
@@ -180,7 +162,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ref,
                 query,
                 setState: setState,
-                nextUpDaysEditor: nextUpDaysEditor,
               )),
             ),
             if (searchQuery.trim().isNotEmpty)
@@ -189,7 +170,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ref,
                 searchQuery,
                 setState: setState,
-                nextUpDaysEditor: nextUpDaysEditor,
                 onNavigate: navigateTo,
               )
             else ...[
