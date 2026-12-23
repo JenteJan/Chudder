@@ -70,6 +70,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     private lateinit var videoPlayerLauncher: ActivityResultLauncher<Intent>
     private var videoPlayerCallback: ((Result<StartResult>) -> Unit)? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var castWifiLock: WifiManager.WifiLock? = null
     private var castChannel: MethodChannel? = null
     private var localNetworkPermissionResult: MethodChannel.Result? = null
     private var videoSurfaceHost: VideoSurfaceHost? = null
@@ -607,6 +608,34 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                         }
                     }
                     else -> result.notImplemented()
+                }
+            }
+
+        // Keeps the Wi-Fi from dozing for as long as a television is fed
+        // through this app (see CastPhoneHold).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/cast_hold")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "hold" -> {
+                            val lock = castWifiLock ?: run {
+                                val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                                @Suppress("DEPRECATION")
+                                wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "chudder:cast").apply {
+                                    setReferenceCounted(false)
+                                }
+                            }.also { castWifiLock = it }
+                            lock.acquire()
+                            result.success(null)
+                        }
+                        "release" -> {
+                            castWifiLock?.takeIf { it.isHeld }?.release()
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("CAST_HOLD", e.message, null)
                 }
             }
 
