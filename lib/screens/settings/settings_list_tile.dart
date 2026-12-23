@@ -51,7 +51,7 @@ class SettingsListTileCheckbox extends StatelessWidget {
   }
 }
 
-class SettingsListTileEnum extends StatelessWidget {
+class SettingsListTileEnum extends StatefulWidget {
   final Widget label;
   final Widget? subLabel;
   final String? current;
@@ -117,12 +117,19 @@ class SettingsListTileEnum extends StatelessWidget {
   }
 
   @override
+  State<SettingsListTileEnum> createState() => _SettingsListTileEnumState();
+}
+
+class _SettingsListTileEnumState extends State<SettingsListTileEnum> {
+  /// Where the box is, for the menu a mouse opens to hang off it.
+  BuildContext? _boxContext;
+
+  @override
   Widget build(BuildContext context) {
-    final itemList = itemBuilder(context);
+    final itemList = widget.itemBuilder(context);
     final useBottomSheet = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
     final hasMultipleItems = itemList.length > 1;
-    // Where the box is, for the menu a mouse opens to hang off it.
-    BuildContext? boxContext;
+    final currentWidget = widget.currentWidget;
 
     void openSelectionSheet() {
       if (!hasMultipleItems) return;
@@ -140,14 +147,14 @@ class SettingsListTileEnum extends StatelessWidget {
     }
 
     return SettingsListTile(
-      label: label,
-      subLabel: subLabel,
-      selected: selected,
-      autoFocus: autoFocus,
-      icon: icon,
-      leading: leading,
-      trailingInlineWithLabel: trailingInlineWithLabel,
-      contentColor: contentColor,
+      label: widget.label,
+      subLabel: widget.subLabel,
+      selected: widget.selected,
+      autoFocus: widget.autoFocus,
+      icon: widget.icon,
+      leading: widget.leading,
+      trailingInlineWithLabel: widget.trailingInlineWithLabel,
+      contentColor: widget.contentColor,
       // The whole row opens the choices, as a switch row switches: a sheet on
       // a remote, and by mouse or finger what the value box opens, hanging
       // off the box. The box is a picture of the value inside it - not a
@@ -156,19 +163,23 @@ class SettingsListTileEnum extends StatelessWidget {
       onTap: useBottomSheet
           ? openSelectionSheet
           : hasMultipleItems
-              ? () => showItemActions(boxContext ?? context, itemList)
+              ? () => showItemActions(_boxContext ?? context, itemList)
               : null,
+      trailingFrom: currentWidget == null ? (widget.current, hasMultipleItems, useBottomSheet, widget.autoFocus) : null,
       trailing: IgnorePointer(
         ignoring: hasMultipleItems,
         child: ExcludeFocus(
           excluding: useBottomSheet || hasMultipleItems,
           child: Builder(builder: (context) {
-            boxContext = context;
+            _boxContext = context;
             return EnumBox(
-              current: current,
+              current: widget.current,
               currentWidget: currentWidget,
-              autoFocus: autoFocus,
-              itemBuilder: itemBuilder,
+              autoFocus: widget.autoFocus,
+              // The row's own choices: the box has nothing to open itself,
+              // and made the list of them a second time to find that out.
+              picture: hasMultipleItems,
+              itemBuilder: hasMultipleItems ? null : widget.itemBuilder,
             );
           }),
         ),
@@ -177,10 +188,20 @@ class SettingsListTileEnum extends StatelessWidget {
   }
 }
 
-class SettingsListTile extends StatelessWidget {
+/// One row of a settings page.
+///
+/// A page is built as one list from every setting it shows, so a change to
+/// one of them makes every row anew. A row that comes out the same as it was
+/// keeps what it had: pressing a switch builds that switch's row, not the
+/// page, and opening another page leaves the list beside it as it stood.
+class SettingsListTile extends StatefulWidget {
   final Widget label;
   final Widget? subLabel;
   final Widget? trailing;
+
+  /// What [trailing] is made from, for one that cannot be compared itself:
+  /// equal to the last one's, the control is taken to be the same.
+  final Object? trailingFrom;
   final bool selected;
   final bool autoFocus;
   final IconData? icon;
@@ -208,6 +229,7 @@ class SettingsListTile extends StatelessWidget {
     required this.label,
     this.subLabel,
     this.trailing,
+    this.trailingFrom,
     this.selected = false,
     this.autoFocus = false,
     this.leading,
@@ -221,8 +243,70 @@ class SettingsListTile extends StatelessWidget {
     super.key,
   });
 
+  /// Whether this row shows and offers just what [other] does. What a press
+  /// does is not compared: the row asks its widget at the press.
+  bool _sameAs(SettingsListTile other) =>
+      _sameWords(label, other.label) &&
+      _sameWords(subLabel, other.subLabel) &&
+      _sameControl(other) &&
+      selected == other.selected &&
+      autoFocus == other.autoFocus &&
+      icon == other.icon &&
+      identical(leading, other.leading) &&
+      trailingInlineWithLabel == other.trailingInlineWithLabel &&
+      contentColor == other.contentColor &&
+      (onTap == null) == (other.onTap == null) &&
+      enabled == other.enabled &&
+      toggled == other.toggled;
+
+  bool _sameControl(SettingsListTile other) {
+    final (mine, others) = (trailing, other.trailing);
+    if (identical(mine, others)) return true;
+    if (mine is LookStateMark && others is LookStateMark) {
+      return mine.kind == others.kind && mine.value == others.value && mine.key == others.key;
+    }
+    return mine != null && others != null && trailingFrom != null && trailingFrom == other.trailingFrom;
+  }
+
+  static bool _sameWords(Widget? a, Widget? b) =>
+      identical(a, b) ||
+      (a is Text &&
+          b is Text &&
+          a.data != null &&
+          a.data == b.data &&
+          a.key == b.key &&
+          a.style == b.style &&
+          a.maxLines == b.maxLines &&
+          a.overflow == b.overflow &&
+          a.softWrap == b.softWrap &&
+          a.textAlign == b.textAlign &&
+          a.semanticsLabel == b.semanticsLabel);
+
   @override
-  Widget build(BuildContext context) {
+  State<SettingsListTile> createState() => _SettingsListTileState();
+}
+
+class _SettingsListTileState extends State<SettingsListTile> {
+  /// The row as last made, for as long as it would come out the same.
+  Widget? _row;
+
+  @override
+  void didUpdateWidget(SettingsListTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget._sameAs(oldWidget)) _row = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _row = null;
+  }
+
+  @override
+  Widget build(BuildContext context) => _row ??= _buildRow(context);
+
+  Widget _buildRow(BuildContext context) {
+    final SettingsListTile(:enabled, :onTap, :trailing, :icon, :selected, :contentColor, :toggled, :autoFocus) = widget;
     final rowEnabled = enabled ?? (onTap != null || trailing != null);
     final iconWidget = icon != null ? Icon(icon) : null;
     final look = ButtonLookData.of(context);
@@ -254,7 +338,7 @@ class SettingsListTile extends StatelessWidget {
               selected: selected,
               focusScale: focusScale,
               toggled: toggled,
-              onTap: onTap,
+              onTap: onTap == null ? null : () => widget.onTap?.call(),
               autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && autoFocus,
               content: contentColor,
               height: null,
@@ -270,6 +354,7 @@ class SettingsListTile extends StatelessWidget {
   }
 
   Widget _content(BuildContext context, Widget? iconWidget) {
+    final SettingsListTile(:label, :subLabel, :leading, :trailing, :onTap, :toggled, :trailingInlineWithLabel) = widget;
     // What the look gave the content (dark on a lit row), for the
     // label, the icon and the hint line alike.
     final content = DefaultTextStyle.of(context).style.color ?? Theme.of(context).colorScheme.onSurface;
@@ -282,7 +367,6 @@ class SettingsListTile extends StatelessWidget {
             ),
           )
         : leading;
-    final trailing = this.trailing;
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(
         horizontal: SettingsRowLayout.inset,
@@ -310,18 +394,18 @@ class SettingsListTile extends StatelessWidget {
               // The title, its description and the control, where
               // [SettingsRowLayout] puts them for the room the row has.
               child: SettingsRowBody(
-                label: Material(
-                  color: Colors.transparent,
-                  textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(color: content),
+                // Only a style for the words: a Material each, for the title
+                // and the line under it, was a sixth of what a row builds.
+                label: DefaultTextStyle(
+                  style: (Theme.of(context).textTheme.titleMedium ?? const TextStyle()).copyWith(color: content),
                   child: label,
                 ),
                 // The quieter line in the body's weight: in the label's
                 // semibold it flattened a row's title and hint into one.
                 subLabel: subLabel == null
                     ? null
-                    : Material(
-                        color: Colors.transparent,
-                        textStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    : DefaultTextStyle(
+                        style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle()).copyWith(
                           fontWeight: FontWeight.w400,
                           color: content.withValues(alpha: 0.7),
                         ),
