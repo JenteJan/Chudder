@@ -288,8 +288,8 @@ class MessageCastMediaLink implements CastMediaLink {
     if (_closed) return;
     _closed = true;
     _poll.cancel();
-    await _messages.cancel();
-    await _links.cancel();
+    unawaited(_messages.cancel());
+    unawaited(_links.cancel());
     await _transport.close(stopReceiver: stopReceiver);
     await _status.close();
   }

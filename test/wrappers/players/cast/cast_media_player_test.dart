@@ -212,8 +212,8 @@ void main() {
   });
 
   test('the end of the item is its end', () async {
-    await cast(null);
-    await until(() => player.lastState.position > const Duration(milliseconds: 500));
+    await cast(null, start: const Duration(minutes: 59, seconds: 40));
+    await until(() => player.lastState.position > const Duration(minutes: 59, seconds: 40, milliseconds: 500));
     receiver.end('FINISHED');
     expect(await until(() => player.lastState.completed), isTrue);
     expect(player.lastState.position, const Duration(hours: 1));
