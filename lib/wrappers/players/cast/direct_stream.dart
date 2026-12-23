@@ -1,0 +1,57 @@
+import 'dart:io';
+
+/// The stream at [url] as a television may fetch it from the server itself:
+/// without the sign-in, as anyone on the network can read what a Chromecast
+/// plays. The server gives out a film by its id alone. Null when a television
+/// has no way to the server at [url], so that this app has to pass it on.
+///
+/// [lookup] finds the addresses of a name. What it finds only rules an address
+/// out: a television asks its own name server, and may still not get there.
+Future<String?> directStreamUrl(
+  String url, {
+  Future<List<InternetAddress>> Function(String host) lookup = InternetAddress.lookup,
+}) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !(uri.isScheme('http') || uri.isScheme('https')) || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  final literal = InternetAddress.tryParse(uri.host);
+  if (literal == null && _onlyKnownHere(uri.host)) return null;
+  final List<InternetAddress> found;
+  try {
+    found = literal != null ? [literal] : await lookup(uri.host).timeout(const Duration(seconds: 3));
+  } catch (_) {
+    return null;
+  }
+  if (!found.any(_reachableFromElsewhere)) return null;
+  return uri
+      .replace(
+        queryParameters: {
+          for (final MapEntry(:key, :value) in uri.queryParametersAll.entries)
+            if (!_signIn.contains(key.toLowerCase())) key: value,
+        },
+      )
+      .toString();
+}
+
+const _signIn = {'apikey', 'api_key', 'x-emby-token', 'x-mediabrowser-token'};
+
+/// Names a television cannot look up: this device's own, a Tailscale one, and
+/// those without a dot or announced on the network only.
+bool _onlyKnownHere(String host) {
+  final name = host.toLowerCase();
+  return !name.contains('.') || name.endsWith('.local') || name.endsWith('.localhost') || name.endsWith('.ts.net');
+}
+
+bool _reachableFromElsewhere(InternetAddress address) {
+  if (address.isLoopback || address.isLinkLocal) return false;
+  final bytes = address.rawAddress;
+  // Tailscale gives out 100.64.0.0/10 and fd7a:115c:a1e0::/48.
+  if (address.type == InternetAddressType.IPv4) return !(bytes[0] == 100 && bytes[1] & 0xC0 == 64);
+  return !(bytes[0] == 0xfd &&
+      bytes[1] == 0x7a &&
+      bytes[2] == 0x11 &&
+      bytes[3] == 0x5c &&
+      bytes[4] == 0xa1 &&
+      bytes[5] == 0xe0);
+}
