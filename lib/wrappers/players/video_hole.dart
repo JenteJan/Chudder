@@ -94,6 +94,8 @@ class _VideoHoleState extends State<VideoHole> {
     // mode's MediaQueryScaler) has its ratio multiplied, while the hole's
     // transform already holds that scale.
     MediaQuery.maybeDevicePixelRatioOf(context);
+    // And with the window, whose size mpv draws at on a Mac (see [screenSize]).
+    if (defaultTargetPlatform == TargetPlatform.macOS) MediaQuery.maybeSizeOf(context);
     final ratio = view.devicePixelRatio;
     final opacity = PictureFade.of(context);
     return ListenableBuilder(
@@ -121,8 +123,12 @@ class _VideoHoleState extends State<VideoHole> {
 /// the display only after the first turn of the screen, and until then has
 /// it at -1 by -1: the layer was drawn at 2 by 2 pixels and stretched over
 /// the picture, a few soft blobs of the film's colours.
+///
+/// On a Mac the window's, as the picture gets no larger than that: drawn at
+/// the screen's size in a small window, the graphics card worked for nothing.
 @visibleForTesting
 Size screenSize(FlutterView view) {
+  if (defaultTargetPlatform == TargetPlatform.macOS && !view.physicalSize.isEmpty) return view.physicalSize;
   final display = view.display.size;
   return display.isEmpty ? view.physicalSize : display;
 }

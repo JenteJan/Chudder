@@ -1,5 +1,5 @@
 // "Compatibility renderer (legacy)" is reached and switched by remote on
-// Windows, and is not offered elsewhere.
+// Windows and the Mac, and is not offered elsewhere.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -62,7 +62,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(videoPlayerSettingsProvider).compatibilityRenderer, isFalse);
     expect(container.read(videoPlayerSettingsProvider).mpvRenderer, 'gpu-next');
-  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.macOS}));
 
   testWidgets('not offered where mpv draws with gpu only', (tester) async {
     await _open(tester);

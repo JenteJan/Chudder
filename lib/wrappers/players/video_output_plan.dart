@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/wrappers/players/mpv_renderer.dart';
 
 /// Codecs mpv hands to MediaCodec (media_kit's `hwdec-codecs`): a file in
 /// any other decodes in software whatever is asked, so its software decoding
@@ -20,15 +21,21 @@ class VideoOutputPlan {
     this.layerOptions = const {},
     this.layerSizeProperty = 'android-surface-size',
     this.hdrTexture = false,
+    this.textureRenderer,
   });
 
-  /// Anything but Android, and macOS without its layer: media_kit's own
-  /// choices, no layer.
+  /// Anything but Android, Windows and macOS: media_kit's own choices, no
+  /// layer.
   static const plain = VideoOutputPlan();
 
   /// Windows: media_kit's own choices, its texture able to go HDR for the
   /// window's HDR swap chain (Chudder's media_kit fork).
   static const windowsTexture = VideoOutputPlan(hdrTexture: true);
+
+  /// macOS without its layer - an Intel Mac, the compatibility renderer, or a
+  /// layer that would not start: media_kit's texture with mpv's older
+  /// renderer, in SDR.
+  static const macosTexture = VideoOutputPlan(textureRenderer: 'gpu');
 
   /// mpv's output into the macOS layer (VideoLayerHost): gpu-next through
   /// Vulkan (MoltenVK) into the CAMetalLayer given as `wid`, whose swapchain
@@ -44,7 +51,8 @@ class VideoOutputPlan {
   /// Works the plan out for this device. [layerActive] is whether the app is
   /// see-through now (VideoSurface.active), so a layer under it shows;
   /// [layerFollowsMoves] whether that layer can follow a picture that moves
-  /// (VideoSurface.followsMoves).
+  /// (VideoSurface.followsMoves). [renderer] is mpv's renderer as the settings
+  /// have it: the macOS layer needs gpu-next.
   factory VideoOutputPlan.of({
     required bool android,
     required bool television,
@@ -53,12 +61,11 @@ class VideoOutputPlan {
     bool layerFollowsMoves = true,
     bool macos = false,
     bool windows = false,
+    String renderer = mpvGpuNext,
   }) {
     if (windows) return windowsTexture;
     if (macos) {
-      // The texture (media_kit's OpenGL render API) stays the default; the
-      // layer only while its switch is on.
-      if (!layerActive) return plain;
+      if (!layerActive || renderer != mpvGpuNext) return macosTexture;
       return VideoOutputPlan(
         layer: true,
         layerVo: 'gpu-next',
@@ -104,6 +111,7 @@ class VideoOutputPlan {
     required bool hardwareAccel,
     required bool layerActive,
     bool layerFollowsMoves = true,
+    String renderer = mpvGpuNext,
   }) => VideoOutputPlan.of(
     android: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
     television: leanBackMode,
@@ -112,6 +120,7 @@ class VideoOutputPlan {
     layerFollowsMoves: layerFollowsMoves,
     macos: !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS,
     windows: !kIsWeb && defaultTargetPlatform == TargetPlatform.windows,
+    renderer: renderer,
   );
 
   /// Whether the picture is in its own layer under the app (see
@@ -142,6 +151,10 @@ class VideoOutputPlan {
 
   /// Whether media_kit's texture can go HDR (see [windowsTexture]).
   final bool hdrTexture;
+
+  /// The renderer the texture draws with; null for the one in the settings
+  /// (VideoPlayerSettingsModel.mpvRenderer).
+  final String? textureRenderer;
 
   /// How the picture can reach the screen in HDR, if at all.
   HdrRoute get hdr {
@@ -201,7 +214,8 @@ class VideoOutputPlan {
       other.hwdecFallback == hwdecFallback &&
       mapEquals(other.layerOptions, layerOptions) &&
       other.layerSizeProperty == layerSizeProperty &&
-      other.hdrTexture == hdrTexture;
+      other.hdrTexture == hdrTexture &&
+      other.textureRenderer == textureRenderer;
 
   @override
   int get hashCode => Object.hash(
@@ -213,6 +227,7 @@ class VideoOutputPlan {
     Object.hashAllUnordered(layerOptions.entries.map((e) => Object.hash(e.key, e.value))),
     layerSizeProperty,
     hdrTexture,
+    textureRenderer,
   );
 
   @override

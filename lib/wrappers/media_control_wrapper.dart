@@ -470,6 +470,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (player is LibMPV && !player.hasLivePlayer) await setup(newLocalPlayer());
   }
 
+  /// A new local player in place of the one here, with nothing in it, and what
+  /// plays left as it is for the caller to open again: for a player that
+  /// could not draw the picture where it tried.
+  Future<void> replaceLocalPlayer() => setup(newLocalPlayer());
+
   /// Whether the player that is here can be kept for the next item: the
   /// local mpv backend, alive, and still the backend the settings ask for.
   bool get canReusePlayer {

@@ -392,6 +392,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   void _onPlaybackFailure(PlaybackFailure failure) {
     final model = ref.read(playBackModel);
     if (model == null || state.isCasting || model.isAudioPlayback) return;
+    if (failure.kind == PlaybackFailureKind.videoOutput) {
+      unawaited(_openAnotherWay(model, failure));
+      return;
+    }
     if (model is! DirectPlaybackModel && model is! TranscodePlaybackModel) {
       if (failureShowsError(failure, serverCanHelp: false)) _showPlaybackError(failure);
       return;
@@ -404,6 +408,21 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       throughServer: model is TranscodePlaybackModel,
       startedAt: _loadStart,
     ));
+  }
+
+  /// The picture could not be drawn where the player tried (see
+  /// PlaybackFailureKind.videoOutput): a player that draws the other way, and
+  /// the film asked for anew, as what it can show may differ too.
+  Future<void> _openAnotherWay(PlaybackModel model, PlaybackFailure failure) async {
+    _playbackLog.warning('opening the film again with another video output: $failure');
+    final position = failure.position;
+    if (position != null && position > _loadStart) _loadStart = position;
+    final start = _loadStart;
+    await state.replaceLocalPlayer();
+    if (ref.read(playBackModel)?.item.id != model.item.id) return;
+    // In a group the film stays the group's: only the player changes.
+    final opened = canRetryAfterError ? await retryAfterError() : await loadPlaybackItem(model, start);
+    if (!opened) _showPlaybackError(failure);
   }
 
   /// A failure of a server item has been seen to: the error, once the

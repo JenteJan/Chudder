@@ -172,6 +172,8 @@ dependency_overrides:
   # media-kit branch d3d11-hdr: upstream #1481 (direct D3D11 on Windows, mpv 0.42,
   # FFmpeg 9.1) plus HDR output on Windows, the darwin draw-once commits, the full
   # libmpv-android build (PGS subtitles) and prepareVideoSize for a faster Android start.
+  # The two on another ref: branch macos-gpu-next, the same with the macOS libmpv that
+  # has gpu-next and Vulkan (libs/macos/libmpv).
   media_kit:
     git:
       url: https://github.com/JenteJan/media-kit.git
@@ -180,7 +182,7 @@ dependency_overrides:
   media_kit_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: 8952f15d7674c5a2510a87515da282436bf58d54
       path: ./media_kit_video
   media_kit_libs_video:
     git:
@@ -200,7 +202,7 @@ dependency_overrides:
   media_kit_libs_macos_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: 8952f15d7674c5a2510a87515da282436bf58d54
       path: libs/macos/media_kit_libs_macos_video
   media_kit_libs_windows_video:
     git:

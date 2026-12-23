@@ -539,6 +539,7 @@ class LibMPV extends BasePlayer {
       hardwareAccel: settings.hardwareAccel,
       layerActive: mayUseLayer && await VideoSurface.active(),
       layerFollowsMoves: await VideoSurface.followsMoves(),
+      renderer: settings.mpvRenderer,
     );
     if (existing != null && keepsContext(_settings, _plan, settings, plan)) {
       // The same context, cleared. A new mpv context per play - a fresh
@@ -579,7 +580,7 @@ class LibMPV extends BasePlayer {
               enableHardwareAcceleration: settings.hardwareAccel,
               vo: _plan.textureVo,
               hwdec: _plan.hwdec,
-              renderer: mpvRendererOverride ?? settings.mpvRenderer,
+              renderer: mpvRendererOverride ?? _plan.textureRenderer ?? settings.mpvRenderer,
             ),
           )
         : null;
@@ -613,6 +614,8 @@ class LibMPV extends BasePlayer {
       _hdrGain = _colourSpaceHdr?.gain ?? 1;
       _videoGamma = null;
       _hdr.attach();
+      DisplayHdr.headroom.removeListener(_onHeadroom);
+      DisplayHdr.headroom.addListener(_onHeadroom);
       GameInFront.notifier.removeListener(_onGameInFront);
       GameInFront.notifier.addListener(_onGameInFront);
       // The probe may answer after the film has started.
@@ -659,6 +662,7 @@ class LibMPV extends BasePlayer {
         },
       )..videoWanted = _videoOutputWanted;
       await _layer!.attach();
+      if (_plan.layerVo == mpvGpuNext) mpvRendererInUse.value = mpvGpuNext;
     }
 
     await _applyReplayGainSettings();
@@ -1101,6 +1105,7 @@ class LibMPV extends BasePlayer {
     final hdrContent = gamma == 'pq' || gamma == 'hlg';
     final gammaChanged = gamma != _videoGamma;
     _videoGamma = gamma;
+    unawaited(_colourSpaceHdr?.setSdrFilm(!hdrContent));
     if (hdrContent != _hdrContent) {
       _hdr.content = hdrContent;
       // HDR films get no scaling shader (see mpvScalingOptions), and only
@@ -1124,13 +1129,24 @@ class LibMPV extends BasePlayer {
     unawaited(_applyScaling());
   }
 
+  /// Another screen, or this one changed: the brightness shader eases into
+  /// what it can show.
+  void _onHeadroom() {
+    if (_hdrGain > 1 && _hdrContent) unawaited(_applyScaling());
+  }
+
   /// The brightness shader as it is wanted now: only on an HDR film, while
   /// brighter than mastered.
   Future<MpvHdrGain?> _wantedHdrGain() async {
     if (_hdrGain <= 1 || !_hdrContent) return null;
     final path = await hdrGainShaderPath();
     if (path == null) return null;
-    return MpvHdrGain(path: path, gain: _hdrGain, hlg: _videoGamma == 'hlg');
+    return MpvHdrGain(
+      path: path,
+      gain: _hdrGain,
+      hlg: _videoGamma == 'hlg',
+      peakNits: hdrGainPeakNits(DisplayHdr.headroom.value, DisplayHdr.paperWhiteNits.value),
+    );
   }
 
   static const _displayMode = MethodChannel('uk.jentejan.chudder/display_mode');
@@ -1314,6 +1330,7 @@ class LibMPV extends BasePlayer {
     _layer = null;
     if (layer != null) unawaited(layer.detach());
     _hdr.detach();
+    DisplayHdr.headroom.removeListener(_onHeadroom);
     GameInFront.notifier.removeListener(_onGameInFront);
     MpvAudioFilters.probed.removeListener(_onAudioFilters);
     _hdr.stop();
@@ -1551,6 +1568,15 @@ class LibMPV extends BasePlayer {
     if (entry.text.startsWith(mpvAudioOutputFailed)) {
       _audioReturn.outputFailed(_restoreSound, paused: _player?.state.playing == false);
     }
+    if (_plan.hdr == HdrRoute.colourSpace && entry.text.startsWith(mpvVideoOutputFailed)) {
+      // The Mac's layer: the app opens the film again in the texture.
+      VideoSurface.giveUp();
+      mpvRendererInUse.value = null;
+      _reportFailure(
+        PlaybackFailure(PlaybackFailureKind.videoOutput, detail: entry.text, position: _player?.state.position),
+      );
+      return;
+    }
     final failed = _openErrors.add(entry.prefix, entry.level, entry.text);
     if (isTrackFatal(failed)) {
       _reportFailure(PlaybackFailure(failed!, detail: entry.text, position: _player?.state.position));
@@ -1713,6 +1739,8 @@ class LibMPV extends BasePlayer {
     // as something plays, let go of at [stop] - it is one layer fewer over
     // every page after.
     _expectVideoSize();
+    // An HDR film is in HDR from its first frame, whatever played before.
+    await _colourSpaceHdr?.setSdrFilm(false);
     await _layer?.attach();
     await _applyPassthrough();
     // Before the file opens: a filter left on for a track that is passed

@@ -1,6 +1,6 @@
 // macOS HDR prototype probe: Chudder's own LibMPV (the film player, which may
 // use the layer under the app) over local files, with the real VideoHole, for
-// the layer (CHUDDER_MAC_VIDEO_LAYER=1) against the texture.
+// the layer against the texture (CHUDDER_MAC_VIDEO_LAYER=0).
 //
 // Env:
 //   CHUDDER_PROBE_FILES    ';'-separated local files (inside the app's sandbox)
@@ -9,13 +9,15 @@
 //   CHUDDER_PROBE_STOP     1 = the player stopped between files, as the app
 //                          stops the last item before it loads the next
 //   CHUDDER_PROBE_MPV_LOG  a file for mpv's own log (log-file)
+//   CHUDDER_PROBE_OPTIONS  ';'-separated mpv options as name=value, set before
+//                          each file
 //   CHUDDER_PROBE_SIZE     WxH: the film's size as the server would give it
 //                          (LibMPV.videoSizeHint), for every file
 //   CHUDDER_PROBE_SECONDS  seconds per file (default 12)
 //   CHUDDER_PROBE_MOTION   1 = fly the picture into a mini player and back,
 //                          and drag it about, while it plays (default 1)
 //   CHUDDER_PROBE_WINDOW   1 = resize, move and full-screen the window during
-//                          the first file (default 0)
+//                          the first file (default 0); 2 = with it paused
 //   CHUDDER_PROBE_HDR_STEPS 1 = log the HDR model (DisplayHdr) and step every
 //                          file through the HDR brightness steps and the HDR
 //                          switch off and on, 7 s each
@@ -23,7 +25,8 @@
 //   CHUDDER_PROBE_HDR_PAUSED 1 = the film paused during those steps
 //   CHUDDER_PROBE_SHOTS    a folder: mpv's own picture (screenshot window)
 //                          after each HDR step
-//   CHUDDER_MAC_VIDEO_LAYER 1 = the layer (read by the host and VideoSurface)
+//   CHUDDER_MAC_VIDEO_LAYER 0 = the texture, broken = a layer mpv cannot draw
+//                          into; the layer when unset (on Apple silicon)
 //   CHUDDER_MAC_VIDEO_LAYER_PROBE 1 = the host reads the layer's frames back
 //   CHUDDER_MPV_RENDERER   gpu | gpu-next for the texture (read by LibMPV)
 //
@@ -64,7 +67,10 @@ class _ForcedEdrScreen extends HdrPlatform {
 
   @override
   Future<HdrDisplayState> display() async =>
-      HdrDisplayState(hdr: true, name: '${(await _runner.display()).name} (taken as EDR)');
+      _asEdr(await _runner.display());
+
+  static HdrDisplayState _asEdr(HdrDisplayState state) =>
+      HdrDisplayState(hdr: true, name: '${state.name} (taken as EDR)', headroom: state.headroom);
 
   @override
   Future<bool> reportsPicture() => _runner.reportsPicture();
@@ -75,7 +81,7 @@ class _ForcedEdrScreen extends HdrPlatform {
   @override
   void listen({required ValueChanged<HdrDisplayState> onDisplay, required ValueChanged<bool> onPicture}) =>
       _runner.listen(
-        onDisplay: (state) => onDisplay(HdrDisplayState(hdr: true, name: '${state.name} (taken as EDR)')),
+        onDisplay: (state) => onDisplay(_asEdr(state)),
         onPicture: onPicture,
       );
 }
@@ -100,7 +106,7 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
   late final List<String> files = (_env['CHUDDER_PROBE_FILES'] ?? '').split(';').where((f) => f.isNotEmpty).toList();
   late final int seconds = int.tryParse(_env['CHUDDER_PROBE_SECONDS'] ?? '') ?? 12;
   late final bool motion = (_env['CHUDDER_PROBE_MOTION'] ?? '1') == '1';
-  late final bool windowPhase = _env['CHUDDER_PROBE_WINDOW'] == '1';
+  late final bool windowPhase = const {'1', '2'}.contains(_env['CHUDDER_PROBE_WINDOW']);
   late final int startSeconds = int.tryParse(_env['CHUDDER_PROBE_START'] ?? '') ?? 2;
   late final bool stopBetween = _env['CHUDDER_PROBE_STOP'] == '1';
   late final bool hdrSteps = _env['CHUDDER_PROBE_HDR_STEPS'] == '1';
@@ -165,7 +171,7 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
   ];
 
   Future<void> _run() async {
-    say('start layer=${_env['CHUDDER_MAC_VIDEO_LAYER'] ?? '0'} renderer=${_env['CHUDDER_MPV_RENDERER'] ?? 'gpu'} files=${files.length}');
+    say('start layer=${_env['CHUDDER_MAC_VIDEO_LAYER'] ?? 'default'} renderer=${_env['CHUDDER_MPV_RENDERER'] ?? 'gpu'} files=${files.length}');
     if (files.isEmpty) {
       say('no files');
       exit(0);
@@ -194,6 +200,10 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
       if (mpvLog != null && mpvLog.isNotEmpty) {
         await native.setProperty('log-file', mpvLog);
         await native.setProperty('msg-level', 'all=debug');
+      }
+      for (final option in (_env['CHUDDER_PROBE_OPTIONS'] ?? '').split(';').where((o) => o.contains('='))) {
+        final split = option.indexOf('=');
+        await native.setProperty(option.substring(0, split), option.substring(split + 1));
       }
       setState(() {});
       final initMs = _sw.elapsedMilliseconds - t0;
@@ -306,6 +316,7 @@ class _LayerProbeState extends State<LayerProbe> with SingleTickerProviderStateM
     await windowManager.ensureInitialized();
     final start = await windowManager.getBounds();
     say('window from $start');
+    if (_env['CHUDDER_PROBE_WINDOW'] == '2') await native.setProperty('pause', 'yes');
     for (var step = 1; step <= 30; step++) {
       await windowManager.setBounds(Rect.fromLTWH(
         start.left + 6.0 * step,

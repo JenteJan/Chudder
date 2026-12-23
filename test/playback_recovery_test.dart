@@ -155,7 +155,7 @@ void main() {
     });
 
     test('nothing the server could fix: network, refusal, the sound output', () {
-      for (final kind in [PlaybackFailureKind.network, PlaybackFailureKind.rejected, PlaybackFailureKind.audioOutput]) {
+      for (final kind in [PlaybackFailureKind.network, PlaybackFailureKind.rejected, PlaybackFailureKind.audioOutput, PlaybackFailureKind.videoOutput]) {
         final ladder = PlaybackRecoveryLadder();
         expect(ladder.next(_failure(kind), throughServer: false), isNull, reason: kind.name);
         expect(ladder.floor, isNull);

@@ -28,11 +28,26 @@ import QuartzCore
 /// extended dynamic range is turned on again from the main thread whenever
 /// MoltenVK turns it on, so the screen raises its headroom.
 ///
-/// Off unless the app is started with CHUDDER_MAC_VIDEO_LAYER=1.
+/// On by default on Apple silicon. An Intel Mac keeps the texture: the layer
+/// was never tried on one. CHUDDER_MAC_VIDEO_LAYER=0 or 1 overrides, for tests;
+/// broken hands mpv a layer it cannot draw into, to see the texture take over.
 final class VideoLayerHost: NSObject {
-  static let enabled = ProcessInfo.processInfo.environment["CHUDDER_MAC_VIDEO_LAYER"] == "1"
+  private static let override = ProcessInfo.processInfo.environment["CHUDDER_MAC_VIDEO_LAYER"]
 
-  /// Prototype measurement: read the last frame back (CHUDDER_MAC_VIDEO_LAYER_PROBE=1).
+  static let enabled: Bool = {
+    switch override {
+    case "0": return false
+    case "1", "broken": return true
+    default:
+      #if arch(arm64)
+        return MTLCreateSystemDefaultDevice() != nil
+      #else
+        return false
+      #endif
+    }
+  }()
+
+  /// For tests: read the last frame back (CHUDDER_MAC_VIDEO_LAYER_PROBE=1).
   static let probe = ProcessInfo.processInfo.environment["CHUDDER_MAC_VIDEO_LAYER_PROBE"] == "1"
 
   private let channel: FlutterMethodChannel
@@ -43,7 +58,7 @@ final class VideoLayerHost: NSObject {
   private let hdrChannel: FlutterMethodChannel
 
   /// What Dart last heard of the screen and the picture: told only changes.
-  private var toldScreen: (hdr: Bool, name: String)?
+  private var toldScreen: (hdr: Bool, name: String, headroom: Double)?
   private var toldPicture = false
 
   private weak var view: NSView?
@@ -57,6 +72,9 @@ final class VideoLayerHost: NSObject {
 
   /// The size mpv draws at, in pixels; zero until Dart has asked for one.
   private var buffer = CGSize.zero
+
+  /// The size mpv is to draw at once the window has stopped changing.
+  private var resizing: DispatchWorkItem?
 
   /// Where Dart last put the picture, in its physical pixels, and the pixel
   /// ratio it measured them at: placed again when the layer's scale changes.
@@ -146,7 +164,7 @@ final class VideoLayerHost: NSObject {
     case "displayHdr":
       let screen = screenState
       toldScreen = screen
-      result(["hdr": screen.hdr, "name": screen.name])
+      result(["hdr": screen.hdr, "name": screen.name, "headroom": screen.headroom])
     case "reportsPicture":
       result(Self.enabled)
     case "setHdr":
@@ -160,11 +178,14 @@ final class VideoLayerHost: NSObject {
 
   /// The window's screen: whether it can show extended dynamic range at
   /// all (its potential headroom; the headroom it has now moves with the
-  /// brightness and the room, and is 1 until something asks for EDR), and
-  /// its name.
-  private var screenState: (hdr: Bool, name: String) {
+  /// brightness and the room, and is 1 until something asks for EDR), its
+  /// name, and that potential headroom. Not the headroom of the moment: on a
+  /// MacBook Pro's screen it was still told as 1.2 while a film showed
+  /// highlights at six times white.
+  private var screenState: (hdr: Bool, name: String, headroom: Double) {
     let screen = view?.window?.screen ?? NSScreen.main
-    return ((screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1, screen?.localizedName ?? "")
+    let potential = Double(screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1)
+    return (potential > 1, screen?.localizedName ?? "", max(1, potential))
   }
 
   /// Tells Dart of a change of screen, or of what the screen can show.
@@ -173,8 +194,11 @@ final class VideoLayerHost: NSObject {
     let screen = screenState
     if let told = toldScreen, told == screen { return }
     toldScreen = screen
-    NSLog("VideoLayerHost: HDR screen %@ edr=%d", screen.name, screen.hdr ? 1 : 0)
-    hdrChannel.invokeMethod("displayHdrChanged", arguments: ["hdr": screen.hdr, "name": screen.name])
+    if Self.probe {
+      NSLog("VideoLayerHost: HDR screen %@ edr=%d headroom=%.2f", screen.name, screen.hdr ? 1 : 0, screen.headroom)
+    }
+    hdrChannel.invokeMethod(
+      "displayHdrChanged", arguments: ["hdr": screen.hdr, "name": screen.name, "headroom": screen.headroom])
   }
 
   /// Tells Dart whether the picture in the layer is in extended dynamic
@@ -214,11 +238,12 @@ final class VideoLayerHost: NSObject {
         "VideoLayerHost: attached to %@ (%d subviews), host layer geometryFlipped=%d view flipped=%d scale=%.1f buffer=%.0fx%.0f",
         String(describing: type(of: view)), view.subviews.count,
         host.isGeometryFlipped ? 1 : 0, view.isFlipped ? 1 : 0, scale, buffer.width, buffer.height)
-      startReport()
+      if Self.probe { startReport() }
       watchEdr(made)
     }
     guard let made = layer else { return false }
-    let wid = Int64(Int(bitPattern: Unmanaged.passUnretained(made).toOpaque()))
+    let target: CALayer = Self.override == "broken" ? backing ?? made : made
+    let wid = Int64(Int(bitPattern: Unmanaged.passUnretained(target).toOpaque()))
     let size = [wid, Int64(buffer.width), Int64(buffer.height)]
     DispatchQueue.main.async { [weak self] in
       self?.channel.invokeMethod("surfaceCreated", arguments: size)
@@ -247,9 +272,20 @@ final class VideoLayerHost: NSObject {
       let scale = windowScale
       var resized = false
       if wanted.width >= 2, wanted.height >= 2, wanted != buffer {
-        // A film of another shape: mpv picks the new size up on its next frame.
-        buffer = wanted
-        resized = true
+        if layer.isHidden || abs(wanted.width / wanted.height - buffer.width / max(buffer.height, 1)) > 0.01 {
+          // A film of another shape: mpv picks the new size up on its next frame.
+          resizing?.cancel()
+          resizing = nil
+          buffer = wanted
+          resized = true
+        } else {
+          // The window's size changed: the picture is scaled until it has
+          // stopped, rather than a new swapchain for every step of a drag.
+          resizeOnceStill(to: wanted)
+        }
+      } else if wanted == buffer {
+        resizing?.cancel()
+        resizing = nil
       }
       if resized || scale != layer.contentsScale {
         resize(layer, scale: scale)
@@ -271,6 +307,21 @@ final class VideoLayerHost: NSObject {
       hiddenByDart = false
       layer.isHidden = false
     }
+  }
+
+  private func resizeOnceStill(to wanted: CGSize) {
+    resizing?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, self.layer != nil, let placed = self.placed else { return }
+      self.resizing = nil
+      self.withoutAnimation {
+        self.buffer = wanted
+        if let layer = self.layer { self.resize(layer, scale: self.windowScale) }
+        if !self.hiddenByDart { self.layout(placed.rect, buffer: wanted, ratio: placed.ratio) }
+      }
+    }
+    resizing = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
   }
 
   /// The layer at [scale] (the window's), its bounds kept at [buffer] pixels:
@@ -355,6 +406,8 @@ final class VideoLayerHost: NSObject {
     hiddenByDart = true
     report?.invalidate()
     report = nil
+    resizing?.cancel()
+    resizing = nil
     withoutAnimation { layer?.removeFromSuperlayer() }
     layer = nil
     placed = nil
@@ -426,9 +479,9 @@ final class VideoLayerHost: NSObject {
       withoutAnimation { resize(layer, scale: scale) }
     }
     if let placed = placed, !hiddenByDart {
-      layout(placed.rect, buffer: buffer, ratio: placed.ratio)
+      layout(placed.rect, buffer: .zero, ratio: placed.ratio)
     }
-    if moved || name == NSWindow.didChangeBackingPropertiesNotification {
+    if Self.probe, moved || name == NSWindow.didChangeBackingPropertiesNotification {
       NSLog(
         "VideoLayerHost: screen %@ scale=%.1f maxEDR=%.3f potential=%.3f, layer contentsScale=%.1f bounds=%@ drawable=%.0fx%.0f",
         now?.localizedName ?? "nil", scale,
@@ -446,7 +499,7 @@ final class VideoLayerHost: NSObject {
     CATransaction.commit()
   }
 
-  /// Prototype measurement: the layer's EDR state and the screen's headroom,
+  /// For tests: the layer's EDR state and the screen's headroom,
   /// every five seconds while the layer is shown.
   private func startReport() {
     report?.invalidate()

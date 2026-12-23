@@ -76,6 +76,11 @@ bool _notWeb() => !kIsWeb;
 /// shaders were measured (see mpvScalingOptions).
 bool _windowsApp() => !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
+/// Where mpv draws with gpu-next (see VideoOutputPlan): the Windows texture
+/// and the Mac's video layer.
+bool _gpuNextDraws() =>
+    !kIsWeb && (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS);
+
 /// Where the platform may have an HDR switch at all (see HdrPlatform).
 bool _hdrSwitchable() => DisplayHdr.mayOffer;
 
@@ -184,13 +189,13 @@ abstract final class SettingFields {
     scope: SettingScope.device,
     appliesWhere: _windowsApp,
   );
-  /// Whether this machine's graphics card needs mpv's older renderer, and
-  /// only Windows draws with gpu-next.
+  /// Whether this machine's graphics card needs mpv's older renderer; only
+  /// Windows and the Mac draw with gpu-next.
   static const compatibilityRenderer = SettingField(
     SettingsSection.player,
     'compatibilityRenderer',
     scope: SettingScope.device,
-    appliesWhere: _windowsApp,
+    appliesWhere: _gpuNextDraws,
   );
   static const tunneling = SettingField(SettingsSection.player, 'enableTunneling', scope: SettingScope.device);
   static const passthrough = SettingField(SettingsSection.player, 'audioPassthrough', scope: SettingScope.device);
