@@ -97,7 +97,7 @@ WidgetStateProperty<BorderSide> focusRingSide(ColorScheme colors) => WidgetState
 /// applied for a pad, where hovered cannot happen; a pointer gets the ring
 /// and nothing that moves. A paint-time transform, so the row's layout, the
 /// scroll sums and the focus rectangles are all unaffected.
-class FocusScale extends StatelessWidget {
+class FocusScale extends StatefulWidget {
   final ValueListenable<bool> highlight;
   final Widget child;
 
@@ -107,43 +107,99 @@ class FocusScale extends StatelessWidget {
   const FocusScale({required this.highlight, required this.child, this.alignment = Alignment.center, super.key});
 
   @override
+  State<FocusScale> createState() => _FocusScaleState();
+}
+
+class _FocusScaleState extends State<FocusScale> {
+  bool _onPad = false;
+  bool _lifted = false;
+
+  /// The page over this one coming or going, once the card has been lit.
+  ///
+  /// Only then: a page is asked for its transition by depending on it, and
+  /// with every card doing so - a hundred on a television's Home - each page
+  /// opened or closed built all of them again, in the frame that page had to
+  /// be built in, and once more on every frame it moved.
+  Animation<double>? _covering;
+  bool _asked = false;
+
+  /// Not while a page is moving over this one. A hero flight measures the
+  /// card it is flying to on every frame of a pop, and the card grows the
+  /// moment it gets the selection back - mid-flight - so the flight kept
+  /// re-aiming and landed on a card of another size; on a push the card it
+  /// left was measured lifted and the flight began a few pixels off. So the
+  /// lift waits for the transition to finish, and is dropped in one frame
+  /// rather than animated away when one begins, so the hero measures the
+  /// card at its real size.
+  bool get _settled => _covering?.isDismissed ?? true;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.highlight.addListener(_update);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _onPad = AdaptiveLayout.maybeOf(context)?.data.inputDevice == InputDevice.dPad;
+    if (_asked) _follow();
+    _lifted = _lift();
+  }
+
+  @override
+  void didUpdateWidget(FocusScale oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.highlight != widget.highlight) {
+      oldWidget.highlight.removeListener(_update);
+      widget.highlight.addListener(_update);
+    }
+    _lifted = _lift();
+  }
+
+  @override
+  void dispose() {
+    widget.highlight.removeListener(_update);
+    _covering?.removeStatusListener(_onCovering);
+    super.dispose();
+  }
+
+  void _follow() {
+    _asked = true;
+    final covering = ModalRoute.of(context)?.secondaryAnimation;
+    if (identical(covering, _covering)) return;
+    _covering?.removeStatusListener(_onCovering);
+    _covering = covering?..addStatusListener(_onCovering);
+  }
+
+  bool _lift() {
+    if (!_onPad || !widget.highlight.value) return false;
+    if (!_asked) _follow();
+    return _settled;
+  }
+
+  void _onCovering(AnimationStatus _) => _update();
+
+  void _update() {
+    if (!mounted) return;
+    final lifted = _lift();
+    if (lifted != _lifted) setState(() => _lifted = lifted);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final onPad = AdaptiveLayout.maybeOf(context)?.data.inputDevice == InputDevice.dPad;
-    if (!onPad) return child;
-    // Not while a page is moving over this one. A hero flight measures the
-    // card it is flying to on every frame of a pop, and the card grows the
-    // moment it gets the selection back - mid-flight - so the flight kept
-    // re-aiming and landed on a card of another size; on a push the card it
-    // left was measured lifted and the flight began a few pixels off. So the
-    // lift waits for the transition to finish, and is dropped in one frame
-    // rather than animated away when one begins, so the hero measures the
-    // card at its real size.
-    final settling = ModalRoute.of(context)?.secondaryAnimation;
+    if (!_onPad) return widget.child;
     // Spotlight's cards grow a step more, as its buttons do: lit means raised.
     // Still less than the gap between cards, so none covers its neighbour.
     final grown = ButtonLookData.of(context).focusMark == FocusMark.light ? 1.07 : kFocusScale;
-    return ValueListenableBuilder<bool>(
-      valueListenable: highlight,
-      child: child,
-      builder: (context, lifted, child) {
-        if (settling == null) return _scaled(lifted, grown, settled: true, child: child!);
-        return AnimatedBuilder(
-          animation: settling,
-          child: child,
-          builder: (context, child) =>
-              _scaled(lifted, grown, settled: settling.status == AnimationStatus.dismissed, child: child!),
-        );
-      },
+    return AnimatedScale(
+      scale: _lifted ? grown : 1,
+      alignment: widget.alignment,
+      duration: _settled ? const Duration(milliseconds: 200) : Duration.zero,
+      curve: Curves.easeOutCubic,
+      child: widget.child,
     );
   }
-
-  Widget _scaled(bool lifted, double grown, {required bool settled, required Widget child}) => AnimatedScale(
-        scale: lifted && settled ? grown : 1,
-        alignment: alignment,
-        duration: settled ? const Duration(milliseconds: 200) : Duration.zero,
-        curve: Curves.easeOutCubic,
-        child: child,
-      );
 }
 
 /// Draws the ring: a stroke of the ring colour with a hairline of the edge

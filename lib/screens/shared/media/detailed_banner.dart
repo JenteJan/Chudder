@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter, lerpDouble;
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'package:flutter/material.dart';
 
@@ -248,6 +249,7 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   @override
   void dispose() {
     _timer?.cancel();
+    _tickerMode?.removeListener(_onTickerMode);
     appInUse.removeListener(_syncTimer);
     _previews.session.removeListener(_syncTimer);
     _heroHovered.dispose();
@@ -257,12 +259,24 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   /// Whether this page is the one on screen; a page over it, or another tab,
   /// turns tickers off.
   bool _onScreen = true;
+  ValueListenable<TickerModeData>? _tickerMode;
+
+  void _onTickerMode() {
+    _onScreen = _tickerMode?.value.enabled ?? true;
+    _syncTimer();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _onScreen = TickerMode.valuesOf(context).enabled;
-    _syncTimer();
+    // Listened to, not depended on: a page opening over Home or closing again
+    // built the banner and its whole row of cards for the sake of a timer.
+    final tickerMode = TickerMode.getValuesNotifier(context);
+    if (!identical(tickerMode, _tickerMode)) {
+      _tickerMode?.removeListener(_onTickerMode);
+      _tickerMode = tickerMode..addListener(_onTickerMode);
+    }
+    _onTickerMode();
     // The kept parts read the theme.
     _header.forget();
     _dots.forget();
