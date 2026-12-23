@@ -1,3 +1,5 @@
+import 'package:chudder/wrappers/players/mpv_renderer.dart';
+
 /// Only public playback properties. Never collect paths, URLs or headers.
 typedef PlaybackDiagnostics = ({
   String? codec,
@@ -41,19 +43,6 @@ Stream<PlaybackDiagnostics?> pollPlaybackDiagnostics(
     yield sample;
     await Future<void>.delayed(interval);
   }
-}
-
-/// Where media_kit puts the renderer its video output drew with: gpu,
-/// gpu-next or sw.
-const mpvRendererProperty = 'user-data/media-kit/renderer';
-
-/// [value] of [mpvRendererProperty] as a name. mpv returns user-data as a
-/// node, so a string comes back in JSON quotes ("gpu-next").
-String? mpvRendererName(String? value) {
-  if (value == null) return null;
-  var name = value.trim();
-  if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) name = name.substring(1, name.length - 1).trim();
-  return name.isEmpty ? null : name;
 }
 
 Future<PlaybackDiagnostics> readPlaybackDiagnostics(Future<String?> Function(String) read, {String? fallback}) async {

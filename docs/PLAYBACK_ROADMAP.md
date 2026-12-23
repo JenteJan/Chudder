@@ -85,6 +85,41 @@ Separately compare bounded read-ahead based on throughput and available
 memory against today's defaults on unstable Wi-Fi. Require fewer stalls
 without worse startup, seek latency, live delay or excessive memory use.
 
+## Next ideas
+
+Candidates from the latest review, best value for the work first in each
+list. Each one still needs its test before it ships.
+
+### Picture
+
+| Idea | What a viewer gets | Test before it ships |
+|---|---|---|
+| Deinterlacing | DVDs, live TV and old series without comb lines, with smoother motion. Windows first, with a switch per film. | 1080i H.264, 576i and 480i MPEG-2, and a film wrongly marked as interlaced, with hardware decoding on and off. |
+| Kinder scaling for poor files | "Best" scaling stops sharpening the blocks and noise in a poor file. | Good and poor files of the same scene, side by side. |
+| Clean up a blocky picture | Fewer square blocks in skin, walls and dark areas, as a choice per film. | Moving scenes as well as stills. A good file must not lose detail by default. |
+| Better downscaling | Less shimmer when a 4K film plays in a small window. | A slow pan at several window sizes, and the cost on a laptop. |
+| "Colours look wrong" | A fix by hand for files with wrong or missing colour information, remembered per film. | Files with the wrong matrix and the wrong range. |
+| Light film grain | Less of the plastic look on over-compressed films. Off by default. | Judged by eye on several films. |
+| NVIDIA RTX Video | The graphics card's own upscaling, and SDR films in HDR. Off by default. | Compare real pictures: the option being accepted does not prove that it does anything. |
+
+### HDR and formats
+
+| Idea | What a viewer gets | Test before it ships |
+|---|---|---|
+| HDR on the Mac by default | HDR films in HDR without a hidden switch, then Dolby Vision Profile 5 in original quality. | Built-in, external HDR and SDR screens, second windows and picture-in-picture. |
+| HDR on Android phones | HDR films in HDR on phones with an HDR screen. Start with the decoder drawing straight to the screen, as on TV. | Subtitles, the floating player, picture-in-picture and power use. |
+| Missing decoders on Windows | VVC and some old formats play, or are converted straight away instead of failing first. | One sample per format. |
+| DVD subtitles drawn by the app | The picture is not converted again just to add the subtitles. | Converted and original playback, seeking and changing tracks. |
+
+### Smoothness, sound and platforms
+
+| Idea | What a viewer gets | Test before it ships |
+|---|---|---|
+| Refresh rate matching on a PC | Smoother 24 fps films. This also needs the video in a window layer of its own. | Frame timing at 23.976, 24, 25, 50 and 59.94 fps, and the old mode coming back. |
+| Newer player on Linux | A newer mpv in the Flatpak, and then the renderer Windows already uses. | Intel, AMD and NVIDIA. |
+| Android checks | Dolby Vision Profile 7 and background sound keep working on new Android versions. | Profile 7 samples and sound with the screen off. |
+| Atmos and TrueHD on the Mac | Passthrough that really reaches the receiver, or no setting for it. | A real receiver. |
+
 ## Platform work
 
 Start with one reproducible failure per platform. Record codec, profile,
@@ -138,13 +173,15 @@ dart tool/probe_mpv.dart build/windows/x64/runner/Release/libmpv-2.dll
 Test the embedded renderer in an isolated D3D11 build. Compare its output
 against standalone gpu-next on the same DLL, then check subtitles, seeking
 and HDR to SDR transitions.
-Keep the Profile 5 fallback until the actual embedded colours are verified.
+Windows now plays Dolby Vision Profile 5 HEVC as it is while mpv draws with
+gpu-next. Keep the server conversion everywhere else until the colours are
+verified there too.
 
 ## Hardware validation
 
 | Experiment | Decision rule |
 |---|---|
-| Dolby Vision and HDR10+ | Check the shipped libmpv builds and render API before trialling gpu-next/libplacebo. Keep the Profile 5 exclusion until a reference clip renders correct colours locally. Compare Profiles 7 and 8 against their compatible base layers where present. Verify native dynamic metadata separately on supported devices. [mpv's dynamic HDR10 output](https://mpv.io/manual/stable/) does not establish Dolby Vision or HDR10+ passthrough. |
+| Dolby Vision and HDR10+ | Check the shipped libmpv builds and render API before trialling gpu-next/libplacebo. Profile 5 plays directly on Windows with gpu-next; keep it excluded on other platforms until a reference clip renders correct colours there. Compare Profiles 7 and 8 against their compatible base layers where present. Verify native dynamic metadata separately on supported devices. [mpv's dynamic HDR10 output](https://mpv.io/manual/stable/) does not establish Dolby Vision or HDR10+ passthrough. |
 | GPU frame sharing | Trace decoder, renderer and Flutter copies first. Prototype direct GPU presentation only where copies cost frame time or power. Compare 4K playback, overlays, resizing and recovery after sleep. |
 | Frame pacing | Use [Android frame-rate matching](https://developer.android.com/media/optimize/performance/frame-rate) as the baseline. Trial supported desktop and Apple presentation controls at 23.976, 24, 25, 29.97, 50 and 59.94 fps. Require fewer repeated or dropped frames, stable audio sync and restoration of the previous mode. |
 | Picture quality | Compare existing scaling, debanding and dithering with chroma scaling, anti-ringing, higher precision, colour management, scene-aware SDR tone mapping and deinterlacing. Use gradients, dark scenes, fine text and interlaced motion. Offer automatic or manual presets only where comparisons show a visible gain within the frame and power budget. |
