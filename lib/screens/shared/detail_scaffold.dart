@@ -33,6 +33,7 @@ import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
+import 'package:chudder/widgets/shared/route_of.dart';
 import 'package:chudder/widgets/shared/theme_overwrite.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
@@ -299,9 +300,13 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
     position.animateTo(position.minScrollExtent, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
   }
 
+  /// The page's route, from [RouteOf]. Asked for with this page's own context
+  /// it made the whole page depend on it, and everything on it was built again
+  /// each time a page opened over it or closed.
+  ModalRoute<dynamic>? _route;
+
   void _pushTitle() {
-    final isCurrent = ModalRoute.of(context)?.isCurrent ?? false;
-    if (!isCurrent) return;
+    if (!(_route?.isCurrent ?? false)) return;
 
     final newTitle = widget.windowTitle ?? widget.item?.windowTitle(context.localized) ?? widget.label;
     if (newTitle.isNotEmpty) {
@@ -417,7 +422,15 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RouteOf(
+        onRoute: (route) {
+          _route = route;
+          _pushTitle();
+        },
+        child: _page(context),
+      );
+
+  Widget _page(BuildContext context) {
     // The page reads the window's size through this selector and through the
     // small parts below that are sized by it - the artwork, the page's
     // minimum height - never here. Read here, the whole page was built again

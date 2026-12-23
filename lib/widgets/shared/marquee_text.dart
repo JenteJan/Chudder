@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -193,6 +194,7 @@ class _MarqueeTextState extends State<MarqueeText> with SingleTickerProviderStat
       textAlign: widget.textAlign,
       textDirection: Directionality.of(context),
       fadeWidth: widget.fadeWidth,
+      pixelRatio: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1,
       progress: _animation,
       onOverflow: _onOverflow,
       child: Text(
@@ -214,6 +216,7 @@ class _MarqueeLine extends SingleChildRenderObjectWidget {
     required this.textAlign,
     required this.textDirection,
     required this.fadeWidth,
+    required this.pixelRatio,
     required this.progress,
     required this.onOverflow,
     required super.child,
@@ -222,6 +225,9 @@ class _MarqueeLine extends SingleChildRenderObjectWidget {
   final TextAlign textAlign;
   final TextDirection textDirection;
   final double fadeWidth;
+
+  /// How sharp the faded edge of a title at rest is kept.
+  final double pixelRatio;
 
   /// 0 at the start of the text, 1 at its end. Null while it has never moved.
   final Animation<double>? progress;
@@ -232,6 +238,7 @@ class _MarqueeLine extends SingleChildRenderObjectWidget {
         textAlign: textAlign,
         textDirection: textDirection,
         fadeWidth: fadeWidth,
+        pixelRatio: pixelRatio,
         progress: progress,
         onOverflow: onOverflow,
       );
@@ -242,8 +249,10 @@ class _MarqueeLine extends SingleChildRenderObjectWidget {
       ..textAlign = textAlign
       ..textDirection = textDirection
       ..fadeWidth = fadeWidth
+      ..pixelRatio = pixelRatio
       ..progress = progress
-      ..onOverflow = onOverflow;
+      ..onOverflow = onOverflow
+      .._dropEdge();
   }
 }
 
@@ -252,11 +261,13 @@ class _RenderMarqueeLine extends RenderShiftedBox {
     required TextAlign textAlign,
     required TextDirection textDirection,
     required double fadeWidth,
+    required double pixelRatio,
     required Animation<double>? progress,
     required this.onOverflow,
   })  : _textAlign = textAlign,
         _textDirection = textDirection,
         _fadeWidth = fadeWidth,
+        _pixelRatio = pixelRatio,
         _progress = progress,
         super(null);
 
@@ -281,6 +292,32 @@ class _RenderMarqueeLine extends RenderShiftedBox {
     if (_fadeWidth == value) return;
     _fadeWidth = value;
     markNeedsPaint();
+  }
+
+  double _pixelRatio;
+  set pixelRatio(double value) {
+    if (_pixelRatio == value) return;
+    _pixelRatio = value;
+    markNeedsPaint();
+  }
+
+  /// The faded end of the text at rest, drawn once and kept: see [_paintAtRest].
+  /// Let go of whenever the text may have changed - a new layout, or the widget
+  /// built again.
+  ui.Image? _edge;
+
+  void _dropEdge() {
+    if (_edge == null) return;
+    _edge!.dispose();
+    _edge = null;
+    markNeedsPaint();
+  }
+
+  @override
+  void dispose() {
+    _edge?.dispose();
+    _edge = null;
+    super.dispose();
   }
 
   Animation<double>? _progress;
@@ -333,6 +370,8 @@ class _RenderMarqueeLine extends RenderShiftedBox {
 
   @override
   void performLayout() {
+    _edge?.dispose();
+    _edge = null;
     final child = this.child;
     if (child == null) {
       size = constraints.smallest;
@@ -381,6 +420,7 @@ class _RenderMarqueeLine extends RenderShiftedBox {
       return;
     }
     final shift = _shift;
+    if (shift == 0 && marqueeKeepsEdge && _paintAtRest(context, offset)) return;
     // Measured against the overflow when that is the smaller: a title a few
     // pixels too wide got a fade a few percent strong, which is a hard cut
     // mid-letter ("Afterglow Avenu"). At rest the far edge is always fully
@@ -419,4 +459,71 @@ class _RenderMarqueeLine extends RenderShiftedBox {
     context.canvas.drawRect(bounds, mask);
     context.canvas.restore();
   }
+
+  /// Text that is not moving, without a layer: all but its end drawn as it is,
+  /// and the end, where it fades, from a small picture made of it once.
+  ///
+  /// A layer is a pass of its own for the GPU in every frame, whatever it was
+  /// that moved. On a Chromecast a Home full of titles cut short had ten of
+  /// them, half the time a frame there may take.
+  bool _paintAtRest(PaintingContext context, Offset offset) {
+    final width = math.min(_fadeWidth, size.width / 2);
+    // A title a few pixels too wide fades only in part: left to the layer.
+    if (_overflow < _fadeWidth || width <= 0 || size.height <= 0) return false;
+    // From a whole pixel on, so that the two parts meet.
+    final start = _rtl ? 0.0 : ((size.width - width) * _pixelRatio).floorToDouble() / _pixelRatio;
+    final end = _rtl ? (width * _pixelRatio).ceilToDouble() / _pixelRatio : size.width;
+    final strip = Rect.fromLTRB(start, 0, end, size.height);
+    final edge = _edge ??= _recordEdge(strip);
+    final canvas = context.canvas;
+    canvas.save();
+    canvas.clipRect(
+      (_rtl ? Rect.fromLTRB(end, 0, size.width, size.height) : Rect.fromLTRB(0, 0, start, size.height)).shift(offset),
+      doAntiAlias: false,
+    );
+    context.paintChild(child!, offset + _childOffset);
+    canvas.restore();
+    canvas.drawImageRect(
+      edge,
+      Rect.fromLTWH(0, 0, edge.width.toDouble(), edge.height.toDouble()),
+      Rect.fromLTWH(start, 0, edge.width / _pixelRatio, edge.height / _pixelRatio).shift(offset),
+      Paint()..filterQuality = FilterQuality.low,
+    );
+    return true;
+  }
+
+  ui.Image _recordEdge(Rect strip) {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..scale(_pixelRatio)
+      ..translate(-strip.left, 0);
+    child!.paint(_CanvasContext(canvas, strip), _childOffset);
+    canvas.drawRect(
+      strip.inflate(1),
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = LinearGradient(
+          begin: _rtl ? Alignment.centerRight : Alignment.centerLeft,
+          end: _rtl ? Alignment.centerLeft : Alignment.centerRight,
+          colors: [Colors.white, Colors.white.withValues(alpha: 0)],
+        ).createShader(strip),
+    );
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync((strip.width * _pixelRatio).ceil(), (strip.height * _pixelRatio).ceil());
+    picture.dispose();
+    return image;
+  }
 }
+
+/// Paints onto a canvas of its own: for plain text, which asks for no layers.
+class _CanvasContext extends PaintingContext {
+  _CanvasContext(this.canvas, Rect bounds) : super(ContainerLayer(), bounds);
+
+  @override
+  final Canvas canvas;
+}
+
+/// Off, every title cut short goes through a layer again: for the test that
+/// compares the two.
+@visibleForTesting
+bool marqueeKeepsEdge = true;

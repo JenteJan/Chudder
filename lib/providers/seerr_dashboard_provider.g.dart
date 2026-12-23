@@ -20,7 +20,7 @@ final class SeerrDashboardProvider
         argument: null,
         retry: null,
         name: r'seerrDashboardProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );

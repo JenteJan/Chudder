@@ -13,6 +13,7 @@ import 'package:chudder/models/login_screen_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/favourites_provider.dart';
+import 'package:chudder/providers/favourites_snapshot.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/image_provider.dart';
@@ -227,6 +228,7 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
   Future<void> forgetAccount(AccountModel? account) async {
     await ref.read(sharedUtilityProvider).removeAccount(account);
     await ref.container.read(homeSnapshotProvider).forget(account);
+    await ref.container.read(favouritesSnapshotProvider).forget(account);
     await ref.container.read(libraryCacheProvider).forget(account);
   }
 

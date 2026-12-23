@@ -15,6 +15,7 @@ import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
@@ -127,11 +128,14 @@ class CollectionDetails {
 
 final collectionDetailsProvider =
     StateNotifierProvider.autoDispose.family<CollectionDetailsNotifier, CollectionDetails, String>((ref, id) {
-  return CollectionDetailsNotifier(ref, id);
+  // One opened before is shown as it was; the page's own load asks again
+  // over it.
+  return CollectionDetailsNotifier(ref, id, ref.read(shownDetailsProvider).collection(id));
 });
 
 class CollectionDetailsNotifier extends StateNotifier<CollectionDetails> {
-  CollectionDetailsNotifier(this.ref, this.collectionId) : super(const CollectionDetails());
+  CollectionDetailsNotifier(this.ref, this.collectionId, [CollectionDetails? shown])
+      : super(shown ?? const CollectionDetails());
 
   final Ref ref;
   final String collectionId;
@@ -139,7 +143,7 @@ class CollectionDetailsNotifier extends StateNotifier<CollectionDetails> {
   late final JellyService api = ref.read(jellyApiProvider);
 
   Future<void> fetch(ItemBaseModel? known) async {
-    state = state.copyWith(collection: known, loading: true);
+    state = state.copyWith(collection: state.collection ?? known, loading: true);
 
     // The tapped poster only carries what its row happened to hold; the full
     // item brings the overview, genres and complete artwork.
@@ -211,6 +215,7 @@ class CollectionDetailsNotifier extends StateNotifier<CollectionDetails> {
       _fetchRelated(similarFuture),
       _fetchFromSeerr(),
     ]);
+    if (mounted && state.collection != null) ref.read(shownDetailsProvider).keepCollection(collectionId, state);
   }
 
   /// The entry the play button starts, in full, for its track pickers.

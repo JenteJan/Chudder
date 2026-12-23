@@ -16,6 +16,7 @@ import 'package:chudder/models/items/special_feature_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/items/series_next_up_provider.dart';
+import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/related_provider.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
@@ -333,6 +334,8 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
       // Seerr needs the show's tmdb id, so it can only start once the above
       // has arrived; it lands in its own rows at the very bottom.
       await _fetchSeerr(newState);
+      final shown = mounted ? state : null;
+      if (shown != null) ref.read(shownDetailsProvider).keepShow(shown);
 
       return response;
     } catch (e) {

@@ -47,6 +47,11 @@ class AdaptiveLayoutModel {
 
   /// What the last pad input came from - a keyboard or a controller - or
   /// null while no pad has been used. See OnScreenKeyboardPolicy.
+  ///
+  /// Read it with [AdaptiveLayout.padSourceOf]. Not part of what makes two
+  /// layouts differ: a remote's arrows may be a keyboard's and its OK is not,
+  /// so the first OK changes this, and everything that asks for the layout -
+  /// all of Home, behind the page that OK was opening - was built again.
   final PadSource? padSource;
 
   /// Whether this is a television: a lean-back device, or a computer started
@@ -116,7 +121,6 @@ class AdaptiveLayoutModel {
         other.topBarHeight == topBarHeight &&
         other.statusBarHeight == statusBarHeight &&
         other.inputDevice == inputDevice &&
-        other.padSource == padSource &&
         other.television == television;
   }
 
@@ -128,7 +132,6 @@ class AdaptiveLayoutModel {
         topBarHeight,
         statusBarHeight,
         inputDevice,
-        padSource,
         television,
       );
 }

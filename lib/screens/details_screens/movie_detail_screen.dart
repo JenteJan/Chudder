@@ -6,6 +6,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/items/movie_details_prefetch_provider.dart';
+import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/items/movies_details_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/details_screens/components/media_stream_information.dart';
@@ -94,7 +95,11 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
   /// [movieDetailsPrefetchProvider] - so the page opens with its streams and
   /// resume state rather than a request later; else whatever handed us the
   /// page.
-  late final MovieModel? _seed = ref.read(movieDetailsPrefetchProvider).of(widget.item.id) ??
+  ///
+  /// And all of it, if this page was open before - see
+  /// [shownDetailsProvider].
+  late final MovieModel? _seed = ref.read(shownDetailsProvider).film(widget.item.id) ??
+      ref.read(movieDetailsPrefetchProvider).of(widget.item.id) ??
       (widget.item is MovieModel ? widget.item as MovieModel : null);
 
   @override

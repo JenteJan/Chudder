@@ -8,6 +8,7 @@ import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/items/remote_item_image_provider.dart';
+import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/seerr_service_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
@@ -65,11 +66,11 @@ class StudioDetails {
 
 final studioDetailsProvider =
     StateNotifierProvider.autoDispose.family<StudioDetailsNotifier, StudioDetails, String>((ref, id) {
-  return StudioDetailsNotifier(ref, id);
+  return StudioDetailsNotifier(ref, id, ref.read(shownDetailsProvider).studio(id));
 });
 
 class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
-  StudioDetailsNotifier(this.ref, this.studioId) : super(const StudioDetails());
+  StudioDetailsNotifier(this.ref, this.studioId, [StudioDetails? shown]) : super(shown ?? const StudioDetails());
 
   final Ref ref;
   final String studioId;
@@ -82,7 +83,7 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
   static const _discoverPages = 2;
 
   Future<void> fetch(ItemBaseModel? known) async {
-    state = state.copyWith(studio: known, loading: true);
+    state = state.copyWith(studio: state.studio ?? known, loading: true);
 
     // The studio item itself carries the name and artwork; the caller only has
     // whatever the row it was tapped from happened to hold. What of theirs is
@@ -112,6 +113,7 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
       // Both only need the studio: its artwork, then its name.
       _fetchRemoteLogo().then((_) => mounted ? _fetchFromSeerr() : null),
     ]);
+    if (mounted && state.studio != null) ref.read(shownDetailsProvider).keepStudio(studioId, state);
   }
 
   /// Ask the server what artwork its own metadata providers can see for this

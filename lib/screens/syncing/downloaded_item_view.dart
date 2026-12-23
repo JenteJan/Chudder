@@ -77,7 +77,7 @@ class DownloadedItemView extends ConsumerWidget {
 
     final files = entry?.files ?? const <SyncedItem>[];
     final several = entry?.hasSeveral ?? false;
-    final missing = files.where((file) => !file.videoFile.existsSync()).length;
+    final missing = files.length - (entry?.onDevice.length ?? 0);
     final watchedOnDevice = entry?.watchedOnDevice ?? 0;
     final next = entry?.next?.itemModel;
     final single = !several ? files.firstOrNull : null;
@@ -207,7 +207,7 @@ class DownloadedItemView extends ConsumerWidget {
                 ),
                 if (several) ...[
                   const SizedBox(height: 24),
-                  ..._fileRows(context, ref, root, files),
+                  ..._fileRows(context, ref, root, files, entry?.sizes ?? const {}),
                 ],
                 const SizedBox(height: 24),
                 const Divider(),
@@ -333,12 +333,12 @@ class DownloadedItemView extends ConsumerWidget {
   /// artist: how much of it is here, and a menu for the group. A playlist
   /// stays in the order it was made in and an album is one group, so neither
   /// gets headings.
-  List<Widget> _fileRows(BuildContext context, WidgetRef ref, SyncedItem root, List<SyncedItem> files) {
+  List<Widget> _fileRows(BuildContext context, WidgetRef ref, SyncedItem root, List<SyncedItem> files, Map<String, int> sizes) {
     final localized = context.localized;
     final rootType = root.itemModel?.type;
     final showAlbum = rootType == FladderItemType.playlist || rootType == FladderItemType.musicArtist;
     if (rootType != FladderItemType.series && rootType != FladderItemType.musicArtist) {
-      return [for (final file in files) _FileRow(file: file, showAlbum: showAlbum)];
+      return [for (final file in files) _FileRow(file: file, size: sizes[file.id], showAlbum: showAlbum)];
     }
 
     final groups = <String, List<SyncedItem>>{};
@@ -353,7 +353,7 @@ class DownloadedItemView extends ConsumerWidget {
 
     final rows = <Widget>[];
     for (final groupFiles in groups.values) {
-      final have = groupFiles.where((file) => file.videoFile.existsSync()).length;
+      final have = groupFiles.where((file) => sizes.containsKey(file.id)).length;
       final label = switch (groupFiles.first.itemModel) {
         EpisodeModel episode when episode.season == 0 => localized.downloadsSpecialsSummary(have, groupFiles.length),
         EpisodeModel episode => localized.downloadsSeasonSummary(episode.season, have, groupFiles.length),
@@ -363,7 +363,7 @@ class DownloadedItemView extends ConsumerWidget {
       if (label != null) {
         rows.add(_GroupHeader(label: label, groupId: groupFiles.first.parentId, files: groupFiles));
       }
-      rows.addAll(groupFiles.map((file) => _FileRow(file: file)));
+      rows.addAll(groupFiles.map((file) => _FileRow(file: file, size: sizes[file.id])));
     }
     return rows;
   }
@@ -744,9 +744,13 @@ class _StatusLine extends StatelessWidget {
 /// - with its name on it for anyone who hovers or holds it. Long-press,
 /// right-click and D-pad hold open the same menu as everywhere else in the app.
 class _FileRow extends ConsumerWidget {
-  const _FileRow({required this.file, this.showAlbum = false});
+  const _FileRow({required this.file, this.size, this.showAlbum = false});
 
   final SyncedItem file;
+
+  /// What the file takes up, as the page last found it. Null when it was not
+  /// there: the row looks again itself, for one that has just come in.
+  final int? size;
 
   /// Whether the track's album is worth saying: under an artist or in a
   /// playlist, where tracks of several albums sit together.
@@ -759,7 +763,7 @@ class _FileRow extends ConsumerWidget {
     final sync = ref.read(syncProvider.notifier);
     final task = ref.watch(downloadTasksProvider(file.id));
     final model = file.itemModel;
-    final onDevice = file.videoFile.existsSync();
+    final onDevice = size != null || file.videoFile.existsSync();
     final watched = file.userData?.played == true;
 
     final name = switch (model) {
@@ -799,9 +803,9 @@ class _FileRow extends ConsumerWidget {
         ),
       ];
     } else if (onDevice) {
-      int size = 0;
+      int size = this.size ?? 0;
       try {
-        size = file.videoFile.lengthSync();
+        if (this.size == null) size = file.videoFile.lengthSync();
       } catch (_) {}
       status = (
         icon: watched ? IconsaxPlusBold.tick_circle : IconsaxPlusLinear.tick_circle,

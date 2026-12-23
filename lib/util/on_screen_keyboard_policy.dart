@@ -70,7 +70,7 @@ abstract final class OnScreenKeyboardPolicy {
     if (systemKeyboard) return false;
     if (layout.television || controllerKey) return true;
     if (event != null && PadKeys.fromKeyboard(event)) return withArrows;
-    return layout.padSource == PadSource.controller || withArrows;
+    return AdaptiveLayout.padSourceOf(context) == PadSource.controller || withArrows;
   }
 
   static final _choices = clientSettingsProvider.select((value) => (value.useSystemIME, value.keyboardWithArrowKeys));
@@ -84,7 +84,7 @@ abstract final class OnScreenKeyboardPolicy {
     if (!SettingFields.systemKeyboard.appliesHere) return false;
     final layout = AdaptiveLayout.of(context);
     if (layout.television || _computer) return true;
-    return layout.padSource == PadSource.controller;
+    return AdaptiveLayout.padSourceOf(context) == PadSource.controller;
   }
 
   /// Whether "with the arrow keys too" is worth asking: where the arrows can
