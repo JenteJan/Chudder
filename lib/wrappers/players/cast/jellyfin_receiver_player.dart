@@ -139,8 +139,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   late final _position = RemotePositionClock((position) {
     final total = lastState.duration;
     // It runs on while nothing is heard, but not past the end.
-    lastState = lastState.update(position: total > Duration.zero && position > total ? total : position);
+    final over = total > Duration.zero && position > total;
+    lastState = lastState.update(position: over ? total : position);
     _stateController.add(lastState);
+    if (over) _watchEnd();
   });
 
   // Where the item just sent is meant to start. A receiver loading it reports
@@ -537,6 +539,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _playNowOptions = null;
     _sought = false;
     _seekStopTimer?.cancel();
+    _endTimer?.cancel();
     _restarts++;
     _restarting = false;
     _lateStopTimer?.cancel();
@@ -648,6 +651,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   }
 
   Future<void> _restartAtCurrentPosition(String reason) async {
+    // The film is over and the next one is on its way.
+    if (_completedSignaled) return;
     final resumeAt = lastState.position;
     final restart = ++_restarts;
     _pauseOnceStarted = !_wantsPlay && !lastState.error && !lastState.completed;
@@ -881,6 +886,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _advanceWatchdog?.cancel();
     _lateStopTimer?.cancel();
     _seekStopTimer?.cancel();
+    _endTimer?.cancel();
     _follower.dispose();
     if (stopReceiver) await _stopAndWait(const Duration(seconds: 2));
     for (final sub in subs) {
@@ -1106,6 +1112,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // playback. Watched-state needs no client action either way: the receiver
     // reports its own stop position and the server applies its resume rules.
     if (!stopped && reportedItem != null) _seekStopTimer?.cancel();
+    if (reportedItem != null && !stopped) _endTimer?.cancel();
+    if (stopped && _stopExpected && !_sought && !_restarting) _watchEnd();
     if (stopped && _stopExpected && _sought && !_restarting) {
       // Near the end the film can be over before the seek gets there: that stop
       // was its end, and nothing starts after it.
@@ -1220,13 +1228,25 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// the TV they just stopped — and watched-state does not depend on this
   /// either way, since the receiver reports its own stop position and the
   /// server applies its resume threshold.
-  bool _reachedEnd({Duration unheard = Duration.zero}) {
+  bool _reachedEnd({Duration unheard = Duration.zero, Duration within = const Duration(seconds: 30)}) {
     final total = lastState.duration;
     if (total <= Duration.zero) return false;
     final position = lastState.position;
     if (position <= Duration.zero) return false;
-    return (total - position - unheard) <= const Duration(seconds: 30);
+    return (total - position - unheard) <= within;
   }
+
+  /// The end can come within the moment a stop of our own is expected, or not
+  /// be told at all: at the end with nothing more heard of it, it is over.
+  void _watchEnd() {
+    if (!_reachedEnd(within: const Duration(seconds: 5)) || (_endTimer?.isActive ?? false)) return;
+    _endTimer = Timer(const Duration(seconds: 15), () {
+      if (_closed || _restarting || _linkSuspended || !_reachedEnd()) return;
+      _signalCompleted();
+    });
+  }
+
+  Timer? _endTimer;
 
   /// Signals a natural end of the item once, so the wrapper rolls on to the
   /// next episode. Mutually exclusive with [signalSessionEnded] — a finish must

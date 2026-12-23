@@ -98,6 +98,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// A resume position to apply once the renderer reports it's actually playing.
   Duration? _pendingSeek;
 
+  /// Another place was picked between Play and the first picture; it may have
+  /// been gone to by the time the load is done.
+  bool _soughtOnStart = false;
+
   /// Where a resume was sent, until the renderer is seen to be there.
   Duration? _resumeCheck;
 
@@ -365,6 +369,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     _restartTimer?.cancel();
     _restartTarget = null;
     _pendingSeek = null;
+    _soughtOnStart = false;
     _seeks++;
     _wantsPlay = play;
     _startPosition = startPosition;
@@ -545,7 +550,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       // Direct stream is the whole file: seek to the resume point once the
       // renderer reports PLAYING (seeking before it's prepared is rejected).
       _streamStartOffset = Duration.zero;
-      _pendingSeek ??= _restartTarget ?? (startPosition > Duration.zero ? startPosition : null);
+      if (!_soughtOnStart) _pendingSeek ??= _restartTarget ?? (startPosition > Duration.zero ? startPosition : null);
       _restartTarget = null;
     }
 
@@ -723,6 +728,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     // way to this one.
     if (_loading) {
       _pendingSeek = position;
+      _soughtOnStart = true;
       lastState = lastState.update(position: position);
       _stateController.add(lastState);
       return;
@@ -1071,6 +1077,13 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// The stream broke off under the renderer: the same again from [from],
   /// sooner or later. False when that was done often enough.
   bool _tryAgain(Duration from, String why) {
+    final whole = _knownDuration?.call();
+    // From the very end there is nothing to hand over: it is over.
+    if (whole != null && whole - from < const Duration(seconds: 5)) {
+      _loadGeneration++;
+      _signalCompleted();
+      return true;
+    }
     final delay = _retries.next(from, began: _playedFrom != null);
     if (delay == null) return false;
     _log.info('$why - again from ${from.inSeconds}s in ${delay.inSeconds}s');
@@ -1342,8 +1355,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       // The renderer is playing again — mark it so before seeking, else the
       // paused-seek deferral in seek() would just re-park the position.
       lastState = lastState.update(playing: true);
+      final sent = _seeks + 1;
       await seek(pending);
-      _resumeCheck = pending;
+      // Unless another place was picked while that one was on its way.
+      if (sent == _seeks) _resumeCheck = pending;
       return;
     }
 
