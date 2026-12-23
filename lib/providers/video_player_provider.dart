@@ -1075,6 +1075,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // what drives playback for the group; auto-playing here races
       // the protocol and produces a stale isPlaying:false Ready (see
       // _isLoadingForSyncPlay docstring above).
+      // Only where it was left, by the play button: a chapter or a place
+      // someone picked, a change of quality and a group stay exact.
+      state.resumeNearby = openFullScreen &&
+          !recovering &&
+          !_isSyncPlayActive &&
+          effectiveStartPosition == model.item.userData.playBackPosition;
       await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay);
       _watchFirstFrame = true;
       _playbackLog.info('load: player opened after ${loadTimer.elapsedMilliseconds}ms, '
