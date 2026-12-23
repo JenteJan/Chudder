@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
@@ -102,6 +104,8 @@ JellyfinCastContext _contextWith({List<Map<String, dynamic>> upcoming = const []
     );
 
 final _context = _contextWith();
+
+class _NoPlaybackModel extends Fake implements PlaybackModel {}
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
@@ -508,11 +512,11 @@ void main() {
     test('a receiver that really is elsewhere is believed after a while', () async {
       player.startHoldLimit = const Duration(milliseconds: 50);
       await startAt(744);
-      transport.receive(_report('playbackprogress', position: 2));
+      transport.receive(_report('playbackprogress', position: 300));
       await Future<void>.delayed(const Duration(milliseconds: 80));
-      transport.receive(_report('playbackprogress', position: 3));
+      transport.receive(_report('playbackprogress', position: 303));
       await _settle();
-      expect(player.lastState.position.inSeconds, 3);
+      expect(player.lastState.position.inSeconds, 303);
     });
 
     test('the next item in the queue starts at its own beginning', () async {
@@ -740,6 +744,131 @@ void main() {
       expect(followed, ['item-2']);
       expect(sessionEnds, 0);
     });
+  });
+
+  group('a track change on a slow connection', () {
+    SubStreamModel sub(int index) => SubStreamModel(
+          name: 'Dutch',
+          id: 'dut',
+          title: 'Dutch',
+          displayTitle: 'Dutch',
+          language: 'dut',
+          codec: 'subrip',
+          isDefault: false,
+          isExternal: false,
+          index: index,
+        );
+    final model = _NoPlaybackModel();
+
+    Future<void> playingAt(int seconds) async {
+      await player.init(VideoPlayerSettingsModel());
+      player.debugExpireIdentifyWindow();
+      await player.loadVideo('', true, startPosition: Duration(seconds: seconds));
+      transport.receive(_report('playbackprogress', position: seconds));
+      await _settle();
+    }
+
+    Map<String, dynamic> lastPlayNow() =>
+        transport.sent.lastWhere((message) => message['command'] == 'PlayNow')['options'] as Map<String, dynamic>;
+
+    test('that keeps the TV at 0:00 for long does not lose the place', () async {
+      player.startHoldLimit = const Duration(milliseconds: 40);
+      await playingAt(1500);
+      await player.setSubtitleTrack(sub(3), model);
+      for (var i = 0; i < 4; i++) {
+        transport.receive(_report('playbackprogress', position: 0));
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+      expect(player.lastState.position.inSeconds, 1500);
+    });
+
+    test('and a stop that comes late is of the stream it replaced, not the end of the cast', () async {
+      await playingAt(1500);
+      await player.setSubtitleTrack(sub(3), model);
+      player.debugExpireStopWindow();
+      transport.receive(_report('playbackstop', position: 0));
+      await _settle();
+      expect(sessionEnds, 0);
+      transport.receive(_report('playbackprogress', position: 1502));
+      await _settle();
+      expect(sessionEnds, 0);
+      expect(player.lastState.position.inSeconds, 1502);
+    });
+
+    test('but when nothing starts after that stop the cast ends, with the place kept', () async {
+      player.lateStopWait = const Duration(milliseconds: 60);
+      await playingAt(1500);
+      await player.setSubtitleTrack(sub(3), model);
+      player.debugExpireStopWindow();
+      transport.receive(_report('playbackstop', position: 0));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(sessionEnds, 1);
+      expect(player.lastState.position.inSeconds, 1500);
+    });
+
+    test('that the TV began at the start of the film is put back to the place once', () async {
+      player.startHoldLimit = const Duration(milliseconds: 40);
+      await playingAt(1500);
+      await player.setSubtitleTrack(sub(3), model);
+      transport.receive(_report('playbackprogress', position: 1));
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      transport.receive(_report('playbackprogress', position: 4));
+      await _settle();
+      final seeks = transport.sent.where((message) => message['command'] == 'Seek').toList();
+      expect(seeks, hasLength(1));
+      expect((seeks.single['options'] as Map)['position'], 1500);
+      expect(player.lastState.position.inSeconds, 1500);
+    });
+
+    test('while paused stays paused', () async {
+      await playingAt(1500);
+      await player.pause();
+      transport.receive(_report('playstatechange', position: 1500, paused: true));
+      await _settle();
+      await player.setSubtitleTrack(sub(3), model);
+      transport.sent.clear();
+      transport.receive(_report('playbackprogress', position: 1501));
+      await _settle();
+      expect(transport.commands, contains('Pause'));
+      expect(player.lastState.playing, isFalse);
+    });
+
+    test('and a pause pressed while the TV still loads is done once it plays', () async {
+      await playingAt(1500);
+      await player.setSubtitleTrack(sub(3), model);
+      transport.receive(_report('playbackstart', position: 0));
+      await _settle();
+      await player.pause();
+      transport.sent.clear();
+      transport.receive(_report('playbackprogress', position: 1501));
+      await _settle();
+      expect(transport.commands, contains('Pause'));
+      expect(player.lastState.playing, isFalse);
+    });
+
+    test('and a second pick meanwhile starts the film once, with the last pick', () async {
+      await playingAt(1500);
+      final before = transport.commands.where((command) => command == 'PlayNow').length;
+      await Future.wait([player.setSubtitleTrack(sub(3), model), player.setSubtitleTrack(sub(4), model)]);
+      expect(transport.commands.where((command) => command == 'PlayNow').length, before + 1);
+      expect(lastPlayNow()['subtitleStreamIndex'], 4);
+      expect((lastPlayNow()['startPositionTicks'] as int) ~/ 10000000, 1500);
+    });
+  });
+
+  test('a report that names no item does not send the film back to the start', () async {
+    await player.init(VideoPlayerSettingsModel());
+    await player.loadVideo('', true, startPosition: const Duration(seconds: 1500));
+    transport.receive(_report('playbackprogress', position: 1500));
+    await _settle();
+    transport.receive(jsonEncode({
+      'type': 'playbackprogress',
+      'data': {
+        'PlayState': {'IsPaused': false, 'PositionTicks': 0},
+      },
+    }));
+    await _settle();
+    expect(player.lastState.position.inSeconds, 1500);
   });
 
   test('a receiver error stops the spinner and shows the error', () async {
