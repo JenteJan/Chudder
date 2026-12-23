@@ -549,7 +549,6 @@
     },
     "hideEmpty": "Esconder vazio",
     "invalidUrlDesc": "O URL precisa começar com http(s)://",
-    "settingsNextUpCutoffDays": "Próximos dias de corte",
     "settingsPlayerCustomSubtitlesDesc": "Personalize o tamanho, a cor, a posição e o contorno",
     "settingsSecurity": "Segurança",
     "settingsPlayerMobileWarning": "Ativar a aceleração de hardware e as legendas nativas do Libass no Android pode fazer com que algumas legendas não sejam renderizadas.",

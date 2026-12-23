@@ -142,6 +142,20 @@ enum BackgroundType {
 abstract class ClientSettingsModel with _$ClientSettingsModel {
   const ClientSettingsModel._();
 
+  /// How long after a show was last watched its next episode stays on Home,
+  /// for who never chose: a break of a few weeks is no goodbye, and the rows
+  /// go by date, so an older show is at their end.
+  static const defaultNextUpWindow = Duration(days: 90);
+
+  /// What is offered for it. The last, a century, is "always": a length of
+  /// time like the others, so that older versions following the same profile
+  /// take it for what it is.
+  static const nextUpAlways = Duration(days: 36500);
+  static const nextUpWindows = [Duration(days: 30), defaultNextUpWindow, Duration(days: 365), nextUpAlways];
+
+  /// The one in force; see [defaultNextUpWindow].
+  Duration get nextUpWindow => nextUpDateCutoff ?? defaultNextUpWindow;
+
   factory ClientSettingsModel({
     String? syncPath,
     required TranscodeDownloadModel transcodeDownloadModel,

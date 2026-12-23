@@ -133,6 +133,9 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       });
     });
 
+    // How far back shows are asked for: only the server has the others.
+    ref.listen(clientSettingsProvider.select((settings) => settings.nextUpWindow), (previous, next) => _refetchSoon());
+
     // Which half-watched episodes the row keeps is decided from what is here
     // already; a change of the setting needs no trip to the server.
     ref.listen(homeSettingsProvider.select((settings) => settings.continueEpisodes), (previous, next) {
@@ -529,8 +532,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     var audioRequest = nothingKnown || wantsAudioOf(knownTypes) ? resume(MediaType.audio) : null;
     var booksRequest = nothingKnown || wantsBooksOf(knownTypes) ? resume(MediaType.book) : null;
 
-    final nextUpCutoff = DateTime.now().subtract(
-        ref.read(clientSettingsProvider.select((value) => value.nextUpDateCutoff ?? const Duration(days: 28))));
+    final nextUpCutoff = DateTime.now().subtract(ref.read(clientSettingsProvider).nextUpWindow);
 
     final nextUpRequest = _Settled.of(api.showsNextUpGet(
       nextUpDateCutoff: nextUpCutoff,

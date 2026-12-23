@@ -13,8 +13,8 @@ import 'package:chudder/models/settings/home_settings_model.dart';
 /// only once. What is left is everything Next Up knows nothing about, films
 /// above all, which Resume carries.
 ///
-/// [episodes] picks which of a show's half-watched episodes stay; the next
-/// episode joins them when you finished the last one you watched.
+/// [episodes] picks what stands for a show with half-watched episodes: one
+/// card, where you left off or the first unfinished, or everything under way.
 List<ItemBaseModel> combineContinueRow(
   List<ItemBaseModel> nextUp,
   List<ItemBaseModel> resume, {
@@ -35,10 +35,13 @@ List<ItemBaseModel> combineContinueRow(
   // goes by its date, not its place: Resume sends that one first, but one
   // watched since keeps its old place until the rows are fetched again.
   final kept = <String>{};
+  final lastOf = <String, String>{};
   for (final list in unfinished.values) {
     switch (episodes) {
       case ContinueEpisodes.last:
-        kept.add(_lastWatched(list).id);
+        final last = _lastWatched(list);
+        kept.add(last.id);
+        lastOf[last.parentId!] = last.id;
       case ContinueEpisodes.first:
         kept.add(list.reduce((a, b) => _order(b, a) < 0 ? b : a).id);
       case ContinueEpisodes.all:
@@ -51,16 +54,22 @@ List<ItemBaseModel> combineContinueRow(
   // finishing the one before it was the last thing you did there: when the
   // show was watched after the last of its half-watched ones. Without dates
   // to tell, when it comes after all of them; one before them is then an
-  // episode that was skipped or left behind.
+  // episode that was skipped or left behind. Where a show has one card, it
+  // is then where you left off, in place of the half-watched one; or never,
+  // for who takes the unfinished ones first.
   final next = nextUp.where((item) {
     if (item is! EpisodeModel) return true;
     final halfway = unfinished[item.parentId];
     if (halfway == null) return true;
     if (halfway.any((episode) => episode.id == item.id)) return kept.contains(item.id);
+    if (episodes == ContinueEpisodes.first) return false;
     final leftAt = _lastWatched(halfway).userData.lastPlayed;
     final watchedAt = showsPlayedAt[item.parentId];
-    if (leftAt != null && watchedAt != null) return watchedAt.isAfter(leftAt);
-    return halfway.every((episode) => _order(episode, item) < 0);
+    final joins = leftAt != null && watchedAt != null
+        ? watchedAt.isAfter(leftAt)
+        : halfway.every((episode) => _order(episode, item) < 0);
+    if (joins) kept.remove(lastOf[item.parentId]);
+    return joins;
   }).toList();
 
   final taken = next.map((item) => item.id).toSet();
@@ -155,19 +164,35 @@ Map<String, DateTime> _playedAt(List<ItemBaseModel> items, Map<String, DateTime>
   return dates;
 }
 
-/// Next up as its own row, beside a Continue watching row.
+/// Continue watching and Next up as rows of their own, beside one another: what
+/// the combined row would hold, in the row it belongs to - so a show has one
+/// card over the two of them, where the setting gives it one.
 ///
 /// Next up is asked for with `enableResumable` so the combined row can be built
 /// out of it, which also puts the episodes you are part-way through in it. Next
-/// to their own row those are there twice.
-List<ItemBaseModel> nextUpBesideResume(List<ItemBaseModel> nextUp, List<ItemBaseModel> resume) {
+/// to their own row those would be there twice.
+///
+/// Without a Next up row on screen, hand over none: a show whose next episode
+/// is in no row must keep its half-watched one.
+({List<ItemBaseModel> resume, List<ItemBaseModel> nextUp}) splitContinueRows(
+  List<ItemBaseModel> nextUp,
+  List<ItemBaseModel> resume, {
+  ContinueEpisodes episodes = ContinueEpisodes.last,
+  Map<String, DateTime> showsPlayedAt = const {},
+}) {
+  final shown = combineContinueRow(nextUp, resume, episodes: episodes, showsPlayedAt: showsPlayedAt)
+      .map((item) => item.id)
+      .toSet();
   final resumed = resume.map((item) => item.id).toSet();
-  return nextUp.where((item) => !resumed.contains(item.id)).toList();
+  return (
+    resume: resume.where((item) => shown.contains(item.id)).toList(),
+    nextUp: nextUp.where((item) => shown.contains(item.id) && !resumed.contains(item.id)).toList(),
+  );
 }
 
 /// A library's recommendation rows with its Continue and Next up rows as the
-/// settings ask: one row in place of the first of them when [combine], or Next
-/// up without what Continue already has.
+/// settings ask: one row in place of the first of them when [combine], or the
+/// two beside one another (see [splitContinueRows]).
 List<RecommendedModel> libraryContinueRows(
   List<RecommendedModel> rows, {
   required bool combine,
@@ -176,14 +201,17 @@ List<RecommendedModel> libraryContinueRows(
 }) {
   final resume = rows.where((row) => row.name is Continue).expand((row) => row.posters).toList();
   final nextUp = rows.where((row) => row.name is NextUp).expand((row) => row.posters).toList();
+  final apart = combine
+      ? null
+      : splitContinueRows(nextUp, resume, episodes: episodes, showsPlayedAt: showsPlayedAt);
   final result = <RecommendedModel>[];
   var placed = false;
   for (final row in rows) {
     final isContinue = row.name is Continue || row.name is NextUp;
     if (!isContinue) {
       result.add(row);
-    } else if (!combine) {
-      result.add(row.name is NextUp ? row.copyWith(posters: nextUpBesideResume(row.posters, resume)) : row);
+    } else if (apart != null) {
+      result.add(row.copyWith(posters: row.name is NextUp ? apart.nextUp : apart.resume));
     } else if (!placed) {
       placed = true;
       result.add(RecommendedModel(

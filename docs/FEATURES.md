@@ -230,16 +230,16 @@ search settings for **Hidden from Next up** and choose **Show again**.
 
 **Halfway through three episodes of the same show?** Keep the two rows separate
 or turn on **Combine with Next up** to put unfinished films, episodes and what's
-next in one row. In the combined row, **Half-watched episodes** gives you three choices.
+next in one row. Either way, **Episodes per show** gives you three choices.
 
-| Setting | What stays in the row for each show |
+| Setting | What you see of each show |
 | --- | --- |
-| First unfinished | The earliest unfinished episode in the show's running order |
-| Last watched (default) | The unfinished episode you watched most recently |
-| All unfinished | Every episode you've started and left partway through |
+| Where you left off (default) | One card: the episode you watched last, or the next one if you finished it |
+| First unfinished | One card: the earliest episode you didn't finish, or else the next one |
+| Everything under way | Every episode you're halfway through, and the next one if you finished the last |
 
-If you finished the episode you watched most recently, the next episode joins
-the row even if you have older ones still in progress.
+A show you haven't watched for three months leaves Home. **Keep shows on Home for**
+makes that a month, a year or always.
 
 **Prefer a quieter home screen?** Choose posters or wide cards. With **Play previews**
 on, a selected wide card silently resumes from where you stopped. You can also hide

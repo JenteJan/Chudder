@@ -758,7 +758,6 @@
         }
     },
     "settingsClientDesc": "عام، مهلة، تخطيط، سمة",
-    "settingsNextUpCutoffDays": "أيام الفاصل الزمني للتشغيل التالي",
     "settingsPlayerCustomSubtitlesDesc": "تخصيص الحجم، اللون، الموضع، الحدود",
     "settingsPlayerNativeLibassAccelDesc": "استخدام محرك عرض الترجمة libass في مشغل الفيديو",
     "studio": "{count, plural, other{استوديوهات} one{استوديو}}",
