@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
@@ -19,7 +22,6 @@ void main() {
   late int ended;
   int? cap;
   final built = <(CastStreamStep, Duration)>[];
-  final subtitleOffsets = <Duration>[];
 
   Future<void> cast(
     CastVerdict Function(int load)? judge, {
@@ -30,7 +32,6 @@ void main() {
     bool play = true,
   }) async {
     built.clear();
-    subtitleOffsets.clear();
     ended = 0;
     receiver = FakeCastReceiver(judge: judge)..streamBegins = filmBegins;
     server = FakeMediaServer();
@@ -40,9 +41,8 @@ void main() {
       'TV',
       deviceHost: '127.0.0.1',
       initialSubtitleStreamIndex: subtitle,
-      subtitleBuilder: (index, offset) async {
-        subtitleOffsets.add(offset);
-        return const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n');
+      subtitleBuilder: (index) async {
+        return const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n\n2\n00:06:35,000 --> 00:06:37,000\nLater\n');
       },
       streamBuilder:
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
@@ -79,6 +79,13 @@ void main() {
 
   List<CastStreamStep> steps() => [for (final (step, _) in built) step];
   Map<String, dynamic> media(int load) => receiver.loads[load]['media'] as Map<String, dynamic>;
+
+  Future<String> sidecar(int load) async {
+    final url = ((media(load)['tracks'] as List).single as Map)['trackContentId'] as String;
+    // The address is this computer's on the network; the proxy listens on all.
+    final request = await HttpClient().getUrl(Uri.parse(url).replace(host: '127.0.0.1'));
+    return utf8.decodeStream(await request.close());
+  }
 
   test('the file itself goes out, resumed where the phone was, without the sign-in', () async {
     await cast(null, start: const Duration(minutes: 20));
@@ -117,8 +124,16 @@ void main() {
     expect(player.lastState.position, const Duration(seconds: 393), reason: 'the place asked for until it plays');
     expect(await until(() => player.lastState.playing && !player.lastState.buffering), isTrue);
     expect(player.lastState.position.inSeconds, inInclusiveRange(384, 387));
-    expect(subtitleOffsets, [Duration.zero]);
+    expect(await sidecar(0), contains('00:06:35.000 --> 00:06:37.000\nLater'), reason: 'as in the film');
+    expect(receiver.loads.single['currentTime'], 393, reason: 'from 0:00 it waits for the first picture');
     expect(media(0)['duration'], 3600);
+  });
+
+  test('the subtitles of a stream with a clock of its own begin where it does', () async {
+    await cast(null, start: const Duration(seconds: 393), converted: true, subtitle: 3);
+    final text = await sidecar(0);
+    expect(text, contains('00:00:02.000 --> 00:00:04.000\nLater'));
+    expect(text, isNot(contains('Hello')), reason: 'over before the stream begins');
   });
 
   test('a seek in the file is a seek', () async {

@@ -1,4 +1,5 @@
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/wrappers/players/local_media_proxy.dart';
 
 /// A resolved stream for a device this app feeds itself (a DLNA renderer, a
 /// Chromecast on Google's receiver): the URL plus whether the server is
@@ -88,10 +89,11 @@ typedef RemoteStreamBuilder =
       bool subtitlePicked,
     });
 
-/// Resolves a text subtitle stream to an SRT URL on the server, shifted to
-/// begin at [startOffset] like the transcode it goes with; null for a track
-/// that can't be served as a sidecar (image subtitles).
-typedef RemoteSubtitleBuilder = Future<RemoteSubtitle?> Function(int subtitleStreamIndex, Duration startOffset);
+/// Resolves a text subtitle stream to an SRT URL on the server, on the film's
+/// times (the proxy moves them for a stream that begins further on, see
+/// [LocalMediaProxy.subtitleStart]); null for a track that can't be served as
+/// a sidecar (image subtitles).
+typedef RemoteSubtitleBuilder = Future<RemoteSubtitle?> Function(int subtitleStreamIndex);
 
 /// A text subtitle handed to the device: the server's [url], or - for a file
 /// corrected while playing, which no device can retime - the corrected [text]

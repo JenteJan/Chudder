@@ -485,7 +485,7 @@ void main() {
         return (
           plain,
           await correctedSubtitleText(ref, file),
-          await correctedSubtitleText(ref, file, startOffset: const Duration(minutes: 10)),
+          subtitleFrom((await correctedSubtitleText(ref, file))!, const Duration(minutes: 10)),
         );
       });
       expect(plain, isNull, reason: 'no correction chosen: the server\'s file as it is');
@@ -497,8 +497,8 @@ void main() {
           lessThanOrEqualTo(40),
         );
       }
-      final shifted = SubtitleCueList.parse(later!).cues;
-      expect(shifted[400].start, corrected[400].start - const Duration(minutes: 10));
+      final shifted = SubtitleCueList.parse(later).cues;
+      expect(shifted.last.start, corrected.last.start - const Duration(minutes: 10));
     });
   });
 

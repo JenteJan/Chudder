@@ -15,13 +15,11 @@ final _log = Logger('SubtitleCorrectedCopy');
 /// The text of [file] with the correction chosen for it applied (see
 /// [SubtitleTimingMemories]), for a player that cannot retime subtitles
 /// itself - Android's own player, a DLNA television - and so is handed a
-/// corrected copy, made here and never put on the server. [startOffset]
-/// is where the stream it goes with begins, for a transcode started at a
-/// resume point: its clock starts there.
+/// corrected copy, made here and never put on the server.
 ///
 /// Null when the file has no correction, or changed on the server since it
 /// was chosen (the correction is dropped then).
-Future<String?> correctedSubtitleText(Ref ref, SubtitleFileRef file, {Duration startOffset = Duration.zero}) async {
+Future<String?> correctedSubtitleText(Ref ref, SubtitleFileRef file) async {
   final format = file.format;
   final memory = ref.read(subtitleTimingMemoryProvider.notifier);
   if (format == null || memory.entryFor(file.fixKey)?.corrected != true) return null;
@@ -29,7 +27,7 @@ Future<String?> correctedSubtitleText(Ref ref, SubtitleFileRef file, {Duration s
   if (text == null) return null;
   final correction = memory.entryForVersion(file.fixKey, memory.noteText(file.fixKey, text))?.correction;
   if (correction == null) return null;
-  return retimeSubtitle(text, format, correction.withDelay(-startOffset));
+  return retimeSubtitle(text, format, correction);
 }
 
 /// Corrected copies of every file of [model] that has a correction, saved

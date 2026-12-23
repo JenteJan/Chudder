@@ -207,11 +207,12 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _proxy.subtitleText = null;
     final subtitle = _subtitleStreamIndex;
     if (!stream.drawsSubtitle && subtitle != null && subtitle >= 0 && subtitleBuilder != null) {
-      final sidecar = await subtitleBuilder!(subtitle, stream.startOffset);
+      final sidecar = await subtitleBuilder!(subtitle);
       if (load != _load || _closed) return;
       if (sidecar != null) {
         _proxy.subtitleUpstreamUrl = sidecar.url;
         _proxy.subtitleText = sidecar.text;
+        _proxy.subtitleStart = stream.startOffset;
         vttUrl = _proxy.vttUrlFor(base);
       }
     }
@@ -239,7 +240,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         vttUrl: vttUrl,
         textStyle: vttUrl == null ? null : receiverTextTrackStyle(_subtitleStyle),
         duration: length,
-        start: stream.transcoding ? Duration.zero : startPosition,
+        // On the film's clock there is nothing before it: from 0:00 the device
+        // waits out the time to the first picture.
+        start: stream.transcoding && !stream.filmTimes ? Duration.zero : startPosition,
         play: _wantsPlay,
         audio: _audioOnly,
       ),

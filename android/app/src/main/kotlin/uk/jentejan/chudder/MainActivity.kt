@@ -284,6 +284,22 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
         }
     }
 
+    /// A session that dropped or was refused, with what the SDK makes of its
+    /// [error] number and where the device was, to see whether it still is.
+    private fun sendCastSessionDrop(event: String, session: CastSession, error: Int) {
+        val reason = runCatching {
+            CastContext.getSharedInstance()?.getCastReasonCodeForCastStatusCode(error)
+        }.getOrNull()
+        val address = runCatching { session.castDevice?.inetAddress?.hostAddress }.getOrNull()
+        Log.d("FladderCast", "session event: $event ($error, reason $reason)")
+        runOnUiThread {
+            castChannel?.invokeMethod(
+                "onSessionEvent",
+                mapOf("event" to event, "detail" to error, "reason" to reason, "address" to address),
+            )
+        }
+    }
+
     private fun startCastSessionMonitoring() {
         if (castSessionListener != null) return
         val listener = object : SessionManagerListener<CastSession> {
@@ -294,11 +310,11 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
             }
 
             override fun onSessionStartFailed(session: CastSession, error: Int) =
-                sendCastSessionEvent("startFailed", error)
+                sendCastSessionDrop("startFailed", session, error)
 
             override fun onSessionEnding(session: CastSession) {}
             override fun onSessionEnded(session: CastSession, error: Int) =
-                sendCastSessionEvent("ended", error)
+                sendCastSessionDrop("ended", session, error)
 
             override fun onSessionResuming(session: CastSession, sessionId: String) {}
             override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
@@ -307,7 +323,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
             }
 
             override fun onSessionResumeFailed(session: CastSession, error: Int) =
-                sendCastSessionEvent("resumeFailed", error)
+                sendCastSessionDrop("resumeFailed", session, error)
 
             override fun onSessionSuspended(session: CastSession, reason: Int) =
                 sendCastSessionEvent("suspended", reason)

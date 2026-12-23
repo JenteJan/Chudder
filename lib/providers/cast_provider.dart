@@ -1494,30 +1494,24 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// sidecar (CaptionInfoEx) path. Only asked for a stream that does not have
   /// the subtitle in its picture (see [RemoteStream.drawsSubtitle]).
   ///
-  /// [startOffset] shifts the cues by where the stream begins (the server's
-  /// `startPositionTicks` route segment), so the subtitles of a transcode begun
-  /// at the resume point are not that far out of step.
-  ///
   /// A file corrected while playing goes as its corrected text instead
   /// ([correctedSubtitleText]): the television cannot retime it.
-  Future<RemoteSubtitle?> _remoteSubtitle(int subtitleStreamIndex, Duration startOffset) async {
+  Future<RemoteSubtitle?> _remoteSubtitle(int subtitleStreamIndex) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
     final mediaSourceId = current.mediaSourceId;
-    final startTicks = startOffset.inMicroseconds * 10;
     final url = subtitleStreamUrl(
       ref,
       itemId: current.item.id,
       mediaSourceId: mediaSourceId,
       index: subtitleStreamIndex,
       extension: 'srt',
-      startTicks: startTicks,
     );
     final sub = current.subStreams?.firstWhereOrNull((s) => s.index == subtitleStreamIndex);
     String? corrected;
     if (sub != null && sub.isExternal && subtitleTextFormatOf(sub.codec) == SubtitleTextFormat.srt) {
       try {
-        corrected = await correctedSubtitleText(ref, subtitleFileRefOf(current, sub), startOffset: startOffset);
+        corrected = await correctedSubtitleText(ref, subtitleFileRefOf(current, sub));
       } catch (error) {
         _log.warning('The corrected subtitle could not be made for the television: $error');
       }
@@ -1630,16 +1624,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (!drawn) _convertedAnyway = request.encodesVideo(stream.decision) ? current.item.id : null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
-        // The picture as it is begins before the place asked for; see
-        // [withFilmTimes].
-        final beginsEarly = request.startPosition > Duration.zero &&
-            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv') &&
-            !request.encodesVideo(stream.decision);
+        // A picture kept as it is begins before the place asked for; see
+        // [withFilmTimes]. Whether the server keeps it is only half known here.
+        final midFilm = request.startPosition > Duration.zero &&
+            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv');
         final url = buildServerUrl(ref, relativeUrl: conversion);
-        final address = beginsEarly ? withFilmTimes(url) : url;
-        final filmTimes = beginsEarly && playsFilmTimes;
-        final begins = beginsEarly && !playsFilmTimes ? await readConversionStart(address) : null;
-        if (beginsEarly && !playsFilmTimes) {
+        final address = midFilm ? withFilmTimes(url) : url;
+        final filmTimes = midFilm && playsFilmTimes;
+        final begins = midFilm && !playsFilmTimes ? await readConversionStart(address) : null;
+        if (midFilm && !playsFilmTimes) {
           _log.info('The stream from ${request.startPosition.inMilliseconds}ms begins at ${begins?.inMilliseconds ?? 'an unknown place'}');
         }
         return RemoteStream(
