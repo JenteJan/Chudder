@@ -55,6 +55,7 @@ import 'package:chudder/wrappers/players/mpv_audio_return.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
+import 'package:chudder/wrappers/players/mpv_renderer.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/mpv_shader_cache.dart';
 import 'package:chudder/wrappers/players/playback_diagnostics.dart';
@@ -618,6 +619,7 @@ class LibMPV extends BasePlayer {
       MpvAudioFilters.probed.removeListener(_onAudioFilters);
       MpvAudioFilters.probed.addListener(_onAudioFilters);
       _setupPlayerStreams(_player!);
+      if (controller != null) unawaited(_noteRenderer(_player!, controller));
       await _watchFileOpening(_player!);
     }
 
@@ -1186,6 +1188,22 @@ class LibMPV extends BasePlayer {
 
   /// What mpv's audio output was opened for last, for the log.
   String? _audioOutputLogged;
+
+  /// Says which renderer [controller] came up with (see [mpvRendererInUse]):
+  /// what the server is asked for a Dolby Vision film hangs on it.
+  Future<void> _noteRenderer(mpv.Player player, VideoController controller) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
+    try {
+      await controller.platform.future;
+      final renderer = mpvRendererName(await (player.platform as dynamic).getProperty(mpvRendererProperty) as String?);
+      if (!identical(player, _player)) return;
+      mpvRendererInUse.value = renderer;
+      log('mpv draws with ${renderer ?? 'an unknown renderer'}');
+    } catch (error) {
+      if (identical(player, _player)) mpvRendererInUse.value = null;
+      log('Unable to read which renderer mpv draws with: $error');
+    }
+  }
 
   /// Every open, reopen and close of the sound output in the log, with the
   /// format it carries: a passed through track's (spdif-eac3 and the like)

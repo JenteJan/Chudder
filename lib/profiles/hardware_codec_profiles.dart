@@ -55,11 +55,11 @@ const _allRangeTypes = [
 /// Dolby Vision without a picture under it that any other decoder shows
 /// right: profile 5's base layer is in Dolby's own colours (IPTPQc2). mpv
 /// decodes it as plain HEVC - MediaCodec's `video/hevc` on Android, FFmpeg
-/// with D3D11VA on Windows - and its renderer (vo=gpu, also under libmpv's
-/// render API) has no Dolby Vision reshaping; only vo=gpu-next does. The
-/// picture comes out green and purple, so mpv never gets it directly: the
-/// server maps it to HDR10 or SDR. Profiles with an HDR10, HLG or SDR base
-/// layer play as that base layer.
+/// with D3D11VA on Windows - and its renderer gpu has no Dolby Vision
+/// reshaping: the picture comes out green and purple, so the server maps it
+/// to HDR10 or SDR. gpu-next does reshape it, and where that draws mpv takes
+/// profile 5 as it is (see [DecodePolicy.dolbyVisionColours]). Profiles with
+/// an HDR10, HLG or SDR base layer play as that base layer.
 const mpvUnplayableRangeTypes = {'DOVI'};
 
 /// How the server is told what this device decodes, for one player.
@@ -77,9 +77,19 @@ class DecodePolicy {
     this.capabilities,
     this.softwareDecoding = true,
     this.platform = TargetPlatform.android,
+    this.dolbyVisionColours = false,
   });
 
   final PlayerOptions player;
+
+  /// Whether mpv's renderer turns Dolby Vision's own colours into the right
+  /// ones: gpu-next, seen drawing (see mpv_renderer.dart).
+  final bool dolbyVisionColours;
+
+  /// The range types mpv cannot show right in [codec]. Only HEVC's profile 5
+  /// was checked with gpu-next; AV1's profile 10 stays with the server.
+  Set<String> _mpvUnplayable(String codec) =>
+      dolbyVisionColours && codec == 'hevc' ? const {} : mpvUnplayableRangeTypes;
 
   /// What the decoders take; null where they could not be asked.
   final DecoderCapabilities? capabilities;
@@ -140,13 +150,18 @@ class DecodePolicy {
     if (!constrained) {
       // Only the one thing mpv cannot show right whatever decodes it.
       if (!_mpv) return const [];
-      final rangeTypes = _allRangeTypes.where((type) => !mpvUnplayableRangeTypes.contains(type)).join('|');
       return [
         for (final codec in ['hevc', 'av1'])
           CodecProfile(
             type: CodecType.video,
             codec: codec,
-            conditions: [_condition(ProfileConditionValue.videorangetype, ProfileConditionType.equalsany, rangeTypes)],
+            conditions: [
+              _condition(
+                ProfileConditionValue.videorangetype,
+                ProfileConditionType.equalsany,
+                _allRangeTypes.where((type) => !_mpvUnplayable(codec).contains(type)).join('|'),
+              ),
+            ],
           ),
       ];
     }
@@ -468,7 +483,8 @@ class DecodePolicy {
           allowed.addAll(['DOVIWithEL', 'DOVIWithELHDR10Plus']);
         }
       }
-      allowed.removeAll(mpvUnplayableRangeTypes);
+      if (tenBit && codec == 'hevc') allowed.add('DOVI');
+      allowed.removeAll(_mpvUnplayable(codec));
     } else {
       // ExoPlayer: HDR as the decoders name it, Dolby Vision through the
       // device's Dolby Vision decoder (jellyfin-androidtv's rules).

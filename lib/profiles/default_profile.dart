@@ -14,12 +14,30 @@ import 'package:chudder/profiles/web_profile.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/wrappers/players/mpv_renderer.dart';
 
 /// The profile sent with every playback request: what the player that will
 /// play takes, from what this device's decoders take (see [DecodePolicy]).
 final videoProfileProvider = Provider.autoDispose<DeviceProfile>((ref) {
   final player = ref.watch(videoPlayerProvider.select((value) => value.backend)) ?? PlayerOptions.platformDefaults;
   return ref.watch(playerProfileProvider(player));
+});
+
+/// Whether mpv shows Dolby Vision profile 5 in its right colours: the next
+/// film is to be drawn with gpu-next, and gpu-next is what mpv last came up
+/// with ([inUse]). Until a player was made, or where gpu-next could not start
+/// and gpu took over, the server converts it.
+bool showsDolbyVisionColours(VideoPlayerSettingsModel settings, String? inUse) =>
+    settings.hardwareAccel && settings.mpvRenderer == mpvGpuNext && inUse == mpvGpuNext;
+
+/// [showsDolbyVisionColours] as it is now.
+final dolbyVisionColoursProvider = Provider.autoDispose<bool>((ref) {
+  void changed() => ref.invalidateSelf();
+  mpvRendererInUse.addListener(changed);
+  ref.onDispose(() => mpvRendererInUse.removeListener(changed));
+  return ref.watch(
+    videoPlayerSettingsProvider.select((value) => showsDolbyVisionColours(value, mpvRendererInUse.value)),
+  );
 });
 
 /// What one of this device's players takes, with what the viewer or a test
@@ -29,6 +47,7 @@ final playerProfileProvider = Provider.autoDispose.family<DeviceProfile, PlayerO
     player,
     capabilities: ref.watch(decoderCapabilitiesProvider).value ?? DecoderCapabilities.current,
     softwareDecoding: ref.watch(videoPlayerSettingsProvider.select((value) => value.softwareDecodingFor(player))),
+    dolbyVisionColours: player == PlayerOptions.libMPV && ref.watch(dolbyVisionColoursProvider),
   );
   if (kIsWeb) return profile;
   final settings = ref.watch(clientSettingsProvider);
@@ -49,6 +68,7 @@ DeviceProfile defaultProfile(
   PlayerOptions player, {
   DecoderCapabilities? capabilities,
   bool softwareDecoding = true,
+  bool dolbyVisionColours = false,
   TargetPlatform? platform,
 }) {
   if (kIsWeb) return thisBrowserProfile();
@@ -57,6 +77,7 @@ DeviceProfile defaultProfile(
     capabilities: capabilities,
     softwareDecoding: softwareDecoding,
     platform: platform ?? defaultTargetPlatform,
+    dolbyVisionColours: dolbyVisionColours,
   );
   return DeviceProfile(
     maxStreamingBitrate: 120000000,

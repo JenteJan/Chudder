@@ -262,6 +262,38 @@ void main() {
       }
     });
 
+    test('mpv drawing with gpu-next takes profile 5 in HEVC as it is, and only there', () {
+      for (final software in [true, false]) {
+        final profile = defaultProfile(
+          PlayerOptions.libMPV,
+          capabilities: _boxCapabilities,
+          softwareDecoding: software,
+          dolbyVisionColours: true,
+          platform: TargetPlatform.windows,
+        );
+        expect(_rangeTypes(profile, 'hevc'), containsAll(['DOVI', 'HDR10', 'DOVIWithHDR10']), reason: '$software');
+      }
+      final unlimited = defaultProfile(PlayerOptions.libMPV, dolbyVisionColours: true, platform: TargetPlatform.windows);
+      expect(_rangeTypes(unlimited, 'hevc'), contains('DOVI'));
+      expect(_rangeTypes(unlimited, 'av1'), isNot(contains('DOVI')));
+    });
+
+    test('a decoder without ten bits still sends profile 5 to the server', () {
+      final eightBit = _with({
+        'hevc': const [
+          VideoDecoder(profiles: {'main': 153}, sizes: [DecodeSize(3840, 2160, 60)]),
+        ],
+      });
+      final profile = defaultProfile(
+        PlayerOptions.libMPV,
+        capabilities: eightBit,
+        softwareDecoding: false,
+        dolbyVisionColours: true,
+        platform: TargetPlatform.windows,
+      );
+      expect(_rangeTypes(profile, 'hevc'), isNot(contains('DOVI')));
+    });
+
     test('the native player takes profile 5 through the box\'s Dolby Vision decoder', () {
       expect(_rangeTypes(_profile(PlayerOptions.nativePlayer), 'hevc'), contains('DOVI'));
     });
