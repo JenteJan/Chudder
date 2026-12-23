@@ -1,4 +1,4 @@
-/// "Sharper scaling": how mpv enlarges a video smaller than the window, on
+/// "Upscaling quality": how mpv enlarges a video smaller than the window, on
 /// Windows.
 ///
 /// Measured with chudder-lab/bench/scaling: Chudder's own libmpv drawing

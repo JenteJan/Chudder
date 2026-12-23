@@ -797,7 +797,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// Whether its genres were asked of the server already.
   bool _upscalingGenresAsked = false;
 
-  /// Sharper scaling as set, for the film playing as its genres or the
+  /// Upscaling quality as set, for the film playing as its genres or the
   /// person have it (see [upscalingSubjectProvider]).
   Future<void> applyUpscaling() async {
     final tier = ref.read(videoPlayerSettingsProvider).upscaling;

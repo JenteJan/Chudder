@@ -260,9 +260,9 @@ void main() {
 
   group('the setting', () {
     test(
-      'off by default, stored, and an unknown or missing value reads as off',
+      'Sharp by default, stored, and an unknown or missing value reads as Sharp',
       () {
-        expect(VideoPlayerSettingsModel().upscaling, VideoUpscaling.off);
+        expect(VideoPlayerSettingsModel().upscaling, VideoUpscaling.sharp);
         final saved = VideoPlayerSettingsModel(
           upscaling: VideoUpscaling.best,
         ).toJson();
@@ -272,18 +272,31 @@ void main() {
         );
         expect(
           VideoPlayerSettingsModel.fromJson(
-            Map.of(saved)..remove('upscaling'),
+            Map.of(saved)..remove('upscalingQuality'),
           ).upscaling,
-          VideoUpscaling.off,
+          VideoUpscaling.sharp,
         );
         expect(
           VideoPlayerSettingsModel.fromJson(
-            Map.of(saved)..['upscaling'] = 'ultra',
+            Map.of(saved)..['upscalingQuality'] = 'ultra',
           ).upscaling,
-          VideoUpscaling.off,
+          VideoUpscaling.sharp,
         );
       },
     );
+
+    test('up to 0.17: a choice is kept, the old default takes the new one, and off can be chosen since', () {
+      VideoUpscaling stored(Map<String, Object?> json) {
+        final model = VideoPlayerSettingsModel().toJson()..remove('upscalingQuality');
+        return VideoPlayerSettingsModel.fromJson({...model, ...json}).upscaling;
+      }
+
+      expect(stored({'upscaling': 'off'}), VideoUpscaling.sharp);
+      expect(stored({'upscaling': 'sharp'}), VideoUpscaling.sharp);
+      expect(stored({'upscaling': 'best'}), VideoUpscaling.best);
+      expect(stored({'upscalingQuality': 'off'}), VideoUpscaling.off);
+      expect(stored({'upscaling': 'best', 'upscalingQuality': 'off'}), VideoUpscaling.off);
+    });
 
     test('this device\'s own, and only on Windows', () {
       expect(SettingFields.upscaling.staysHere, isTrue);

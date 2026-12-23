@@ -61,6 +61,7 @@ import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/mpv_shader_cache.dart';
 import 'package:chudder/wrappers/players/playback_diagnostics.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
+import 'package:chudder/wrappers/players/upscaling_guard.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
@@ -832,7 +833,7 @@ class LibMPV extends BasePlayer {
         if (_player?.platform is! mpv.NativePlayer) return;
         final scaling = SettingFields.upscaling.appliesHere && !GameInFront.value
             ? mpvScalingOptions(
-                _settings.upscaling,
+                upscalingHeldAt.value ?? _settings.upscaling,
                 animation: _upscaleAnimation,
                 poorFile: _upscalePoorFile,
                 hdr: _hdrContent,
@@ -858,8 +859,64 @@ class LibMPV extends BasePlayer {
         }
       });
 
+  /// Watches whether the graphics card keeps up with the film playing (see
+  /// [UpscalingGuard]).
+  UpscalingGuard? _upscalingGuard;
+  Timer? _upscalingWatch;
+  bool _upscalingReading = false;
+
+  /// Starts [_upscalingGuard] afresh, at the tier set.
+  void _guardUpscaling() {
+    final held = upscalingHeldAt.value != null;
+    _stopGuardingUpscaling();
+    // The last film was held a step down; this one is not.
+    if (held) unawaited(_applyScaling());
+    if (!SettingFields.upscaling.appliesHere || _settings.upscaling == VideoUpscaling.off) return;
+    _upscalingGuard = UpscalingGuard(tier: _settings.upscaling);
+    _upscalingWatch = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_readUpscaling()));
+  }
+
+  void _stopGuardingUpscaling() {
+    _upscalingWatch?.cancel();
+    _upscalingWatch = null;
+    _upscalingGuard = null;
+    upscalingHeldAt.value = null;
+  }
+
+  Future<void> _readUpscaling() async {
+    final guard = _upscalingGuard;
+    final player = _player;
+    if (guard == null || _upscalingReading || player?.platform is! mpv.NativePlayer) return;
+    _upscalingReading = true;
+    try {
+      final native = player!.platform as dynamic;
+      Future<double?> read(String name) async => double.tryParse('${await native.getProperty(name)}');
+      final position = await read('time-pos');
+      final drops = await read('frame-drop-count');
+      final fps = await read('estimated-vf-fps');
+      if (!identical(guard, _upscalingGuard)) return;
+      final at = guard.read(
+        // With a game in front there is no scaling to judge.
+        position: GameInFront.value ? null : position,
+        drops: drops?.toInt(),
+        fps: fps,
+      );
+      final held = at == guard.tier ? null : at;
+      if (held != upscalingHeldAt.value) {
+        _log.info('scaling ${held == null ? 'back at' : 'down to'} ${at.name}: frames were dropped');
+        upscalingHeldAt.value = held;
+        await _applyScaling();
+      }
+      if (guard.done) _upscalingWatch?.cancel();
+    } catch (error) {
+      log('Unable to watch the scaling: $error');
+    } finally {
+      _upscalingReading = false;
+    }
+  }
+
   /// With a game in front (see [GameInFront]) the picture is drawn the plain
-  /// way: no sharper scaling, no debanding. Each of those passes needs
+  /// way: no better scaling, no debanding. Each of those passes needs
   /// textures of its own the size of the window, and with the card short
   /// Windows keeps them in system RAM, where every pass over them is slow -
   /// on the engine the game draws with. Back as set when the game goes.
@@ -871,6 +928,10 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> setUpscaling(VideoUpscaling tier, {required bool animation, required bool poorFile}) async {
     _settings = _settings.copyWith(upscaling: tier);
+    // Another tier, or the same one picked again after it was stepped down:
+    // tried afresh.
+    final guard = _upscalingGuard;
+    if (guard != null && (guard.tier != tier || (guard.at != tier && upscalingHeldAt.value == null))) _guardUpscaling();
     _upscaleAnimation = animation;
     _upscalePoorFile = poorFile;
     await _applyScaling();
@@ -1362,6 +1423,7 @@ class LibMPV extends BasePlayer {
     if (layer != null) unawaited(layer.detach());
     _hdr.detach();
     GameInFront.notifier.removeListener(_onGameInFront);
+    _stopGuardingUpscaling();
     interlacedFilm.removeListener(_onInterlacedFilm);
     mpvRendererInUse.removeListener(_onInterlacedFilm);
     MpvAudioFilters.probed.removeListener(_onAudioFilters);
@@ -1731,6 +1793,7 @@ class LibMPV extends BasePlayer {
     // once it is open).
     await setSubtitleTiming(SubtitleTimeMap.identity);
     _firstLoadAttempt = DateTime.now();
+    _guardUpscaling();
     _openTiming.begin();
     _tracksAfterStep = null;
     _audioPick++;
@@ -3050,6 +3113,7 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> stop() async {
     unawaited(releaseAudioSession(_audioSession));
+    _stopGuardingUpscaling();
     _seekStallPoll?.cancel();
     await dropPreopenedNext();
     // The screen keeps the film's rate for what plays next: the player

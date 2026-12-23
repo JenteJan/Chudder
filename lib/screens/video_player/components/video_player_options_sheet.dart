@@ -89,6 +89,7 @@ import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsPicture;
 import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
+import 'package:chudder/wrappers/players/upscaling_guard.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
 import 'package:chudder/routes/opened_from_player.dart';
 
@@ -455,11 +456,15 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
                   ),
           ),
         if (showUpscaling) ...[
-          LookActionRow(
-            leading: const PlayerOptionGlyph(PlayerOptionIcon.upscale),
-            title: localized.upscalingTitle,
-            value: videoSettings.upscaling.label(context),
-            onTap: () => _then((host) => _showUpscalingPicker(host, anchorKey: anchorKey)),
+          ValueListenableBuilder(
+            valueListenable: upscalingHeldAt,
+            builder: (context, held, _) => LookActionRow(
+              leading: const PlayerOptionGlyph(PlayerOptionIcon.upscale),
+              title: localized.upscalingTitle,
+              subtitle: held == null ? null : localized.upscalingHeld(held.label(context)),
+              value: videoSettings.upscaling.label(context),
+              onTap: () => _then((host) => _showUpscalingPicker(host, anchorKey: anchorKey)),
+            ),
           ),
           if (videoSettings.upscaling == VideoUpscaling.best)
             LookActionRow(
@@ -1813,7 +1818,7 @@ Future<void> _showHdrBrightnessPicker(BuildContext context, {GlobalKey? anchorKe
       anchorKey: anchorKey,
     );
 
-/// Sharper scaling: off, mpv's sharper filter, or the trained upscaler.
+/// Upscaling quality: off, mpv's sharper filter, or the trained upscaler.
 Future<void> _showUpscalingPicker(BuildContext context, {GlobalKey? anchorKey}) => _showValuePicker(
       context,
       title: context.localized.upscalingTitle,
