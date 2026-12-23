@@ -72,9 +72,12 @@ List<ItemBaseModel> combineContinueRow(
     return joins;
   }).toList();
 
+  // Each thing once: two cards for one item, and a refresh could lose the
+  // selection between them.
   final taken = next.map((item) => item.id).toSet();
   final rest = resume
-      .where((item) => !taken.contains(item.id) && (item is! EpisodeModel || item.parentId == null || kept.contains(item.id)))
+      .where((item) => item is! EpisodeModel || item.parentId == null || kept.contains(item.id))
+      .where((item) => taken.add(item.id))
       .toList();
 
   final played = {..._playedAt(next, showsPlayedAt), ..._playedAt(rest, showsPlayedAt)};

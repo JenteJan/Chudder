@@ -219,6 +219,11 @@ void main() {
     });
   });
 
+  test('an item in more than one of the lists is one card', () {
+    final film = _movie('film', lastPlayed: DateTime(2026, 12, 22));
+    expect(_ids(combineContinueRow([], [film, film])), ['film']);
+  });
+
   group('in rows of their own', () {
     final yesterday = DateTime(2026, 12, 22);
     final e4 = _episode('e4', 'show', episode: 4, lastPlayed: yesterday, progress: 40);
