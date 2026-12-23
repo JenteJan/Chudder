@@ -19,17 +19,20 @@ void main() {
   late int ended;
   int? cap;
   final built = <(CastStreamStep, Duration)>[];
+  final subtitleOffsets = <Duration>[];
 
   Future<void> cast(
     CastVerdict Function(int load)? judge, {
     Duration start = Duration.zero,
     bool converted = false,
+    Duration? filmBegins,
     int? subtitle,
     bool play = true,
   }) async {
     built.clear();
+    subtitleOffsets.clear();
     ended = 0;
-    receiver = FakeCastReceiver(judge: judge);
+    receiver = FakeCastReceiver(judge: judge)..streamBegins = filmBegins;
     server = FakeMediaServer();
     await server.start();
     player = CastMediaPlayer(
@@ -37,8 +40,10 @@ void main() {
       'TV',
       deviceHost: '127.0.0.1',
       initialSubtitleStreamIndex: subtitle,
-      subtitleBuilder: (index, offset) async =>
-          const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n'),
+      subtitleBuilder: (index, offset) async {
+        subtitleOffsets.add(offset);
+        return const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n');
+      },
       streamBuilder:
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
             built.add((step, startPosition ?? Duration.zero));
@@ -47,7 +52,8 @@ void main() {
             return RemoteStream(
               server.url(original ? 'film.mkv' : 'converted.mkv'),
               transcoding: !original,
-              startOffset: original ? Duration.zero : startPosition ?? Duration.zero,
+              startOffset: original || filmBegins != null ? Duration.zero : startPosition ?? Duration.zero,
+              filmTimes: !original && filmBegins != null,
               step: original ? step : (step == CastStreamStep.original ? CastStreamStep.keepVideo : step),
               format: 'mkv/hevc',
             );
@@ -98,6 +104,21 @@ void main() {
     expect(await until(() => receiver.loads.length == 2), isTrue);
     expect(built.last.$2, const Duration(minutes: 40));
     expect(receiver.commands, isNot(contains('SEEK')));
+  });
+
+  test('a conversion that begins at the keyframe before says where it is, and its subtitles go by the film', () async {
+    await cast(
+      null,
+      start: const Duration(seconds: 393),
+      converted: true,
+      filmBegins: const Duration(seconds: 384),
+      subtitle: 3,
+    );
+    expect(player.lastState.position, const Duration(seconds: 393), reason: 'the place asked for until it plays');
+    expect(await until(() => player.lastState.playing && !player.lastState.buffering), isTrue);
+    expect(player.lastState.position.inSeconds, inInclusiveRange(384, 387));
+    expect(subtitleOffsets, [Duration.zero]);
+    expect(media(0)['duration'], 3600);
   });
 
   test('a seek in the file is a seek', () async {

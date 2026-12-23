@@ -1319,6 +1319,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             startPosition: startPosition,
             step: step,
             subtitlePicked: subtitlePicked,
+            // A Chromecast goes by the times in the stream. A television over
+            // DLNA counts from 0:00 whatever they say.
+            canFilmTimes: device.kind == RemoteDeviceKind.chromecast,
           );
 
   /// Google's receiver started on a Chromecast.
@@ -1568,6 +1571,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     CastStreamStep step = CastStreamStep.original,
     bool subtitlePicked = false,
     bool drawsText = false,
+    bool canFilmTimes = false,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
@@ -1625,10 +1629,16 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (!drawn) _convertedAnyway = request.encodesVideo(stream.decision) ? current.item.id : null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
+        final filmTimes = canFilmTimes &&
+            request.startPosition > Duration.zero &&
+            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv') &&
+            !request.encodesVideo(stream.decision);
+        final url = buildServerUrl(ref, relativeUrl: conversion);
         return RemoteStream(
-          buildServerUrl(ref, relativeUrl: conversion),
+          filmTimes ? withFilmTimes(url) : url,
           transcoding: true,
-          startOffset: request.startPosition,
+          startOffset: filmTimes ? Duration.zero : request.startPosition,
+          filmTimes: filmTimes,
           format: _fileFormat(stream.source),
           step: stream.step,
           subtitleStreamIndex: insteadSubtitle,

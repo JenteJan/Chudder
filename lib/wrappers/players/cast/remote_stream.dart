@@ -13,6 +13,7 @@ class RemoteStream {
     this.subtitleStreamIndex,
     this.drawsSubtitle = false,
     this.playlistSubtitle,
+    this.filmTimes = false,
   });
 
   final String url;
@@ -42,7 +43,18 @@ class RemoteStream {
   /// Which of the playlist's subtitles is to be shown, counted from 0; null for
   /// none. Not by the one marked as default there: `AVPlayer` names another.
   final int? playlistSubtitle;
+
+  /// The stream runs on the film's own clock instead of its own from 0:00
+  /// (see [withFilmTimes]). [startOffset] is then zero, for a subtitle beside
+  /// it as well.
+  final bool filmTimes;
 }
+
+/// The conversion at [url] on the film's own clock. One whose picture is
+/// copied cannot begin where it was asked to, only at the keyframe before it,
+/// up to ten seconds early, and does not say so: counted from the place asked
+/// for, subtitles came that much too soon.
+String withFilmTimes(String url) => '$url${url.contains('?') ? '&' : '?'}CopyTimestamps=true';
 
 /// What a device may show of the item it plays.
 class RemoteMedia {
