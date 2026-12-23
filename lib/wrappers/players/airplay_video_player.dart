@@ -26,9 +26,8 @@ final _log = Logger('Cast.airplay');
 /// picker then hands the picture to a television. So this app stays the owner
 /// of the Jellyfin session.
 ///
-/// Where the player tells whether a television has the picture (macOS), nothing
-/// is played until one does: the film would otherwise sound from the computer
-/// behind the list of televisions. Closing that list without a choice, or
+/// Nothing is played until a television has the picture: the film would
+/// otherwise sound from this device behind the list of televisions. Closing that list without a choice, or
 /// losing the television, ends the session.
 ///
 /// A stream the television refuses, or never starts, is followed by one the
@@ -103,8 +102,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   /// What [takeTelevision] loaded is still what is to be played.
   bool _prepared = false;
 
-  /// False only where the player tells that no television has the picture.
-  bool get _televisionReady => _output.state.value.onTelevision ?? true;
+  bool get _televisionReady => _output.state.value.onTelevision;
 
   final StreamController<PlayerState> _stateController = StreamController.broadcast();
 
@@ -232,8 +230,6 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   /// Loads the film paused at [start], opens the system picker and completes
   /// once a television has the picture. The picker may be closed and opened
   /// again ([chooseTelevision]) meanwhile; [dispose] gives up.
-  ///
-  /// Only where the player tells about televisions (macOS).
   Future<void> takeTelevision(Duration start) async {
     final choosing = _choosing = Completer<void>();
     // Given up while the stream was still being made.
@@ -267,7 +263,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
 
   /// Whether the stream runs, and what is to happen if it does not.
   void _watchStart(AirPlayOutputState state) {
-    if (_started || state.onTelevision == false || !_wantsPlaying) {
+    if (_started || !state.onTelevision || !_wantsPlaying) {
       _startTimer?.cancel();
       _startTimer = null;
       return;
@@ -300,7 +296,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
       _signalEnded('player error');
       return;
     }
-    if (state.onTelevision == true) {
+    if (state.onTelevision) {
       _televisionTimer?.cancel();
       if (!_wasOnTelevision) {
         _wasOnTelevision = true;
@@ -308,7 +304,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
         _doneChoosing();
         if (_wantsPlaying) unawaited(_output.play());
       }
-    } else if (state.onTelevision == false && _wasOnTelevision && state.ready) {
+    } else if (_wasOnTelevision && state.ready) {
       // Not while the next film is still on its way to the television.
       _wasOnTelevision = false;
       _log.info('The television let the picture go');

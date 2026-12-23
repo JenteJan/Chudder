@@ -1,12 +1,13 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'package:video_player/video_player.dart';
+import 'package:logging/logging.dart';
 
 import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
+
+final _log = Logger('Cast.airplay');
 
 /// What the `AVPlayer` behind an AirPlay session says of itself.
 @immutable
@@ -18,7 +19,7 @@ class AirPlayOutputState {
     this.completed = false,
     this.position = Duration.zero,
     this.duration = Duration.zero,
-    this.onTelevision,
+    this.onTelevision = false,
     this.error,
   });
 
@@ -31,26 +32,19 @@ class AirPlayOutputState {
   final Duration position;
   final Duration duration;
 
-  /// Whether a television shows the picture; null where the player does not
-  /// tell (iOS, through the `video_player` plugin).
-  final bool? onTelevision;
+  /// Whether a television shows the picture.
+  final bool onTelevision;
   final String? error;
 }
 
 /// An `AVPlayer` that can be sent to a television over AirPlay.
 abstract class AirPlayOutput {
-  /// macOS needs a player of our own: the system picker moves only the player
-  /// it is bound to. On iOS the app's audio session carries any player along.
-  factory AirPlayOutput() => Platform.isMacOS ? MacAirPlayOutput() : PluginAirPlayOutput();
+  factory AirPlayOutput() = NativeAirPlayOutput;
 
   ValueListenable<AirPlayOutputState> get state;
 
   /// The system picker was closed, with or without a television chosen.
   Stream<void> get pickerClosed;
-
-  /// Whether a subtitle in the playlist can be turned on from here. Without
-  /// that `AVPlayer` picks one, or none, by the language of the device.
-  bool get choosesSubtitle;
 
   /// Loads [url], paused at [start]; [state] is about this one from then on.
   /// [subtitle] is the one of the playlist's to show, counted from 0.
@@ -80,13 +74,21 @@ Future<List<AirPlayReceiver>> findAirPlayReceivers() async {
   return [for (final txt in found) ?AirPlayReceiver.fromTxt(txt.cast<String, String>())];
 }
 
-/// The player in `macos/Runner/AirPlayRouteView.swift`.
-class MacAirPlayOutput implements AirPlayOutput {
-  MacAirPlayOutput() {
+/// Whether an AirPlay session is on. iOS has one audio session for the whole
+/// app, and the television is chosen for it: the player for this device, which
+/// is paused for the cast, is not to switch it off meanwhile.
+bool get airPlayHoldsAudio => NativeAirPlayOutput._holder != null;
+
+/// The player in `darwin/AirPlayController.swift`, for iOS and macOS.
+class NativeAirPlayOutput implements AirPlayOutput {
+  NativeAirPlayOutput() {
     _channel.setMethodCallHandler(_onCall);
   }
 
-  final ValueNotifier<AirPlayOutputState> _state = ValueNotifier(const AirPlayOutputState(onTelevision: false));
+  /// The one that loaded something and was not disposed of.
+  static NativeAirPlayOutput? _holder;
+
+  final ValueNotifier<AirPlayOutputState> _state = ValueNotifier(const AirPlayOutputState());
   final StreamController<void> _pickerClosed = StreamController.broadcast();
   bool _disposed = false;
 
@@ -118,11 +120,11 @@ class MacAirPlayOutput implements AirPlayOutput {
   }
 
   @override
-  bool get choosesSubtitle => true;
-
-  @override
   Future<void> load(String url, {Duration start = Duration.zero, int? subtitle}) async {
-    await _channel.invokeMethod<void>('load', {'url': url, 'position': start.inMilliseconds, 'subtitle': subtitle});
+    if (!_disposed) _holder = this;
+    final subtitles =
+        await _channel.invokeMethod<int>('load', {'url': url, 'position': start.inMilliseconds, 'subtitle': subtitle});
+    if (subtitle != null) _log.info('Subtitle ${subtitle + 1} of the ${subtitles ?? 0} in the playlist');
     // What was said of the last stream, an error above all, is not this one's.
     _state.value = AirPlayOutputState(onTelevision: _state.value.onTelevision, position: start);
   }
@@ -149,82 +151,11 @@ class MacAirPlayOutput implements AirPlayOutput {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    await _channel.invokeMethod<void>('stop');
+    try {
+      await _channel.invokeMethod<void>('stop');
+    } finally {
+      if (_holder == this) _holder = null;
+    }
     await _pickerClosed.close();
   }
-}
-
-/// iOS: the `video_player` plugin's `AVPlayer`, which follows the route of the
-/// app's audio session.
-class PluginAirPlayOutput implements AirPlayOutput {
-  final ValueNotifier<AirPlayOutputState> _state = ValueNotifier(const AirPlayOutputState());
-  VideoPlayerController? _controller;
-
-  @override
-  ValueListenable<AirPlayOutputState> get state => _state;
-
-  @override
-  Stream<void> get pickerClosed => const Stream.empty();
-
-  @override
-  bool get choosesSubtitle => false;
-
-  @override
-  Future<void> load(String url, {Duration start = Duration.zero, int? subtitle}) async {
-    await _disposeController();
-    _state.value = AirPlayOutputState(position: start);
-    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
-    _controller = controller;
-    controller.addListener(_onTick);
-    try {
-      await controller.initialize();
-    } catch (_) {
-      await _disposeController();
-      rethrow;
-    }
-    if (start > Duration.zero) await controller.seekTo(start);
-  }
-
-  void _onTick() {
-    final value = _controller?.value;
-    if (value == null || !(value.isInitialized || value.hasError)) return;
-    _state.value = AirPlayOutputState(
-      ready: value.isInitialized,
-      playing: value.isPlaying,
-      waiting: value.isBuffering,
-      completed: value.duration > Duration.zero && value.position >= value.duration,
-      position: value.position,
-      duration: value.duration,
-      error: value.hasError ? value.errorDescription ?? 'unknown' : null,
-    );
-  }
-
-  @override
-  Future<void> present() => _channel.invokeMethod<void>('present');
-
-  @override
-  Future<void> play() async => _controller?.play();
-
-  @override
-  Future<void> pause() async => _controller?.pause();
-
-  @override
-  Future<void> seek(Duration position) async => _controller?.seekTo(position);
-
-  @override
-  Future<void> setVolume(double volume) async => _controller?.setVolume(volume);
-
-  @override
-  Future<void> setSpeed(double speed) async => _controller?.setPlaybackSpeed(speed);
-
-  Future<void> _disposeController() async {
-    final controller = _controller;
-    _controller = null;
-    if (controller == null) return;
-    controller.removeListener(_onTick);
-    await controller.dispose();
-  }
-
-  @override
-  Future<void> dispose() => _disposeController();
 }

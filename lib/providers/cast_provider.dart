@@ -109,11 +109,6 @@ bool get _dlnaSupported => !kIsWeb;
 /// OS). iOS + macOS — both register a native `AVRoutePickerView`.
 bool get _airPlaySupported => !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 
-/// Whether an AirPlay cast starts once a television has the picture. macOS,
-/// where the player tells; the television is chosen for a film, so one has to
-/// be open. iOS does not tell, and starts right away.
-final airPlayTelevisionFirstProvider = Provider<bool>((ref) => !kIsWeb && Platform.isMacOS);
-
 /// The search for what takes AirPlay on this network.
 @visibleForTesting
 final airPlayReceiversProvider = Provider<Future<List<AirPlayReceiver>> Function()>((ref) => findAirPlayReceivers);
@@ -625,12 +620,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     settings.setCastOriginalFiles(before);
   }
 
-  /// Whether [device] can only be picked with something open to play: AirPlay
-  /// where the television is chosen first, which it is for a film.
+  /// Whether [device] can only be picked with something open to play: AirPlay,
+  /// where the television is chosen for a film.
   bool needsFilmFirst(RemoteDevice device) =>
-      device.kind == RemoteDeviceKind.airplay &&
-      ref.read(airPlayTelevisionFirstProvider) &&
-      ref.read(playBackModel) == null;
+      device.kind == RemoteDeviceKind.airplay && ref.read(playBackModel) == null;
 
   /// Opens the system's AirPlay list (again): while the television is being
   /// chosen, or to move a running AirPlay cast to another one.
@@ -741,17 +734,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
           );
           _airPlayer = player;
-          if (ref.read(airPlayTelevisionFirstProvider)) {
-            state = state.copyWith(choosingTelevision: true);
-            var chosen = false;
-            unawaited(cancel.future.then((_) => chosen ? null : player.dispose()));
-            try {
-              await player.takeTelevision(ref.read(videoPlayerProvider).castStartPosition);
-              chosen = true;
-            } catch (_) {
-              await player.dispose();
-              rethrow;
-            }
+          state = state.copyWith(choosingTelevision: true);
+          var chosen = false;
+          unawaited(cancel.future.then((_) => chosen ? null : player.dispose()));
+          try {
+            await player.takeTelevision(ref.read(videoPlayerProvider).castStartPosition);
+            chosen = true;
+          } catch (_) {
+            await player.dispose();
+            rethrow;
           }
           return player;
         } else {
@@ -784,13 +775,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       // Cancel is offered until the item is on its way, which takes seconds
       // after the device answered: one pressed meanwhile undoes the cast.
       if (cancel.isCompleted) throw const CastConnectException(CastConnectFailure.cancelled);
-
-      // AirPlay has no per-device target — the AVPlayer is now live with
-      // external playback on; open the system picker so the user can route it to
-      // an Apple TV. Video follows the route automatically.
-      if (player is AirPlayVideoPlayer && !ref.read(airPlayTelevisionFirstProvider)) {
-        unawaited(_presentAirPlayPicker(player));
-      }
 
       // Connected with nothing playing locally: if the receiver already has a
       // stream in progress (started earlier or by another sender, e.g. the
@@ -1253,10 +1237,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     }
   }
 
-  /// Opens the system AirPlay picker so the user can choose an Apple TV for the
-  /// now-active AVPlayer session. Best-effort: if the native side can't present
-  /// it (older OS, no route button), the AVPlayer still plays locally and the
-  /// user can route via Control Center.
+  /// Opens the system AirPlay picker so the user can choose a television.
+  /// Best-effort: on iOS one can also be chosen in Control Center.
   Future<void> _presentAirPlayPicker(AirPlayVideoPlayer player) async {
     try {
       await player.chooseTelevision();
@@ -1265,9 +1247,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     }
   }
 
-  /// Releases the system AirPlay route on disconnect (iOS deactivates the audio
-  /// session; no-op on macOS). Without this, the route stays selected and local
-  /// playback keeps casting its audio to the Apple TV.
+  /// Makes sure the television is let go on disconnect. Nothing is left to do
+  /// where the player was disposed of, which does it itself.
   Future<void> _endAirPlay() async {
     try {
       await _airplayChannel.invokeMethod<void>('stop');
@@ -1393,9 +1374,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     );
   }
 
-  /// Whether a text subtitle goes into the picture over AirPlay too: where the
-  /// app cannot turn on one of the playlist's, or a device might not show it.
-  bool get _airPlayDrawsText => !ref.read(airPlayTelevisionFirstProvider) || _airPlayProfile.keepsIn == null;
+  /// Whether a text subtitle goes into the picture over AirPlay too: where a
+  /// device might not show one of the playlist's.
+  bool get _airPlayDrawsText => _airPlayProfile.keepsIn == null;
 
   CastDeviceProfile get _airPlayProfile =>
       castProfileFor(ref.read(clientSettingsProvider), RemoteDevice.airplay(airplay: _airPlayReceivers));

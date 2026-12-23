@@ -31,6 +31,7 @@ import 'package:chudder/util/adaptive_quality.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/gpu_memory.dart';
 import 'package:chudder/util/system_memory.dart';
+import 'package:chudder/wrappers/players/airplay_output.dart';
 import 'package:chudder/wrappers/players/video_surface.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
@@ -486,6 +487,12 @@ class LibMPV extends BasePlayer {
   Future<void> setupAudioSession() async {
     _audioSession = await AudioSession.instance;
     await _audioSession?.configure(const AudioSessionConfiguration.music());
+  }
+
+  /// Gives the audio session back, unless AirPlay plays through it.
+  @visibleForTesting
+  static Future<void> releaseAudioSession(AudioSession? session) async {
+    if (!airPlayHoldsAudio) await session?.setActive(false);
   }
 
   /// Whether there is a live mpv context that [init] could keep.
@@ -1279,7 +1286,7 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> dispose() async {
-    unawaited(_audioSession?.setActive(false));
+    unawaited(releaseAudioSession(_audioSession));
     SoundNow.abilities.value = null;
     _soundApplied = MpvSound.none;
     CurrentAudioOutput.key.value = null;
@@ -1928,7 +1935,7 @@ class LibMPV extends BasePlayer {
   Future<void> pause() async {
     _musicPaused = true;
     setState(lastState.update(playing: false));
-    unawaited(_audioSession?.setActive(false));
+    unawaited(releaseAudioSession(_audioSession));
     _startPlaybackFade(false);
   }
 
@@ -2585,7 +2592,7 @@ class LibMPV extends BasePlayer {
     _musicPaused = true;
     _fadeTimer?.cancel();
     _fadeTimer = null;
-    unawaited(_audioSession?.setActive(false));
+    unawaited(releaseAudioSession(_audioSession));
     _seekStallPoll?.cancel();
     await _player?.pause();
   }
@@ -2975,7 +2982,7 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> stop() async {
-    unawaited(_audioSession?.setActive(false));
+    unawaited(releaseAudioSession(_audioSession));
     _seekStallPoll?.cancel();
     await dropPreopenedNext();
     // The screen keeps the film's rate for what plays next: the player

@@ -221,7 +221,7 @@ class _CastPickerSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(castProvider);
     final notifier = ref.read(castProvider.notifier);
-    // AirPlay on a Mac is offered only with something open.
+    // AirPlay is offered only with something open.
     ref.watch(playBackModel.select((model) => model == null));
     final theme = Theme.of(context);
     final busy =

@@ -145,7 +145,6 @@ void main() {
     late List<CastSubtitleQuestion> asked;
     CastSubtitleAnswer? answer;
     var found = const <AirPlayReceiver>[];
-    var choosesSubtitle = true;
 
     final image = _sub(3, 'PGSSUB');
     final text = _sub(4, 'subrip');
@@ -167,7 +166,6 @@ void main() {
           videoPlayerProvider.overrideWith(_Player.new),
           castProvider.overrideWith(_Cast.new),
           airPlayReceiversProvider.overrideWith((ref) => () async => found),
-          airPlayTelevisionFirstProvider.overrideWith((ref) => choosesSubtitle),
           castSubtitleAskProvider.overrideWithValue((question) async {
             asked.add(question);
             return answer;
@@ -291,13 +289,11 @@ void main() {
       const lg = AirPlayReceiver(manufacturer: 'LG Electronics', model: '43UP77006LB');
       const roku = AirPlayReceiver(manufacturer: 'Roku', model: '3810X');
 
-      Future<RemoteStreamBuilder> airplay({List<AirPlayReceiver> on = const [lg], bool chooses = true}) async {
+      Future<RemoteStreamBuilder> airplay({List<AirPlayReceiver> on = const [lg]}) async {
         final wasOn = found;
         found = on;
-        choosesSubtitle = chooses;
         // Another player and another network: a cast of its own.
         if (wasOn != on) container.invalidate(castProvider);
-        container.invalidate(airPlayTelevisionFirstProvider);
         return container.read(castProvider.notifier).airplayStreams(RemoteDevice.airplay());
       }
 
@@ -313,14 +309,13 @@ void main() {
         expect(container.read(castProvider.notifier).subtitleConvertsPicture(text), isFalse);
       });
 
-      test('it is drawn in as the last resort, for a Roku, and where it cannot be turned on', () async {
+      test('it is drawn in as the last resort, and for a Roku', () async {
         await play([text], 4);
-        for (final (on, chooses, step) in [
-          (const [lg], true, CastStreamStep.safe),
-          (const [lg, roku], true, CastStreamStep.original),
-          (const [lg], false, CastStreamStep.original),
+        for (final (on, step) in [
+          (const [lg], CastStreamStep.safe),
+          (const [lg, roku], CastStreamStep.original),
         ]) {
-          final streams = await airplay(on: on, chooses: chooses);
+          final streams = await airplay(on: on);
           expect((await streams(subtitleStreamIndex: 4, step: step))!.playlistSubtitle, isNull);
           expect((server.drawn.last, server.burned.last), (4, true));
         }

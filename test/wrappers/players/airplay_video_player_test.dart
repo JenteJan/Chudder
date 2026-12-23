@@ -21,7 +21,7 @@ Future<RemoteStream?> _streams({
 }) async => RemoteStream('http://server/${step.name}', transcoding: true, format: 'hevc', step: step);
 
 class _Output implements AirPlayOutput {
-  _Output({bool? onTelevision}) : state = ValueNotifier(AirPlayOutputState(onTelevision: onTelevision));
+  _Output({bool onTelevision = false}) : state = ValueNotifier(AirPlayOutputState(onTelevision: onTelevision));
 
   @override
   final ValueNotifier<AirPlayOutputState> state;
@@ -31,7 +31,7 @@ class _Output implements AirPlayOutput {
   @override
   Stream<void> get pickerClosed => closed.stream;
 
-  void tell({bool? onTelevision, bool playing = false, String? error, bool completed = false, int at = 61}) =>
+  void tell({bool onTelevision = false, bool playing = false, String? error, bool completed = false, int at = 61}) =>
       state.value = AirPlayOutputState(
         ready: true,
         playing: playing,
@@ -42,8 +42,6 @@ class _Output implements AirPlayOutput {
         duration: const Duration(minutes: 14),
       );
 
-  @override
-  bool get choosesSubtitle => true;
   final urls = <String>[];
   @override
   Future<void> load(String url, {Duration start = Duration.zero, int? subtitle}) async {
@@ -204,19 +202,6 @@ void main() {
 
       output.tell(onTelevision: false);
       async.elapse(AirPlayVideoPlayer.televisionGrace * 2);
-      expect(ended, 1);
-    });
-  });
-
-  test('A player that does not tell about televisions just plays (iOS)', () {
-    fakeAsync((async) {
-      final output = _Output();
-      start(async, output);
-      expect(output.calls, ['load 60', 'play']);
-      async.elapse(const Duration(minutes: 1));
-      expect(ended, 0);
-      output.tell(playing: true, at: 70);
-      output.tell(error: 'gone');
       expect(ended, 1);
     });
   });

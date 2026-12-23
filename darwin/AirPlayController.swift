@@ -1,24 +1,35 @@
 import AVKit
-import Cocoa
-import FlutterMacOS
 import Network
 
-/// The `AVPlayer` of an AirPlay session on macOS, and the system picker that
-/// sends it to a television.
+#if os(iOS)
+  import Flutter
+  import UIKit
+  typealias AirPlayHostView = UIView
+#else
+  import Cocoa
+  import FlutterMacOS
+  typealias AirPlayHostView = NSView
+#endif
+
+/// The `AVPlayer` of an AirPlay session, and the system picker that sends it to
+/// a television. One file for iOS and macOS, so that what plays on the one
+/// plays on the other; only the picker, and how a chosen television shows,
+/// differ.
 ///
-/// The player is our own rather than the `video_player` plugin's: macOS has no
-/// app-wide audio session, so a picker only moves the picture of the player it
-/// is bound to (`AVRoutePickerView.player`), and the plugin keeps its player to
-/// itself. Unbound, the picker moved the sound of the Mac and nothing else.
+/// - macOS has no app-wide audio session: a picker only moves the picture of
+///   the player it is bound to (`AVRoutePickerView.player`). Unbound it moves
+///   the sound of the Mac and nothing else.
+/// - On iOS the picker moves the audio session of the whole app, and the
+///   player follows it.
 ///
-/// The Dart half is `MacAirPlayOutput`; what to do with a chosen or lost
+/// The Dart half is `NativeAirPlayOutput`; what to do with a chosen or lost
 /// television is decided there.
 final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   private let channel: FlutterMethodChannel
   /// One for each session: given another player, a picker goes on choosing for
   /// the first, and the television never reaches the new one.
   private var routePicker: AVRoutePickerView?
-  private weak var hostView: NSView?
+  private weak var hostView: AirPlayHostView?
 
   private var player: AVPlayer?
   private var playerObservers: [NSKeyValueObservation] = []
@@ -35,7 +46,23 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   /// Where to start once the item can be played; nil when it is there.
   private var pendingStart: CMTime?
 
-  init(messenger: FlutterBinaryMessenger, hostView: NSView?) {
+  #if os(iOS)
+    private var routeObserver: NSObjectProtocol?
+    /// The AirPlay device the sound went to when the session began, if any.
+    private var firstRoute: String?
+    /// The player has said that a television has the picture. From then on it
+    /// is taken at its word, also when it says that it is gone.
+    private var playerTells = false
+    /// Another AirPlay device was chosen, and the player says nothing.
+    private var routeTells = false
+    private var played = false
+    /// Not shown. Without a layer iOS may take a film for sound alone.
+    private var layer: AVPlayerLayer?
+    /// How long the player gets to say itself that a television has it.
+    private static let routeGrace = 3.0
+  #endif
+
+  init(messenger: FlutterBinaryMessenger, hostView: AirPlayHostView? = nil) {
     channel = FlutterMethodChannel(name: "uk.jentejan.chudder/airplay", binaryMessenger: messenger)
     self.hostView = hostView
     super.init()
@@ -55,12 +82,17 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
       load(
         url, startMs: arguments["position"] as? Int ?? 0,
         subtitle: arguments["subtitle"] as? Int
-      ) { result(nil) }
+      ) { result($0) }
     case "receivers":
       receivers(seconds: 1) { result($0) }
     case "present":
       result(present())
     case "play":
+      #if os(iOS)
+        played = true
+        // A phone call takes the session away, and does not give it back.
+        openAudio()
+      #endif
       player?.rate = speed
       result(nil)
     case "pause":
@@ -92,7 +124,11 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   /// what it calls the default.
   ///
   /// [done] once the player has it: until then it still speaks of the last.
-  private func load(_ url: URL, startMs: Int, subtitle: Int?, _ done: @escaping () -> Void) {
+  /// It is told how many subtitles the playlist has.
+  private func load(_ url: URL, startMs: Int, subtitle: Int?, _ done: @escaping (Int) -> Void) {
+    #if os(iOS)
+      openAudio()
+    #endif
     let player = self.player ?? makePlayer()
     dropItem()
     completed = false
@@ -127,10 +163,14 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     asset.loadValuesAsynchronously(forKeys: ["availableMediaCharacteristicsWithMediaSelectionOptions"]) {
       [weak self] in
       DispatchQueue.main.async {
-        defer { done() }
+        var subtitles = 0
+        defer { done(subtitles) }
         guard let self = self, self.loads == load, self.player === player else { return }
         if let group = asset.mediaSelectionGroup(forMediaCharacteristic: .legible) {
-          let options = group.options
+          // As the playlist has them: closed captions inside the picture are
+          // offered beside them.
+          let options = group.options.filter { $0.mediaType == .subtitle }
+          subtitles = options.count
           item.select(
             subtitle.flatMap { options.indices.contains($0) ? options[$0] : nil }, in: group)
         }
@@ -153,11 +193,26 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     timeObserver = player.addPeriodicTimeObserver(
       forInterval: CMTime(value: 1, timescale: 2), queue: .main
     ) { [weak self] _ in self?.report() }
-    let picker = AVRoutePickerView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
-    picker.isRoutePickerButtonBordered = false
-    picker.alphaValue = 0.0
+    let picker = AVRoutePickerView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+    #if os(iOS)
+      // A phone whose screen is mirrored already: the film itself goes there,
+      // not the page of this app that stands in for it.
+      player.usesExternalPlaybackWhileExternalScreenIsActive = true
+      player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+      picker.prioritizesVideoDevices = true
+      picker.alpha = 0.02
+      let layer = AVPlayerLayer(player: player)
+      layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+      layer.opacity = 0.02
+      host()?.layer.addSublayer(layer)
+      self.layer = layer
+      watchRoute()
+    #else
+      picker.isRoutePickerButtonBordered = false
+      picker.alphaValue = 0.0
+      picker.player = player
+    #endif
     picker.delegate = self
-    picker.player = player
     routePicker = picker
     self.player = player
     return player
@@ -195,7 +250,7 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
       "ready": item.status == .readyToPlay && pendingStart == nil,
       "playing": player.timeControlStatus != .paused,
       "waiting": player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
-      "external": player.isExternalPlaybackActive,
+      "external": onTelevision(player),
       "completed": completed,
     ]
     let position = pendingStart ?? player.currentTime()
@@ -216,8 +271,90 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     endObservers = []
   }
 
-  /// Ends the session. The route belongs to the player, so the television is
-  /// let go with it and the sound of the Mac stays where it was.
+  #if os(iOS)
+    private func onTelevision(_ player: AVPlayer) -> Bool {
+      if player.isExternalPlaybackActive { playerTells = true }
+      return playerTells ? player.isExternalPlaybackActive : routeTells
+    }
+
+    /// The film can only follow the route of a session that is active and there
+    /// to play. Asked again for every film: the player of this app for films on
+    /// the phone has its own wishes.
+    private func openAudio() {
+      let session = AVAudioSession.sharedInstance()
+      do {
+        try session.setCategory(.playback, mode: .moviePlayback, options: [])
+        try session.setActive(true)
+      } catch {
+        NSLog("AirPlay: no audio session: \(error.localizedDescription)")
+      }
+    }
+
+    private func airPlayRoute() -> String? {
+      AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }?.uid
+    }
+
+    /// Follows what is chosen in the picker, or in Control Center. The player
+    /// says itself when a television has the picture; where it does not, while
+    /// paused or for a speaker, another AirPlay device than at first will do.
+    private func watchRoute() {
+      firstRoute = airPlayRoute()
+      playerTells = false
+      routeTells = false
+      played = false
+      routeObserver = NotificationCenter.default.addObserver(
+        forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+      ) { [weak self] _ in self?.routeChanged() }
+    }
+
+    private func routeChanged() {
+      let route = airPlayRoute()
+      if route == nil {
+        firstRoute = nil
+        routeTells = false
+      } else if route != firstRoute, !playerTells {
+        let player = self.player
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.routeGrace) { [weak self] in
+          guard let self = self, self.player === player, self.airPlayRoute() == route else { return }
+          self.routeTells = true
+          self.report()
+        }
+      }
+      report()
+    }
+
+    /// Lets the television go: without this the sound of what plays next on
+    /// the phone would still come from it.
+    private func leaveRoute() {
+      if let routeObserver = routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+      routeObserver = nil
+      layer?.removeFromSuperlayer()
+      layer = nil
+      guard playerTells || routeTells else { return }
+      let session = AVAudioSession.sharedInstance()
+      do {
+        try session.setActive(false, options: .notifyOthersOnDeactivation)
+        // Called off before it began: the film waits on the phone, with the
+        // sound it had opened before.
+        if !played { try session.setActive(true) }
+      } catch {
+        NSLog("AirPlay: the audio session stays: \(error.localizedDescription)")
+      }
+    }
+
+    private func host() -> UIView? {
+      if let hostView = hostView, hostView.window != nil { return hostView }
+      return UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .flatMap { $0.windows }
+        .first { $0.isKeyWindow }
+    }
+  #else
+    private func onTelevision(_ player: AVPlayer) -> Bool { player.isExternalPlaybackActive }
+  #endif
+
+  /// Ends the session, and lets the television go. On macOS the route belongs
+  /// to the player, and the sound of the Mac stays where it was.
   private func release() {
     loads += 1
     dropItem()
@@ -228,7 +365,11 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     player?.pause()
     player?.replaceCurrentItem(with: nil)
     routePicker?.delegate = nil
-    routePicker?.player = nil
+    #if os(iOS)
+      if player != nil { leaveRoute() }
+    #else
+      routePicker?.player = nil
+    #endif
     routePicker?.removeFromSuperview()
     routePicker = nil
     player = nil
@@ -263,25 +404,47 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   }
 
   /// Opens the system AirPlay picker. `AVRoutePickerView` has no public call for
-  /// it, so its button is pressed for the user, at the pointer: that is where
-  /// the AirPlay row was just clicked, and where the list then opens.
+  /// it, so its button is pressed for the user. On a Mac at the pointer: that
+  /// is where the AirPlay row was just clicked, and where the list then opens.
   private func present() -> Bool {
-    guard let host = hostView ?? NSApp.keyWindow?.contentView, let window = host.window else { return false }
     if player == nil { _ = makePlayer() }
     guard let routePicker = routePicker else { return false }
-    if routePicker.superview == nil { host.addSubview(routePicker) }
-    let pointer = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-    let room = host.bounds.insetBy(dx: 160, dy: 120)
-    routePicker.setFrameOrigin(
-      room.contains(pointer) ? pointer : NSPoint(x: host.bounds.midX, y: host.bounds.midY))
-    for subview in routePicker.subviews {
-      if let button = subview as? NSButton {
-        button.performClick(nil)
-        return true
+    #if os(iOS)
+      guard let host = host() else { return false }
+      if routePicker.superview !== host { host.addSubview(routePicker) }
+      // The list of an iPad points at the button.
+      routePicker.center = CGPoint(x: host.bounds.midX, y: host.bounds.midY)
+      guard let button = Self.button(in: routePicker) else { return false }
+      button.sendActions(for: .touchUpInside)
+      return true
+    #else
+      guard let host = hostView ?? NSApp.keyWindow?.contentView, let window = host.window else {
+        return false
       }
-    }
-    return false
+      if routePicker.superview == nil { host.addSubview(routePicker) }
+      let pointer = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+      let room = host.bounds.insetBy(dx: 160, dy: 120)
+      routePicker.setFrameOrigin(
+        room.contains(pointer) ? pointer : NSPoint(x: host.bounds.midX, y: host.bounds.midY))
+      for subview in routePicker.subviews {
+        if let button = subview as? NSButton {
+          button.performClick(nil)
+          return true
+        }
+      }
+      return false
+    #endif
   }
+
+  #if os(iOS)
+    private static func button(in view: UIView) -> UIButton? {
+      if let button = view as? UIButton { return button }
+      for subview in view.subviews {
+        if let button = button(in: subview) { return button }
+      }
+      return nil
+    }
+  #endif
 
   func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
     channel.invokeMethod("pickerClosed", arguments: nil)

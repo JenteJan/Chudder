@@ -30,8 +30,6 @@ class _Output implements AirPlayOutput {
   @override
   Stream<void> get pickerClosed => closed.stream;
   @override
-  bool get choosesSubtitle => true;
-  @override
   Future<void> load(String url, {Duration start = Duration.zero, int? subtitle}) async {
     calls.add('load');
     state.value = AirPlayOutputState(ready: true, onTelevision: false, position: start);
@@ -110,7 +108,6 @@ void main() {
       Link.lan,
       prefs,
       overrides: [
-        airPlayTelevisionFirstProvider.overrideWithValue(true),
         airPlayOutputProvider.overrideWithValue(() => output),
         castProvider.overrideWith(_Cast.new),
       ],

@@ -157,7 +157,6 @@ void main() {
       tester,
       (context) => showCastPicker(context, context as WidgetRef),
       overrides: [
-        airPlayTelevisionFirstProvider.overrideWithValue(true),
         castProvider.overrideWith((ref) => _FoundCast(ref, CastState(devices: [RemoteDevice.airplay(), _tv]))),
       ],
     );
