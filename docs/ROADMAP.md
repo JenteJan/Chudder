@@ -1,6 +1,7 @@
 # Roadmap
 
-Planned work outside playback. Playback work has its own roadmap.
+Planned work outside playback. Playback (picture, HDR, formats, sound and
+casting) has its own [playback roadmap](PLAYBACK_ROADMAP.md).
 
 ## Controller support on Windows and Linux
 
