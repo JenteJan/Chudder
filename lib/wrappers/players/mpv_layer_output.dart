@@ -89,6 +89,23 @@ class MpvLayerOutput {
     await onRestarted();
   }
 
+  /// mpv's output made again on the same surface, for what is fixed when it is
+  /// made ([beforeOutput]: the surface's colour space). The picture is black
+  /// for a moment; the sound plays on.
+  Future<void> reopen() async {
+    final wid = _wid;
+    if (wid == 0) return;
+    restarts++;
+    await setProperty('vid', 'no');
+    await setProperty('vo', 'null');
+    await beforeOutput?.call();
+    // The surface went meanwhile: the next one is made with the options.
+    if (_wid != wid) return;
+    await setProperty('vo', vo);
+    await setProperty('vid', videoWanted ? 'auto' : 'no');
+    await onRestarted();
+  }
+
   /// The size mpv draws at: the layer's buffers were made for a picture of
   /// another shape. A resize in mpv, not a new output.
   Future<void> _changed(int width, int height) async {

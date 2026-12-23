@@ -356,6 +356,13 @@ class VideoStreamModel extends StreamModel {
       index: stream.index ?? -1,
     );
   }
+
+  /// Whether the server says the picture is HDR, Dolby Vision included.
+  bool get isHdr => switch (videoRangeType) {
+    null || VideoRangeType.swaggerGeneratedUnknown || VideoRangeType.unknown || VideoRangeType.sdr => false,
+    _ => true,
+  };
+
   String get prettyName {
     return "${Resolution.fromVideoStream(this)?.value} - ${DisplayProfile.fromVideoStream(this).value} - (${codec.toUpperCase()})";
   }

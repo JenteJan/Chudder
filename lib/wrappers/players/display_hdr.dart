@@ -4,10 +4,13 @@ import 'dart:developer';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
+
 /// What the display under the window is, as the platform says.
 @immutable
 class HdrDisplayState {
-  const HdrDisplayState({this.hdr = false, this.name});
+  const HdrDisplayState({this.hdr = false, this.name, this.headroom});
 
   /// Whether it shows HDR now: Windows' HDR switch on for it, a Mac screen
   /// with extended dynamic range, a television that takes an HDR format.
@@ -16,14 +19,18 @@ class HdrDisplayState {
   /// Its name, where the platform gives one ("Built-in Retina Display").
   final String? name;
 
-  @override
-  bool operator ==(Object other) => other is HdrDisplayState && other.hdr == hdr && other.name == name;
+  /// How many times brighter than its SDR white it can go at most, where
+  /// the platform says (a Mac).
+  final double? headroom;
 
   @override
-  int get hashCode => Object.hash(hdr, name);
+  bool operator ==(Object other) => other is HdrDisplayState && other.hdr == hdr && other.name == name && other.headroom == headroom;
 
   @override
-  String toString() => 'HdrDisplayState(hdr: $hdr, name: $name)';
+  int get hashCode => Object.hash(hdr, name, headroom);
+
+  @override
+  String toString() => 'HdrDisplayState(hdr: $hdr, name: $name, headroom: $headroom)';
 }
 
 /// One platform's facts about HDR, and nothing else: which display the
@@ -36,8 +43,9 @@ class HdrDisplayState {
 ///   switches the window's swap chain; on macOS the video layer's own
 ///   swapchain carries the film's colour space and the screen shows it as
 ///   extended dynamic range.
-/// - Android: the screen's HDR formats, for a picture the decoder hands it
-///   directly (a television's layer, [AndroidHdrPlatform]). Nothing to switch.
+/// - Android ([AndroidHdrPlatform]): the screen's HDR formats, for a picture
+///   the decoder hands it directly (a television's layer, nothing to switch),
+///   and on a phone or tablet whether mpv can draw into an HDR surface.
 /// - Everywhere else (Linux, iOS, the web): no HDR ([HdrPlatform.none]).
 abstract class HdrPlatform {
   const HdrPlatform();
@@ -61,6 +69,11 @@ abstract class HdrPlatform {
 
   /// Whether the app can put HDR video on screen here, with a switch for it.
   Future<bool> supported() async => false;
+
+  /// Whether the HDR brightness setting does something here: an HDR film
+  /// drawn brighter than mastered. Not on a phone or a television, whose own
+  /// brightness lifts HDR and SDR alike.
+  bool get brightens => false;
 
   /// The window's display now.
   Future<HdrDisplayState> display() async => const HdrDisplayState();
@@ -95,8 +108,8 @@ class _NoHdrPlatform extends HdrPlatform {
 /// Windows and macOS: the runner's `chudder/hdr` channel
 /// (windows/runner/hdr_channel.cpp, macos/Runner/VideoLayerHost.swift).
 ///
-/// Methods: `supported`, `displayHdr` (a bool, or a map with `hdr` and
-/// `name`), `reportsPicture`, `setHdr` and `setHdrBrowse` (`{enabled}`).
+/// Methods: `supported`, `displayHdr` (a bool, or a map with `hdr`,
+/// `name` and `headroom`), `reportsPicture`, `setHdr` and `setHdrBrowse` (`{enabled}`).
 /// From the runner: `displayHdrChanged` (as `displayHdr` answers) and
 /// `pictureHdrChanged` (a bool). A method a runner does not have counts as
 /// "no", or as done for the browsing frames.
@@ -107,6 +120,9 @@ class ChannelHdrPlatform extends HdrPlatform {
 
   @override
   bool get mayOffer => true;
+
+  @override
+  bool get brightens => true;
 
   Future<T?> _ask<T>(String method, [Object? arguments]) async {
     try {
@@ -126,7 +142,11 @@ class ChannelHdrPlatform extends HdrPlatform {
 
   static HdrDisplayState _displayOf(Object? answer) => switch (answer) {
     final bool hdr => HdrDisplayState(hdr: hdr),
-    final Map<Object?, Object?> map => HdrDisplayState(hdr: map['hdr'] == true, name: map['name'] as String?),
+    final Map<Object?, Object?> map => HdrDisplayState(
+      hdr: map['hdr'] == true,
+      name: map['name'] as String?,
+      headroom: (map['headroom'] as num?)?.toDouble(),
+    ),
     _ => const HdrDisplayState(),
   };
 
@@ -158,14 +178,24 @@ class ChannelHdrPlatform extends HdrPlatform {
   }
 }
 
-/// Android: the screen's HDR formats (Display.getHdrCapabilities, through
-/// the display-mode channel). The app's own texture is SDR, and only a
-/// picture the decoder hands to the screen in its own layer (a
-/// television's) reaches it in HDR, by itself: there is no switch.
+/// Android: the app's own texture is SDR, and only a picture in its own layer
+/// reaches the screen in HDR.
+///
+/// - A television: the decoder hands the picture to the screen, which takes it
+///   or not by its HDR formats (Display.getHdrCapabilities, through the
+///   display-mode channel). By itself: there is no switch.
+/// - A phone or tablet: mpv draws into an HDR surface (MpvSurfaceHdrOutput)
+///   where the screen and the graphics driver can (VideoSurface.takesHdr).
 class AndroidHdrPlatform extends HdrPlatform {
   const AndroidHdrPlatform();
 
   static const _displayMode = MethodChannel('uk.jentejan.chudder/display_mode');
+
+  @override
+  bool get mayOffer => !leanBackMode;
+
+  @override
+  Future<bool> supported() async => !leanBackMode && await VideoSurface.takesHdr();
 
   Future<List<String>> _types() async {
     try {
@@ -177,7 +207,8 @@ class AndroidHdrPlatform extends HdrPlatform {
   }
 
   @override
-  Future<HdrDisplayState> display() async => HdrDisplayState(hdr: (await _types()).isNotEmpty);
+  Future<HdrDisplayState> display() async =>
+      HdrDisplayState(hdr: leanBackMode ? (await _types()).isNotEmpty : await supported());
 
   @override
   Future<bool> takesFormat(String gamma) async {
@@ -300,13 +331,21 @@ class DisplayHdr {
   /// gives none.
   static final ValueNotifier<String?> displayName = ValueNotifier(null);
 
+  /// How many times brighter than its SDR white the window's display can go
+  /// at most, as last heard; null where the platform does not say.
+  static final ValueNotifier<double?> headroom = ValueNotifier(null);
+
   static void _heardDisplay(HdrDisplayState state) {
+    headroom.value = state.headroom;
     display.value = state.hdr;
     displayName.value = state.name;
   }
 
   /// Whether this platform may have an HDR switch at all, answered at once.
   static bool get mayOffer => platform.mayOffer;
+
+  /// Whether the HDR brightness setting does something here.
+  static bool get brightens => platform.brightens;
 
   /// Whether the app can show HDR video here, with a switch for it.
   static Future<bool> supported() => _supported ??= _query();
@@ -448,14 +487,14 @@ class PlayerHdr {
   /// Follows the display, the HDR setting and the HDR brightness setting.
   void attach() {
     detach();
-    DisplayHdr.display.addListener(update);
-    DisplayHdr.enabled.addListener(update);
+    DisplayHdr.display.addListener(_follow);
+    DisplayHdr.enabled.addListener(_follow);
     DisplayHdr.paperWhiteNits.addListener(_onPaperWhite);
   }
 
   void detach() {
-    DisplayHdr.display.removeListener(update);
-    DisplayHdr.enabled.removeListener(update);
+    DisplayHdr.display.removeListener(_follow);
+    DisplayHdr.enabled.removeListener(_follow);
     DisplayHdr.paperWhiteNits.removeListener(_onPaperWhite);
   }
 
@@ -469,9 +508,34 @@ class PlayerHdr {
     content = false;
   }
 
+  /// Between [expect] and what the file turns out to be ([update]).
+  bool _expecting = false;
+
+  /// The display or the HDR setting changed. Not while a file is [expect]ed:
+  /// it has not reported yet, and would count as SDR.
+  void _follow() {
+    if (!_expecting) update();
+  }
+
+  /// The next file is said to be HDR, or not ([hdr]), before it opens: the
+  /// output is put that way now, while no picture is up to be interrupted.
+  /// What the file then turns out to be still decides ([update]).
+  Future<void> expect(bool hdr) {
+    _expecting = true;
+    return _switches = _switches
+        .then((_) async {
+          final pending = _output();
+          if (pending == null) return;
+          final wanted = hdr && DisplayHdr.enabled.value && await DisplayHdr.displayHdr();
+          if (await (await pending).setHdr(wanted)) outputReplaced(startsInHdr: wanted);
+        })
+        .catchError((Object error) => log('HDR: not set ahead of the file: $error'));
+  }
+
   /// The file is done with: the window and the output go back to SDR, if
   /// this player had them in HDR.
   void stop() {
+    _expecting = false;
     content = false;
     if (_inLayer()) {
       DisplayHdr._report(this, on: false, possible: false, switchable: false);
@@ -493,6 +557,7 @@ class PlayerHdr {
   /// the HDR setting. A file that has not reported yet changes nothing, so
   /// going from one HDR episode to the next does not flicker through SDR.
   void update() {
+    _expecting = false;
     if (_inLayer()) return;
     _switches = _switches
         .then((_) async {

@@ -169,48 +169,50 @@ dependency_overrides:
     git:
       url: https://github.com/DonutWare/pip.git
       ref: 0.0.3.1
-  # media-kit branch d3d11-hdr: upstream #1481 (direct D3D11 on Windows, mpv 0.42,
-  # FFmpeg 9.1) plus HDR output on Windows, the darwin draw-once commits, the full
-  # libmpv-android build (PGS subtitles) and prepareVideoSize for a faster Android start.
+  # media-kit branch gpu-next-renderer, one commit for every package: upstream #1481
+  # (direct D3D11 on Windows, mpv 0.42, FFmpeg 9.1) plus HDR output on Windows, the
+  # darwin draw-once commits, the macOS libmpv with gpu-next and Vulkan
+  # (libs/macos/libmpv), libmpv-android build 3 (PGS subtitles, HDR surfaces) and
+  # prepareVideoSize for a faster Android start.
   media_kit:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: eb7af0225168a4b7035dc124e0fa61784cace864
       path: ./media_kit
   media_kit_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: eb7af0225168a4b7035dc124e0fa61784cace864
       path: ./media_kit_video
   media_kit_libs_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: eb7af0225168a4b7035dc124e0fa61784cace864
       path: ./libs/universal/media_kit_libs_video
   media_kit_libs_android_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: eb7af0225168a4b7035dc124e0fa61784cace864
       path: libs/android/media_kit_libs_android_video
   media_kit_libs_ios_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: eb7af0225168a4b7035dc124e0fa61784cace864
       path: libs/ios/media_kit_libs_ios_video
   media_kit_libs_macos_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: eb7af0225168a4b7035dc124e0fa61784cace864
       path: libs/macos/media_kit_libs_macos_video
   media_kit_libs_windows_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: eb7af0225168a4b7035dc124e0fa61784cace864
       path: libs/windows/media_kit_libs_windows_video
   media_kit_libs_linux:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: 5fd8b0a29e5607c3a07d051b633225cd2ce393eb
+      ref: eb7af0225168a4b7035dc124e0fa61784cace864
       path: libs/linux/media_kit_libs_linux
 
 dev_dependencies:

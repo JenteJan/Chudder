@@ -145,4 +145,18 @@ void main() {
     expect(_row(_english.hdrVideoTitle), findsNothing);
     expect(_row(_english.hdrBrightnessTitle), findsNothing);
   }, variant: _computers);
+
+  testWidgets('an Android phone: the HDR switch, and no HDR brightness, which its own brightness does', (tester) async {
+    _hdr(display: true, available: true, active: true);
+    await _open(tester);
+    expect(_rowOf(tester, _english.hdrVideoTitle).onTap, isNotNull);
+    expect(_row(_english.hdrBrightnessTitle), findsNothing);
+    final walk = await walkDpad(tester);
+    walk.expectAllReachable(within: find.byType(VideoOptions));
+    focusNodeIn(_row(_english.hdrVideoTitle)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(_container.read(videoPlayerSettingsProvider).hdrVideo, isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

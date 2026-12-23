@@ -56,8 +56,17 @@ void main() {
   });
 
   test('not on a platform that draws with gpu', () {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     mpvRendererInUse.value = 'gpu-next';
+    expect(takesProfile5(PlayerOptions.libMPV), isFalse);
+  });
+
+  test('on a Mac while the layer has the picture, not once it fell back to the texture', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    expect(takesProfile5(PlayerOptions.libMPV), isFalse);
+    mpvRendererInUse.value = 'gpu-next';
+    expect(takesProfile5(PlayerOptions.libMPV), isTrue);
+    mpvRendererInUse.value = null;
     expect(takesProfile5(PlayerOptions.libMPV), isFalse);
   });
 }

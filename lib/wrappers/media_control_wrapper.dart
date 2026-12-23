@@ -26,6 +26,7 @@ import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
+import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/subtitles/subtitle_time_map.dart';
 import 'package:chudder/perf_bench/perf_bench.dart';
@@ -471,6 +472,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (player is LibMPV && !player.hasLivePlayer) await setup(newLocalPlayer());
   }
 
+  /// A new local player in place of the one here, with nothing in it, and what
+  /// plays left as it is for the caller to open again: for a player that
+  /// could not draw the picture where it tried.
+  Future<void> replaceLocalPlayer() => setup(newLocalPlayer());
+
   /// Whether the player that is here can be kept for the next item: the
   /// local mpv backend, alive, and still the backend the settings ask for.
   bool get canReusePlayer {
@@ -733,6 +739,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       _isNewPlayback = play;
       final video = model.mediaStreams?.videoStreams.firstOrNull;
       if (activePlayer is LibMPV && video != null) activePlayer.videoSizeHint = (video.width, video.height);
+      if (activePlayer is LibMPV) {
+        activePlayer.videoHdrHint = model is TranscodePlaybackModel ? null : video?.isHdr;
+      }
       if (activePlayer is LibMPV) {
         activePlayer.refreshSettings(ref.read(videoPlayerSettingsProvider));
         activePlayer.startTracks = MpvStartTracks.resolve(

@@ -21,6 +21,7 @@ import androidx.core.view.OneShotPreDrawListener
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.lang.reflect.Method
+import uk.jentejan.chudder.utility.HdrSurface
 import uk.jentejan.chudder.utility.leanBackEnabled
 
 /**
@@ -84,6 +85,8 @@ class VideoSurfaceHost(
                 // Whether the picture can follow a picture that moves.
                 "followsMoves" -> result.success(followsMoves)
                 "enabled" -> result.success(enabled(activity))
+                // Whether the layer can be an HDR surface mpv draws into.
+                "takesHdr" -> result.success(followsMoves && HdrSurface.possible(activity))
                 "attach" -> {
                     attach()
                     result.success(followsMoves)

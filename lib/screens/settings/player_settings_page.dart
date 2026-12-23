@@ -556,7 +556,11 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             if (!kIsWeb && mpvDrawsPicture(videoSettings) && SettingFields.compatibilityRenderer.appliesHere)
               SettingsListTile(
                 label: Text(context.localized.compatibilityRendererTitle),
-                subLabel: Text(context.localized.compatibilityRendererDesc),
+                subLabel: Text(
+                  defaultTargetPlatform == TargetPlatform.macOS
+                      ? context.localized.compatibilityRendererMacDesc
+                      : context.localized.compatibilityRendererDesc,
+                ),
                 onTap: () => provider.setCompatibilityRenderer(!videoSettings.compatibilityRenderer),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.compatibilityRenderer),
               ),

@@ -291,7 +291,8 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   bool get canUseCrossfade => crossfadeSupportedOnCurrentPlatform;
 
   /// The renderer mpv draws with, fixed when its context is made: gpu-next
-  /// on Windows (correct HDR brightness and Dolby Vision colour), unless
+  /// on Windows and in the Mac's video layer (correct HDR brightness and
+  /// Dolby Vision colour), unless
   /// [compatibilityRenderer] asks for gpu; gpu everywhere else. A libmpv
   /// older than client API 2.7 has gpu only and ignores the choice.
   String get mpvRenderer =>

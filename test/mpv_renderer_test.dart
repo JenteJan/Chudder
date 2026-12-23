@@ -22,11 +22,17 @@ void main() {
     expect(SettingFields.compatibilityRenderer.appliesHere, isTrue);
   });
 
+  test('a Mac asks for gpu-next, for its video layer, and has the row too', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    expect(VideoPlayerSettingsModel().mpvRenderer, 'gpu-next');
+    expect(VideoPlayerSettingsModel(compatibilityRenderer: true).mpvRenderer, 'gpu');
+    expect(SettingFields.compatibilityRenderer.appliesHere, isTrue);
+  });
+
   test('every other platform keeps gpu, and has no row for it', () {
     for (final platform in [
       TargetPlatform.android,
       TargetPlatform.iOS,
-      TargetPlatform.macOS,
       TargetPlatform.linux,
     ]) {
       debugDefaultTargetPlatformOverride = platform;

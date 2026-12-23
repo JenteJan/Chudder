@@ -33,10 +33,22 @@ void main() {
       expect(VideoOutputPlan.plain.hwdecFallback, isNull);
     });
 
-    test('macOS keeps the texture unless its layer is on', () {
+    test('macOS without its layer, or with the older renderer: the texture, drawn with gpu', () {
       for (final hardwareAccel in [true, false]) {
-        expect(_plan(android: false, macos: true, hardwareAccel: hardwareAccel), VideoOutputPlan.plain);
+        expect(_plan(android: false, macos: true, hardwareAccel: hardwareAccel), VideoOutputPlan.macosTexture);
       }
+      final older = VideoOutputPlan.of(
+        android: false,
+        television: false,
+        hardwareAccel: true,
+        layerActive: true,
+        macos: true,
+        renderer: 'gpu',
+      );
+      expect(older, VideoOutputPlan.macosTexture);
+      expect(older.usesTexture, isTrue);
+      expect(older.textureRenderer, 'gpu', reason: 'as the texture always was on a Mac');
+      expect(older.hdr, HdrRoute.none);
     });
 
     test('macOS in its layer: gpu-next through MoltenVK, VideoToolbox, no size property', () {

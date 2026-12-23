@@ -4276,7 +4276,7 @@
   "@hdrVideoTitle": {
     "description": "Player option and setting: show HDR films in HDR (on) or toned down to SDR (off)"
   },
-  "hdrVideoDesc": "HDR films in HDR on a display with HDR switched on. Off, they are toned down to SDR, as on a display without HDR, and the window leaves HDR.",
+  "hdrVideoDesc": "HDR films in HDR on a display that shows it (on a computer: with HDR switched on). Off, they are toned down to SDR, as on a display without HDR.",
   "@hdrVideoDesc": {
     "description": "Settings description of the HDR on/off setting"
   },
@@ -4287,6 +4287,10 @@
   "compatibilityRendererDesc": "Draws video with mpv's older renderer. Only for a graphics card or driver that shows problems with the default one: HDR can then look darker and Dolby Vision colours wrong. Takes effect once the player is closed and opened again.",
   "@compatibilityRendererDesc": {
     "description": "Settings description of the compatibility renderer setting"
+  },
+  "compatibilityRendererMacDesc": "Draws video with mpv's older renderer. Only for a Mac that shows problems with the default one: HDR films then play in SDR. Takes effect once the player is closed and opened again.",
+  "@compatibilityRendererMacDesc": {
+    "description": "Settings description of the compatibility renderer setting on a Mac"
   },
   "hdrBrightnessTitle": "HDR brightness",
   "@hdrBrightnessTitle": {
