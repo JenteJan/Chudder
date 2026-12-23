@@ -90,10 +90,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   Duration _offset = Duration.zero;
   Duration _startedAt = Duration.zero;
 
-  /// Where the item was asked to start. A stream on the film's own clock
-  /// begins a little before it, and [_startedAt] is then where that is.
+  /// Where the item was asked to start. A conversion can begin a little
+  /// before it, and [_startedAt] is then where that is.
   Duration _askedAt = Duration.zero;
-  bool _filmTimes = false;
   bool _loaded = false;
   bool _began = false;
   bool _audioOnly = false;
@@ -220,7 +219,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _audioOnly = about?.audio ?? false;
     _hasSubtitleTrack = vttUrl != null;
     _offset = stream.startOffset;
-    _filmTimes = stream.filmTimes;
+    _startedAt = stream.transcoding ? stream.startOffset : startPosition;
     final runtime = knownDuration?.call();
     final length = runtime == null || runtime <= stream.startOffset ? null : runtime - stream.startOffset;
     _loaded = true;
@@ -240,9 +239,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         vttUrl: vttUrl,
         textStyle: vttUrl == null ? null : receiverTextTrackStyle(_subtitleStyle),
         duration: length,
-        // On the film's clock there is nothing before it: from 0:00 the device
-        // waits out the time to the first picture.
-        start: stream.transcoding && !stream.filmTimes ? Duration.zero : startPosition,
+        start: stream.transcoding ? Duration.zero : startPosition,
         play: _wantsPlay,
         audio: _audioOnly,
       ),
@@ -266,12 +263,6 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         // is the television's remote or another phone.
         _signalEnded('stopped on the device');
       case CastMediaState.playing:
-        if (_filmTimes && !_began && position != null) {
-          // Its first position is where it begins - or 0:00, still before it
-          // has the stream.
-          final since = position - _startedAt;
-          if (since.isNegative || since > const Duration(seconds: 5)) _startedAt = position;
-        }
         final under = position == null ? Duration.zero : position - _startedAt;
         if (under > const Duration(milliseconds: 200)) {
           _began = true;
@@ -301,9 +292,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   void _report(CastMediaStatus status, Duration? position, {bool? playing, required bool buffering}) => _update(
     playing: playing,
     buffering: buffering,
-    // While a seek waits to be sent the device still says where it was, and
-    // one that has yet to begin on the film's clock says 0:00.
-    position: _seekTarget == null && (_began || !_filmTimes) ? position : null,
+    // While a seek waits to be sent the device still says where it was.
+    position: _seekTarget == null ? position : null,
     duration: knownDuration?.call() ?? (status.duration == null ? null : _offset + status.duration!),
     error: false,
   );

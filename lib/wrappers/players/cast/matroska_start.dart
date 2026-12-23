@@ -59,9 +59,8 @@ Duration? matroskaStart(Uint8List head) {
 }
 
 /// Where in the film the conversion at [url] begins, one that runs on the
-/// film's own times (see withFilmTimes). Read from its first bytes; the server
-/// gives the device that asks next the same conversion. Null when it does not
-/// say within [limit].
+/// film's own times (see `conversionToMeasure`). Read from its first bytes. Null
+/// when it does not say within [limit].
 Future<Duration?> readConversionStart(String url, {Duration limit = const Duration(seconds: 8)}) async {
   const enough = 1 << 20;
   final client = HttpClient()..connectionTimeout = limit;

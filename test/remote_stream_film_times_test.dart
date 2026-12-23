@@ -3,8 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 
 void main() {
-  test('the server is asked to keep the film\'s times', () {
-    expect(withFilmTimes('https://server/videos/a/stream.mkv?x=1'), 'https://server/videos/a/stream.mkv?x=1&CopyTimestamps=true');
-    expect(withFilmTimes('https://server/videos/a/stream.mkv'), 'https://server/videos/a/stream.mkv?CopyTimestamps=true');
+  const url = 'https://server/videos/a/stream.mkv?playSessionId=one&StartTimeTicks=30000000000&ApiKey=k';
+
+  test('a conversion is measured on the film\'s times, under a session of its own', () {
+    final query = Uri.parse(conversionToMeasure(url, session: 'two')).queryParameters;
+    expect(query, {'StartTimeTicks': '30000000000', 'ApiKey': 'k', 'CopyTimestamps': 'true', 'PlaySessionId': 'two'});
+  });
+
+  test('and asked for again from where it begins, under the session it had', () {
+    final query = Uri.parse(conversionFrom(url, const Duration(milliseconds: 2990052))).queryParameters;
+    expect(query, {'playSessionId': 'one', 'ApiKey': 'k', 'StartTimeTicks': '29900520000'});
   });
 }

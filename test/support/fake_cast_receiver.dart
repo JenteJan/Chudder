@@ -28,9 +28,6 @@ class FakeCastReceiver implements CastMessageTransport {
   /// Chromecast does for seconds.
   bool quietLoads = false;
 
-  /// Where the times in a stream begin, when they are the film's.
-  Duration? streamBegins;
-
   int _session = 0;
   String _state = 'IDLE';
   String? _idleReason;
@@ -93,7 +90,6 @@ class FakeCastReceiver implements CastMessageTransport {
         _session++;
         _media = message['media'] as Map<String, dynamic>;
         _base = Duration(milliseconds: ((message['currentTime'] as num) * 1000).round());
-        _base = streamBegins ?? _base;
         _idleReason = null;
         _state = 'BUFFERING';
         _clock.reset();
