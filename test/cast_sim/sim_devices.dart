@@ -57,8 +57,17 @@ abstract class SimDevice {
 }
 
 /// Google's receiver, over the media namespace.
-class SimChromecast extends SimDevice implements CastMessageTransport {
-  SimChromecast(super.server, super.proxy, super.random);
+class SimChromecast extends SimDevice implements CastMessageTransport, RestartsReceiver {
+  SimChromecast(super.server, super.proxy, super.random) {
+    tv.hasScreensaver = true;
+  }
+
+  /// A key on the remote wakes it, as far as is known.
+  @override
+  void remotePlay() {
+    tv.covered = false;
+    super.remotePlay();
+  }
 
   SimPhone get _phone => server.net.phone;
   final _messages = StreamController<String>.broadcast();
@@ -68,6 +77,34 @@ class SimChromecast extends SimDevice implements CastMessageTransport {
   Map<String, Object?>? _media;
   int? _pendingLoad;
   bool _theirs = false;
+
+  /// How often its receiver was started anew.
+  int restarts = 0;
+  bool _restarting = false;
+
+  @override
+  bool get canRestart => !_lost && !_restarting;
+
+  @override
+  Future<bool> restartReceiver() async {
+    restarts++;
+    _restarting = true;
+    tv
+      ..halt()
+      ..stuck = false
+      ..covered = false;
+    _session = 0;
+    _media = null;
+    for (var tries = 0; tries < 4; tries++) {
+      await Future<void>.delayed(Duration(milliseconds: 2000 + random.nextInt(3000)));
+      if (closed) return false;
+      if (_lost) continue;
+      _restarting = false;
+      return true;
+    }
+    link(CastLinkEvent.ended);
+    return false;
+  }
 
   bool get _lost => linkDown || server.net.cut || closed;
 
@@ -105,7 +142,7 @@ class SimChromecast extends SimDevice implements CastMessageTransport {
           'playerState': state,
           'idleReason': ?_idle,
           'currentTime': _theirs ? 40 : tv.clock,
-          if (tv.state != TvState.idle) 'videoInfo': {'width': 1920, 'height': 1080},
+          if (tv.state != TvState.idle && tv.plan != null) 'videoInfo': {'width': 1920, 'height': 1080},
           if (request == 0 || random.nextBool()) 'media': ?_media,
         },
       ],

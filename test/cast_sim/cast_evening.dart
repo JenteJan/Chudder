@@ -100,16 +100,10 @@ class CastEvening {
   CastEvening(this.async, this.kind, this.random, {bool? originals, List<int>? lengths, bool? queued}) {
     this.queued = queued ?? random.nextBool();
     net = SimNet(phone);
-    server =
-        SimServer(
-            net,
-            random,
-            filmTimes: kind == EveningDevice.chromecast,
-            playsOriginals: originals ?? random.nextBool(),
-          )
-          ..films = [
-            for (final (i, s) in (lengths ?? [7200 + random.nextInt(3600), 7800]).indexed) SimFilm(i, s),
-          ];
+    server = SimServer(net, random, playsOriginals: originals ?? random.nextBool())
+      ..films = [
+        for (final (i, s) in (lengths ?? [7200 + random.nextInt(3600), 7800]).indexed) SimFilm(i, s),
+      ];
   }
 
   final FakeAsync async;
@@ -449,7 +443,8 @@ class CastEvening {
     if (!connected) return;
     // Resumed after a pause in which its stream died, it only finds out now.
     // And one that started slowly may have to start again.
-    for (var i = 0; i < 2 && !state.error && (tv.state == TvState.buffering || tv.state == TvState.loading); i++) {
+    bool busy() => tv.state == TvState.buffering || tv.state == TvState.loading || state.buffering;
+    for (var i = 0; i < 2 && !state.error && busy(); i++) {
       pass(const Duration(seconds: 100));
     }
     if (allDone || !connected) return;
@@ -486,6 +481,7 @@ class CastEvening {
     if (state.playing != playing) fail('the app says playing ${state.playing}');
     if (tv.state != (playing ? TvState.playing : TvState.paused)) fail('the television is ${tv.state.name}');
     if (state.buffering) fail('still loading for the app');
+    if (playing && tv.covered) fail('sound without a picture');
     if (tv.plan!['film'] != film) fail('another film on the television');
     // Paused before it played, it stands at the keyframe before the place the
     // app keeps showing: going there would lose some seconds with every change.
@@ -618,13 +614,23 @@ class CastEvening {
     server.endConversionsEarly();
   }
 
-  void stall() {
-    note('! streams stall');
+  void stall({bool quiet = false}) {
+    note('! streams stall${quiet ? ', and nothing is said of it' : ''}');
+    tv.quietWhenDry = quiet;
     disturb(loads: 2);
     server.stallStreams();
     // It plays what it has first, and then is given a while.
     pass(const Duration(seconds: 110));
     disturb();
+  }
+
+  /// The receiver takes whatever it is handed next and never begins.
+  void receiverSticks() {
+    note('! the receiver is stuck');
+    // Once more on the receiver started anew; and where that was only just
+    // done, again and then in another picture.
+    disturb(loads: 3);
+    tv.stuck = true;
   }
 
   /// The phone loses its wifi: nothing new gets through, and what runs
@@ -637,10 +643,11 @@ class CastEvening {
     if (length > const Duration(seconds: 12)) {
       server.breakStreams();
       _http?.breakAll();
+      device.link(CastLinkEvent.suspended);
       pass(length - const Duration(seconds: 12));
     }
     net.cut = false;
-    if (kind == EveningDevice.receiver && length > const Duration(seconds: 12)) device.link(CastLinkEvent.resumed);
+    if (length > const Duration(seconds: 12)) device.link(CastLinkEvent.resumed);
     note('! wifi back');
     disturb(loads: 6);
   }

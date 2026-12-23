@@ -45,7 +45,12 @@ void randomEvening(CastEvening e) {
   }
 
   void fault() {
-    switch (r.nextInt(14)) {
+    switch (r.nextInt(16)) {
+      case 14 when e.kind == EveningDevice.chromecast:
+        e.stall(quiet: true);
+      case 15 when e.kind == EveningDevice.chromecast:
+        e.receiverSticks();
+        e.seekTo(e.shown + r.nextInt(1800) - 700);
       case 12:
         e.wifiGone(seconds(1, 12));
       case 13:

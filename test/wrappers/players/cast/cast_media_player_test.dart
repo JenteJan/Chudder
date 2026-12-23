@@ -27,13 +27,13 @@ void main() {
     CastVerdict Function(int load)? judge, {
     Duration start = Duration.zero,
     bool converted = false,
-    Duration? filmBegins,
+    Duration? begins,
     int? subtitle,
     bool play = true,
   }) async {
     built.clear();
     ended = 0;
-    receiver = FakeCastReceiver(judge: judge)..streamBegins = filmBegins;
+    receiver = FakeCastReceiver(judge: judge);
     server = FakeMediaServer();
     await server.start();
     player = CastMediaPlayer(
@@ -52,8 +52,7 @@ void main() {
             return RemoteStream(
               server.url(original ? 'film.mkv' : 'converted.mkv'),
               transcoding: !original,
-              startOffset: original || filmBegins != null ? Duration.zero : startPosition ?? Duration.zero,
-              filmTimes: !original && filmBegins != null,
+              startOffset: original ? Duration.zero : begins ?? startPosition ?? Duration.zero,
               step: original ? step : (step == CastStreamStep.original ? CastStreamStep.keepVideo : step),
               format: 'mkv/hevc',
             );
@@ -118,15 +117,15 @@ void main() {
       null,
       start: const Duration(seconds: 393),
       converted: true,
-      filmBegins: const Duration(seconds: 384),
+      begins: const Duration(seconds: 384),
       subtitle: 3,
     );
     expect(player.lastState.position, const Duration(seconds: 393), reason: 'the place asked for until it plays');
     expect(await until(() => player.lastState.playing && !player.lastState.buffering), isTrue);
     expect(player.lastState.position.inSeconds, inInclusiveRange(384, 387));
-    expect(await sidecar(0), contains('00:06:35.000 --> 00:06:37.000\nLater'), reason: 'as in the film');
-    expect(receiver.loads.single['currentTime'], 393, reason: 'from 0:00 it waits for the first picture');
-    expect(media(0)['duration'], 3600);
+    expect(await sidecar(0), contains('00:00:11.000 --> 00:00:13.000\nLater'), reason: '395 s, from 384');
+    expect(receiver.loads.single['currentTime'], 0);
+    expect(media(0)['duration'], 3600 - 384);
   });
 
   test('the subtitles of a stream with a clock of its own begin where it does', () async {

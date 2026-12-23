@@ -49,6 +49,7 @@ import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/cast_phone_hold.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/windows_thumbnail_controls.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
@@ -312,17 +313,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         // Presses from outside the app come in through [OutsideControls];
         // the app's own buttons call this wrapper directly.
         builder: () => OutsideControls(this),
-        config: const AudioServiceConfig(
-          androidNotificationChannelId: 'uk.jentejan.chudder.channel.playback',
-          androidNotificationChannelName: 'Video playback',
-          androidNotificationIcon: 'drawable/ic_notification',
-          androidNotificationOngoing: true,
-          androidStopForegroundOnPause: true,
-          rewindInterval: Duration(seconds: 10),
-          fastForwardInterval: Duration(seconds: 15),
-          androidNotificationChannelDescription: "Playback",
-          androidShowNotificationBadge: true,
-        ),
+        config: mediaNotificationConfig(),
       );
       await _configureAudioSession();
       if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) WidgetsBinding.instance.addObserver(this);
@@ -664,7 +655,19 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     });
   }
 
+  /// Keeps an Android phone awake through a cast, its pauses included.
+  late final _castHold = CastPhoneHold(
+    // Between a play and a pause Android lets go of the notification.
+    endPause: () {
+      final now = playbackState.value;
+      if (now.playing) return;
+      playbackState.add(now.copyWith(playing: true));
+      playbackState.add(now);
+    },
+  );
+
   void _initPlayer() {
+    if (!isCasting) _castHold.update(casting: false, playing: false);
     _subtitleSettingsSubscription?.close();
     for (var element in subscriptions) {
       element.cancel();
@@ -1329,6 +1332,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
     subscriptions.add(_player!.stateStream.listen((value) {
       final keepForegroundAlive = !_betweenItems && (value.playing || value.buffering || _audioQueueTransitioning);
+
+      _castHold.update(casting: isCasting, playing: keepForegroundAlive);
 
       // Before the stop guard below: a stop that swallowed this left the
       // keys counted as taken, and the next start never took them.

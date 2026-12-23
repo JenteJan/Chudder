@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:logging/logging.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_corrected_copy.dart';
@@ -1320,10 +1321,28 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             startPosition: startPosition,
             step: step,
             subtitlePicked: subtitlePicked,
-            // A Chromecast goes by the times in the stream. A television over
-            // DLNA counts from 0:00 whatever they say.
-            playsFilmTimes: device.kind == RemoteDeviceKind.chromecast,
           );
+
+  /// Where the picture of the conversion at [address] really begins.
+  ///
+  /// One kept as it is can only begin at a keyframe, up to ten seconds before
+  /// the place asked for, while sound that is converted begins right there. A
+  /// Chromecast hardly gets going over such a gap, or not at all, and the
+  /// position and the subtitles would be out by as much. So the server is
+  /// asked again for a stream from the keyframe, where the two do begin
+  /// together.
+  Future<Duration?> _keyframeBefore(String address) async {
+    final session = const Uuid().v4().replaceAll('-', '');
+    final begins = await readConversionStart(conversionToMeasure(address, session: session));
+    final deviceId = Uri.parse(address)
+        .queryParameters
+        .entries
+        .firstWhereOrNull((entry) => entry.key.toLowerCase() == 'deviceid')
+        ?.value;
+    // Only its first bytes were wanted; the server would make the rest.
+    unawaited(ref.read(jellyApiProvider).stopConversion(deviceId: deviceId, session: session));
+    return begins;
+  }
 
   /// Google's receiver started on a Chromecast.
   Future<CastMediaLink> _mediaLinkTo(RemoteDevice device, {Future<void>? cancel}) async {
@@ -1566,7 +1585,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     CastStreamStep step = CastStreamStep.original,
     bool subtitlePicked = false,
     bool drawsText = false,
-    bool playsFilmTimes = false,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
@@ -1624,22 +1642,22 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (!drawn) _convertedAnyway = request.encodesVideo(stream.decision) ? current.item.id : null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
-        // A picture kept as it is begins before the place asked for; see
-        // [withFilmTimes]. Whether the server keeps it is only half known here.
-        final midFilm = request.startPosition > Duration.zero &&
-            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv');
-        final url = buildServerUrl(ref, relativeUrl: conversion);
-        final address = midFilm ? withFilmTimes(url) : url;
-        final filmTimes = midFilm && playsFilmTimes;
-        final begins = midFilm && !playsFilmTimes ? await readConversionStart(address) : null;
-        if (midFilm && !playsFilmTimes) {
-          _log.info('The stream from ${request.startPosition.inMilliseconds}ms begins at ${begins?.inMilliseconds ?? 'an unknown place'}');
+        var address = buildServerUrl(ref, relativeUrl: conversion);
+        var begins = request.startPosition;
+        if (begins > Duration.zero &&
+            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv') &&
+            !request.encodesVideo(stream.decision)) {
+          final keyframe = await _keyframeBefore(address);
+          _log.info('The stream from ${begins.inMilliseconds}ms begins at ${keyframe?.inMilliseconds ?? 'an unknown place'}');
+          if (keyframe != null && begins - keyframe > const Duration(milliseconds: 500)) {
+            begins = keyframe;
+            address = conversionFrom(address, keyframe + const Duration(milliseconds: 10));
+          }
         }
         return RemoteStream(
           address,
           transcoding: true,
-          startOffset: filmTimes ? Duration.zero : begins ?? request.startPosition,
-          filmTimes: filmTimes,
+          startOffset: begins,
           format: _fileFormat(stream.source),
           step: stream.step,
           subtitleStreamIndex: insteadSubtitle,

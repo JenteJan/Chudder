@@ -45,22 +45,17 @@ class _Live {
 }
 
 class SimServer {
-  SimServer(this.net, this.random, {required this.filmTimes, required this.playsOriginals, this.kind = 'mkv/hevc'}) {
+  SimServer(this.net, this.random, {required this.playsOriginals, this.kind = 'mkv/hevc'}) {
     net.hosts['server'] = _answer;
   }
 
   final SimNet net;
   final Random random;
 
-  /// The device plays a stream on the film's own clock (a Chromecast).
-  final bool filmTimes;
   final bool playsOriginals;
   final String kind;
   late List<SimFilm> films;
   bool down = false;
-
-  /// The app could read where a conversion begins, before it hands it over.
-  bool tellsBegin = true;
 
   /// How many streams were asked for, and how many conversions begun.
   int plans = 0;
@@ -100,7 +95,7 @@ class SimServer {
     _plans[id] = {
       'film': film.id,
       'begin': begin,
-      'first': filmTimes ? begin : 0.0,
+      'first': 0.0,
       'audio': audio ?? defaultAudio,
       'cap': cap ?? 0,
       'burnt': burn ? subtitle! : -1,
@@ -109,11 +104,7 @@ class SimServer {
     return RemoteStream(
       'http://server/conversion/$id.mkv',
       transcoding: true,
-      startOffset: filmTimes ? Duration.zero : Duration(milliseconds: (begin * 1000).round()),
-      filmTimes: filmTimes && asked > 0,
-      begins: filmTimes && asked > 0 && tellsBegin && random.nextInt(8) > 0
-          ? Duration(milliseconds: (begin * 1000).round())
-          : null,
+      startOffset: Duration(milliseconds: (begin * 1000).round()),
       step: step == CastStreamStep.original ? CastStreamStep.keepVideo : step,
       format: kind,
       drawsSubtitle: burn,
@@ -248,6 +239,19 @@ class TvEngine {
   double _ahead = 0;
   double _startClock = 0;
 
+  /// Takes every stream and begins none, until its receiver is started anew.
+  bool stuck = false;
+
+  /// Its screensaver comes on after ten minutes of standing still. Resumed
+  /// there is only the sound then, and nothing new begins at all, until the
+  /// receiver is started anew; as measured on a Google TV.
+  bool hasScreensaver = false;
+  bool covered = false;
+  int _stood = 0;
+
+  /// Runs dry without a word: it says it plays and its clock stands still.
+  bool quietWhenDry = false;
+
   /// Asked for a place past the first picture of a conversion, it looks for it
   /// with range requests into what is still being made: for a quarter of a
   /// minute at best, and at times it never starts.
@@ -285,6 +289,7 @@ class TvEngine {
 
   void load(Uri address, {double start = 0, bool play = true, Uri? subtitle}) {
     halt();
+    quietWhenDry = false;
     uri = address;
     wantsPlay = play;
     state = TvState.loading;
@@ -363,6 +368,9 @@ class TvEngine {
   }
 
   void _second() {
+    _stood = state == TvState.paused ? _stood + 1 : 0;
+    if (hasScreensaver && _stood >= 600) covered = true;
+    if ((stuck || covered) && state == TvState.loading) return;
     final done = _clean != null;
     if (_searches > 0) {
       _searches--;
@@ -372,6 +380,8 @@ class TvEngine {
       if (_at + 1 <= _ahead) {
         _at += 1;
         if (_ahead - _at < 40) _download?.hold(false);
+      } else if (quietWhenDry && _ahead < film.length - 1) {
+        return;
       } else if (!done) {
         state = TvState.buffering;
         onChange();

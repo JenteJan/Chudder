@@ -103,6 +103,41 @@ Future<void> startCastSession(
   }
 }
 
+/// Ends the session with [device] and the app on it, and begins another there.
+///
+/// [ended] tells of the end of a session, which the SDK reports some time after
+/// it was asked for: a session asked for before that gets the old one, or none.
+Future<void> restartCastSession(
+  GoogleCastDevice device, {
+  required Stream<Object?> ended,
+  required Future<void> Function() settled,
+  Future<void>? cancel,
+  Duration timeout = const Duration(seconds: 20),
+  Duration endTimeout = const Duration(seconds: 5),
+  Future<bool> Function()? clearStale,
+  GoogleCastSessionManagerPlatformInterface? sessionManager,
+}) async {
+  final sessions = sessionManager ?? GoogleCastSessionManager.instance;
+  final over = ended.first.timeout(endTimeout, onTimeout: () => null);
+  await sessions.endSessionAndStopCasting().timeout(endTimeout, onTimeout: () => false);
+  await over;
+  await settled();
+  for (var last = false; ; last = true) {
+    try {
+      return await startCastSession(
+        device,
+        timeout: timeout,
+        cancel: cancel,
+        clearStale: clearStale,
+        settled: settled,
+        sessionManager: sessionManager,
+      );
+    } on CastConnectException catch (error) {
+      if (last || error.failure == CastConnectFailure.cancelled) rethrow;
+    }
+  }
+}
+
 Future<void> _startCastSession(
   GoogleCastDevice device, {
   required Duration timeout,

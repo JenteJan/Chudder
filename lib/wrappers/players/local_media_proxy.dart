@@ -91,22 +91,62 @@ class LocalMediaProxy {
   /// When the renderer's connection for the media went before it had all.
   DateTime? rendererHungUpAt;
 
-  Stream<List<int>> _watched(Stream<List<int>> upstream, int request) => upstream.transform(
-        StreamTransformer.fromHandlers(
-          handleError: (error, stack, sink) {
-            if (request == _mediaRequests) upstreamBroke = true;
-            sink.addError(error, stack);
-          },
-          handleDone: (sink) {
-            if (request == _mediaRequests) upstreamRanOut = true;
-            sink.close();
-          },
-        ),
-      );
+  /// The renderer would take more of the media and the server has sent nothing
+  /// for some seconds: nothing the renderer can help.
+  bool get waitsForServer {
+    final since = _dryAt;
+    return since != null && time.clock.now().difference(since) >= const Duration(seconds: 3);
+  }
+
+  /// When the server last sent something of what the renderer still waits for;
+  /// null while it has enough, or asks for nothing.
+  DateTime? _dryAt;
+
+  Stream<List<int>> _watched(Stream<List<int>> upstream, int request) {
+    late final StreamController<List<int>> through;
+    // ignore: cancel_subscriptions
+    late final StreamSubscription<List<int>> from;
+    void dry(DateTime? since) {
+      if (request == _mediaRequests) _dryAt = since;
+    }
+
+    through = StreamController(
+      sync: true,
+      onListen: () => from = upstream.listen(
+        (data) {
+          dry(time.clock.now());
+          through.add(data);
+        },
+        onError: (Object error, StackTrace stack) {
+          if (request == _mediaRequests) upstreamBroke = true;
+          through.addError(error, stack);
+        },
+        onDone: () {
+          if (request == _mediaRequests) upstreamRanOut = true;
+          dry(null);
+          through.close();
+        },
+      ),
+      onPause: () {
+        dry(null);
+        from.pause();
+      },
+      onResume: () {
+        dry(time.clock.now());
+        from.resume();
+      },
+      onCancel: () {
+        unawaited(from.cancel());
+      },
+    );
+    return through.stream;
+  }
+
   int _mediaRequests = 0;
 
   /// The media [request] is over: a renderer that hung up shows as neither.
   void _mediaOver(int request) {
+    if (request == _mediaRequests) _dryAt = null;
     if (request != _mediaRequests || upstreamBroke || upstreamRanOut) return;
     rendererHungUpAt = time.clock.now();
   }
@@ -122,6 +162,7 @@ class LocalMediaProxy {
   Future<String?> start(String upstreamUrl, {String? rendererHost, int? rendererPort}) async {
     _upstreamUrl = upstreamUrl;
     _mediaRequests++;
+    _dryAt = null;
     upstreamBroke = false;
     upstreamRanOut = false;
     rendererHungUpAt = null;
@@ -266,6 +307,7 @@ class LocalMediaProxy {
 
     final mediaRequest = isArt || request.method == 'HEAD' ? -1 : ++_mediaRequests;
     if (mediaRequest > 0) {
+      _dryAt = time.clock.now();
       upstreamBroke = false;
       upstreamRanOut = false;
       rendererHungUpAt = null;

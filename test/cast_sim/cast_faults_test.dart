@@ -1,12 +1,16 @@
 // What the random evenings found, one small story each. [CastEvening.settle]
 // holds each to the same promises: the place, the play state, the tracks, no
 // needless streams.
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/wrappers/players/cast/awake_timer.dart';
+import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 
 import 'cast_evening.dart';
+import 'sim_devices.dart';
 import 'sim_server.dart';
 
 void _story(EveningDevice kind, String what, void Function(CastEvening e) script, {bool originals = false}) {
@@ -140,6 +144,205 @@ void main() {
     }
   });
 
+  group('Google\'s receiver:', () {
+    int restarts(CastEvening e) => (e.device as SimChromecast).restarts;
+    void stick(CastEvening e, double to) {
+      e.receiverSticks();
+      e.seekTo(to);
+    }
+
+    void untilRestart(CastEvening e) {
+      for (var i = 0; i < 200 && restarts(e) == 0; i++) {
+        e.pass(ms(200));
+      }
+    }
+
+    _story(chromecast, 'stuck, it is started anew, and nothing else is held against the film', (e) {
+      e.pass(minute * 20);
+      stick(e, 3000);
+      e.pass(seconds(35));
+      expect(e.tv.state, TvState.playing);
+      e.settle();
+      expect(restarts(e), 1);
+      expect(e.ends, 0);
+      expect(e.errors, 0);
+      expect(e.tv.plan!['step'], CastStreamStep.keepVideo.name);
+      expect(e.shown, greaterThan(3000));
+    });
+    _story(chromecast, 'stuck with the file itself, that goes on too', (e) {
+      e.pass(minute * 20);
+      e.receiverSticks();
+      e.pickSubtitle(3);
+      e.settle();
+      expect(restarts(e), 1);
+      expect(e.tv.plan!['file'], isTrue);
+    }, originals: true);
+    _story(chromecast, 'what is picked while it starts anew is what plays', (e) {
+      e.pass(minute * 20);
+      stick(e, 3000);
+      untilRestart(e);
+      e.pickAudio(otherAudio);
+      e.pass(ms(300));
+      e.seekTo(4000);
+      e.pass(ms(300));
+      e.pressPause();
+      e.settle();
+      expect(restarts(e), 1);
+      expect(e.shown, closeTo(4000, 11));
+    });
+    _story(chromecast, 'let go of while it starts anew, it stays let go of', (e) {
+      e.pass(minute * 20);
+      stick(e, 3000);
+      untilRestart(e);
+      final before = e.loads;
+      e.connected = false;
+      e.app((p) => p.dispose());
+      e.pass(minute * 2);
+      expect(e.loads, before);
+      expect(e.ends, 0);
+    });
+    _story(chromecast, 'stuck again and again, it is not started anew each time', (e) {
+      e.pass(minute * 20);
+      for (var i = 0; i < 4; i++) {
+        stick(e, 3000.0 + i * 600);
+        e.pass(minute * 2);
+      }
+      expect(restarts(e), lessThan(3));
+      e.settle();
+    });
+    _story(chromecast, 'a server that is slow to begin is no reason to start it anew', (e) {
+      e.pass(minute * 20);
+      e.pickAudio(otherAudio);
+      e.pass(seconds(2));
+      while (e.tv.plan == null) {
+        e.pass(ms(100));
+      }
+      e.disturb(loads: 2);
+      e.server.stallStreams();
+      e.settle();
+      expect(restarts(e), 0);
+    });
+    _story(chromecast, 'resumed after its screensaver came on, the picture is back too', (e) {
+      e.pass(minute * 20);
+      e.pressPause();
+      e.pass(minute * 45);
+      e.pressPlay();
+      e.settle();
+      expect(restarts(e), 1);
+      expect(e.ends, 0);
+      expect(e.shown, closeTo(1325, 25));
+    });
+    _story(chromecast, 'changed and moved after its screensaver came on, it shows that when resumed', (e) {
+      e.pass(minute * 20);
+      e.pressPause();
+      e.pass(minute * 15);
+      e.pickAudio(otherAudio);
+      e.settle();
+      e.pass(minute * 15);
+      e.seekTo(3000);
+      e.pass(minute * 15);
+      e.pressPlay();
+      e.settle();
+      expect(e.shown, greaterThan(3000));
+    });
+    _story(chromecast, 'paused with its remote while the phone sleeps, and resumed as the link comes back', (e) {
+      e.pass(minute * 20);
+      e.phone.frozen = true;
+      e.pass(seconds(20));
+      e.playing = false;
+      e.remote(e.device.remotePause, 'pause');
+      e.pass(minute * 12);
+      e.phone.zone.parent!.run(e.phone.thaw);
+      e.pass(seconds(5));
+      e.device
+        ..linkDown = true
+        ..link(CastLinkEvent.suspended);
+      e.pass(seconds(2));
+      e.pressPlay();
+      e.pass(seconds(5));
+      e.device
+        ..linkDown = false
+        ..link(CastLinkEvent.resumed);
+      e.disturb();
+      e.settle();
+      expect(restarts(e), 1);
+      expect(e.ends, 0);
+    });
+    _story(chromecast, 'a restart after a pause leaves the one for a receiver that is stuck', (e) {
+      e.pass(minute * 20);
+      e.pressPause();
+      e.pass(minute * 12);
+      e.pressPlay();
+      e.settle();
+      stick(e, 3000);
+      e.settle();
+      expect(restarts(e), 2);
+      expect(e.tv.plan!['step'], CastStreamStep.keepVideo.name);
+    });
+    _story(chromecast, 'a short pause does not start it anew', (e) {
+      e.pass(minute * 20);
+      e.pressPause();
+      e.pass(minute * 3);
+      e.pressPlay();
+      e.settle();
+      expect(restarts(e), 0);
+    });
+    _story(chromecast, 'dry while it says it plays, it gets the film again from there', (e) {
+      e.pass(minute * 20);
+      e.stall(quiet: true);
+      expect(e.loads, 2);
+      e.settle();
+      expect(e.tv.plan!['step'], CastStreamStep.keepVideo.name);
+      expect(restarts(e), 0);
+      expect(e.errors, 0);
+    });
+    _story(chromecast, 'an hour of sleep is not a picture that stands still', (e) {
+      e.pass(minute * 20);
+      e.linkSuspended(seconds(5));
+      e.settle();
+      final before = e.loads;
+      for (var i = 0; i < 10; i++) {
+        e.sleep(seconds(12));
+        e.pass(seconds(20));
+      }
+      expect(e.loads, before);
+    });
+  });
+
+  test('a picture stands still only when nothing moves for a while', () {
+    fakeAsync((async) {
+      final watch = StandstillWatch(const Duration(seconds: 10));
+      var at = 0.0;
+      bool second({double moves = 0}) {
+        async.elapse(const Duration(seconds: 1));
+        return watch.stands(ms(((at += moves) * 1000).round()));
+      }
+
+      for (var i = 0; i < 60; i++) {
+        expect(second(moves: 1), isFalse);
+      }
+      for (var i = 0; i < 9; i++) {
+        expect(second(), isFalse);
+      }
+      expect(second(), isTrue);
+
+      // The Cast SDK counts on by itself until it asks again.
+      watch.reset();
+      var stood = 0;
+      for (var i = 0; i < 20; i++) {
+        async.elapse(const Duration(seconds: 1));
+        if (watch.stands(ms(204800 + (i % 5) * 1000))) stood++;
+      }
+      expect(stood, greaterThan(0));
+
+      // This app stood still, not the picture.
+      watch.reset();
+      expect(second(), isFalse);
+      async.elapse(const Duration(hours: 1));
+      expect(second(), isFalse);
+    });
+  });
+
   group('the television:', () {
     _story(dlna, 'a conversion that begins near the end still ends in the next film', (e) {
       e.pass(minute);
@@ -184,6 +387,17 @@ void main() {
       }
       e.settle();
       expect(e.shown, greaterThan(3110));
+    }, originals: true);
+    _story(dlna, 'a place picked just as the file starts is where it stays', (e) {
+      e.pass(minute * 20);
+      e.pickSubtitle(3);
+      while (e.tv.state != TvState.loading) {
+        e.pass(ms(50));
+      }
+      e.pass(ms(200));
+      e.seekTo(3000);
+      e.settle();
+      expect(e.shown, greaterThan(3000));
     }, originals: true);
     _story(dlna, 'a file it says is three seconds long, before it has read it, is as long as it is', (e) {
       e.pass(minute * 20);
@@ -243,6 +457,28 @@ void main() {
       e.seekTo(4000);
       e.settle();
       expect(e.shown, greaterThan(4000));
+    });
+    _story(receiver, 'a change in the last seconds still ends in the next film', (e) {
+      e.pass(minute);
+      e.seekTo(7140);
+      e.pass(seconds(20));
+      while (e.tv.clock < 7190) {
+        e.pass(seconds(1));
+      }
+      e.pickAudio(otherAudio);
+      e.settle();
+      expect(e.film, 1);
+    });
+    _story(receiver, 'an end that is never told is an end too', (e) {
+      e.pass(minute);
+      e.seekTo(7140);
+      e.pass(seconds(20));
+      while (e.tv.clock < 7195) {
+        e.pass(seconds(1));
+      }
+      e.wifiGone(seconds(11));
+      e.settle();
+      expect(e.film, 1);
     });
     _story(receiver, 'play after an error plays, from where it was', (e) {
       e.pass(minute * 20);

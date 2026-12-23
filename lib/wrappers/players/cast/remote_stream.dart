@@ -14,8 +14,6 @@ class RemoteStream {
     this.subtitleStreamIndex,
     this.drawsSubtitle = false,
     this.playlistSubtitle,
-    this.filmTimes = false,
-    this.begins,
   });
 
   final String url;
@@ -45,24 +43,30 @@ class RemoteStream {
   /// Which of the playlist's subtitles is to be shown, counted from 0; null for
   /// none. Not by the one marked as default there: `AVPlayer` names another.
   final int? playlistSubtitle;
-
-  /// The stream runs on the film's own clock instead of its own from 0:00
-  /// (see [withFilmTimes]). [startOffset] is then zero, for a subtitle beside
-  /// it as well.
-  final bool filmTimes;
-
-  /// The first moment there is in a stream with [filmTimes], where a device
-  /// has to be told to start: asked for a later one, a Chromecast looks for it
-  /// by jumping about in a stream the server is still making, for up to half a
-  /// minute or without end, and for an earlier one it waits.
-  final Duration? begins;
 }
 
-/// The conversion at [url] on the film's own clock. One whose picture is
-/// copied cannot begin where it was asked to, only at the keyframe before it,
-/// up to ten seconds early, and does not say so: counted from the place asked
-/// for, subtitles came that much too soon.
-String withFilmTimes(String url) => '$url${url.contains('?') ? '&' : '?'}CopyTimestamps=true';
+/// The conversion at [url] asked for from [start] on instead.
+String conversionFrom(String url, Duration start) => _withQuery(url, {'StartTimeTicks': '${start.inMicroseconds * 10}'});
+
+/// The conversion at [url] on the film's own clock, to read where it begins
+/// (see `readConversionStart`). One whose picture is copied cannot begin where
+/// it was asked to, only at the keyframe before, up to ten seconds early, and
+/// does not say so.
+///
+/// Under a [session] of its own: the server knows a conversion by that and not
+/// by where it starts, and hands the next one asked for this one again.
+String conversionToMeasure(String url, {required String session}) =>
+    _withQuery(url, {'CopyTimestamps': 'true', 'PlaySessionId': session});
+
+String _withQuery(String url, Map<String, String> query) {
+  final uri = Uri.parse(url);
+  final replaced = {for (final key in query.keys) key.toLowerCase()};
+  return uri.replace(queryParameters: {
+    for (final MapEntry(:key, :value) in uri.queryParametersAll.entries)
+      if (!replaced.contains(key.toLowerCase())) key: value,
+    ...query,
+  }).toString();
+}
 
 /// What a device may show of the item it plays.
 class RemoteMedia {

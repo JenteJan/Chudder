@@ -53,7 +53,15 @@ CastMediaStatus? androidMediaStatus(Map<Object?, Object?> event, {required Strin
 
 /// [CastMediaLink] over the Google Cast SDK, on phones and tablets.
 class SdkCastMediaLink implements CastMediaLink {
-  SdkCastMediaLink._({required bool androidStatus}) {
+  SdkCastMediaLink._(this._device, {required bool androidStatus}) {
+    _subs.add(
+      _session.linkEvents.listen((event) {
+        // Our own restart ends one session and begins the next.
+        if (_restarting || _links.isClosed) return;
+        _suspended = event == CastLinkEvent.suspended;
+        _links.add(event);
+      }),
+    );
     if (androidStatus) {
       _subs.add(JellyfinCastChannel.instance.mediaStatus.listen(_onAndroidStatus));
       return;
@@ -76,13 +84,18 @@ class SdkCastMediaLink implements CastMediaLink {
         _log.warning('Could not start native session monitoring: $error');
       }
     }
-    final link = SdkCastMediaLink._(androidStatus: Platform.isAndroid);
+    final link = SdkCastMediaLink._(device, androidStatus: Platform.isAndroid);
     if (Platform.isAndroid) await JellyfinCastChannel.instance.watchMedia(true);
     return link;
   }
 
   // The session, its volume and its end are the SDK's whatever the receiver.
   final NativeCastTransport _session = NativeCastTransport();
+  final GoogleCastDevice _device;
+  final _links = StreamController<CastLinkEvent>.broadcast();
+  final _closed = Completer<void>();
+  bool _suspended = false;
+  bool _restarting = false;
   final _status = StreamController<CastMediaStatus>.broadcast();
   final List<StreamSubscription<Object?>> _subs = [];
 
@@ -102,7 +115,7 @@ class SdkCastMediaLink implements CastMediaLink {
   Stream<CastMediaStatus> get status => _status.stream;
 
   @override
-  Stream<CastLinkEvent> get linkEvents => _session.linkEvents;
+  Stream<CastLinkEvent> get linkEvents => _links.stream;
 
   @override
   Future<void> load(CastMediaLoad media) async {
@@ -221,13 +234,49 @@ class SdkCastMediaLink implements CastMediaLink {
   @override
   Future<void> refreshVolumeControl() => _session.refreshVolumeControl();
 
+  /// Not on iOS, where the app hears of a session's end from the plugin itself
+  /// and would take the cast for over.
+  @override
+  bool get canRestart => Platform.isAndroid && !_closed.isCompleted && !_suspended && !_restarting;
+
+  /// The SDK has no way to start the app again within a session, so this ends
+  /// that one, receiver and all, and begins another with the same device.
+  @override
+  Future<bool> restart() async {
+    if (!canRestart) return false;
+    _restarting = true;
+    _contentId = null;
+    try {
+      await restartCastSession(
+        _device,
+        ended: JellyfinCastChannel.instance.sessionEvents.where((event) => event == CastSessionEvent.ended),
+        settled: () => untilQuiet(GoogleCastDiscoveryManager.instance.devicesStream),
+        cancel: _closed.future,
+      );
+      if (_closed.isCompleted) {
+        await _session.close(stopReceiver: true);
+        return false;
+      }
+      if (!await JellyfinCastChannel.instance.watchMedia(true)) throw StateError('no media to listen to');
+      return true;
+    } catch (error) {
+      _log.warning('The receiver did not start again: $error');
+      if (!_links.isClosed) _links.add(CastLinkEvent.ended);
+      return false;
+    } finally {
+      _restarting = false;
+    }
+  }
+
   @override
   Future<void> close({required bool stopReceiver}) async {
+    if (!_closed.isCompleted) _closed.complete();
     for (final sub in _subs) {
       await sub.cancel();
     }
     if (Platform.isAndroid) await JellyfinCastChannel.instance.watchMedia(false);
     await _session.close(stopReceiver: stopReceiver);
     await _status.close();
+    await _links.close();
   }
 }

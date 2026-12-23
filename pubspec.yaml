@@ -78,6 +78,7 @@ dependencies:
   media_kit_libs_video: ^1.0.7 # Native video dependencies.
   audio_service: ^0.18.18
   audio_service_mpris: ^0.2.0
+  audio_service_platform_interface: ^0.1.3 # To change the media notification's settings while casting.
   audio_session: ^0.2.4 # Audio focus, so playing pauses other apps' audio on Android.
   pip: ^0.0.3
   flutter_chrome_cast: ^2.0.0 # Chromecast sender via the native Google Cast SDK. Android/iOS only.
