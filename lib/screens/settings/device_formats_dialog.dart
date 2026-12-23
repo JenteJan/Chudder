@@ -177,8 +177,9 @@ class _DeviceFormatsViewState extends ConsumerState<DeviceFormatsView> {
                   trailing: LookStateMark(kind: LookMarkKind.toggle, value: !decidesItself),
                 ),
               if (!decidesItself) ...[
-                // The native player has a screen of its own, and cannot be asked.
-                if (cast != null || device.player == PlayerOptions.libMPV)
+                // The native player has a screen of its own, and cannot be asked;
+                // for AirPlay a television has to be picked each time.
+                if ((cast != null && cast.kind != RemoteDeviceKind.airplay) || device.player == PlayerOptions.libMPV)
                   _TestSection(key: ValueKey(device.id), device: device),
                 group(l10n.deviceFormatsPicture, false),
                 group(l10n.deviceFormatsSound, true),

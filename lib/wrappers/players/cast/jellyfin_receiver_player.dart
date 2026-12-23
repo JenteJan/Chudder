@@ -502,6 +502,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     String? mediaSourceId,
     int? audioStreamIndex,
     int? subtitleStreamIndex,
+    int? maxBitrate,
     ImageProvider? image,
     List<Map<String, dynamic>> upcoming = const [],
   }) {
@@ -513,6 +514,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
     _chosenSubtitle = subtitleStreamIndex;
+    _maxBitrate = maxBitrate;
     _image = image;
   }
 

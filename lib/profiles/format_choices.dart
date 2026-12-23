@@ -228,15 +228,26 @@ extension FormatChoicesProfile on DeviceProfile {
         else
           sound
               ? entry.copyWith(audioCodec: _target(change(entry.audioCodec), entry, entry.audioCodec, 'aac'))
+              // One of several containers, with no picture left for it.
+              : change(entry.videoCodec) == '' && _targets.length > 1
+              ? null
               : entry.copyWith(videoCodec: _target(change(entry.videoCodec), entry, entry.videoCodec, 'h264')),
-    ],
+    ].nonNulls.toList(),
   );
 
+  Iterable<TranscodingProfile> get _targets =>
+      (transcodingProfiles ?? const []).where((entry) => entry.type == DlnaProfileType.video);
+
   /// What a file is converted to, in the order it had, and never nothing.
-  /// More codecs only in Matroska, which takes every one.
+  /// More codecs only in Matroska, which takes every one, and in MP4 the
+  /// sounds that belong there.
   static String _target(String? changed, TranscodingProfile entry, String? before, String last) {
     final allowed = {...?changed?.split(',')};
-    final left = entry.container == 'mkv' ? allowed : (before ?? last).split(',').where(allowed.contains);
+    final known = [
+      ...(before ?? last).split(','),
+      if (entry.container == 'mp4') ...['ac3', 'eac3', 'flac'],
+    ];
+    final left = entry.container == 'mkv' ? allowed : known.toSet().where(allowed.contains);
     return left.isEmpty ? last : left.join(',');
   }
 

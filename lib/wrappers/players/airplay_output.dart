@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 
 import 'package:video_player/video_player.dart';
 
+import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
+
 /// What the `AVPlayer` behind an AirPlay session says of itself.
 @immutable
 class AirPlayOutputState {
@@ -46,8 +48,13 @@ abstract class AirPlayOutput {
   /// The system picker was closed, with or without a television chosen.
   Stream<void> get pickerClosed;
 
-  /// Loads [url], paused at [start].
-  Future<void> load(String url, {Duration start = Duration.zero});
+  /// Whether a subtitle in the playlist can be turned on from here. Without
+  /// that `AVPlayer` picks one, or none, by the language of the device.
+  bool get choosesSubtitle;
+
+  /// Loads [url], paused at [start]; [state] is about this one from then on.
+  /// [subtitle] is the one of the playlist's to show, counted from 0.
+  Future<void> load(String url, {Duration start = Duration.zero, int? subtitle});
 
   /// Opens the system picker.
   Future<void> present();
@@ -65,6 +72,13 @@ abstract class AirPlayOutput {
 }
 
 const _channel = MethodChannel('uk.jentejan.chudder/airplay');
+
+/// What is on the network now that shows pictures over AirPlay. Takes a
+/// second: nothing says that the last one has answered.
+Future<List<AirPlayReceiver>> findAirPlayReceivers() async {
+  final found = await _channel.invokeListMethod<Map<Object?, Object?>>('receivers') ?? const [];
+  return [for (final txt in found) ?AirPlayReceiver.fromTxt(txt.cast<String, String>())];
+}
 
 /// The player in `macos/Runner/AirPlayRouteView.swift`.
 class MacAirPlayOutput implements AirPlayOutput {
@@ -104,8 +118,14 @@ class MacAirPlayOutput implements AirPlayOutput {
   }
 
   @override
-  Future<void> load(String url, {Duration start = Duration.zero}) =>
-      _channel.invokeMethod<void>('load', {'url': url, 'position': start.inMilliseconds});
+  bool get choosesSubtitle => true;
+
+  @override
+  Future<void> load(String url, {Duration start = Duration.zero, int? subtitle}) async {
+    await _channel.invokeMethod<void>('load', {'url': url, 'position': start.inMilliseconds, 'subtitle': subtitle});
+    // What was said of the last stream, an error above all, is not this one's.
+    _state.value = AirPlayOutputState(onTelevision: _state.value.onTelevision, position: start);
+  }
 
   @override
   Future<void> present() => _channel.invokeMethod<void>('present');
@@ -147,8 +167,12 @@ class PluginAirPlayOutput implements AirPlayOutput {
   Stream<void> get pickerClosed => const Stream.empty();
 
   @override
-  Future<void> load(String url, {Duration start = Duration.zero}) async {
+  bool get choosesSubtitle => false;
+
+  @override
+  Future<void> load(String url, {Duration start = Duration.zero, int? subtitle}) async {
     await _disposeController();
+    _state.value = AirPlayOutputState(position: start);
     final controller = VideoPlayerController.networkUrl(Uri.parse(url));
     _controller = controller;
     controller.addListener(_onTick);

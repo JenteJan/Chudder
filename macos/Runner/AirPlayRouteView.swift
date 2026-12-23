@@ -1,6 +1,7 @@
 import AVKit
 import Cocoa
 import FlutterMacOS
+import Network
 
 /// The `AVPlayer` of an AirPlay session on macOS, and the system picker that
 /// sends it to a television.
@@ -23,9 +24,14 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   private var playerObservers: [NSKeyValueObservation] = []
   private var itemObservers: [NSKeyValueObservation] = []
   private var timeObserver: Any?
-  private var endObserver: NSObjectProtocol?
+  private var endObservers: [NSObjectProtocol] = []
+  /// What a television said of a film it gave up on. The item itself stays as
+  /// it was then, ready to play.
+  private var failure: String?
   private var speed: Float = 1
   private var completed = false
+  /// Counts the loads: what an older one was waiting for no longer matters.
+  private var loads = 0
   /// Where to start once the item can be played; nil when it is there.
   private var pendingStart: CMTime?
 
@@ -38,7 +44,7 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     }
   }
 
-  private func handle(_ call: FlutterMethodCall, _ result: FlutterResult) {
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     let arguments = call.arguments as? [String: Any] ?? [:]
     switch call.method {
     case "load":
@@ -46,8 +52,12 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
         result(FlutterError(code: "url", message: "Not an address to play", details: nil))
         return
       }
-      load(url, startMs: arguments["position"] as? Int ?? 0)
-      result(nil)
+      load(
+        url, startMs: arguments["position"] as? Int ?? 0,
+        subtitle: arguments["subtitle"] as? Int
+      ) { result(nil) }
+    case "receivers":
+      receivers(seconds: 1) { result($0) }
     case "present":
       result(present())
     case "play":
@@ -76,10 +86,17 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
 
   /// Plays [url] in the session's player, which stays the same one from item to
   /// item: the television is chosen for the player, not for what it plays.
-  private func load(_ url: URL, startMs: Int) {
+  ///
+  /// [subtitle] counts from 0 in the playlist's; without it none is shown.
+  /// Left to itself the player goes by the languages of the Mac, and so does
+  /// what it calls the default.
+  ///
+  /// [done] once the player has it: until then it still speaks of the last.
+  private func load(_ url: URL, startMs: Int, subtitle: Int?, _ done: @escaping () -> Void) {
     let player = self.player ?? makePlayer()
     dropItem()
     completed = false
+    failure = nil
     pendingStart = startMs > 0 ? CMTime(value: CMTimeValue(startMs), timescale: 1000) : nil
     player.pause()
     let item = AVPlayerItem(url: url)
@@ -88,18 +105,44 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
         DispatchQueue.main.async { self?.statusChanged(item) }
       }
     ]
-    endObserver = NotificationCenter.default.addObserver(
-      forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
-    ) { [weak self] _ in
-      self?.completed = true
-      self?.report()
+    let center = NotificationCenter.default
+    endObservers = [
+      center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) {
+        [weak self] _ in
+        self?.completed = true
+        self?.report()
+      },
+      center.addObserver(
+        forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
+      ) { [weak self] note in
+        let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+        self?.failure = error?.localizedDescription ?? "unknown"
+        self?.report()
+      },
+    ]
+    loads += 1
+    let load = loads
+    let asset = item.asset
+    // Chosen before the television gets the film, or it starts without.
+    asset.loadValuesAsynchronously(forKeys: ["availableMediaCharacteristicsWithMediaSelectionOptions"]) {
+      [weak self] in
+      DispatchQueue.main.async {
+        defer { done() }
+        guard let self = self, self.loads == load, self.player === player else { return }
+        if let group = asset.mediaSelectionGroup(forMediaCharacteristic: .legible) {
+          let options = group.options
+          item.select(
+            subtitle.flatMap { options.indices.contains($0) ? options[$0] : nil }, in: group)
+        }
+        player.replaceCurrentItem(with: item)
+      }
     }
-    player.replaceCurrentItem(with: item)
   }
 
   private func makePlayer() -> AVPlayer {
     let player = AVPlayer()
     player.allowsExternalPlayback = true
+    player.appliesMediaSelectionCriteriaAutomatically = false
     let changed: () -> Void = { [weak self] in
       DispatchQueue.main.async { self?.report() }
     }
@@ -160,6 +203,8 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     if item.duration.isNumeric { state["duration"] = Int(item.duration.seconds * 1000) }
     if item.status == .failed {
       state["error"] = item.error?.localizedDescription ?? "unknown"
+    } else if let failure = failure {
+      state["error"] = failure
     }
     channel.invokeMethod("state", arguments: state)
   }
@@ -167,13 +212,14 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
   private func dropItem() {
     itemObservers.forEach { $0.invalidate() }
     itemObservers = []
-    if let endObserver = endObserver { NotificationCenter.default.removeObserver(endObserver) }
-    endObserver = nil
+    endObservers.forEach { NotificationCenter.default.removeObserver($0) }
+    endObservers = []
   }
 
   /// Ends the session. The route belongs to the player, so the television is
   /// let go with it and the sound of the Mac stays where it was.
   private func release() {
+    loads += 1
     dropItem()
     playerObservers.forEach { $0.invalidate() }
     playerObservers = []
@@ -187,6 +233,33 @@ final class AirPlayController: NSObject, AVRoutePickerViewDelegate {
     routePicker = nil
     player = nil
     speed = 1
+  }
+
+  /// What announces itself for AirPlay within [seconds], as the fields of its
+  /// Bonjour record, or why nothing could be asked.
+  private func receivers(seconds: Double, _ done: @escaping (Any) -> Void) {
+    let browser = NWBrowser(
+      for: .bonjourWithTXTRecord(type: "_airplay._tcp", domain: nil), using: NWParameters())
+    var refusal: NWError?
+    browser.stateUpdateHandler = { state in
+      switch state {
+      case .waiting(let error), .failed(let error): refusal = error
+      default: break
+      }
+    }
+    browser.start(queue: .main)
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+      let found = browser.browseResults.compactMap { result -> [String: String]? in
+        guard case .bonjour(let record) = result.metadata else { return nil }
+        return record.dictionary
+      }
+      browser.cancel()
+      if found.isEmpty, let refusal = refusal {
+        done(FlutterError(code: "browse", message: "\(refusal)", details: nil))
+      } else {
+        done(found)
+      }
+    }
   }
 
   /// Opens the system AirPlay picker. `AVRoutePickerView` has no public call for

@@ -37,6 +37,7 @@ class _Tv extends SimPlayer implements ServerItemPlayer {
     String? mediaSourceId,
     int? audioStreamIndex,
     int? subtitleStreamIndex,
+    int? maxBitrate,
     ImageProvider? image,
     List<Map<String, dynamic>> upcoming = const [],
   }) {}

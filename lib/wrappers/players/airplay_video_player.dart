@@ -12,14 +12,11 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/airplay_output.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _log = Logger('Cast.airplay');
-
-/// Builds the AirPlay HLS transcode URL for the current item, optionally with a
-/// specific audio/subtitle track (for switching mid-play).
-typedef AirPlayStreamBuilder = Future<String?> Function({int? audioStreamIndex, int? subtitleStreamIndex});
 
 /// A [BasePlayer] that plays through `AVPlayer` ([AirPlayOutput]), the one API
 /// that sends **video** out over AirPlay. mpv cannot, so this takes its place
@@ -34,10 +31,13 @@ typedef AirPlayStreamBuilder = Future<String?> Function({int? audioStreamIndex, 
 /// behind the list of televisions. Closing that list without a choice, or
 /// losing the television, ends the session.
 ///
+/// A stream the television refuses, or never starts, is followed by one the
+/// server changes more of (see [RemoteStreamLadder]).
+///
 /// Another audio or subtitle track is a new stream, loaded where the last one
 /// was. There are no screenshots, and some televisions ignore the speed.
 class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
-  AirPlayVideoPlayer._(this._output, this._streamBuilder, this._image, this._onSessionEnded) {
+  AirPlayVideoPlayer._(this._output, this._streamBuilder, this._ladder, this._image, this._onSessionEnded) {
     _output.state.addListener(_onState);
     _pickerSub = _output.pickerClosed.listen((_) => _onPickerClosed());
   }
@@ -46,6 +46,11 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   /// or to come back after it was lost.
   @visibleForTesting
   static const televisionGrace = Duration(seconds: 4);
+
+  /// How long a stream gets to start on the television before the next is
+  /// tried. One that plays took ten seconds.
+  @visibleForTesting
+  static const startGrace = Duration(seconds: 30);
 
   final AirPlayOutput _output;
   late final StreamSubscription<void> _pickerSub;
@@ -57,11 +62,12 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   final VoidCallback? _onSessionEnded;
   bool _sessionEnded = false;
 
-  /// Builds the AirPlay-specific HLS transcode URL (with [airplayProfile]) for
-  /// the *current* item, on demand at load time. We ignore the app's mpv URL and
-  /// always play this. Lazy (not baked at connect) so connect-before-play and
-  /// item switching work — uniform with the Chromecast/DLNA paths.
-  final AirPlayStreamBuilder _streamBuilder;
+  /// Builds the stream for the *current* item, on demand at load time. We
+  /// ignore the app's mpv URL and always play this. Lazy (not baked at connect)
+  /// so connect-before-play and item switching work — uniform with the
+  /// Chromecast/DLNA paths.
+  final RemoteStreamBuilder _streamBuilder;
+  final RemoteStreamLadder _ladder;
 
   /// Item backdrop/poster shown behind the casting placeholder (matching the
   /// Chromecast/DLNA look) — the video plays on the television, not here.
@@ -71,8 +77,20 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   int? _audioStreamIndex;
   int? _subtitleStreamIndex;
 
+  /// The quality picked; null for the best there is.
+  int? _maxBitrate;
+
   bool _loaded = false;
   bool _looping = false;
+
+  /// Counts the loads: a newer one leaves an older with nothing to do.
+  int _loads = 0;
+  Duration _startPosition = Duration.zero;
+
+  /// The stream loaded last runs, so what goes wrong after it is not its form.
+  bool _started = false;
+  Timer? _startTimer;
+  bool _subtitlePicked = false;
 
   /// Whether this is to play as soon as a television has the picture.
   bool _wantsPlaying = false;
@@ -93,7 +111,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   @override
   String get deviceName => 'AirPlay';
 
-  // This app's AVPlayer pulls the transcode; Jellyfin sees a stream being
+  // This app's AVPlayer is given the stream; Jellyfin sees a stream being
   // fetched, not a separate receiver session, so the app keeps reporting
   // progress (watched-state) — same as DLNA.
   @override
@@ -105,7 +123,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   @override
   ValueListenable<RemoteVolumeControl> get volumeControl => unknownVolumeControl;
 
-  // Always the HLS transcode AVPlayer is fed.
+  // A playlist of the server's making, also where it keeps the picture.
   @override
   bool? get transcoding => true;
 
@@ -113,19 +131,23 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   Stream<PlayerState> get stateStream => _stateController.stream;
 
   static Future<AirPlayVideoPlayer> connect({
-    required AirPlayStreamBuilder streamBuilder,
+    required RemoteStreamBuilder streamBuilder,
+    RemoteStreamLadder? ladder,
     ImageProvider? image,
     VoidCallback? onSessionEnded,
     int? initialAudioStreamIndex,
     int? initialSubtitleStreamIndex,
+    int? initialMaxBitrate,
     AirPlayOutput? output,
   }) async {
     _log.info('Preparing AirPlay (AVPlayer) session');
-    return AirPlayVideoPlayer._(output ?? AirPlayOutput(), streamBuilder, image, onSessionEnded)
+    return AirPlayVideoPlayer._(
+        output ?? AirPlayOutput(), streamBuilder, ladder ?? RemoteStreamLadder(), image, onSessionEnded)
       // Start with the client's current track selection so the cast matches
-      // what was playing locally (the HLS transcode bakes them in).
+      // what was playing locally (the stream is made for them).
       .._audioStreamIndex = initialAudioStreamIndex
-      .._subtitleStreamIndex = initialSubtitleStreamIndex;
+      .._subtitleStreamIndex = initialSubtitleStreamIndex
+      .._maxBitrate = initialMaxBitrate;
   }
 
   @override
@@ -150,6 +172,10 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
     // What the last item still reports is not this one's, also during the
     // (slow) stream resolution below.
     _loaded = false;
+    final load = ++_loads;
+    _startTimer?.cancel();
+    _started = false;
+    _startPosition = startPosition;
     _wantsPlaying = play;
     lastState = lastState.update(
       buffering: true,
@@ -159,23 +185,33 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
       error: false,
     );
     _stateController.add(lastState);
-    // Resolve the current item's HLS transcode now (lazy — supports
+    // Resolve the current item's stream now (lazy — supports
     // connect-before-play and switching items while connected), with the
-    // currently-selected audio/subtitle tracks baked in.
-    final streamUrl = await _streamBuilder(
-      audioStreamIndex: _audioStreamIndex,
-      subtitleStreamIndex: _subtitleStreamIndex,
-    );
-    if (streamUrl == null) {
+    // currently-selected audio/subtitle tracks.
+    final stream = await _ladder.open((step) => _streamBuilder(
+          audioStreamIndex: _audioStreamIndex,
+          subtitleStreamIndex: _subtitleStreamIndex,
+          maxBitrate: _maxBitrate,
+          step: step,
+          subtitlePicked: _subtitlePicked,
+        ));
+    if (load != _loads) return;
+    if (stream == null) {
       _log.warning('No AirPlay stream available for the current item; nothing to load.');
       lastState = lastState.update(buffering: false, playing: false, error: true);
       _stateController.add(lastState);
       return;
     }
 
+    _subtitleStreamIndex = stream.subtitleStreamIndex ?? _subtitleStreamIndex;
     try {
-      await _output.load(streamUrl, start: startPosition);
+      await _output.load(stream.url, start: startPosition, subtitle: stream.playlistSubtitle);
     } catch (error, stack) {
+      if (load != _loads) return;
+      if (_ladder.failed()) {
+        _log.warning('AVPlayer does not play ${stream.format} (${stream.step.name}): $error');
+        return loadVideo(url, _wantsPlaying, startPosition: startPosition);
+      }
       // Surface a non-buffering state, then rethrow so the connect path's
       // try/catch (cast_provider.connect) handles the initial-load failure
       // cleanly; tearing the session down mid-connect races that connect flow.
@@ -184,6 +220,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
       _stateController.add(lastState);
       rethrow;
     }
+    if (load != _loads) return;
     _loaded = true;
     if (_wantsPlaying && _televisionReady) await _output.play();
     _onState();
@@ -215,9 +252,44 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
     error == null ? choosing.complete() : choosing.completeError(error);
   }
 
+  /// The stream was refused or does not start: the next one, where the film
+  /// was to start. False when there is none, or this one did play.
+  bool _changeStream(String why) {
+    final tried = _ladder.current;
+    if (_started || !_ladder.failed()) return false;
+    _log.warning('No picture from ${tried?.format} (${tried?.step.name}): $why - having the server change more of it');
+    unawaited(loadVideo('', _wantsPlaying, startPosition: _startPosition).catchError((Object error) {
+      _doneChoosing(error);
+      _signalEnded('no stream that plays');
+    }));
+    return true;
+  }
+
+  /// Whether the stream runs, and what is to happen if it does not.
+  void _watchStart(AirPlayOutputState state) {
+    if (_started || state.onTelevision == false || !_wantsPlaying) {
+      _startTimer?.cancel();
+      _startTimer = null;
+      return;
+    }
+    if (state.ready && state.playing && state.position - _startPosition > const Duration(seconds: 3)) {
+      _started = true;
+      _startTimer?.cancel();
+      _startTimer = null;
+      _ladder.played();
+      return;
+    }
+    if (_startTimer?.isActive ?? false) return;
+    _startTimer = Timer(startGrace, () {
+      if (!_sessionEnded) _changeStream('not started after ${startGrace.inSeconds}s');
+    });
+  }
+
   void _onState() {
     if (!_loaded || _sessionEnded) return;
     final state = _output.state.value;
+    if (state.error case final error? when _changeStream(error)) return;
+    _watchStart(state);
     if (state.error != null && _choosing != null) {
       _log.warning('AVPlayer reported an error: ${state.error}');
       _doneChoosing(StateError(state.error!));
@@ -286,7 +358,10 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   Future<void> playOrPause() async => lastState.playing ? pause() : play();
 
   @override
-  Future<void> seek(Duration position) => _output.seek(position);
+  Future<void> seek(Duration position) {
+    if (!_started) _startPosition = position;
+    return _output.seek(position);
+  }
 
   // BasePlayer volume is a 0–100 scale (see PlayerState); AVPlayer wants 0–1.
   @override
@@ -304,9 +379,9 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
     await _output.seek(Duration.zero);
   }
 
-  // Switching a track rebuilds the HLS transcode with the new track baked in
-  // and reloads at the current position (null = "apply defaults" during load,
-  // which the initial transcode already covers — no reload).
+  // Switching a track makes a stream with it and loads that at the current
+  // position (null = "apply defaults" during load, which the first stream
+  // already covers — no reload).
   @override
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _audioStreamIndex ?? -1;
@@ -319,15 +394,26 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _subtitleStreamIndex ?? -1;
     _subtitleStreamIndex = model.index;
+    _subtitlePicked = true;
     await _reload();
-    return model.index;
+    return _subtitleStreamIndex ?? model.index;
+  }
+
+  /// Caps the stream, from the quality picker; null lifts it.
+  Future<void> setMaxBitrate(int? maxBitrate) async {
+    if (_maxBitrate == maxBitrate) return;
+    _maxBitrate = maxBitrate;
+    await _reload();
   }
 
   /// Points the per-item track overrides at the item about to be loaded —
   /// called right before [loadVideo] when the app switches items mid-cast, so
   /// the previous item's stream indexes (which may not exist, or mean a
   /// different track, on the new media source) aren't baked into its stream.
-  void syncTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
+  void syncTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex, int? maxBitrate}) {
+    _ladder.newItem();
+    _maxBitrate = maxBitrate;
+    _subtitlePicked = false;
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
   }
@@ -366,8 +452,10 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   @override
   Future<void> dispose() async {
     _loaded = false;
+    _loads++;
     _doneChoosing(StateError('No television was chosen'));
     _televisionTimer?.cancel();
+    _startTimer?.cancel();
     _output.state.removeListener(_onState);
     final picker = _pickerSub.cancel();
     await _output.dispose();

@@ -207,8 +207,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// selection belongs to whatever was playing then, or to nothing at all
   /// when the cast started idle).
   @override
-  void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex}) {
+  void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex, int? maxBitrate}) {
     _audioStreamIndex = audioStreamIndex;
+    _maxBitrate = maxBitrate;
     _subtitleStreamIndex = subtitleStreamIndex;
     _subtitlePicked = false;
     _gotStuck = false;

@@ -35,6 +35,7 @@ class CastStreamRequest {
     this.step = CastStreamStep.original,
     this.audioStreamIndex,
     this.burnInSubtitle,
+    this.playlistSubtitle,
     this.maxBitrate,
     this.startPosition = Duration.zero,
     this.sourceVideoCodec,
@@ -51,6 +52,10 @@ class CastStreamRequest {
   /// A subtitle that has to be drawn into the picture; null for none.
   final int? burnInSubtitle;
 
+  /// A text subtitle for the playlist of a device that is fed one
+  /// ([CastDeviceProfile.hls]).
+  final int? playlistSubtitle;
+
   /// The quality the viewer picked; null for the best the device takes.
   final int? maxBitrate;
 
@@ -60,7 +65,11 @@ class CastStreamRequest {
 
   /// Whether the file can go out as it is with what was picked.
   bool get allowsOriginal =>
-      step == CastStreamStep.original && audioStreamIndex == null && burnInSubtitle == null && maxBitrate == null;
+      !device.hls &&
+      step == CastStreamStep.original &&
+      audioStreamIndex == null &&
+      burnInSubtitle == null &&
+      maxBitrate == null;
 
   /// Whether the picture is encoded anew, given what the server [decided].
   /// A codec that cannot be repacked is, without the server giving it as the
@@ -93,13 +102,13 @@ class CastStreamRequest {
       allowAudioStreamCopy: step == CastStreamStep.safe || (encodes && startPosition > Duration.zero) ? false : null,
       startTimeTicks: startPosition > Duration.zero ? startPosition.inMicroseconds * 10 : null,
       maxStreamingBitrate: maxBitrate ?? (encodes ? device.encodeBitrateFor(sourceVideoBitrate) : device.maxBitrate),
-      deviceProfile: device.deviceProfile(step, encodesVideo: encodes),
+      deviceProfile: device.deviceProfile(step, encodesVideo: encodes, drawsSubtitle: burnInSubtitle != null),
       // Without the source the server ignores the track indexes.
       mediaSourceId: mediaSourceId,
       audioStreamIndex: audioStreamIndex,
       // "None" has to be said: given no index the server picks a subtitle by
       // the account's preferences, and draws an image one into the picture.
-      subtitleStreamIndex: burnInSubtitle ?? -1,
+      subtitleStreamIndex: burnInSubtitle ?? playlistSubtitle ?? -1,
       alwaysBurnInSubtitleWhenTranscoding: burnInSubtitle != null,
     );
   }
@@ -190,8 +199,10 @@ Future<CastStream?> resolveCastStream(
     if (source?.transcodingUrl == null) return null;
   }
   // The server left the original aside already: asking for the step after it
-  // would bring the same conversion again.
-  final step = request.step == CastStreamStep.original ? CastStreamStep.keepVideo : request.step;
+  // would bring the same conversion again, unless that changes the sound.
+  final step = request.step == CastStreamStep.original && !request.device.keepsSound
+      ? CastStreamStep.keepVideo
+      : request.step;
   var url = source!.transcodingUrl!;
   if (!encodes && request.maxBitrate == null && request.sourceVideoBitrate == null) url = _withoutVideoBitrate(url);
   return (source: source, decision: decision, step: step, conversionUrl: url);

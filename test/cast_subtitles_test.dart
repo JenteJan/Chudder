@@ -11,6 +11,7 @@ import 'package:chudder/fake/fake_jellyfin_open_api.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/profiles/cast_subtitle_plan.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -20,6 +21,7 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
@@ -45,6 +47,9 @@ class _Server extends FakeJellyfinOpenApi {
   bool converts = false;
   final List<int?> drawn = [];
 
+  /// Whether each was to be drawn into the picture.
+  final List<bool?> burned = [];
+
   @override
   Future<chopper.Response<PlaybackInfoResponse>> itemsItemIdPlaybackInfoPost({
     required String? itemId,
@@ -65,8 +70,14 @@ class _Server extends FakeJellyfinOpenApi {
     required PlaybackInfoDto? body,
   }) async {
     drawn.add(body?.subtitleStreamIndex);
+    burned.add(body?.alwaysBurnInSubtitleWhenTranscoding);
     final original = !converts && (body?.enableDirectPlay ?? false);
-    final reason = converts ? 'VideoCodecNotSupported' : 'SubtitleCodecNotSupported';
+    final hls = body!.deviceProfile!.transcodingProfiles!.any((target) => target.protocol == MediaStreamProtocol.hls);
+    final reason = converts
+        ? 'VideoCodecNotSupported'
+        : hls && !body.alwaysBurnInSubtitleWhenTranscoding!
+        ? 'DirectPlayError'
+        : 'SubtitleCodecNotSupported';
     return chopper.Response(
       http.Response('', 200),
       PlaybackInfoResponse(
@@ -133,6 +144,8 @@ void main() {
     late RemoteStreamBuilder streams;
     late List<CastSubtitleQuestion> asked;
     CastSubtitleAnswer? answer;
+    var found = const <AirPlayReceiver>[];
+    var choosesSubtitle = true;
 
     final image = _sub(3, 'PGSSUB');
     final text = _sub(4, 'subrip');
@@ -153,6 +166,8 @@ void main() {
           sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
           videoPlayerProvider.overrideWith(_Player.new),
           castProvider.overrideWith(_Cast.new),
+          airPlayReceiversProvider.overrideWith((ref) => () async => found),
+          airPlayTelevisionFirstProvider.overrideWith((ref) => choosesSubtitle),
           castSubtitleAskProvider.overrideWithValue((question) async {
             asked.add(question);
             return answer;
@@ -270,6 +285,54 @@ void main() {
       expect((await streams(subtitleStreamIndex: 5))!.transcoding, isTrue);
       expect(server.drawn.last, 5);
       expect(asked, isEmpty);
+    });
+
+    group('over AirPlay', () {
+      const lg = AirPlayReceiver(manufacturer: 'LG Electronics', model: '43UP77006LB');
+      const roku = AirPlayReceiver(manufacturer: 'Roku', model: '3810X');
+
+      Future<RemoteStreamBuilder> airplay({List<AirPlayReceiver> on = const [lg], bool chooses = true}) async {
+        final wasOn = found;
+        found = on;
+        choosesSubtitle = chooses;
+        // Another player and another network: a cast of its own.
+        if (wasOn != on) container.invalidate(castProvider);
+        container.invalidate(airPlayTelevisionFirstProvider);
+        return container.read(castProvider.notifier).airplayStreams(RemoteDevice.airplay());
+      }
+
+      test('a text subtitle goes in the playlist, a styled one too', () async {
+        await play([text, styled], 4);
+        final streams = await airplay();
+        for (final (place, index) in [4, 5].indexed) {
+          expect((await streams(subtitleStreamIndex: index))!.playlistSubtitle, place);
+          expect((server.drawn.last, server.burned.last), (index, false));
+        }
+        expect((await streams(subtitleStreamIndex: -1))!.playlistSubtitle, isNull);
+        expect(server.drawn.last, -1);
+        expect(container.read(castProvider.notifier).subtitleConvertsPicture(text), isFalse);
+      });
+
+      test('it is drawn in as the last resort, for a Roku, and where it cannot be turned on', () async {
+        await play([text], 4);
+        for (final (on, chooses, step) in [
+          (const [lg], true, CastStreamStep.safe),
+          (const [lg, roku], true, CastStreamStep.original),
+          (const [lg], false, CastStreamStep.original),
+        ]) {
+          final streams = await airplay(on: on, chooses: chooses);
+          expect((await streams(subtitleStreamIndex: 4, step: step))!.playlistSubtitle, isNull);
+          expect((server.drawn.last, server.burned.last), (4, true));
+        }
+      });
+
+      test('an image one makes way for the text one, in the playlist', () async {
+        await play([image, text], 3);
+        final stream = await (await airplay())(subtitleStreamIndex: 3);
+        expect(stream!.subtitleStreamIndex, 4);
+        expect(stream.playlistSubtitle, 0, reason: 'the image one is not in the playlist');
+        expect((server.drawn.last, server.burned.last), (4, false));
+      });
     });
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart' show ImageProvider;
 
 import 'package:flutter_chrome_cast/entities/cast_device.dart';
 
+import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/jellyfin_session_target.dart';
@@ -28,8 +29,12 @@ class RemoteDevice {
   /// hand us a [GoogleCastDevice].
   final CastDeviceInfo? desktopCast;
 
+  /// What was found on the network that takes AirPlay; empty for the rest.
+  final List<AirPlayReceiver> airplay;
+
   RemoteDevice.chromecast(GoogleCastDevice device)
-      : kind = RemoteDeviceKind.chromecast,
+      : airplay = const [],
+        kind = RemoteDeviceKind.chromecast,
         id = 'cast:${device.deviceID}',
         name = device.friendlyName,
         cast = device,
@@ -41,7 +46,8 @@ class RemoteDevice {
   /// client. Same [RemoteDeviceKind] as the SDK-backed entry, so the picker and
   /// connect flow don't need to care which platform found it.
   RemoteDevice.desktopChromecast(CastDeviceInfo device)
-      : kind = RemoteDeviceKind.chromecast,
+      : airplay = const [],
+        kind = RemoteDeviceKind.chromecast,
         id = 'cast:${device.id}',
         name = device.name,
         cast = null,
@@ -52,7 +58,8 @@ class RemoteDevice {
   /// Web: a single Chromecast entry. The Cast Web Sender owns device discovery
   /// (Chrome's own picker pops on connect), so there's nothing to enumerate.
   RemoteDevice.webCast()
-      : kind = RemoteDeviceKind.chromecast,
+      : airplay = const [],
+        kind = RemoteDeviceKind.chromecast,
         id = 'cast-web',
         name = 'Chromecast',
         cast = null,
@@ -61,7 +68,8 @@ class RemoteDevice {
         session = null;
 
   RemoteDevice.dlna(DlnaRenderer renderer)
-      : kind = RemoteDeviceKind.dlna,
+      : airplay = const [],
+        kind = RemoteDeviceKind.dlna,
         id = 'dlna:${renderer.id}',
         name = renderer.name,
         cast = null,
@@ -72,7 +80,8 @@ class RemoteDevice {
   /// A synthetic "play to AirPlay" target (iOS/macOS). There's no per-device
   /// discovery here — selecting it swaps in an `AVPlayer`-backed player; the
   /// user then picks the actual Apple TV via the system AirPlay picker.
-  RemoteDevice.airplay()
+  /// [airplay] are the devices that list is about.
+  RemoteDevice.airplay({this.airplay = const []})
       : kind = RemoteDeviceKind.airplay,
         id = 'airplay',
         name = 'AirPlay',
@@ -83,7 +92,8 @@ class RemoteDevice {
 
   /// Another Jellyfin app of the account's, controlled through the server.
   RemoteDevice.jellyfinSession(JellyfinSessionTarget target)
-      : kind = RemoteDeviceKind.jellyfinSession,
+      : airplay = const [],
+        kind = RemoteDeviceKind.jellyfinSession,
         id = 'session:${target.deviceId}',
         name = target.deviceName,
         cast = null,
@@ -171,11 +181,13 @@ abstract class ServerItemPlayer implements RemotePlayer {
   /// Points the player at a new item: the user started different media
   /// mid-cast, or the device moved on and the app is catching up. [upcoming]
   /// is the queue to hand the device with the next item sent from here.
+  /// [maxBitrate] is the quality of this item, for a device that takes one.
   void updateItem({
     required Map<String, dynamic> itemStub,
     String? mediaSourceId,
     int? audioStreamIndex,
     int? subtitleStreamIndex,
+    int? maxBitrate,
     ImageProvider? image,
     List<Map<String, dynamic>> upcoming = const [],
   });

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/profiles/format_choices.dart';
+import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
 
 /// Containers and what plays in them; a pair the device plays as it is.
 typedef CastFormat = ({String containers, String video, String audio});
@@ -46,6 +47,9 @@ class CastDeviceProfile {
     required this.plays,
     required this.limits,
     required this.convertsTo,
+    this.keepsIn,
+    this.hls = false,
+    this.keepsSound = false,
     this.maxBitrate = 80000000,
     this.maxEncodeBitrate = 20000000,
     this.music = 'mp3,flac,m4a,aac,ogg,wav',
@@ -60,6 +64,20 @@ class CastDeviceProfile {
   /// codecs named, the sound in any of the audio codecs. The first of each is
   /// what the server encodes to.
   final CastTarget convertsTo;
+
+  /// Another container for a picture that is kept, where it is not the one
+  /// the server encodes into. Null over AirPlay for a device that is known to
+  /// play little.
+  final CastTarget? keepsIn;
+
+  /// Fed a playlist of the whole film (HLS) rather than one stream: nothing
+  /// goes out as the file it is, it can be sought in, and its text subtitles
+  /// are in the playlist.
+  final bool hls;
+
+  /// Whether the sound is kept in a form this kind of device need not play:
+  /// refused, only the sound is changed at first.
+  final bool keepsSound;
 
   /// Up to where the original goes out.
   final int maxBitrate;
@@ -76,6 +94,9 @@ class CastDeviceProfile {
     plays: plays,
     limits: limits,
     convertsTo: convertsTo,
+    keepsIn: keepsIn,
+    hls: hls,
+    keepsSound: keepsSound,
     maxBitrate: maxBitrate,
     maxEncodeBitrate: maxEncodeBitrate,
     music: music,
@@ -100,9 +121,22 @@ class CastDeviceProfile {
   /// The profile for [step]. [encodesVideo] when the picture is encoded anew
   /// whatever the device takes: 1080p H.264 then, as every device plays it
   /// and a server keeps up with.
-  DeviceProfile deviceProfile(CastStreamStep step, {bool encodesVideo = false}) {
+  ///
+  /// [drawsSubtitle] when a subtitle goes into the picture: none is offered
+  /// beside it then.
+  DeviceProfile deviceProfile(CastStreamStep step, {bool encodesVideo = false, bool drawsSubtitle = false}) {
     final safe = step == CastStreamStep.safe;
     final encodes = safe || encodesVideo;
+    final protocol = hls ? MediaStreamProtocol.hls : MediaStreamProtocol.http;
+    TranscodingProfile target(CastTarget into) => TranscodingProfile(
+      type: DlnaProfileType.video,
+      container: into.container,
+      videoCodec: encodes ? 'h264' : into.video,
+      audioCodec: safe || (keepsSound && step != CastStreamStep.original) ? 'aac' : into.audio,
+      maxAudioChannels: safe ? '2' : '${into.channels}',
+      protocol: protocol,
+      context: EncodingContext.streaming,
+    );
     final profile = DeviceProfile(
       maxStreamingBitrate: maxBitrate,
       maxStaticBitrate: maxBitrate,
@@ -126,15 +160,8 @@ class CastDeviceProfile {
           protocol: MediaStreamProtocol.http,
           context: EncodingContext.streaming,
         ),
-        TranscodingProfile(
-          type: DlnaProfileType.video,
-          container: convertsTo.container,
-          videoCodec: encodes ? 'h264' : convertsTo.video,
-          audioCodec: safe ? 'aac' : convertsTo.audio,
-          maxAudioChannels: safe ? '2' : '${convertsTo.channels}',
-          protocol: MediaStreamProtocol.http,
-          context: EncodingContext.streaming,
-        ),
+        if (keepsIn case final into? when !encodes) target(into),
+        target(convertsTo),
       ],
       codecProfiles: [
         if (encodes)
@@ -143,7 +170,13 @@ class CastDeviceProfile {
           for (final limit in limits) _codecProfile(limit),
       ],
       containerProfiles: const [],
-      subtitleProfiles: const [SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.$external)],
+      subtitleProfiles: [
+        // Offered in a playlist as well, one that is drawn in shows twice.
+        if (hls && !drawsSubtitle) const SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.hls),
+        // After a playlist's own only for the answer: without it the server
+        // gives the subtitle as a reason to convert, which it then is not.
+        if (!hls || !drawsSubtitle) const SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.$external),
+      ],
     );
     return encodes ? profile : profile.withFormatChoices(choices);
   }
@@ -253,6 +286,50 @@ CastDeviceProfile dlnaCastProfile({String? manufacturer, String? model}) {
   if (about.contains('sony') && about.contains('bravia')) return sonyTelevisionCastProfile;
   return televisionCastProfile;
 }
+
+/// AirPlay to whatever is on the network: the system does not say which device
+/// was picked, so it is what [receivers] all play. With one among them that
+/// plays little, [choices] with HEVC on "always" goes by the better ones.
+///
+/// HEVC and Dolby Vision only in MP4 segments: in MPEG-TS a television gives
+/// its sound without a picture. H.264 in MPEG-TS, which every one takes.
+CastDeviceProfile airplayCastProfile(Iterable<AirPlayReceiver> receivers, {FormatChoices choices = const {}}) {
+  final kind = AirPlayReceiver.kindOf(receivers);
+  final wanted = kind == AirPlayReceiverKind.basic && choices[PlaybackFormat.hevc] == FormatChoice.original
+      ? AirPlayReceiverKind.television
+      : kind;
+  return switch (wanted) {
+      AirPlayReceiverKind.basic => const CastDeviceProfile(
+        name: 'AirPlay (basic)',
+        plays: [(containers: _tvContainers, video: 'h264', audio: 'aac,mp3')],
+        limits: [CastVideoLimit('h264', width: 1920, height: 1080, bitDepth: 8)],
+        convertsTo: (container: 'ts', video: 'h264', audio: 'aac', channels: 2),
+        hls: true,
+      ),
+      AirPlayReceiverKind.television => const CastDeviceProfile(
+        name: 'AirPlay (television)',
+        plays: [(containers: _tvContainers, video: 'h264,hevc', audio: 'aac,mp3')],
+        limits: _airplayLimits,
+        convertsTo: (container: 'ts', video: 'h264', audio: 'aac', channels: 6),
+        keepsIn: (container: 'mp4', video: 'hevc', audio: 'aac', channels: 6),
+        hls: true,
+      ),
+      AirPlayReceiverKind.apple => const CastDeviceProfile(
+        name: 'AirPlay (Apple)',
+        plays: [(containers: _tvContainers, video: 'h264,hevc', audio: 'aac,mp3,ac3,eac3,flac')],
+        limits: _airplayLimits,
+        convertsTo: (container: 'ts', video: 'h264', audio: 'aac', channels: 6),
+        keepsIn: (container: 'mp4', video: 'hevc,h264', audio: 'aac,eac3,ac3,flac', channels: 6),
+        hls: true,
+        keepsSound: true,
+      ),
+    }.withChoices(choices);
+}
+
+const _airplayLimits = [
+  CastVideoLimit('h264', bitDepth: 8, interlaced: false),
+  CastVideoLimit('hevc', bitDepth: 10, ranges: _hdr, interlaced: false),
+];
 
 /// Google's own receiver plays a file as it is, Matroska too, but its sound
 /// goes out over HDMI: Dolby and DTS play in silence where the screen takes

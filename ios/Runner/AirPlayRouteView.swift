@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import Flutter
+import Network
 import UIKit
 
 /// Opens the system AirPlay picker on demand. `AVRoutePickerView` is the only
@@ -27,6 +28,9 @@ final class AirPlayController: NSObject {
       switch call.method {
       case "present":
         result(self?.present() ?? false)
+      case "receivers":
+        guard let self = self else { return result([[String: String]]()) }
+        self.receivers(seconds: 1) { result($0) }
       case "stop":
         result(self?.stop() ?? false)
       default:
@@ -46,6 +50,33 @@ final class AirPlayController: NSObject {
     } catch {
       NSLog("AirPlay: failed to deactivate audio session: \(error.localizedDescription)")
       return false
+    }
+  }
+
+  /// What announces itself for AirPlay within [seconds], as the fields of its
+  /// Bonjour record, or why nothing could be asked.
+  private func receivers(seconds: Double, _ done: @escaping (Any) -> Void) {
+    let browser = NWBrowser(
+      for: .bonjourWithTXTRecord(type: "_airplay._tcp", domain: nil), using: NWParameters())
+    var refusal: NWError?
+    browser.stateUpdateHandler = { state in
+      switch state {
+      case .waiting(let error), .failed(let error): refusal = error
+      default: break
+      }
+    }
+    browser.start(queue: .main)
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+      let found = browser.browseResults.compactMap { result -> [String: String]? in
+        guard case .bonjour(let record) = result.metadata else { return nil }
+        return record.dictionary
+      }
+      browser.cancel()
+      if found.isEmpty, let refusal = refusal {
+        done(FlutterError(code: "browse", message: "\(refusal)", details: nil))
+      } else {
+        done(found)
+      }
     }
   }
 
