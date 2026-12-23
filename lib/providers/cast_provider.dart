@@ -55,6 +55,7 @@ import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link_sdk.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
+import 'package:chudder/wrappers/players/cast/matroska_start.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
@@ -1321,7 +1322,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             subtitlePicked: subtitlePicked,
             // A Chromecast goes by the times in the stream. A television over
             // DLNA counts from 0:00 whatever they say.
-            canFilmTimes: device.kind == RemoteDeviceKind.chromecast,
+            playsFilmTimes: device.kind == RemoteDeviceKind.chromecast,
           );
 
   /// Google's receiver started on a Chromecast.
@@ -1571,7 +1572,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     CastStreamStep step = CastStreamStep.original,
     bool subtitlePicked = false,
     bool drawsText = false,
-    bool canFilmTimes = false,
+    bool playsFilmTimes = false,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
@@ -1629,15 +1630,22 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (!drawn) _convertedAnyway = request.encodesVideo(stream.decision) ? current.item.id : null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
-        final filmTimes = canFilmTimes &&
-            request.startPosition > Duration.zero &&
+        // The picture as it is begins before the place asked for; see
+        // [withFilmTimes].
+        final beginsEarly = request.startPosition > Duration.zero &&
             Uri.parse(conversion).path.toLowerCase().endsWith('.mkv') &&
             !request.encodesVideo(stream.decision);
         final url = buildServerUrl(ref, relativeUrl: conversion);
+        final address = beginsEarly ? withFilmTimes(url) : url;
+        final filmTimes = beginsEarly && playsFilmTimes;
+        final begins = beginsEarly && !playsFilmTimes ? await readConversionStart(address) : null;
+        if (beginsEarly && !playsFilmTimes) {
+          _log.info('The stream from ${request.startPosition.inMilliseconds}ms begins at ${begins?.inMilliseconds ?? 'an unknown place'}');
+        }
         return RemoteStream(
-          filmTimes ? withFilmTimes(url) : url,
+          address,
           transcoding: true,
-          startOffset: filmTimes ? Duration.zero : request.startPosition,
+          startOffset: filmTimes ? Duration.zero : begins ?? request.startPosition,
           filmTimes: filmTimes,
           format: _fileFormat(stream.source),
           step: stream.step,
