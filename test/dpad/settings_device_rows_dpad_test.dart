@@ -424,12 +424,17 @@ void main() {
       expect((await _everything(tester)).contains(_english.hdrVideoTitle), isTrue);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    for (final platform in [TargetPlatform.android, TargetPlatform.linux]) {
-      testWidgets('no HDR setting on ${platform.name}', (tester) async {
-        await _playerSettings(tester, more: [hdrSupportedProvider.overrideWith((ref) async => true)]);
-        expect((await _everything(tester)).contains(_english.hdrVideoTitle), isFalse);
-      }, variant: TargetPlatformVariant.only(platform));
+    for (final supported in [true, false]) {
+      testWidgets('an Android phone has the HDR setting where its screen shows HDR ($supported)', (tester) async {
+        await _playerSettings(tester, more: [hdrSupportedProvider.overrideWith((ref) async => supported)]);
+        expect((await _everything(tester)).contains(_english.hdrVideoTitle), supported);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     }
+
+    testWidgets('no HDR setting on linux', (tester) async {
+      await _playerSettings(tester, more: [hdrSupportedProvider.overrideWith((ref) async => true)]);
+      expect((await _everything(tester)).contains(_english.hdrVideoTitle), isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     for (final platform in [TargetPlatform.android, TargetPlatform.macOS, TargetPlatform.linux]) {
       testWidgets('no sharper scaling on ${platform.name}', (tester) async {

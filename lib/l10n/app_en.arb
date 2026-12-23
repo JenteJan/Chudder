@@ -4289,7 +4289,7 @@
   "@hdrVideoTitle": {
     "description": "Player option and setting: show HDR films in HDR (on) or toned down to SDR (off)"
   },
-  "hdrVideoDesc": "HDR films in HDR on a display with HDR switched on. Off, they are toned down to SDR, as on a display without HDR, and the window leaves HDR.",
+  "hdrVideoDesc": "HDR films in HDR on a display that shows it (on a computer: with HDR switched on). Off, they are toned down to SDR, as on a display without HDR.",
   "@hdrVideoDesc": {
     "description": "Settings description of the HDR on/off setting"
   },

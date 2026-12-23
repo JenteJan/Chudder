@@ -504,6 +504,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
             final hdr = PlayerHdrRows.of(
               context,
               supported: _hdrHere,
+              brightens: DisplayHdr.brightens,
               available: DisplayHdr.available.value,
               active: DisplayHdr.active.value,
               display: DisplayHdr.display.value,
@@ -644,6 +645,8 @@ class PlayerHdrRows {
   final bool brightnessEnabled;
   final String? brightnessReason;
 
+  /// [brightens]: the HDR brightness setting does something here
+  /// (DisplayHdr.brightens).
   /// [available]: an HDR video on a display that shows HDR
   /// (DisplayHdr.available). [active]: the picture is in HDR now
   /// (DisplayHdr.active). [display]: the window's display shows HDR.
@@ -651,6 +654,7 @@ class PlayerHdrRows {
   static PlayerHdrRows of(
     BuildContext context, {
     required bool supported,
+    required bool brightens,
     required bool available,
     required bool active,
     required bool display,
@@ -663,7 +667,7 @@ class PlayerHdrRows {
       showSwitch: supported || available,
       switchEnabled: available,
       switchReason: available ? null : why,
-      showBrightness: supported || active,
+      showBrightness: brightens && (supported || active),
       brightnessEnabled: active,
       // Possible but not on: switched off here, or on its way on.
       brightnessReason: active

@@ -20,6 +20,7 @@ class VideoOutputPlan {
     this.layerOptions = const {},
     this.layerSizeProperty = 'android-surface-size',
     this.hdrTexture = false,
+    this.hdrSurface = false,
   });
 
   /// Anything but Android, and macOS without its layer: media_kit's own
@@ -94,6 +95,7 @@ class VideoOutputPlan {
     // can be moved with them, frame by frame.
     return VideoOutputPlan(
       layer: layerActive && layerFollowsMoves,
+      hdrSurface: true,
       hwdec: hardwareAccel ? 'mediacodec' : null,
       hwdecFallback: hardwareAccel ? 'auto-safe' : null,
     );
@@ -143,10 +145,15 @@ class VideoOutputPlan {
   /// Whether media_kit's texture can go HDR (see [windowsTexture]).
   final bool hdrTexture;
 
+  /// Whether the layer's surface can be made an HDR one for mpv to draw PQ
+  /// into (Android phones and tablets, see MpvSurfaceHdrOutput).
+  final bool hdrSurface;
+
   /// How the picture can reach the screen in HDR, if at all.
   HdrRoute get hdr {
     if (!layer) return hdrTexture ? HdrRoute.texture : HdrRoute.none;
     if (!mpvDraws) return HdrRoute.decoderLayer;
+    if (hdrSurface) return HdrRoute.surface;
     return layerOptions['target-colorspace-hint'] == 'yes' ? HdrRoute.colourSpace : HdrRoute.none;
   }
 
@@ -201,7 +208,8 @@ class VideoOutputPlan {
       other.hwdecFallback == hwdecFallback &&
       mapEquals(other.layerOptions, layerOptions) &&
       other.layerSizeProperty == layerSizeProperty &&
-      other.hdrTexture == hdrTexture;
+      other.hdrTexture == hdrTexture &&
+      other.hdrSurface == hdrSurface;
 
   @override
   int get hashCode => Object.hash(
@@ -213,6 +221,7 @@ class VideoOutputPlan {
     Object.hashAllUnordered(layerOptions.entries.map((e) => Object.hash(e.key, e.value))),
     layerSizeProperty,
     hdrTexture,
+    hdrSurface,
   );
 
   @override
@@ -231,6 +240,10 @@ enum HdrRoute {
   /// mpv's own swapchain in a layer, in the film's colour space
   /// (`target-colorspace-hint`; the macOS layer).
   colourSpace,
+
+  /// mpv drawing PQ into a surface tagged as HDR, in the layer (Android
+  /// phones and tablets).
+  surface,
 
   /// The decoder hands its frames to the screen in a layer of their own,
   /// which carries the stream's colour space by itself (a television's).

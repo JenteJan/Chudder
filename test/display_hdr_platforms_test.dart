@@ -301,7 +301,13 @@ void main() {
     );
     expect(
       VideoOutputPlan.of(android: true, television: false, hardwareAccel: true, layerActive: true).hdr,
+      HdrRoute.surface,
+      reason: 'a phone: mpv draws PQ into its own surface',
+    );
+    expect(
+      VideoOutputPlan.of(android: true, television: false, hardwareAccel: true, layerActive: false).hdr,
       HdrRoute.none,
+      reason: 'the texture on a phone is SDR',
     );
     expect(VideoOutputPlan.plain.hdr, HdrRoute.none);
   });

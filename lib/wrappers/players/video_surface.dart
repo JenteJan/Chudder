@@ -63,6 +63,14 @@ class VideoSurface {
   /// [followsMoves] as last heard, for what is decided during a frame.
   static bool get movesWithPicture => _followsMoves ?? false;
 
+  /// Whether the layer can be made an HDR surface for mpv to draw into: a
+  /// phone or tablet whose screen shows HDR10 and whose graphics driver makes
+  /// such surfaces. macOS has its own way (ChannelHdrPlatform).
+  static Future<bool> takesHdr() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    return await _channel.invokeMethod<bool>('takesHdr').catchError((_) => false) ?? false;
+  }
+
   /// The size the film being opened is expected to have (the server's word
   /// for it), until mpv reports its own: what the layer's buffer is made for
   /// before then (see layerBufferSize). Null when nothing is known. The

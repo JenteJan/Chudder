@@ -1457,10 +1457,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// Whether what plays has more to lose than its sharpness by it.
   bool get losesHdr => _isHdr(ref.read(playBackModel));
 
-  static bool _isHdr(PlaybackModel? model) => switch (model?.mediaStreams?.videoStreams.firstOrNull?.videoRangeType) {
-        null || VideoRangeType.swaggerGeneratedUnknown || VideoRangeType.unknown || VideoRangeType.sdr => false,
-        _ => true,
-      };
+  static bool _isHdr(PlaybackModel? model) => model?.mediaStreams?.videoStreams.firstOrNull?.isHdr ?? false;
 
   /// Shows [index] as picked for what plays, without the player being told.
   void _markSubtitle(String itemId, int index) => ref.read(playBackModel.notifier).update((now) =>

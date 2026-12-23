@@ -369,7 +369,8 @@ void main() {
     await tester.pump();
     expect(find.text('Brighter'), findsOneWidget);
     expect(DisplayHdr.paperWhiteNits.value, 300, reason: 'the player follows the setting');
-  });
+    // A computer: a phone or a television has its own brightness for it.
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('the options sheet in SDR has no HDR row', (tester) async {
     await _openOptions(tester);
@@ -416,7 +417,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(widgetRef.read(videoPlayerSettingsProvider).hdrVideo, isTrue);
     expect(DisplayHdr.enabled.value, isTrue);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('the options sheet: the debanding switch by remote, OK flips it, ? explains it', (tester) async {
     late WidgetRef widgetRef;

@@ -2588,7 +2588,7 @@
     "syncSharedTitle": "Gedeeld op al je apparaten",
     "syncSharedDesc": "Welk instellingenprofiel een apparaat ook gebruikt, of geen",
     "hdrVideoTitle": "HDR",
-    "hdrVideoDesc": "HDR-films in HDR op een scherm waarop HDR aanstaat. Uit worden ze omgezet naar SDR, zoals op een scherm zonder HDR, en verlaat het venster HDR.",
+    "hdrVideoDesc": "HDR-films in HDR op een scherm dat dat kan (op een computer: waarop HDR aanstaat). Uit worden ze omgezet naar SDR, zoals op een scherm zonder HDR.",
     "compatibilityRendererTitle": "Compatibiliteitsrenderer (oud)",
     "compatibilityRendererDesc": "Tekent video met de oudere renderer van mpv. Alleen voor een videokaart of driver die problemen geeft met de standaardrenderer: HDR kan dan donkerder lijken en Dolby Vision-kleuren kunnen verkeerd zijn. Werkt zodra de speler gesloten en opnieuw geopend is.",
     "hdrBrightnessTitle": "HDR-helderheid",
