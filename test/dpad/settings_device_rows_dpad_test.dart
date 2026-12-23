@@ -221,7 +221,7 @@ void main() {
     }, variant: _windows);
 
     testWidgets('the library page size goes up to all at once', (tester) async {
-      await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref, TextEditingController()));
+      await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref));
       await _open(tester, _english.libraryPageSizeTitle);
       await _pick(tester, _english.libraryPageSizeAll);
       expect(_ref.read(clientSettingsProvider).libraryPageSize, 0);
@@ -605,7 +605,7 @@ void main() {
 
       testWidgets('poster zoom $where', (tester) async {
         leanBackMode = television;
-        await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref, TextEditingController()));
+        await _rows(tester, (context, ref) => buildClientSettingsVisual(context, ref));
         final seen = await _everything(tester);
         expect(seen.contains(_english.settingsPosterPinch), !television);
       }, variant: _windows);

@@ -181,6 +181,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     await dashboard.refresh();
   }
 
+  /// The rows as last split, for as long as they are split out of the same
+  /// ones: a new list is a new row, with every card in it built again.
+  ({List<ItemBaseModel> resume, List<ItemBaseModel> nextUp})? _apart;
+  (List<ItemBaseModel>, List<ItemBaseModel>, ContinueEpisodes)? _apartFor;
+
+  ({List<ItemBaseModel> resume, List<ItemBaseModel> nextUp}) _rowsApart(
+    List<ItemBaseModel> nextUp,
+    List<ItemBaseModel> resume,
+    ContinueEpisodes episodes,
+  ) {
+    final (wasNextUp, wasResume, wasEpisodes) = _apartFor ?? (null, null, null);
+    final kept = _apart;
+    if (kept != null && identical(wasNextUp, nextUp) && identical(wasResume, resume) && wasEpisodes == episodes) {
+      return kept;
+    }
+    _apartFor = (nextUp, resume, episodes);
+    return _apart = splitContinueRows(
+      nextUp,
+      resume,
+      episodes: episodes,
+      showsPlayedAt: ref.read(dashboardProvider.notifier).showsPlayedAt,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => RouteOf(onRoute: (route) => _route = route, child: _page(context));
 
@@ -204,7 +228,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final dashboardViews = ref.watch(viewsProvider.select((value) => value.dashboardViews));
     final homeSettings = ref.watch(homeSettingsProvider);
     final homeBanner = bannerType != HomeBanner.hide;
-    final resumeVideo = dashboardData.resumeVideo;
+    final showResumeRows = homeSettings.nextUp == HomeNextUp.cont || homeSettings.nextUp == HomeNextUp.separate;
+    // In rows of their own, a show has as many cards over the two as in the
+    // combined one.
+    final apart = showResumeRows
+        ? _rowsApart(
+            homeSettings.nextUp == HomeNextUp.separate ? dashboardData.nextUp : const [],
+            dashboardData.resumeVideo,
+            homeSettings.continueEpisodes,
+          )
+        : null;
+    final resumeVideo = apart?.resume ?? dashboardData.resumeVideo;
     final resumeAudio = dashboardData.resumeAudio;
     final resumeBooks = dashboardData.resumeBooks;
     final tvChannels = dashboardData.activePrograms;
@@ -266,10 +300,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     // Only the rows of things to carry on with. Music and books keep their
     // covers in rows of their own.
     final continueWide = homeSettings.continueArt == HomeContinueArt.screenshots;
-    final showResumeRows = homeSettings.nextUp == HomeNextUp.cont || homeSettings.nextUp == HomeNextUp.separate;
-    // Beside a Continue watching row, the episodes you are part-way through
-    // are already in it.
-    final nextUpRow = showResumeRows ? nextUpBesideResume(dashboardData.nextUp, resumeVideo) : dashboardData.nextUp;
+    final nextUpRow = apart?.nextUp ?? dashboardData.nextUp;
 
     return NestedScaffold(
       topScrim: true,

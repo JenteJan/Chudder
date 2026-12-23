@@ -5,6 +5,7 @@ import 'package:collection/collection.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/widgets/shared/focus_hero.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart' as dto;
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -101,6 +102,7 @@ class AudioModel extends ItemStreamModel with AudioModelMappable {
   Future<void> navigateTo(BuildContext context, {WidgetRef? ref, Object? tag}) async {
     final targetId = specificParentId(albumId, parentId);
     if (targetId != null) {
+      FocusHero.willOpen(tag);
       context.router.push(DetailsRoute(id: targetId, tag: tag));
       return;
     }

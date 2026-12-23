@@ -32,7 +32,7 @@ void main() {
         child: Consumer(
           builder: (context, widgetRef, _) {
             ref = widgetRef;
-            return ListView(children: buildClientSettingsVisual(context, widgetRef, TextEditingController()));
+            return ListView(children: buildClientSettingsVisual(context, widgetRef));
           },
         ),
       ),

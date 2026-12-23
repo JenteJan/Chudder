@@ -12,9 +12,10 @@ import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/settings_fields.dart';
-import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
+import 'package:chudder/models/settings/client_settings_model.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 
@@ -25,6 +26,7 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
   final wide = ref.watch(homeSettingsProvider.select((value) => value.continueArt == HomeContinueArt.screenshots));
   final previews = ref.watch(homeSettingsProvider.select((value) => value.cardPreviews));
   final episodes = ref.watch(homeSettingsProvider.select((value) => value.continueEpisodes));
+  final nextUpWindow = ref.watch(clientSettingsProvider.select((value) => value.nextUpWindow));
   final hiddenCount = ref.watch(hiddenSeriesListProvider.select((list) => list.length));
   final notifier = ref.read(homeSettingsProvider.notifier);
 
@@ -43,21 +45,29 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
         onTap: () => setCombined(!combined),
         trailing: LookStateMark(kind: LookMarkKind.toggle, value: combined),
       ),
-      if (combined)
-        SettingsListTileEnum(
-          label: Text(context.localized.settingsContinueEpisodesTitle),
-          subLabel: Text(context.localized.settingsContinueEpisodesDesc),
-          current: episodes.label(context),
-          itemBuilder: (context) => ContinueEpisodes.values
-              .map(
-                (entry) => ItemActionButton(
-                  label: Text(entry.label(context)),
-                  selected: entry == episodes,
-                  action: () => notifier.update((current) => current.copyWith(continueEpisodes: entry)),
-                ),
-              )
-              .toList(),
-        ),
+      SettingsListTileEnum.choice(
+        context,
+        label: Text(context.localized.settingsContinueEpisodesTitle),
+        subLabel: Text(switch (episodes) {
+          ContinueEpisodes.last => context.localized.settingsContinueEpisodesLastDesc,
+          ContinueEpisodes.first => context.localized.settingsContinueEpisodesFirstDesc,
+          ContinueEpisodes.all => context.localized.settingsContinueEpisodesAllDesc,
+        }),
+        value: episodes,
+        choices: ContinueEpisodes.offered,
+        labelOf: (context, entry) => entry.label(context),
+        onChanged: (entry) => notifier.update((current) => current.copyWith(continueEpisodes: entry)),
+      ),
+      SettingsListTileEnum.choice(
+        context,
+        label: Text(context.localized.settingsNextUpWindowTitle),
+        subLabel: Text(context.localized.settingsNextUpWindowDesc),
+        value: nextUpWindow,
+        choices: ClientSettingsModel.nextUpWindows,
+        labelOf: _windowLabel,
+        onChanged: (window) =>
+            ref.read(clientSettingsProvider.notifier).update((current) => current.copyWith(nextUpDateCutoff: window)),
+      ),
       SettingsListTile(
         label: Text(context.localized.settingsWideContinueTitle),
         subLabel: Text(context.localized.settingsWideContinueDesc),
@@ -83,6 +93,16 @@ List<Widget> buildClientSettingsContinue(BuildContext context, WidgetRef ref) {
     ],
   );
 }
+
+/// A length of time from [ClientSettingsModel.nextUpWindows], or the number of
+/// days someone typed when this was still a field.
+String _windowLabel(BuildContext context, Duration window) => switch (window.inDays) {
+      30 => context.localized.imageKeepTimeMonth,
+      90 => context.localized.imageKeepTimeThreeMonths,
+      365 => context.localized.imageKeepTimeYear,
+      >= 36500 => context.localized.settingsNextUpWindowAlways,
+      final days => '$days ${context.localized.days(days).toLowerCase()}',
+    };
 
 /// The shows hidden from Next up and Continue watching, each put back with a
 /// press. They come back by themselves with a new episode too.

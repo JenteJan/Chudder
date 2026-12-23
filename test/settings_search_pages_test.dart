@@ -57,7 +57,6 @@ void main() {
     ref,
     query,
     setState: (VoidCallback fn) => fn(),
-    nextUpDaysEditor: TextEditingController(),
   ).map((hit) => hit.title).toList();
 
   testWidgets(

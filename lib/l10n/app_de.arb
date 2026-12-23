@@ -641,7 +641,6 @@
             }
         }
     },
-    "settingsNextUpCutoffDays": "Nächste Folge wird nicht mehr vorgeschlagen ab",
     "settingsPosterSize": "Postergröße",
     "syncRemoveDataDesc": "Gelöschte Videodaten löschen? Dies ist permanent und Sie müssen die Dateien neu synchronisieren",
     "timeAndAnnotation": "{minutes} und {seconds}",

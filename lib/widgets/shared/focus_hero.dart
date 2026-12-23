@@ -25,25 +25,68 @@ class FocusHero extends StatefulWidget {
 
   const FocusHero({required this.tag, required this.child, super.key});
 
+  static final Map<Object, _FocusHeroState> _heroes = {};
+
+  /// Told that a page is about to open from the card tagged [tag], which is
+  /// then the one to fly - out, and back when the page closes.
+  ///
+  /// For every page opened or closed Flutter walks through both pages, into
+  /// every card, looking for heroes. Only a card that was opened has a pair
+  /// on the other side; the rest are closed to that search.
+  static void willOpen(Object? tag) => _heroes[tag]?._open();
+
   @override
   State<FocusHero> createState() => _FocusHeroState();
 }
 
 class _FocusHeroState extends State<FocusHero> {
   final GlobalKey _keep = GlobalKey();
+  bool _opened = false;
+
+  void _open() {
+    if (!_opened) setState(() => _opened = true);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    FocusHero._heroes[widget.tag] = this;
+  }
+
+  @override
+  void didUpdateWidget(FocusHero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tag == widget.tag) return;
+    if (identical(FocusHero._heroes[oldWidget.tag], this)) FocusHero._heroes.remove(oldWidget.tag);
+    FocusHero._heroes[widget.tag] = this;
+  }
+
+  @override
+  void dispose() {
+    if (identical(FocusHero._heroes[widget.tag], this)) FocusHero._heroes.remove(widget.tag);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Hero(
-      tag: widget.tag,
-      // The same box, still holding the card - moved here by its key -
-      // hidden and not ticking while the copy in the overlay flies.
-      placeholderBuilder: (context, size, child) => SizedBox(
-        width: size.width,
-        height: size.height,
-        child: Offstage(child: TickerMode(enabled: false, child: child)),
+    return HeroMode(
+      enabled: _opened,
+      child: Hero(
+        tag: widget.tag,
+        // The same box, still holding the card - moved here by its key -
+        // hidden and not ticking while the copy in the overlay flies.
+        placeholderBuilder: (context, size, child) => SizedBox(
+          width: size.width,
+          height: size.height,
+          child: Offstage(child: TickerMode(enabled: false, child: child)),
+        ),
+        // The page's picture flies both ways. On the way back Flutter would
+        // fly this card, which its key holds in the placeholder as well: the
+        // two pulled it from one another for as long as the flight lasted.
+        flightShuttleBuilder: (context, animation, direction, from, to) =>
+            ((direction == HeroFlightDirection.push ? to : from).widget as Hero).child,
+        child: KeyedSubtree(key: _keep, child: widget.child),
       ),
-      child: KeyedSubtree(key: _keep, child: widget.child),
     );
   }
 }

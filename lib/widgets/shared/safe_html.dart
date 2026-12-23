@@ -63,11 +63,15 @@ class SafeHtml extends StatelessWidget {
   final String html;
   final TextStyle? textStyle;
 
-  const SafeHtml(this.html, {this.textStyle, super.key});
+  /// The words themselves where there is nothing in them to render.
+  final String? _words;
+
+  const SafeHtml(this.html, {this.textStyle, super.key}) : _words = null;
 
   /// [markdown] as GitHub writes it - release notes - rendered the same way.
   SafeHtml.markdown(String markdown, {this.textStyle, super.key})
-      : html = md.markdownToHtml(markdown, extensionSet: md.ExtensionSet.gitHubWeb);
+      : html = md.markdownToHtml(markdown, extensionSet: md.ExtensionSet.gitHubWeb),
+        _words = null;
 
   /// An item's overview as jellyfin-web reads it: Markdown, which lets HTML
   /// through as it is. Web runs every overview through a Markdown parser, so
@@ -78,7 +82,12 @@ class SafeHtml extends StatelessWidget {
   /// at a word and followed by [ellipsis]: a cut in the source split a
   /// Markdown mark or an HTML tag and showed its broken half.
   SafeHtml.overview(String text, {int? maxLength, String ellipsis = '...', this.textStyle, super.key})
-      : html = maxLength == null ? OverviewReading.html(text) : OverviewReading.cutHtml(text, maxLength, ellipsis);
+      : _words = OverviewReading.words(text, maxLength, ellipsis),
+        html = OverviewReading.isPlain(text)
+            ? text
+            : maxLength == null
+                ? OverviewReading.html(text)
+                : OverviewReading.cutHtml(text, maxLength, ellipsis);
 
   /// [text] from Markdown (with any HTML in it) to HTML, as GitHub's flavour
   /// reads it - what jellyfin-web's parser does - without GitHub's heading
@@ -88,6 +97,10 @@ class SafeHtml extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Most overviews are plain sentences. Two parsers and the HTML package's
+    // widgets were a good part of a page's first frame on a television.
+    final words = _words;
+    if (words != null) return Text(words, style: textStyle);
     return HtmlWidget(
       html,
       textStyle: textStyle,
@@ -131,6 +144,19 @@ abstract final class OverviewReading {
   static final _plainAlready = RegExp(r'^[^<>&*_\[\]`#~\\|\n\r]*$');
   static final _blockStart = RegExp(r'^\s*([-+=>]|\d+[.)])(\s|$)');
 
+  /// Whether [text] is words and nothing else.
+  static bool isPlain(String text) => _plainAlready.hasMatch(text) && !_blockStart.hasMatch(text);
+
+  /// A plain [text] as it is, or cut as [cutHtml] cuts; null for one with
+  /// anything in it to render.
+  static String? words(String text, int? maxLength, [String ellipsis = '...']) {
+    if (!isPlain(text)) return null;
+    final words = text.trim().replaceAll(_space, ' ');
+    if (maxLength == null || words.length <= maxLength) return words;
+    final kept = _keptOf(words, maxLength, true);
+    return '${(kept.trim().isEmpty ? words.substring(0, maxLength) : kept).trimRight()}$ellipsis';
+  }
+
   /// [text] as HTML, the way jellyfin-web reads an overview.
   static String html(String text) =>
       _html.putIfAbsent(text, () => md.markdownToHtml(text, extensionSet: md.ExtensionSet.gitHubFlavored));
@@ -139,7 +165,7 @@ abstract final class OverviewReading {
   /// paragraphs, list items and breaks on lines of their own, and nothing of
   /// what [SafeHtml] drops (a script's code, a frame's fallback).
   static String plain(String text) {
-    if (_plainAlready.hasMatch(text) && !_blockStart.hasMatch(text)) return text.trim();
+    if (isPlain(text)) return text.trim();
     return _plain.putIfAbsent(text, () => _plainOf(_parse(text)));
   }
 
