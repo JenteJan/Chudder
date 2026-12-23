@@ -121,6 +121,15 @@ void main() {
       expect(VideoOutputPlan.plain.timedRelease, isFalse);
     });
 
+    test('the layer asks for every codec MediaCodec decodes, MPEG-2 and MPEG-4 too', () {
+      // No media_kit controller there to set the list, and mpv's own leaves
+      // those two out: a DVD on a television had sound and no picture.
+      expect(_plan(television: true, layerActive: true).hwdecCodecs?.split(','), containsAll(hardwareDecodedCodecs));
+      expect(_plan(layerActive: true).hwdecCodecs?.split(','), containsAll(['mpeg2video', 'mpeg4', 'h264', 'hevc']));
+      expect(_plan(television: true).hwdecCodecs, isNull, reason: 'media_kit sets it with its texture');
+      expect(VideoOutputPlan.plain.hwdecCodecs, isNull);
+    });
+
     test('a television without hardware decoding has neither the embed nor the layer', () {
       expect(_plan(television: true, hardwareAccel: false, layerActive: true), VideoOutputPlan.plain);
     });
