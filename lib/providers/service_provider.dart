@@ -897,6 +897,16 @@ class JellyService {
     }
   }
 
+  /// Has the server give up a conversion nobody needs any more. It would find
+  /// out by itself, so a failure is no matter.
+  Future<void> stopConversion({required String? deviceId, required String session}) async {
+    try {
+      await api.videosActiveEncodingsDelete(deviceId: deviceId, playSessionId: session);
+    } catch (error) {
+      _playbackLog.fine('Could not stop a conversion: $error');
+    }
+  }
+
   Future<Response> sessionsPlayingPost({required PlaybackStartInfo? body}) async {
     if (ref.read(incognitoProvider)) return Response(http.Response("", 200), null);
     _playbackLog.info('Playback start reported for ${body?.itemId}');
