@@ -107,10 +107,13 @@ Duration? startReportPosition({required Duration live, Duration? loadedAt, requi
 /// position well short of the load's, soon after it, is the load's. A seek
 /// made since forgets the load (no [loadedAt]).
 @visibleForTesting
-Duration reloadPositionFrom({required Duration reported, Duration? loadedAt, Duration? sinceLoad}) {
+///
+/// [opening] while it has not played yet: over a slow connection that takes
+/// longer than the moment a load is otherwise given.
+Duration reloadPositionFrom({required Duration reported, Duration? loadedAt, Duration? sinceLoad, bool opening = false}) {
   const settling = Duration(seconds: 15);
   const seekSlack = Duration(seconds: 2);
-  if (loadedAt == null || sinceLoad == null || sinceLoad > settling) return reported;
+  if (loadedAt == null || sinceLoad == null || (sinceLoad > settling && !opening)) return reported;
   return reported < loadedAt - seekSlack ? loadedAt : reported;
 }
 
@@ -263,8 +266,19 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       reported: reported,
       loadedAt: loadedAt == null ? null : _lastLoadPosition,
       sinceLoad: loadedAt == null ? null : clock.now().difference(loadedAt),
+      opening: ref.read(mediaPlaybackProvider).awaitingFirstFrame,
     );
-    if (loadedAt != null && position == reported) _loadedAt = null;
+    // Only once the player itself is there. What is [reported] may be from
+    // the player before: the place a cast ended at, right as the film was
+    // loaded back here at that place, dropped the load - and the 0:00 this
+    // player read next was taken for the film's.
+    final there = reloadPositionFrom(
+          reported: _player?.lastState.position ?? Duration.zero,
+          loadedAt: _lastLoadPosition,
+          sinceLoad: Duration.zero,
+        ) !=
+        _lastLoadPosition;
+    if (loadedAt != null && position == reported && (there || _lastLoadPosition == null)) _loadedAt = null;
     return position;
   }
 
