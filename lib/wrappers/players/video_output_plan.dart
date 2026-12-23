@@ -3,8 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/wrappers/players/mpv_renderer.dart';
 
-/// Codecs mpv hands to MediaCodec (media_kit's `hwdec-codecs`): a file in
-/// any other decodes in software whatever is asked, so its software decoding
+/// Codecs mpv hands to MediaCodec (`hwdec-codecs`; media_kit sets the same
+/// for its texture, see [VideoOutputPlan.hwdecCodecs]): a file in any other decodes in software whatever is asked, so its software decoding
 /// is no sign that the hardware path failed.
 const hardwareDecodedCodecs = {'h264', 'hevc', 'mpeg4', 'mpeg2video', 'vp8', 'vp9', 'av1'};
 
@@ -136,6 +136,12 @@ class VideoOutputPlan {
   /// The hardware decoder asked for; null for media_kit's default
   /// (`auto-safe`, or `no` with hardware decoding off).
   final String? hwdec;
+
+  /// mpv's `hwdec-codecs` for the layer, null for its own list. That one leaves
+  /// out MPEG-2 and MPEG-4, which then decode in software - and on a
+  /// television, where only the decoder's own frames reach the screen, such a
+  /// film (a DVD, live TV) had sound and no picture.
+  String? get hwdecCodecs => layer && hwdec == 'mediacodec' ? hardwareDecodedCodecs.join(',') : null;
 
   /// The output mpv draws into the layer with.
   final String layerVo;

@@ -300,7 +300,23 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     return clock.now().toUtc().difference(lastCommandTime) < _syncPlayCooldown;
   }
 
-  Future<void> init() async {
+  /// The [init] under way, so that a load that comes meanwhile waits for it
+  /// ([loadPlaybackItem]): a file opened with the app closed was loaded into
+  /// no player at all, and never started.
+  Future<void>? _settingUp;
+
+  Future<void> init() {
+    final settingUp = _init();
+    _settingUp = settingUp;
+    void done() {
+      if (identical(_settingUp, settingUp)) _settingUp = null;
+    }
+
+    settingUp.then((_) => done(), onError: (_) => done());
+    return settingUp;
+  }
+
+  Future<void> _init() async {
     // A play from the start: nothing of a recovery under way carries on, and
     // the file is tried as it is again.
     recovery.reset();
@@ -927,6 +943,14 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     /// A step of [recovery]: the same item, played on through the server.
     bool recovering = false,
   }) async {
+    final settingUp = _settingUp;
+    if (settingUp != null) {
+      try {
+        await whilePreparing(() => settingUp);
+      } catch (error) {
+        _playbackLog.warning('the player could not be set up', error);
+      }
+    }
     recovery.beginLoad(model.item.id, recovering: recovering);
     // Opening from here, before the stop of what played: what set this load
     // up (see [whilePreparing]) hands over without a gap, and the button

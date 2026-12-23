@@ -666,6 +666,8 @@ class LibMPV extends BasePlayer {
     if (_plan.layer && _player?.platform is mpv.NativePlayer) {
       final nativePlayer = _player!.platform as dynamic;
       // Nothing to draw into until the surface is there.
+      final hwdecCodecs = _plan.hwdecCodecs;
+      if (hwdecCodecs != null) await nativePlayer.setProperty('hwdec-codecs', hwdecCodecs);
       await nativePlayer.setProperty('hwdec', _plan.hwdec);
       await nativePlayer.setProperty('vo', 'null');
       await nativePlayer.setProperty('vid', 'no');
