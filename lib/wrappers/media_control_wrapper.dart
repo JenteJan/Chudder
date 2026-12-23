@@ -315,15 +315,15 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // The mpv context that is already here is handed back to setup, which
     // clears it rather than building another; see [LibMPV.init].
     final existing = _player;
-    final player = canReusePlayer && existing != null
-        ? existing
-        : switch (ref.read(videoPlayerSettingsProvider).wantedPlayer) {
-            PlayerOptions.libMPV => LibMPV(mayUseLayer: true),
-            PlayerOptions.nativePlayer => NativePlayer(),
-          };
-
-    setup(player);
+    setup(canReusePlayer && existing != null ? existing : newLocalPlayer());
   }
+
+  /// A player for this device, of the kind the settings ask for.
+  @visibleForTesting
+  BasePlayer newLocalPlayer() => switch (ref.read(videoPlayerSettingsProvider).wantedPlayer) {
+        PlayerOptions.libMPV => LibMPV(mayUseLayer: true),
+        PlayerOptions.nativePlayer => NativePlayer(),
+      };
 
   /// Whether the picture was switched off because the app left the screen
   /// with a video still playing its sound; see [didChangeAppLifecycleState].
@@ -454,15 +454,24 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
   }
 
-  /// Whether the player that is here can be kept for the next item: the
-  /// local mpv backend, alive, and still the backend the settings ask for.
   /// Lets go of the mpv kept ready for the next film, which then gets a new
-  /// one: there is one layer for a picture, and one device to listen for.
+  /// one (see [bringPlayerBack]): there is one layer for a picture, and one
+  /// device to listen for.
   Future<void> releaseIdlePlayer() async {
     final player = _player;
     if (player is LibMPV && !isCasting && ref.read(playBackModel) == null) await player.dispose();
   }
 
+  /// A new player where [releaseIdlePlayer] let go of the last: most plays
+  /// count on the one made as the app started.
+  @visibleForTesting
+  Future<void> bringPlayerBack() async {
+    final player = _player;
+    if (player is LibMPV && !player.hasLivePlayer) await setup(newLocalPlayer());
+  }
+
+  /// Whether the player that is here can be kept for the next item: the
+  /// local mpv backend, alive, and still the backend the settings ask for.
   bool get canReusePlayer {
     final player = _player;
     return player is LibMPV &&
@@ -679,6 +688,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _lastLoadPosition = startPosition;
     _loadedAt = clock.now();
     try {
+      await bringPlayerBack();
       if (_player is NativePlayer) {
         final context = ref.read(localizationContextProvider);
         await (_player as NativePlayer).sendPlaybackDataToNative(
