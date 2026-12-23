@@ -205,12 +205,13 @@ vec4 hook() {
 
 Future<String?>? _shaderPath;
 
-/// The gain shader on disk, written once per run into the app's cache
-/// (mpv takes shaders by path); null where there is no file system.
+/// The gain shader on disk, in the app's cache (mpv takes shaders by path);
+/// null where there is no file system. Written again when the system has
+/// emptied the cache meanwhile.
 Future<String?> hdrGainShaderPath() async {
   final path = await (_shaderPath ??= _writeShader());
-  if (path == null) _shaderPath = null;
-  return path;
+  if (path != null && File(path).existsSync()) return path;
+  return _shaderPath = _writeShader();
 }
 
 Future<String?> _writeShader() async {
