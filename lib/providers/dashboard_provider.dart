@@ -650,11 +650,10 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
               ?.map((e) => ChannelModel.fromBaseDto(e, ref))
               .toList() ??
           [];
-      final withPrograms = await Future.wait(
-        channels.map(
-          (e) async => e.copyChannelWith(programs: await ref.read(liveTvProvider.notifier).fetchProgramsForChannel(e)),
-        ),
-      );
+      final programs = await ref.read(liveTvProvider.notifier).fetchProgramsOf(channels);
+      final withPrograms = [
+        for (final channel in channels) channel.copyChannelWith(programs: programs[channel.id] ?? const []),
+      ];
       if (!current()) return;
       state = state.copyWith(activePrograms: withPrograms);
     } catch (_) {
