@@ -34,6 +34,11 @@ class EnumBox<T> extends StatelessWidget {
   /// picker that sits beside a button it must not compete with.
   final bool subtle;
 
+  /// Only the look of a box with something to pick, for a row that is itself
+  /// the control (a settings row): no focus, press or hover of its own, and
+  /// none of what they take to build.
+  final bool picture;
+
   const EnumBox({
     this.current,
     this.currentWidget,
@@ -43,6 +48,7 @@ class EnumBox<T> extends StatelessWidget {
     this.onFocusChanged,
     this.focusAlignment,
     this.subtle = false,
+    this.picture = false,
     super.key,
   }) : assert(
             current != null || currentWidget != null, "At least one of 'current' or 'currentWidget' must be provided");
@@ -54,7 +60,7 @@ class EnumBox<T> extends StatelessWidget {
     final itemList = itemBuilder?.call(context) ?? const <ItemAction>[];
     final look = ButtonLookData.of(context);
     final pick = onPick ?? (hasMultipleItemsOf(itemList) ? () => showItemActions(context, itemList) : null);
-    final hasMultipleItems = pick != null;
+    final hasMultipleItems = picture || pick != null;
 
     // A secondary control in the look, the same for the pickers on a details
     // page as for a setting's value; one with nothing else to pick has no tap,
@@ -118,6 +124,17 @@ class EnumBox<T> extends StatelessWidget {
       left: position == null || position.isFirst ? outer : inner,
       right: position == null || position.isLast ? outer : inner,
     );
+    if (picture) {
+      return LookButton(
+        role: LookRole.secondary,
+        frame: true,
+        focusScale: 1,
+        radius: borderRadius,
+        height: null,
+        padding: padding,
+        child: labelWidget,
+      );
+    }
     // One button for every input: a remote's sheet or a mouse's menu, with
     // the same hover wash and the look's focus mark. The mouse's used to be a
     // bare popup button with a square wash and no ring for the keyboard.

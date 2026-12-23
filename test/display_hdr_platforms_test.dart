@@ -188,6 +188,21 @@ void main() {
     expect(off.gain, 1);
   });
 
+  test('an SDR film goes without the colour-space hint, the next film starts with it', () async {
+    mpv.clear();
+    await output.setSdrFilm(true);
+    expect(mpv, ['target-colorspace-hint=no']);
+    expect(output.hintValue, 'no', reason: 'a surface made during the film too');
+    await output.setSdrFilm(false);
+    expect(mpv.last, 'target-colorspace-hint=yes');
+
+    await output.setHdr(false);
+    mpv.clear();
+    await output.setSdrFilm(true);
+    await output.setSdrFilm(false);
+    expect(mpv, isEmpty, reason: 'HDR is switched off either way');
+  });
+
   test('no HDR film and an output that never comes: the switches carry on', () async {
     final never = PlayerHdr(output: () => Completer<HdrVideoOutput>().future)..attach();
     addTearDown(never.detach);
@@ -318,7 +333,7 @@ void main() {
     expect(withGain, {
       'scale': 'bilinear',
       'glsl-shaders': '/cache/mpv-hdr/b.glsl',
-      'glsl-shader-opts': 'chudder_gain=1.4778,chudder_hlg=0',
+      'glsl-shader-opts': 'chudder_gain=1.4778,chudder_hlg=0,chudder_peak=10000',
     });
     expect(
       withGain.keys.toList().indexOf('glsl-shader-opts'),
@@ -330,6 +345,17 @@ void main() {
       r'C:\s\a.glsl;/cache/mpv-hdr/b.glsl',
     );
     expect(mpvPictureShaders(const {'glsl-shaders': ''}, null, separator: ':'), {'glsl-shaders': ''});
+  });
+
+  test('a PQ film eases into what the screen can show, once that is known', () {
+    expect(hdrGainPeakNits(null, 300), 10000, reason: 'no roll-off');
+    expect(hdrGainPeakNits(16, 300), 1600);
+    expect(hdrGainPeakNits(1.25, 300), 600, reason: 'some highlight stays above white');
+    expect(hdrGainPeakNits(1000, 300), 10000);
+    const gain = MpvHdrGain(path: 'b.glsl', gain: 2, hlg: false, peakNits: 1600);
+    expect(gain.shaderOptions, 'chudder_gain=2.0000,chudder_hlg=0,chudder_peak=1600');
+    expect(gain == const MpvHdrGain(path: 'b.glsl', gain: 2, hlg: false), isFalse);
+    expect(hdrGainShaderSource, contains('//!PARAM chudder_peak'));
   });
 
   test('the brightness shader: never darker, and both its parameters change without a new shader', () {

@@ -10,7 +10,8 @@ class MainFlutterWindow: NSWindow {
   private var swipeTracking = false
   private var swipeDeltaX: CGFloat = 0
   private var swipeDeltaY: CGFloat = 0
-  // mpv's picture in a layer under the app (CHUDDER_MAC_VIDEO_LAYER=1).
+  // mpv's picture in a layer under the app, for HDR. Only this window's: the
+  // windows desktop_multi_window opens keep the texture.
   private var videoLayerHost: VideoLayerHost?
 
   override func awakeFromNib() {

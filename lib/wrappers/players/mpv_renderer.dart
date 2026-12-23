@@ -11,10 +11,16 @@ const mpvGpu = 'gpu';
 /// gpu-next or sw.
 const mpvRendererProperty = 'user-data/media-kit/renderer';
 
-/// The renderer the last film player really came up with, as media_kit tells
-/// once its video output is there; null before that. Not what was asked for:
-/// where gpu-next cannot start, media_kit goes on with gpu.
+/// The renderer the last film player really came up with; null before that.
+/// Not what was asked for. For a texture media_kit tells once its video output
+/// is there: where gpu-next cannot start, it goes on with gpu. For the macOS
+/// layer it is gpu-next once mpv has the layer, until mpv says it cannot draw
+/// there (see [mpvVideoOutputFailed]).
 final mpvRendererInUse = ValueNotifier<String?>(null);
+
+/// The start of what mpv says when its video output would not start. The film
+/// goes on with sound alone.
+const mpvVideoOutputFailed = 'Error opening/initializing the selected video_out';
 
 /// [value] of [mpvRendererProperty] as a name. mpv returns user-data as a
 /// node, so a string comes back in JSON quotes ("gpu-next").

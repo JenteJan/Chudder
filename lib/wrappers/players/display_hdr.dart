@@ -10,7 +10,7 @@ import 'package:chudder/wrappers/players/video_surface.dart';
 /// What the display under the window is, as the platform says.
 @immutable
 class HdrDisplayState {
-  const HdrDisplayState({this.hdr = false, this.name});
+  const HdrDisplayState({this.hdr = false, this.name, this.headroom});
 
   /// Whether it shows HDR now: Windows' HDR switch on for it, a Mac screen
   /// with extended dynamic range, a television that takes an HDR format.
@@ -19,14 +19,18 @@ class HdrDisplayState {
   /// Its name, where the platform gives one ("Built-in Retina Display").
   final String? name;
 
-  @override
-  bool operator ==(Object other) => other is HdrDisplayState && other.hdr == hdr && other.name == name;
+  /// How many times brighter than its SDR white it can go at most, where
+  /// the platform says (a Mac).
+  final double? headroom;
 
   @override
-  int get hashCode => Object.hash(hdr, name);
+  bool operator ==(Object other) => other is HdrDisplayState && other.hdr == hdr && other.name == name && other.headroom == headroom;
 
   @override
-  String toString() => 'HdrDisplayState(hdr: $hdr, name: $name)';
+  int get hashCode => Object.hash(hdr, name, headroom);
+
+  @override
+  String toString() => 'HdrDisplayState(hdr: $hdr, name: $name, headroom: $headroom)';
 }
 
 /// One platform's facts about HDR, and nothing else: which display the
@@ -104,8 +108,8 @@ class _NoHdrPlatform extends HdrPlatform {
 /// Windows and macOS: the runner's `chudder/hdr` channel
 /// (windows/runner/hdr_channel.cpp, macos/Runner/VideoLayerHost.swift).
 ///
-/// Methods: `supported`, `displayHdr` (a bool, or a map with `hdr` and
-/// `name`), `reportsPicture`, `setHdr` and `setHdrBrowse` (`{enabled}`).
+/// Methods: `supported`, `displayHdr` (a bool, or a map with `hdr`,
+/// `name` and `headroom`), `reportsPicture`, `setHdr` and `setHdrBrowse` (`{enabled}`).
 /// From the runner: `displayHdrChanged` (as `displayHdr` answers) and
 /// `pictureHdrChanged` (a bool). A method a runner does not have counts as
 /// "no", or as done for the browsing frames.
@@ -138,7 +142,11 @@ class ChannelHdrPlatform extends HdrPlatform {
 
   static HdrDisplayState _displayOf(Object? answer) => switch (answer) {
     final bool hdr => HdrDisplayState(hdr: hdr),
-    final Map<Object?, Object?> map => HdrDisplayState(hdr: map['hdr'] == true, name: map['name'] as String?),
+    final Map<Object?, Object?> map => HdrDisplayState(
+      hdr: map['hdr'] == true,
+      name: map['name'] as String?,
+      headroom: (map['headroom'] as num?)?.toDouble(),
+    ),
     _ => const HdrDisplayState(),
   };
 
@@ -323,7 +331,12 @@ class DisplayHdr {
   /// gives none.
   static final ValueNotifier<String?> displayName = ValueNotifier(null);
 
+  /// How many times brighter than its SDR white the window's display can go
+  /// at most, as last heard; null where the platform does not say.
+  static final ValueNotifier<double?> headroom = ValueNotifier(null);
+
   static void _heardDisplay(HdrDisplayState state) {
+    headroom.value = state.headroom;
     display.value = state.hdr;
     displayName.value = state.name;
   }

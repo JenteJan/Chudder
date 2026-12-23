@@ -19,9 +19,9 @@ import 'package:chudder/wrappers/players/display_hdr.dart';
 /// - Brightness: PQ is absolute - 203 nits as mastered is 203 nits on the
 ///   screen - so a brighter paper white is a gain on the film's light
 ///   ([MpvHdrGain]): black stays black. With the hint mpv draws in the film's
-///   own colour space and does not tone-map, so PQ highlights the gain lifts
-///   past what the screen shows are left to macOS, which clips them at the
-///   screen's headroom (HLG eases into its peak instead; see the shader).
+///   own colour space and does not tone-map, and macOS clips what is past the
+///   screen's headroom, so the shader eases the highlights the gain lifts
+///   into what the screen can show ([hdrGainPeakNits]).
 ///
 /// The hint is this output's alone: the layer sets it again on every new
 /// surface from [hintValue], so a surface made while HDR is off stays SDR.
@@ -50,8 +50,22 @@ class MpvColourSpaceHdrOutput implements HdrVideoOutput {
   /// Whether the output is in HDR now.
   bool get hdr => _hdr;
 
+  /// The film is known to be SDR (see [setSdrFilm]).
+  bool _sdrFilm = false;
+
   /// `target-colorspace-hint` as this output has it.
-  String get hintValue => _hdr ? 'yes' : 'no';
+  String get hintValue => _hdr && !_sdrFilm ? 'yes' : 'no';
+
+  /// Whether the film playing is SDR; false as a film opens, until its picture
+  /// tells. An SDR film goes without the hint: with it the layer was BT.709,
+  /// which macOS shows with darker shadows than the same film has in the
+  /// app's texture and on every other platform.
+  Future<void> setSdrFilm(bool sdr) async {
+    if (sdr == _sdrFilm) return;
+    final before = hintValue;
+    _sdrFilm = sdr;
+    if (hintValue != before) await setProperty('target-colorspace-hint', hintValue);
+  }
 
   /// The brightness gain as this output has it (1: as mastered).
   double get gain => _hdr ? hdrGainFor(_paperWhite) : 1.0;
@@ -61,8 +75,8 @@ class MpvColourSpaceHdrOutput implements HdrVideoOutput {
 
   @override
   Future<bool> setHdr(bool enabled) async {
-    await setProperty('target-colorspace-hint', enabled ? 'yes' : 'no');
     _hdr = enabled;
+    await setProperty('target-colorspace-hint', hintValue);
     onGain(gain);
     return true;
   }
@@ -81,11 +95,23 @@ const double mpvReferenceWhiteNits = 203;
 /// [paperWhiteNits]: 1 as mastered, never darker.
 double hdrGainFor(double paperWhiteNits) => math.max(1.0, paperWhiteNits / mpvReferenceWhiteNits);
 
+/// PQ's own limit: no roll-off at all.
+const double _pqPeakNits = 10000;
+
+/// The brightest an HDR film is drawn with a brightness gain: the screen's
+/// [headroom] over its SDR white, which macOS puts at 100 nits of PQ. Never
+/// under twice the paper white, so a screen with little headroom left keeps
+/// some highlight above white. No limit while the headroom is not known.
+double hdrGainPeakNits(double? headroom, double paperWhiteNits) {
+  if (headroom == null) return _pqPeakNits;
+  return (headroom * 100).clamp(math.min(2 * paperWhiteNits, _pqPeakNits), _pqPeakNits).toDouble();
+}
+
 /// The HDR brightness gain as an mpv user shader: on the film's picture as
 /// it is coded (PQ or HLG), before mpv linearises and tone-maps it.
 @immutable
 class MpvHdrGain {
-  const MpvHdrGain({required this.path, required this.gain, required this.hlg});
+  const MpvHdrGain({required this.path, required this.gain, required this.hlg, this.peakNits = _pqPeakNits});
 
   /// The shader file ([hdrGainShaderSource]).
   final String path;
@@ -94,14 +120,21 @@ class MpvHdrGain {
   /// The film is HLG rather than PQ.
   final bool hlg;
 
+  /// Where a PQ film's highlights end up at most ([hdrGainPeakNits]).
+  final double peakNits;
+
   /// mpv's `glsl-shader-opts` for it.
-  String get shaderOptions => 'chudder_gain=${gain.toStringAsFixed(4)},chudder_hlg=${hlg ? 1 : 0}';
+  String get shaderOptions => 'chudder_gain=${gain.toStringAsFixed(4)},chudder_hlg=${hlg ? 1 : 0},chudder_peak=${peakNits.round()}';
 
   @override
-  bool operator ==(Object other) => other is MpvHdrGain && other.path == path && other.gain == gain && other.hlg == hlg;
+  bool operator ==(Object other) => other is MpvHdrGain &&
+      other.path == path &&
+      other.gain == gain &&
+      other.hlg == hlg &&
+      other.peakNits == peakNits;
 
   @override
-  int get hashCode => Object.hash(path, gain, hlg);
+  int get hashCode => Object.hash(path, gain, hlg, peakNits);
 }
 
 /// The picture shaders mpv gets: [scaling]'s (mpvScalingOptions, or its
@@ -124,12 +157,12 @@ Map<String, String> mpvPictureShaders(Map<String, String> scaling, MpvHdrGain? g
 /// The brightness gain, for libplacebo's mpv-style hooks: `MAIN` is the
 /// picture in RGB, still coded as the film is (PQ or HLG), before mpv
 /// linearises it. The gain is on light, not on the code: decoded, scaled,
-/// coded again. Both parameters are dynamic, so neither a brightness step
-/// nor the next film's curve (`chudder_hlg`) needs a new shader.
+/// coded again. The parameters are dynamic, so neither a brightness step nor
+/// the next film's curve (`chudder_hlg`) needs a new shader.
 ///
-/// PQ above 10,000 nits has no code (its curve divides by zero there), so
-/// light is held at that; what the screen cannot show past its headroom
-/// macOS clips.
+/// PQ light goes up to `chudder_peak` nits: the upper half of it eases in, by
+/// the brightest channel so a highlight keeps its colour. Left to macOS, all
+/// that was lifted past the screen's headroom clipped to one flat patch.
 ///
 /// HLG has no code above its peak either, and mpv clipped what went past it:
 /// every step brighter than mastered showed the same 763-nit highlights on
@@ -151,6 +184,13 @@ const hdrGainShaderSource = '''
 //!MINIMUM 0
 //!MAXIMUM 1
 0
+
+//!PARAM chudder_peak
+//!DESC The brightest a PQ film is drawn, in nits
+//!TYPE DYNAMIC float
+//!MINIMUM 100.0
+//!MAXIMUM 10000.0
+10000.0
 
 //!HOOK MAIN
 //!BIND HOOKED
@@ -190,6 +230,16 @@ vec3 chudder_pq_encode(vec3 l) {
     return pow((PQ_C1 + PQ_C2 * p) / (1.0 + PQ_C3 * p), vec3(PQ_M2));
 }
 
+vec3 chudder_roll_off(vec3 light) {
+    float peak = chudder_peak / 10000.0;
+    float knee = 0.5 * peak;
+    float top = max(light.r, max(light.g, light.b));
+    if (peak >= 1.0 || top <= knee)
+        return light;
+    float over = (top - knee) / (peak - knee);
+    return light * ((knee + (peak - knee) * over / (1.0 + over)) / top);
+}
+
 vec4 hook() {
     vec4 color = HOOKED_tex(HOOKED_pos);
     if (chudder_hlg != 0) {
@@ -197,7 +247,7 @@ vec4 hook() {
         light = chudder_gain * light / (1.0 + (chudder_gain - 1.0) * light);
         color.rgb = chudder_hlg_encode(light);
     } else {
-        color.rgb = chudder_pq_encode(chudder_pq_decode(color.rgb) * chudder_gain);
+        color.rgb = chudder_pq_encode(chudder_roll_off(chudder_pq_decode(color.rgb) * chudder_gain));
     }
     return color;
 }

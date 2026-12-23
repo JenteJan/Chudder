@@ -29,6 +29,10 @@ enum PlaybackFailureKind {
   /// player (see MpvAudioReturn), never by the server.
   audioOutput,
 
+  /// The picture could not be drawn the way it was tried: the film goes on
+  /// with sound alone. Opened again another way here, never by the server.
+  videoOutput,
+
   /// A failed open the messages say nothing more about.
   unknown,
 }
@@ -260,6 +264,7 @@ class PlaybackRecoveryLadder {
       case PlaybackFailureKind.network:
       case PlaybackFailureKind.rejected:
       case PlaybackFailureKind.audioOutput:
+      case PlaybackFailureKind.videoOutput:
         return null;
       case PlaybackFailureKind.videoDecoder:
       case PlaybackFailureKind.audioDecoder:

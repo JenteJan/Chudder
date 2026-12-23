@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,9 +12,10 @@ import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/shared/user_icon.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/router_extension.dart';
+import 'package:chudder/widgets/shared/defer_until_settled.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
-class SettingsScaffold extends ConsumerWidget {
+class SettingsScaffold extends ConsumerStatefulWidget {
   final String label;
   final ScrollController? scrollController;
   final double itemSpacing;
@@ -37,25 +41,54 @@ class SettingsScaffold extends ConsumerWidget {
     super.key,
   });
 
+  /// The room at either side of a settings page's items: 16, and 24 on a
+  /// big window or a television.
+  static double gutterOf(BuildContext context) => AdaptiveLayout.viewSizeOf(context) >= ViewSize.desktop ? 24 : 16;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScaffold> createState() => _SettingsScaffoldState();
+}
+
+class _SettingsScaffoldState extends ConsumerState<SettingsScaffold> {
+  /// Whether the page has been drawn once. Its first frame is the top of it,
+  /// the next one the rest of the rows in sight and those a list keeps ready
+  /// below them: all at once, the press that opened the page went unanswered
+  /// for as long as the whole of it took.
+  bool _drawn = false;
+
+  /// How many items the first frame has.
+  static const _firstItems = 9;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _drawn = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    final bottomActions = widget.bottomActions;
     final padding = MediaQuery.paddingOf(context);
     final singleLayout = AdaptiveLayout.layoutModeOf(context) == LayoutMode.single;
     return Scaffold(
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: floatingActionButton,
+      floatingActionButton: widget.floatingActionButton,
       body: Padding(
         padding: EdgeInsets.only(top: AdaptiveLayout.of(context).topBarHeight),
         child: Column(
           children: [
             Flexible(
               child: CustomScrollView(
-                controller: scrollController,
+                controller: widget.scrollController,
+                scrollCacheExtent: _drawn ? null : const ScrollCacheExtent.pixels(0),
                 slivers: [
                   if (singleLayout)
                     SliverAppBar.large(
                       automaticallyImplyLeading: false,
-                      leading: showBackButton
+                      leading: widget.showBackButton
                           ? Center(child: LookBackButton(onTap: () => backAction(context)))
                           : null,
                       flexibleSpace: FlexibleSpaceBar(
@@ -67,13 +100,13 @@ class SettingsScaffold extends ConsumerWidget {
                             // scale) ran past a phone's edge.
                             Expanded(
                               child: Text(
-                                label,
+                                widget.label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.headlineLarge,
                               ),
                             ),
-                            if (showUserIcon)
+                            if (widget.showUserIcon)
                               SizedBox.fromSize(
                                 size: const Size.fromRadius(14),
                                 child: UserIcon(
@@ -101,7 +134,7 @@ class SettingsScaffold extends ConsumerWidget {
                             ),
                         child: Row(
                           children: [
-                            if (showBackButtonNested && !AdaptiveLayout.televisionOf(context))
+                            if (widget.showBackButtonNested && !AdaptiveLayout.televisionOf(context))
                               LookBackButton(onTap: () => backAction(context))
                           ],
                         ),
@@ -113,15 +146,15 @@ class SettingsScaffold extends ConsumerWidget {
                   // stood in by a gutter of their own.
                   SliverPadding(
                     padding: (singleLayout ? padding.copyWith(top: 0, bottom: 0) : EdgeInsets.zero)
-                        .add(EdgeInsets.symmetric(horizontal: gutterOf(context))),
+                        .add(EdgeInsets.symmetric(horizontal: SettingsScaffold.gutterOf(context))),
                     sliver: SettingsPageGutter(
                       child: SliverList.separated(
                         itemBuilder: (context, index) => items[index],
                         // No space inside a group: its pieces are one card, and a gap
                         // between them cut through its rounded outline.
                         separatorBuilder: (context, index) =>
-                            SizedBox(height: _joins(items[index], items[index + 1]) ? 0 : itemSpacing / 2),
-                        itemCount: items.length,
+                            SizedBox(height: _joins(items[index], items[index + 1]) ? 0 : widget.itemSpacing / 2),
+                        itemCount: _drawn ? items.length : math.min(_firstItems, items.length),
                       ),
                     ),
                   ),
@@ -152,10 +185,6 @@ class SettingsScaffold extends ConsumerWidget {
   /// Whether [a] and [b] are pieces of one settings group.
   static bool _joins(Widget a, Widget b) =>
       (a is SettingsListGroupTitle || (a is SettingsListChild && !a.isLast)) && b is SettingsListChild && !b.isFirst;
-
-  /// The room at either side of a settings page's items: 16, and 24 on a
-  /// big window or a television.
-  static double gutterOf(BuildContext context) => AdaptiveLayout.viewSizeOf(context) >= ViewSize.desktop ? 24 : 16;
 
   void backAction(BuildContext context) {
     if (kIsWeb) {
@@ -194,7 +223,9 @@ class SettingsContentPane extends StatelessWidget {
         alignment: AlignmentDirectional.topStart,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: maxWidth),
-          child: child,
+          // A frame after the list it stands beside: both at once was one
+          // long frame before anything of either showed.
+          child: DeferUntilSettled(order: 1, child: child),
         ),
       ),
     );

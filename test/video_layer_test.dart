@@ -112,6 +112,13 @@ void main() {
     MinimizedVideoSurfaces.clear();
   });
 
+  testWidgets('a layer mpv could not draw into is not asked for again', (tester) async {
+    _fakeSurfaceHost(tester, enabled: true);
+    expect(await VideoSurface.active(), isTrue);
+    VideoSurface.giveUp();
+    expect(await VideoSurface.active(), isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   group('the plan', () {
     test('a phone or a tablet with the layer on has the picture there for the whole session', () {
       for (final hardwareAccel in [true, false]) {
@@ -331,6 +338,13 @@ void main() {
       expect(screenSize(tester.view), const Size(1080, 2400));
       expect(_lastLayout(calls), _layoutFor(placed, const Size(1998, 1080)));
     });
+
+    testWidgets('on a Mac mpv draws at the window\'s size, not the screen\'s', (tester) async {
+      tester.view.display.size = const Size(3024, 1964);
+      tester.view.physicalSize = const Size(1600, 900);
+      addTearDown(tester.view.reset);
+      expect(screenSize(tester.view), const Size(1600, 900));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('the layer\'s place carries the pixel ratio it was measured at', (tester) async {
       // A window moved to a screen of another scale: the host divides by the
