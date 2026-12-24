@@ -262,6 +262,51 @@ void main() {
     expect((player.brokenOff, player.lastState.buffering), (false, false));
   });
 
+  for (final (code, status, kind) in [
+    (2004, 500, PlaybackFailureKind.serverError),
+    (2003, null, PlaybackFailureKind.serverError),
+    (2000, null, PlaybackFailureKind.unknown),
+  ]) {
+    test('loaded again after a break and failing with $code, it is still to play', () async {
+      await load();
+      says(_place, playing: true);
+      networkFails();
+      await load(at: _place);
+      says(Duration.zero, buffering: true, toPlay: true);
+      player.onPlayerError(
+        PlayerError(
+          errorCode: code,
+          codeName: 'ERROR',
+          message: 'Source error',
+          httpStatus: status,
+          track: PlayerErrorTrack.unknown,
+          position: 0,
+        ),
+      );
+      says(Duration.zero, failed: true, toPlay: true);
+      await pumpEventQueue();
+      // Told as what it is: how often it may come is the app's to count.
+      expect((told.last.kind, told.last.streamBroke, told.last.endsPlayback), (kind, false, true));
+      final state = player.lastState;
+      expect((player.brokenOff, state.playing, state.buffering, state.position), (true, true, true, _place));
+      says(Duration.zero, failed: true, by: PlaybackChangeSource.user);
+      expect(player.lastState.playing, isFalse);
+      says(Duration.zero, failed: true, toPlay: true, by: PlaybackChangeSource.user);
+      expect(player.lastState.playing, isTrue);
+    });
+  }
+
+  test('Media3 pauses at every end: one that is a break is still to play', () async {
+    await load();
+    says(_place, playing: true);
+    says(_place, completed: true, toPlay: false);
+    says(_place, completed: true, toPlay: false);
+    expect((player.brokenOff, player.lastState.playing), (true, true));
+    says(_place, completed: true, toPlay: true, by: PlaybackChangeSource.user);
+    says(_place, completed: true, toPlay: false, by: PlaybackChangeSource.user);
+    expect(player.lastState.playing, isFalse);
+  });
+
   test('a film that will not open for want of the server says so', () async {
     await load(at: _place);
     networkFails(Duration.zero);

@@ -69,6 +69,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     _opening = true;
     _comesBack = fromServer;
     fromServer = false;
+    _afterBreak = _brokenOff;
     _returning = _brokenOff || goesOn;
     goesOn = false;
     _brokenOff = false;
@@ -104,6 +105,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   /// a break, or [goesOn]: failing to open is a break then too.
   Duration _start = Duration.zero;
   bool _returning = false;
+  bool _afterBreak = false;
 
   /// Whether it is to play: Media3 reads as not playing while it waits for
   /// film, and once it has failed.
@@ -118,6 +120,13 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   /// The connection broke: Media3 has stopped for good, and until the film is
   /// loaded again it reads as loading where it stands, as mpv's does.
   void _breakOff(Duration position, String detail, {bool cleanEnd = false}) {
+    _standBroken(position);
+    final failure = PlaybackFailure.brokeOff(position: position, detail: detail, cleanEnd: cleanEnd);
+    _log.warning('film broken off: $failure');
+    if (!_failures.isClosed) _failures.add(failure);
+  }
+
+  void _standBroken(Duration position) {
     _brokenOff = true;
     _failureReported = true;
     lastState = lastState.update(
@@ -129,9 +138,6 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       updateChangeSource: true,
     );
     _stateController.add(lastState);
-    final failure = PlaybackFailure.brokeOff(position: position, detail: detail, cleanEnd: cleanEnd);
-    _log.warning('film broken off: $failure');
-    if (!_failures.isClosed) _failures.add(failure);
   }
 
   @override
@@ -224,7 +230,11 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     final moved = (position - _said).abs() > const Duration(seconds: 1);
     _said = position;
     if (!_opening) {
-      _wantsPlaying = state.playWhenReady;
+      // It pauses itself at every end (setPauseAtEndOfMediaItems), also at
+      // one that is a break: nobody's wish.
+      final pausedByEnd =
+          state.completed && !state.playWhenReady && state.changeSource != PlaybackChangeSource.user;
+      if (!pausedByEnd) _wantsPlaying = state.playWhenReady;
       if (state.playing) _started = true;
     }
     if (_brokenOff) {
@@ -273,8 +283,9 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       _log.info('ignored (${_opening ? 'between streams' : 'already told'}): $failure');
       return;
     }
+    final stood = _started ? failure.position ?? lastState.position : _start;
     if (_comesBack && failure.kind == PlaybackFailureKind.network && (_started || _returning)) {
-      _breakOff(_started ? failure.position ?? lastState.position : _start, failure.detail);
+      _breakOff(stood, failure.detail);
       return;
     }
     _failureReported = true;
@@ -288,6 +299,9 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       return;
     }
     _log.warning('playback failed: $failure');
+    // The break it was to come back from goes on, whatever the server says
+    // this time: read as paused, it would wait for a play for good.
+    if (_comesBack && _afterBreak) _standBroken(stood);
     if (_failures.isClosed) return;
     // Media3 has tried it again itself, and stands still now, whatever it
     // was: with nothing said of that, the screen stayed black for good.
