@@ -1374,6 +1374,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
           }
           return;
         }
+        // Paused before it began, and it gave up on the stream since: nothing
+        // loads until play.
+        if (!_wantsPlay) buffering = false;
         break;
     }
 

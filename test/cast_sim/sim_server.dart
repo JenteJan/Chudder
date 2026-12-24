@@ -536,7 +536,7 @@ class TvEngine {
         if (status >= 400 && fetch == _fetches) _clean = false;
       },
       onData: (data) {
-        if (fetch != _fetches) return;
+        if (fetch != _fetches || data.isEmpty) return;
         if (first) {
           first = false;
           plan = jsonDecode(utf8.decode(data)) as Map<String, Object?>;
