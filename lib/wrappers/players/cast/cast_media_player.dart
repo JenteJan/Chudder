@@ -31,7 +31,7 @@ final _log = Logger('Cast.original');
 /// gets the film from the server itself where it can ([DirectRoute]), and else
 /// through this app's own proxy; either way the sign-in stays off the device,
 /// whose status anyone on the network can read.
-class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer, FedPlayer {
+class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer, FedPlayer, BringsPictureBack {
   CastMediaPlayer(
     this._link,
     this.deviceName, {
@@ -564,6 +564,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// paused as was asked for last. Whatever is picked meanwhile comes first.
   Future<void> _loadAnew(Duration from) {
     _fresh = true;
+    onBringingBack?.call();
     _still.moves();
     _restartOwed = false;
     final restarting = _restarting = _link.restart();
@@ -574,6 +575,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     );
     return loadVideo('', _wantsPlay, startPosition: from);
   }
+
+  @override
+  void Function()? onBringingBack;
 
   /// Whether a screensaver may have covered the receiver.
   bool get _mayBeCovered => _still.mayBeCovered && !(media?.call()?.audio ?? _audioOnly);

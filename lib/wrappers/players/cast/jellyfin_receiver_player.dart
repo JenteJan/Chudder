@@ -29,7 +29,7 @@ final _log = Logger('Cast.jellyfin');
 /// logic lives here; the native, desktop and web senders subclass this and
 /// provide only a [CastMessageTransport] (plus, on mobile, a few
 /// platform-specific timing overrides).
-abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPlayer {
+abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPlayer, BringsPictureBack {
   JellyfinReceiverPlayer(this.transport, this.context, this.deviceName, {required this.onSessionEnded}) {
     _itemStub = context.itemStub;
     _mediaSourceId = context.mediaSourceId;
@@ -424,6 +424,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _starts.begin(sent: false, afresh: !_sameItem);
   }
 
+  @override
+  void Function()? onBringingBack;
+
   /// What goes out next is for an item that is being tried already.
   bool _sameItem = false;
 
@@ -473,6 +476,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   Future<void> _startAnew() async {
     _log.info('It stood still for long - starting the receiver on "$deviceName" anew');
     _startingAnew = true;
+    onBringingBack?.call();
     _anewOwed = false;
     _restarts++;
     _restarting = false;

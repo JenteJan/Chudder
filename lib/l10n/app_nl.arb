@@ -3329,6 +3329,8 @@
   "castFeedDirect": "Speelt rechtstreeks van je server",
   "castFeedThrough": "De film loopt via dit apparaat. Houd Chudder open en verbonden met het netwerk",
   "castFeedThroughNotice": "{device} krijgt de film via deze telefoon. Houd hem aan en verbonden met wifi, anders kan het afspelen stoppen.",
+  "castBringingBack": "Het beeld komt terug op {device}. Dat kan een halve minuut duren.",
+  "castEndedByDevice": "{device} heeft het casten gestopt. Het staat hier op pauze, waar je gebleven was.",
   "castInterruptedBattery": "Het casten stopte terwijl Chudder op de achtergrond stond. Android heeft de app misschien laten slapen om de batterij te sparen.",
   "castInterruptedBatteryAction": "Batterij-instellingen",
   "castFewerTranscodes": "Minder transcoderen? Speel originele bestanden af",

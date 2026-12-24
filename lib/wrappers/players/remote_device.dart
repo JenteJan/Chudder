@@ -134,6 +134,13 @@ abstract interface class FedPlayer {
   ValueListenable<RemoteFeed?> get feed;
 }
 
+/// A remote player that starts the device's receiver anew when its picture is
+/// gone, which takes a while with nothing to see.
+abstract interface class BringsPictureBack {
+  /// Called as it begins.
+  abstract void Function()? onBringingBack;
+}
+
 /// Never changes: for players that cannot tell.
 final ValueListenable<RemoteVolumeControl> unknownVolumeControl = ValueNotifier(RemoteVolumeControl.unknown);
 

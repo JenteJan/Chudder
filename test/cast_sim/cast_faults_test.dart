@@ -532,6 +532,7 @@ void main() {
       e.server.stallStreams();
       e.settle();
       expect(restarts(e), 0);
+      expect(e.broughtBack, 0);
     });
     _story(chromecast, 'resumed after its screensaver came on, the picture is back too', (e) {
       e.pass(minute * 20);
@@ -540,6 +541,7 @@ void main() {
       e.pressPlay();
       e.settle();
       expect(restarts(e), 1);
+      expect(e.broughtBack, 1);
       expect(e.ends, 0);
       expect(e.shown, closeTo(1325, 25));
     });
@@ -748,6 +750,7 @@ void main() {
       e.pressPlay();
       e.settle();
       expect((e.device as SimReceiver).restarts, 1);
+      expect(e.broughtBack, 1);
       expect(e.shown, closeTo(at + 150, 30));
     });
     _story(receiver, 'changed and moved after its screensaver came on, it shows that, still paused', (e) {

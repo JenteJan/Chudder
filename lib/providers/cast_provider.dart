@@ -261,8 +261,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// of trusting whatever the app believed when it was frozen.
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
-    if (lifecycleState == AppLifecycleState.paused) _away = true;
+    if (lifecycleState == AppLifecycleState.paused) {
+      _away = _unseen = true;
+      _backSoon?.cancel();
+    }
     if (lifecycleState != AppLifecycleState.resumed) return;
+    _unseen = false;
+    _owedWord?.call();
+    _owedWord = null;
     // What was lost meanwhile shows in the first moments back.
     _backSoon?.cancel();
     _backSoon = Timer(const Duration(seconds: 30), () => _away = false);
@@ -428,7 +434,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           final connectionState = session?.connectionState;
           final ended = session == null || connectionState == GoogleCastConnectState.disconnected;
           if (ended && _activeKind == RemoteDeviceKind.chromecast) {
-            _handleExternalCastEnd();
+            handleExternalCastEnd();
           }
         });
       }
@@ -704,7 +710,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           final player = JellyfinSessionPlayer(
             ServerSessionLink(ref, device.session!),
             device.session!,
-            onSessionEnded: _handleExternalCastEnd,
+            onSessionEnded: handleExternalCastEnd,
           );
           return player;
         } else if (kIsWeb && device.kind == RemoteDeviceKind.chromecast) {
@@ -712,7 +718,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           // Sender (requestSession pops Chrome's device picker).
           final context = _buildJellyfinContext();
           if (context == null) throw StateError('No item or credentials available to cast');
-          return await connectWebCast(context, appId: _receiverAppId, onSessionEnded: _handleExternalCastEnd);
+          return await connectWebCast(context, appId: _receiverAppId, onSessionEnded: handleExternalCastEnd);
         } else if (device.desktopCast != null) {
           // Desktop: our own CASTV2 client launches (or joins) the Jellyfin
           // receiver and talks to it over the same custom namespace the mobile
@@ -731,7 +737,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             device.desktopCast!,
             appId,
             context,
-            onSessionEnded: _handleExternalCastEnd,
+            onSessionEnded: handleExternalCastEnd,
             onSessionId: remember,
           );
           remember(desktop.sessionId);
@@ -744,7 +750,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             final context = _buildJellyfinContext();
             if (context == null) throw StateError('No item or credentials available to cast');
             return JellyfinCastPlayer.connect(device.cast!, context,
-                onSessionEnded: _handleExternalCastEnd, cancel: cancel.future);
+                onSessionEnded: handleExternalCastEnd, cancel: cancel.future);
           } else {
             return _originalFilePlayer(await _mediaLinkTo(device, cancel: cancel.future), device);
           }
@@ -759,7 +765,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             streamBuilder: await airplayStreams(device),
             ladder: _ladderFor(device),
             image: _currentItemImage(),
-            onSessionEnded: _handleExternalCastEnd,
+            onSessionEnded: handleExternalCastEnd,
             initialAudioStreamIndex: current?.mediaStreams?.defaultAudioStreamIndex,
             initialSubtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
             initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
@@ -788,7 +794,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             ladder: _ladderFor(device),
             image: _currentItemImage(),
             castServerBase: ref.read(clientSettingsProvider).castServerUrl,
-            onSessionEnded: _handleExternalCastEnd,
+            onSessionEnded: handleExternalCastEnd,
             initialAudioStreamIndex: _audioOverride,
             initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
             initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
@@ -964,6 +970,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     // Before the handoff: a receiver that carries on to its next queued item
     // straight away must find the app listening.
     if (player is ServerItemPlayer) (player as ServerItemPlayer).onReceiverChangedItem = _followReceiver;
+    if (player is BringsPictureBack) {
+      (player as BringsPictureBack).onBringingBack = () {
+        if (mounted && !_unseen) tellBringingBack(name);
+      };
+    }
     if (player is JellyfinReceiverPlayer) {
       player.serverStillPlaying = _serverStillPlaying;
       player.serverAnswers = _serverAnswers;
@@ -994,11 +1005,38 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   bool _away = false;
   Timer? _backSoon;
 
+  /// The app is in the background now, and what is still to be said once it is
+  /// back: a message shown meanwhile is gone by then.
+  bool _unseen = false;
+  void Function()? _owedWord;
+
+  /// The device needs its receiver started anew, half a minute without a
+  /// picture that would look like a fault.
+  @visibleForTesting
+  void tellBringingBack(String device) => FladderSnack.show(
+    _l10n.castBringingBack(device),
+    duration: const Duration(seconds: 12),
+    tag: 'castBringingBack',
+  );
+
+  /// The device ended the cast by itself, as a Chromecast does with a film
+  /// paused for some twenty minutes, and the film is back on this one.
+  @visibleForTesting
+  void tellEnded(String device) => FladderSnack.show(
+    _l10n.castEndedByDevice(device),
+    duration: const Duration(seconds: 10),
+    tag: 'castEnded',
+  );
+
+  Future<void> _tellWhyEnded(String device, {required bool interrupted}) async {
+    if (interrupted && tellsFeed && await batterySaved() == true) return _tellInterrupted();
+    tellEnded(device);
+  }
+
   /// A cast that went through this app ended while nobody looked at it. Where
   /// Android saves battery on the app, that is the likely reason, and one the
   /// viewer can do something about.
-  Future<void> _tellInterrupted() async {
-    if (!tellsFeed || await batterySaved() != true) return;
+  void _tellInterrupted() {
     FladderSnack.show(
       _l10n.castInterruptedBattery,
       duration: const Duration(seconds: 12),
@@ -1216,7 +1254,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     String? name;
     try {
       if (kIsWeb) {
-        final resumed = await resumeWebCast(context, onSessionEnded: _handleExternalCastEnd);
+        final resumed = await resumeWebCast(context, onSessionEnded: handleExternalCastEnd);
         if (resumed is JellyfinReceiverPlayer) {
           player = resumed;
           id = RemoteDevice.webCast().id;
@@ -1226,7 +1264,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         await _ensureCastInitialized();
         final session = await _awaitResumedSdkSession();
         if (session == null) return;
-        player = await JellyfinCastPlayer.attach(session.deviceName, context, onSessionEnded: _handleExternalCastEnd);
+        player = await JellyfinCastPlayer.attach(session.deviceName, context, onSessionEnded: handleExternalCastEnd);
         id = 'cast:${session.deviceId}';
         name = session.deviceName;
       } else if (_desktopCastSupported) {
@@ -1238,7 +1276,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             saved.appId,
             context,
             joinSessionId: saved.sessionId,
-            onSessionEnded: _handleExternalCastEnd,
+            onSessionEnded: handleExternalCastEnd,
             onSessionId: (sessionId) => _rememberDesktopSession(saved.device, saved.appId, sessionId),
             timeout: const Duration(seconds: 6),
           );
@@ -1517,7 +1555,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       subtitleBuilder: _remoteSubtitle,
       media: _remoteMedia,
       knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
-      onSessionEnded: _handleExternalCastEnd,
+      onSessionEnded: handleExternalCastEnd,
       initialAudioStreamIndex: _audioOverride,
       initialSubtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
       initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
@@ -1916,7 +1954,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// wedge casting for the rest of the app session.
   ///
   /// [external] is a session that ended without anyone here asking (see
-  /// [_handleExternalCastEnd]): the video comes back paused.
+  /// [handleExternalCastEnd]): the video comes back paused.
   Future<void> disconnect({bool external = false}) async {
     if (state.status == CastConnectionStatus.disconnecting) return;
     final wasAirPlay = _activeKind == RemoteDeviceKind.airplay;
@@ -1982,9 +2020,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// from Chrome's own cast UI). Tears down our casting state so the app stops
   /// believing it's still casting. Guarded so our own [disconnect] (which also
   /// ends the session) doesn't re-enter.
-  void _handleExternalCastEnd() {
+  @visibleForTesting
+  void handleExternalCastEnd() {
     if (state.status == CastConnectionStatus.idle || state.status == CastConnectionStatus.disconnecting) return;
-    if (_away && state.feed == RemoteFeed.throughApp) unawaited(_tellInterrupted());
+    if (state.connectedDeviceName case final device?) {
+      final interrupted = _away && state.feed == RemoteFeed.throughApp;
+      void tell() => unawaited(_tellWhyEnded(device, interrupted: interrupted));
+      _unseen ? _owedWord = tell : tell();
+    }
     _log.info('Cast session ended externally — putting the video back here, paused');
     unawaited(disconnect(external: true));
   }

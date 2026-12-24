@@ -4,7 +4,7 @@ import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +35,20 @@ class _Cast extends CastNotifier {
     state = CastState(status: CastConnectionStatus.connected, connectedDeviceId: id, connectedDeviceName: 'TV $id');
     watchFeed(player, id: id, name: 'TV $id');
   }
+
+  final ended = <String>[];
+
+  @override
+  Future<bool> batterySaved() async => false;
+
+  @override
+  void tellEnded(String device) => ended.add(device);
+
+  @override
+  Future<void> autoJoinRunningCast() async {}
+
+  @override
+  Future<void> disconnect({bool external = false}) async => idle();
 
   void idle() => state = const CastState();
 }
@@ -90,5 +104,34 @@ void main() {
     player.feed.value = RemoteFeed.throughApp;
     expect(cast.told, isEmpty);
     expect(container.read(castProvider).feed, isNull);
+  });
+
+  test('a device that ends the cast by itself is told about', () async {
+    cast.casting(_Fed(), 'a');
+    cast.handleExternalCastEnd();
+    await pumpEventQueue();
+    expect(cast.ended, ['TV a']);
+  });
+
+  test('one that did so in the background is told about once the app is back, and only once', () async {
+    cast.casting(_Fed(), 'a');
+    cast.didChangeAppLifecycleState(AppLifecycleState.paused);
+    cast.handleExternalCastEnd();
+    await pumpEventQueue();
+    expect(cast.ended, isEmpty);
+    cast.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await pumpEventQueue();
+    expect(cast.ended, ['TV a']);
+    cast.didChangeAppLifecycleState(AppLifecycleState.paused);
+    cast.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await pumpEventQueue();
+    expect(cast.ended, ['TV a']);
+  });
+
+  test('a cast that was over already says nothing', () async {
+    cast.idle();
+    cast.handleExternalCastEnd();
+    await pumpEventQueue();
+    expect(cast.ended, isEmpty);
   });
 }

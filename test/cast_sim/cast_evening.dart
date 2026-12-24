@@ -27,6 +27,7 @@ import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
+import 'package:chudder/wrappers/players/remote_device.dart' show BringsPictureBack;
 
 import 'sim_devices.dart';
 import 'sim_net.dart';
@@ -307,6 +308,7 @@ class CastEvening {
         onSessionEnded: _ended,
       );
     }
+    if (player case final BringsPictureBack brings) brings.onBringingBack = () => broughtBack++;
     _states = player.stateStream.listen(_onState);
     connected = true;
     await player.init(VideoPlayerSettingsModel());
@@ -332,6 +334,9 @@ class CastEvening {
 
   List<Map<String, dynamic>> get _upcoming =>
       queued ? [for (var i = film + 1; i < server.films.length; i++) _stub(i)] : const [];
+
+  /// How often the viewer was told that the picture is being brought back.
+  int broughtBack = 0;
 
   void _pointAtFilm() => (player as JellyfinReceiverPlayer).updateItem(
     itemStub: _stub(film),
