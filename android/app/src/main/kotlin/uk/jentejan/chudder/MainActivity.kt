@@ -736,7 +736,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                 StartResult(resultValue = "Cancelled")
             }
 
-            VideoPlayerObject.implementation.player?.stop()
+            VideoPlayerObject.implementation.stop()
             VideoPlayerObject.implementation.player?.release()
             callback?.invoke(Result.success(startResult))
         }
@@ -835,7 +835,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     }
 
     override fun disposeActivity() {
-        VideoPlayerObject.implementation.player?.stop()
+        VideoPlayerObject.implementation.stop()
         VideoPlayerObject.implementation.player?.release()
         VideoPlayerObject.currentActivity?.finish()
     }

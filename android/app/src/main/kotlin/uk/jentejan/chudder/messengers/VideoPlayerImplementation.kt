@@ -157,7 +157,11 @@ class VideoPlayerImplementation(
         player?.seekTo(position)
     }
 
+    /** Holds the next try of a film that is opening (see OpeningTries). */
+    val preparingAgain by lazy { Handler(Looper.getMainLooper()) }
+
     override fun stop() {
+        preparingAgain.removeCallbacksAndMessages(null)
         player?.stop()
     }
 

@@ -14,11 +14,11 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
  * away) is tried again from where the load before it was reading, not from
  * where it was asked to (ProgressiveMediaPeriod, up to 1.11.1 at least): the
  * whole film between the two is then fetched behind a spinner. That one
- * fails at once instead, and the app loads the film again at its place, as
- * after any other break.
+ * fails at once instead, and the film is loaded again at its place: by the
+ * app, as after any other break, or here while it opens (see [OpeningTries]).
  */
 @OptIn(UnstableApi::class)
-internal class LostPlacePolicy : DefaultLoadErrorHandlingPolicy() {
+internal class LostPlacePolicy(private val tries: OpeningTries) : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val error = loadErrorInfo.exception as? HttpDataSource.HttpDataSourceException
         val losesPlace = retryLosesPlace(
@@ -26,7 +26,50 @@ internal class LostPlacePolicy : DefaultLoadErrorHandlingPolicy() {
             attempt = loadErrorInfo.errorCount,
             position = loadErrorInfo.loadEventInfo.dataSpec.position,
         )
-        return if (losesPlace) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
+        if (!losesPlace) return super.getRetryDelayMsFor(loadErrorInfo)
+        tries.refused()
+        return C.TIME_UNSET
+    }
+}
+
+/**
+ * A film that has not played yet also reads far from its start: its index at
+ * the end, the place it is resumed at. One bad connection there is no
+ * failure to open it: it is prepared again at its place, as often and as
+ * soon as Media3 would have tried the load again.
+ *
+ * Loads are refused on Media3's loading thread, the rest is the player's.
+ */
+internal class OpeningTries {
+    @Volatile
+    private var wasRefused = false
+    private var hasPlayed = false
+    private var tries = 0
+
+    /** Another film, or the same one loaded again. */
+    fun opens() {
+        wasRefused = false
+        hasPlayed = false
+        tries = 0
+    }
+
+    fun plays() {
+        hasPlayed = true
+    }
+
+    fun refused() {
+        wasRefused = true
+    }
+
+    /** The player failed: how long until it is prepared again, null when that is not for here. */
+    fun delayMsAfterError(): Long? {
+        val ours = wasRefused && !hasPlayed && tries < MOST
+        wasRefused = false
+        return if (ours) 1000L * tries++ else null
+    }
+
+    private companion object {
+        const val MOST = DefaultLoadErrorHandlingPolicy.DEFAULT_MIN_LOADABLE_RETRY_COUNT
     }
 }
 

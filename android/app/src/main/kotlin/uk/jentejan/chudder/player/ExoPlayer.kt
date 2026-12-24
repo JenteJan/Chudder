@@ -27,6 +27,7 @@ import androidx.core.content.getSystemService
 import androidx.core.os.postDelayed
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
@@ -113,6 +114,8 @@ internal fun ExoPlayer(
         })
     }
 
+    val openingTries = remember { OpeningTries() }
+
     val exoPlayer = remember {
         // What ass-media's buildWithAssSupport does, which takes no policy for
         // failed loads. ASS reaches the screen as bitmap cues in the
@@ -124,7 +127,7 @@ internal fun ExoPlayer(
             extractorsFactory.withAssMkvSupport(assParsers, ass),
         )
             .setSubtitleParserFactory(assParsers)
-            .setLoadErrorHandlingPolicy(LostPlacePolicy())
+            .setLoadErrorHandlingPolicy(LostPlacePolicy(openingTries))
 
         ExoPlayer.Builder(context, renderersFactory.withAssSupport(ass))
             .setMediaSourceFactory(mediaSources)
@@ -165,6 +168,7 @@ internal fun ExoPlayer(
 
     DisposableEffect(exoPlayer) {
         var matchedFps = 0f
+        val preparingAgain = VideoPlayerObject.implementation.preparingAgain
         val listener = object : Player.Listener {
             /**
              * The screen at the film's own refresh rate, as the mpv player
@@ -182,7 +186,14 @@ internal fun ExoPlayer(
                 DisplayModeMatch.apply(window, fps.toDouble())
             }
 
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+                preparingAgain.removeCallbacksAndMessages(null)
+                openingTries.opens()
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) openingTries.plays()
                 activity?.window?.let {
                     if (isPlaying) {
                         it.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -216,6 +227,12 @@ internal fun ExoPlayer(
              */
             override fun onPlayerError(error: PlaybackException) {
                 super.onPlayerError(error)
+                openingTries.delayMsAfterError()?.let { delayMs ->
+                    preparingAgain.postDelayed(delayInMillis = delayMs) {
+                        if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()
+                    }
+                    return
+                }
                 videoHost.reportPlayerError(error.toPlayerError(exoPlayer))
             }
 
@@ -251,6 +268,7 @@ internal fun ExoPlayer(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            preparingAgain.removeCallbacksAndMessages(null)
             if (matchedFps > 0f) activity?.let { DisplayModeMatch.clear(it) }
         }
     }
