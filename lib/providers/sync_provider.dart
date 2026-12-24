@@ -43,6 +43,7 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/settings/widgets/transcode_music_settings_popup.dart';
 import 'package:chudder/screens/settings/widgets/transcode_settings_popup.dart';
 import 'package:chudder/providers/sync/background_download_provider.dart';
+import 'package:chudder/providers/sync/fetch_queue.dart';
 import 'package:chudder/providers/sync/sync_provider_media.dart';
 import 'package:chudder/providers/sync/item_activity_provider.dart';
 import 'package:chudder/providers/sync/sync_refresh.dart';
@@ -54,6 +55,7 @@ import 'package:chudder/services/notification_service.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/pick_folder.dart';
+import 'package:chudder/util/recyclable_http_client.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/util/synced_artwork.dart';
 
@@ -82,9 +84,30 @@ int _sizeOfDirectory(String path) {
   return size;
 }
 
+/// How often the server may fail to hand over what comes with a download
+/// before that is left alone. Not being reached does not count.
+const _extrasTries = 5;
+
+/// Every field the server gives for a single item, for asking for many at
+/// once: data.json is what the offline pages read, so a track fetched with
+/// the rest of its album has to hold as much as one fetched alone. Without
+/// the two a single item does not come with either.
+final _everyField = ItemFields.values
+    .where((field) => !const [
+          ItemFields.swaggerGeneratedUnknown,
+          ItemFields.seasonuserdata,
+          ItemFields.refreshstate,
+        ].contains(field))
+    .toList();
+
 class SyncNotifier extends StateNotifier<SyncSettingsModel> {
-  SyncNotifier(this.ref, this.mobileDirectory)
-      : _db = AppDatabase(ref),
+  SyncNotifier(
+    this.ref,
+    this.mobileDirectory, {
+    @visibleForTesting AppDatabase? database,
+    @visibleForTesting RecyclableHttpClient? filesClient,
+  })  : _db = database ?? AppDatabase(ref),
+        filesClient = filesClient ?? RecyclableHttpClient(),
         super(SyncSettingsModel()) {
     _init();
   }
@@ -108,6 +131,50 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
   StreamSubscription<List<SyncedItem>>? _subscription;
   StreamSubscription<void>? _artworkSubscription;
+
+  /// The connections for what comes with a download, kept between files. Not
+  /// the API's own, so the screens' requests do not queue behind them.
+  final RecyclableHttpClient filesClient;
+
+  /// Subtitles, trick play, chapter pictures, segments and lyrics.
+  late final FetchQueue _extras = FetchQueue(fetch: _fetchExtras, allowed: () => _mayFetchFiles);
+
+  /// Posters, stills and backdrops. Of their own, so a film's subtitles do not
+  /// hold up the pictures of the rest.
+  late final FetchQueue _artwork = FetchQueue(fetch: _fetchArtwork, allowed: () => _mayFetchFiles, atOnce: 4);
+
+  /// Pictures the server would not hand over; not asked again this launch.
+  final Set<String> _refusedPictures = {};
+
+  /// Pictures that came in and are not in the database yet, by item.
+  final Map<String, ({SyncedItem row, ImagesData images})> _artworkToWrite = {};
+  Timer? _artworkWrite;
+
+  /// Downloads whose address is still to be asked of the server, by item.
+  final Map<String, Future<bool?> Function()> _toStart = {};
+  int _starting = 0;
+
+  /// Shows whose other seasons are being listed behind the download.
+  final Set<String> _listingBehind = {};
+
+  /// Lists that were cut short, to be finished when there is a connection.
+  final Set<String> _unfinishedLists = {};
+
+  Timer? _cleanupTimer;
+  Timer? _unfinishedTimer;
+
+  /// Whether the files that come with a download may be fetched now. The
+  /// Wi-Fi setting holds the videos back on a phone only (the downloader does
+  /// not look at it on a desktop), so the same goes for these.
+  bool get _mayFetchFiles {
+    if (kIsWeb || !mounted) return false;
+    final connection = ref.read(connectivityStatusProvider);
+    if (connection == ConnectionState.offline) return false;
+    final isPhone = defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
+    return !isPhone ||
+        connection.homeInternet ||
+        !ref.read(clientSettingsProvider.select((value) => value.requireWifi));
+  }
 
   @override
   set state(SyncSettingsModel value) {
@@ -147,9 +214,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     // browser has no such directory, and asking path_provider for one there
     // throws an unhandled MissingPluginException into the console.
     if (!kIsWeb) {
-      Timer(const Duration(seconds: 15), () {
+      _cleanupTimer = Timer(const Duration(seconds: 15), () {
         cleanupTemporaryFiles();
-        _saveMissingArtwork();
+        _findMissingArtwork();
       });
     }
     ref.listen(
@@ -164,10 +231,19 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     );
 
     ref.listen(connectivityStatusProvider, (_, next) {
+      // What is under way is on the network that was: it would hang, or, off
+      // Wi-Fi, go on over mobile data.
+      _extras.wake(newConnection: true);
+      _artwork.wake(newConnection: true);
+      filesClient.recycle();
       if (next != ConnectionState.offline) {
         updateSyncStates();
-        _saveMissingArtwork();
+        _finishLists();
       }
+    });
+    ref.listen(clientSettingsProvider.select((value) => value.requireWifi), (_, _) {
+      _extras.wake();
+      _artwork.wake();
     });
     _initializeQueryStream();
   }
@@ -177,7 +253,16 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     _subscription?.cancel();
     state = state.copyWith(items: []);
 
+    // All of it is about the rows of the account that was.
+    _toStart.clear();
+    _unfinishedLists.clear();
+    _artworkToWrite.clear();
+    _extras.clear().ignore();
+    _artwork.clear().ignore();
+    _unfinishedTimer?.cancel();
+
     if (userId == null) return;
+    if (!kIsWeb) _unfinishedTimer = Timer(const Duration(seconds: 3), _findUnfinished);
 
     // Only the roots, and only from the one query. This used to read every
     // row - the series, each season and each episode of every sync - convert
@@ -192,37 +277,267 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     _artworkSubscription = _db.getArtwork.watch().listen(SyncedArtwork.replaceAll);
   }
 
-  bool _artworkSaved = false;
-
-  /// Saves the thumbs of downloads made before thumbs were saved - the wide
-  /// cards offline showed nothing for them - and any picture the server did
-  /// not hand over at the time. Once a launch; again after a failure.
-  Future<void> _saveMissingArtwork() async {
-    if (_artworkSaved || kIsWeb) return;
-    _artworkSaved = true;
+  /// Picks up what the last run did not get to: extras of downloads still to
+  /// come, and lists cut short.
+  Future<void> _findUnfinished() async {
     try {
-      for (final row in await _db.getArtworkRows.get()) {
-        final images = row.images;
-        final folder = row.path;
-        if (images == null || folder == null || folder.isEmpty) continue;
-        final directory = Directory(folder);
-        if (!await directory.exists()) continue;
-
-        Future<ImageData?> save(ImageData? image, String fileName) async =>
-            image != null && image.path.startsWith("http") ? await urlDataToFileData(image, directory, fileName) : image;
-
-        final primary = await save(images.primary, "primary.jpg");
-        final thumb = await save(images.thumb, "thumb.jpg");
-        final logo = await save(images.logo, "logo.jpg");
-        if (primary == images.primary && thumb == images.thumb && logo == images.logo) continue;
-        await _db.updateImages(
-          row.id,
-          images.copyWith(primary: () => primary, thumb: () => thumb, logo: () => logo),
-        );
+      final rows = await _db.getFolders.get();
+      final sizes = await fileSizesOf([
+        for (final row in rows) ...[
+          path.join(row.path ?? '', SyncedItem.extrasFileName),
+          path.join(row.path ?? '', SyncedItem.listingFileName),
+        ],
+      ]);
+      if (!mounted) return;
+      final extras = <String>[];
+      for (final (index, row) in rows.indexed) {
+        if (row.path?.isNotEmpty != true) continue;
+        if (sizes[index * 2] != null) extras.add(row.id);
+        if (sizes[index * 2 + 1] != null) _unfinishedLists.add(row.id);
       }
+      _extras.add(extras);
+      await _finishLists();
     } catch (e) {
-      _artworkSaved = false;
-      log('Saving missing download artwork failed: $e');
+      log('Looking for unfinished downloads failed: $e');
+    }
+  }
+
+  /// Lists what the server has under the shows, albums, artists and playlists
+  /// whose list was cut short. Nothing is downloaded: what was not started
+  /// shows as not on the device.
+  Future<void> _finishLists() async {
+    for (final id in _unfinishedLists.toList()) {
+      if (!mounted || ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
+      if (_listingBehind.contains(id) || !_unfinishedLists.remove(id)) continue;
+      try {
+        final root = await getSyncedItem(id);
+        if (root != null) await _listAgain(root);
+      } catch (e) {
+        // It is back in the set, for the next connection.
+        log('Finishing the list of $id failed: $e');
+      }
+    }
+  }
+
+  static bool _isOnServer(ImageData? image) => image?.path.startsWith('http') ?? false;
+
+  static Iterable<ImageData> _picturesOf(ImagesData images) =>
+      [images.primary, images.thumb, images.logo, ...?images.backDrop].nonNulls;
+
+  static bool _missesPictures(ImagesData? images) => images != null && _picturesOf(images).any(_isOnServer);
+
+  /// Finds the pictures that have not come down: of new downloads, of those
+  /// made before thumbs were saved, and any the server did not hand over at
+  /// the time. That a row still has the server's address is all there is to
+  /// know it by, so it holds over a restart.
+  Future<void> _findMissingArtwork() async {
+    try {
+      final rows = (await _db.getArtworkRows.get())
+          .where((row) => row.path?.isNotEmpty == true && _missesPictures(row.images))
+          .toList();
+      // A show before its episodes: their folders are inside its own.
+      rows.sort((a, b) => a.path!.length.compareTo(b.path!.length));
+      if (mounted) _artwork.add(rows.map((row) => row.id));
+    } catch (e) {
+      log('Looking for missing download artwork failed: $e');
+    }
+  }
+
+  /// Fetches the pictures of one item that still have the server's address.
+  Future<bool> _fetchArtwork(String id, FetchRun run) async {
+    final row = await getSyncedItem(id);
+    final images = row?.fImages;
+    if (row == null || images == null || isBeingRemoved(id) || !await row.directory.exists()) return true;
+
+    // A track shows its album's pictures, from the album's folder.
+    final album = row.itemModel is AudioModel ? await getSyncedItem(row.parentId) : null;
+    var changed = false;
+    var reached = true;
+
+    Future<ImageData?> save(ImageData? image, String fileName) async {
+      if (image == null || !_isOnServer(image) || _refusedPictures.contains(image.path)) return image;
+      final shared = _pictureWithKey(album?.fImages, image.key);
+      if (album != null && shared != null) {
+        // Not there yet: the album hands it down once it is.
+        if (_isOnServer(shared)) return image;
+        changed = true;
+        return _picturesFrom(album.directory, row.directory, shared);
+      }
+      final outcome = await fetchToFile(
+        filesClient,
+        currentServerUrl(image.path),
+        File(path.join(row.directory.path, fileName)),
+        run: run,
+      );
+      switch (outcome) {
+        case FetchOutcome.saved:
+          changed = true;
+          return image.copyWith(path: fileName);
+        case FetchOutcome.unreachable:
+          reached = false;
+        case FetchOutcome.absent || FetchOutcome.refused:
+          _refusedPictures.add(image.path);
+      }
+      return image;
+    }
+
+    final primary = await save(images.primary, primaryFileName);
+    final thumb = await save(images.thumb, thumbFileName);
+    final logo = await save(images.logo, logoFileName);
+    final backdrops = <ImageData>[];
+    for (final backdrop in images.backDrop ?? const <ImageData>[]) {
+      backdrops.add(await save(backdrop, backdropFileName(backdrop)) ?? backdrop);
+    }
+    // A turn that was stopped may be of a row that is on its way out, or of
+    // another account.
+    if (run.isStopped || !mounted) return false;
+    if (changed) {
+      _writeArtworkSoon(
+        row,
+        images.copyWith(
+          primary: () => primary,
+          thumb: () => thumb,
+          logo: () => logo,
+          backDrop: () => images.backDrop == null ? null : backdrops,
+        ),
+      );
+    }
+    return reached;
+  }
+
+  static ImageData? _pictureWithKey(ImagesData? images, String key) =>
+      images == null || key.isEmpty ? null : _picturesOf(images).firstWhereOrNull((image) => image.key == key);
+
+  /// [image], a file in [owner], as seen from the folder [from].
+  static ImageData _picturesFrom(Directory owner, Directory from, ImageData image) =>
+      image.copyWith(path: path.relative(path.join(owner.path, image.path), from: from.path));
+
+  /// Together with what else comes in within the second: a write makes every
+  /// card on screen read its row again, and a long show is hundreds of stills.
+  void _writeArtworkSoon(SyncedItem row, ImagesData images) {
+    _artworkToWrite[row.id] = (row: row, images: images);
+    _artworkWrite ??= Timer(const Duration(seconds: 1), _writeArtwork);
+  }
+
+  Future<void> _writeArtwork() async {
+    _artworkWrite = null;
+    if (!mounted) return;
+    final changes = _artworkToWrite.values.toList();
+    _artworkToWrite.clear();
+    try {
+      await _db.updateImages(changes);
+      // The tracks of an album that got its pictures just now.
+      final tracks = <({SyncedItem row, ImagesData images})>[];
+      for (final (:row, :images) in changes) {
+        if (row.itemModel is! AlbumModel) continue;
+        for (final track in await getChildren(row.id)) {
+          final own = track.fImages;
+          if (own == null || !_missesPictures(own)) continue;
+          ImageData? hand(ImageData? image) {
+            final shared = _isOnServer(image) ? _pictureWithKey(images, image!.key) : null;
+            if (shared == null || _isOnServer(shared)) return image;
+            return _picturesFrom(row.directory, track.directory, shared);
+          }
+
+          tracks.add((
+            row: track,
+            images: own.copyWith(
+              primary: () => hand(own.primary),
+              thumb: () => hand(own.thumb),
+              logo: () => hand(own.logo),
+              backDrop: () => own.backDrop?.map(hand).nonNulls.toList(),
+            ),
+          ));
+        }
+      }
+      if (tracks.isNotEmpty) await _db.updateImages(tracks);
+    } catch (e) {
+      log('Writing download artwork failed: $e');
+    }
+  }
+
+  /// Fetches what comes with one download besides the video. True when all of
+  /// it is in, or there is no more to be had.
+  Future<bool> _fetchExtras(String id, FetchRun run) async {
+    final row = await getSyncedItem(id);
+    final model = row?.itemModel;
+    if (row == null || model == null || isBeingRemoved(id)) return true;
+    if (!await row.extrasFile.exists()) return true;
+    final refusals = await _refusalsIn(row.extrasFile);
+    final lastTry = refusals + 1 >= _extrasTries;
+
+    var worst = FetchOutcome.saved;
+    var current = row;
+    Future<void> write(SyncedItem Function(SyncedItem current) change) async {
+      if (run.isStopped || !mounted) return;
+      current = change(current);
+      await _db.updateDownload(current);
+    }
+
+    Future<void> subtitles() async {
+      if (model is AudioModel) return;
+      final outcome = await fetchSubtitles(
+        row,
+        run,
+        (subtitles) => write((current) => current.copyWith(subtitles: subtitles)),
+      );
+      worst = worst.worst(outcome);
+    }
+
+    Future<void> others() async {
+      final chapters = await fetchChapterImages(row, run);
+      worst = worst.worst(chapters.outcome);
+      if (model is AudioModel) {
+        final lyrics = await _saveSyncedLyrics(row);
+        worst = worst.worst(lyrics);
+        await write((current) => current.copyWith(fChapters: chapters.chapters));
+        return;
+      }
+
+      final segments = row.mediaSegments == null && !run.isStopped ? await api.mediaSegmentsGet(id: id) : null;
+      if (row.mediaSegments == null) {
+        // Null for an error of any kind, so not asked for ever.
+        worst = worst.worst(segments == null ? FetchOutcome.refused : FetchOutcome.ofStatus(segments.statusCode));
+      }
+
+      var trickPlay = row.fTrickPlayModel;
+      if (trickPlay == null && !run.isStopped) {
+        final fetched = await fetchTrickPlay(row, model, run);
+        worst = worst.worst(fetched.outcome);
+        // Not a part of the tiles while the rest may still come.
+        final settled = switch (fetched.outcome) {
+          FetchOutcome.saved || FetchOutcome.absent => true,
+          FetchOutcome.refused => lastTry,
+          FetchOutcome.unreachable => false,
+        };
+        if (settled) trickPlay = fetched.trickPlay;
+      }
+      await write((current) => current.copyWith(
+            fChapters: chapters.chapters,
+            mediaSegments: segments?.isSuccessful == true ? segments?.body : current.mediaSegments,
+            fTrickPlayModel: trickPlay,
+          ));
+    }
+
+    // Side by side: the subtitles can wait on the server for minutes.
+    await Future.wait([subtitles(), others()]);
+    if (run.isStopped || !mounted || worst == FetchOutcome.unreachable) return false;
+    if (worst == FetchOutcome.refused) {
+      if (!lastTry) {
+        await row.extrasFile.writeAsString(jsonEncode({'refusals': refusals + 1}));
+        return false;
+      }
+      log('The server did not hand over all that comes with $id after $_extrasTries tries');
+    }
+    if (await row.extrasFile.exists()) await row.extrasFile.delete();
+    return true;
+  }
+
+  static Future<int> _refusalsIn(File file) async {
+    try {
+      return (jsonDecode(await file.readAsString()) as Map<String, dynamic>)['refusals'] as int? ?? 0;
+    } catch (_) {
+      return 0;
     }
   }
 
@@ -349,6 +664,13 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   void dispose() {
     _subscription?.cancel();
     _artworkSubscription?.cancel();
+    _cleanupTimer?.cancel();
+    _unfinishedTimer?.cancel();
+    _artworkWrite?.cancel();
+    _toStart.clear();
+    _extras.close();
+    _artwork.close();
+    filesClient.close();
     super.dispose();
   }
 
@@ -463,14 +785,18 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     final dto = itemResponse.bodyOrThrow;
     final itemModel = ItemBaseModel.fromBaseDto(dto, ref);
     final syncedParent = await _db.getItem(itemToSync.parentId ?? "").getSingleOrNull();
-    final fresh = await _syncItemData(syncedParent, itemModel, dto);
+    // Its pictures are written here now, and not by the queue as well.
+    await _artwork.drop([itemToSync.id]);
+    final fresh = await _syncItemData(syncedParent, itemModel, dto, picturesNow: true);
 
     // Read again now: the row may have changed, or gone, while the server was
     // answering.
     final current = await _db.getItem(itemToSync.id).getSingleOrNull();
     if (current == null || isBeingRemoved(current.id)) return false;
 
-    await _db.insertItem(mergeRefreshed(current, fresh, itemModel: fresh.createItemModel(ref)));
+    final merged = mergeRefreshed(current, fresh, itemModel: fresh.createItemModel(ref));
+    await _db.insertItem(merged);
+    if (_missesPictures(merged.fImages)) _artwork.add([merged.id]);
     return true;
   }
 
@@ -502,18 +828,20 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   Future<int?> findNew(SyncedItem root) {
     return ref.read(itemActivityProvider.notifier).run(root.id, ItemActivityKind.searching, () async {
       final before = (await getNestedChildren(root)).map((child) => child.id).toSet();
-      final result = switch (root.itemModel) {
+      final result = await _listAgain(root);
+      if (result == null) throw StateError('The server did not answer for ${root.id}');
+      final after = (await getNestedChildren(root)).map((child) => child.id).toSet();
+      return after.difference(before).length;
+    });
+  }
+
+  Future<SyncedItem?> _listAgain(SyncedItem root) async => switch (root.itemModel) {
         SeriesModel series => await syncSeries(series, skipDownload: true),
         AlbumModel album => await syncAlbum(album, skipDownload: true),
         ArtistModel artist => await syncArtist(artist, skipDownload: true),
         PlaylistModel playlist => await syncPlaylist(playlist, skipDownload: true),
         _ => null,
       };
-      if (result == null) throw StateError('The server did not answer for ${root.id}');
-      final after = (await getNestedChildren(root)).map((child) => child.id).toSet();
-      return after.difference(before).length;
-    });
-  }
 
   Future<void> addSyncItem(BuildContext? context, ItemBaseModel item) async {
     try {
@@ -767,6 +1095,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       _deleting.addAll(ids);
       _markForDelete({item.id}, true);
 
+      await _standDown(ids);
       for (final element in everything) {
         await ref.read(backgroundDownloaderProvider).cancelTaskWithId(element.id);
         await ref.read(backgroundDownloaderProvider.notifier).forget(element.id);
@@ -885,9 +1214,20 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     }
   }
 
+  /// Has nothing of the app's own write into the folders of [ids] any more:
+  /// Windows does not delete a folder with a file open in it, and a download
+  /// waiting its turn would bring the folder back.
+  Future<void> _standDown(Iterable<String> ids) async {
+    ids.forEach(_toStart.remove);
+    ids.forEach(_unfinishedLists.remove);
+    await Future.wait([_extras.drop(ids), _artwork.drop(ids)]);
+    ids.forEach(_artworkToWrite.remove);
+  }
+
   /// Stops what is still running for [item], deletes its folder, and only then
   /// its row - see [removeSync].
   Future<void> _deleteSyncedItemAndFiles(SyncedItem item) async {
+    await _standDown([item.id]);
     await ref.read(backgroundDownloaderProvider).cancelTaskWithId(item.id);
     await ref.read(backgroundDownloaderProvider.notifier).forget(item.id);
     if (await item.directory.exists()) {
@@ -1000,27 +1340,58 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   Future<SyncedItem> deleteFullSyncFiles(SyncedItem syncedItem, DownloadTask? task) async {
+    final deleted = await _deleteFiles(syncedItem);
+    cleanupTemporaryFiles();
+    refresh();
+    return deleted;
+  }
+
+  /// Takes one item's files off the device. After the last of them the caller
+  /// cleans up and refreshes, once.
+  Future<SyncedItem> _deleteFiles(SyncedItem syncedItem) async {
     // Only the file: the row stays, for a track as for an episode, so the
     // entry can be downloaded again and the album and playlists that list it
     // still do. Removing the item itself is removeSync / removeMusic.
     //
     // The task stops before the file goes: one finishing in between wrote it
     // straight back.
+    _toStart.remove(syncedItem.id);
+    await _extras.drop([syncedItem.id]);
     await ref.read(backgroundDownloaderProvider).cancelTaskWithId(syncedItem.id);
     await ref.read(backgroundDownloaderProvider.notifier).forget(syncedItem.id);
 
     await syncedItem.deleteDatFiles(ref);
 
+    // The server is not told: what was watched stays watched, and with no
+    // server to answer each file used to wait for the one before it to give
+    // up. A change it has not heard of yet is marked on the row and goes with
+    // [updateSyncStates].
     syncedItem = syncedItem.copyWith(
       transcodeDownloadModel: null,
+      fTrickPlayModel: null,
+      fChapters: [],
     );
-    await updateItem(syncedItem);
+    await _db.updateDownload(syncedItem);
 
     ref.read(downloadTasksProvider(syncedItem.id).notifier).update((state) => DownloadStream.empty());
-
-    cleanupTemporaryFiles();
-    refresh();
     return syncedItem;
+  }
+
+  /// Takes those of [files] that are on the device off it, one after the
+  /// other.
+  Future<int> _deleteFilesOf(Iterable<SyncedItem> files) async {
+    int removed = 0;
+    try {
+      for (final file in files) {
+        if (!file.videoFile.existsSync()) continue;
+        await _deleteFiles(file);
+        removed++;
+      }
+    } finally {
+      cleanupTemporaryFiles();
+      refresh();
+    }
+    return removed;
   }
 
   /// Starts a failed or stuck download over, with a fresh address: the one
@@ -1076,22 +1447,20 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
   /// Stops a download and forgets it, leaving the item as not downloaded.
   Future<void> cancelDownload(String itemId) async {
+    _toStart.remove(itemId);
+    await _extras.drop([itemId]);
     await ref.read(backgroundDownloaderProvider).cancelTaskWithId(itemId);
     await ref.read(backgroundDownloaderProvider.notifier).forget(itemId);
+    // Without the video there is nothing for its extras to come with.
+    final extras = (await getSyncedItem(itemId))?.extrasFile;
+    if (extras != null && await extras.exists()) await extras.delete();
     cleanupTemporaryFiles();
   }
 
   /// Deletes the files of every watched episode under [root], keeping the
   /// ones still to watch. The rows stay, so the show still lists them.
-  Future<int> deleteWatched(SyncedItem root) async {
-    int removed = 0;
-    for (final child in await getNestedChildren(root)) {
-      if (child.userData?.played != true || !child.videoFile.existsSync()) continue;
-      await deleteFullSyncFiles(child, null);
-      removed++;
-    }
-    return removed;
-  }
+  Future<int> deleteWatched(SyncedItem root) async =>
+      _deleteFilesOf((await getNestedChildren(root)).where((child) => child.userData?.played == true));
 
   /// Downloads whatever under [root] is not on the device yet.
   Future<int> downloadRemaining(
@@ -1116,30 +1485,55 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     for (final file in files) {
       if (!file.hasVideoFile || file.videoFile.existsSync()) continue;
       if (ref.read(downloadTasksProvider(file.id)).isPending) continue;
-      syncFile(file, false, transcodeModel: transcodeModel, musicTranscodeModel: musicTranscodeModel);
+      _startSoon(file, transcodeModel: transcodeModel, musicTranscodeModel: musicTranscodeModel);
       started++;
     }
     return started;
   }
 
   /// Takes those of [files] that are on the device off it. The rows stay.
-  Future<int> deleteFilesOnDevice(Iterable<SyncedItem> files) async {
-    int removed = 0;
-    for (final file in files) {
-      if (!file.videoFile.existsSync()) continue;
-      await deleteFullSyncFiles(file, null);
-      removed++;
-    }
-    return removed;
-  }
+  Future<int> deleteFilesOnDevice(Iterable<SyncedItem> files) => _deleteFilesOf(files);
 
   /// Stops what is still coming down for [ids]; the files stay not downloaded.
   Future<void> stopFiles(Iterable<String> ids) async {
+    ids.forEach(_toStart.remove);
     for (final id in ids) {
       if (ref.read(downloadTasksProvider(id)).isPending) await cancelDownload(id);
     }
   }
 
+  /// Starts the download of [item] when it is its turn. Each start asks the
+  /// server for the file's address, which it works out per file, so a whole
+  /// show or an artist's every track is not asked for at once.
+  void _startSoon(
+    SyncedItem item, {
+    TranscodeDownloadModel? transcodeModel,
+    TranscodeMusicDownloadModel? musicTranscodeModel,
+  }) {
+    _toStart[item.id] =
+        () => syncFile(item, false, transcodeModel: transcodeModel, musicTranscodeModel: musicTranscodeModel);
+    _startNext();
+  }
+
+  void _startNext() {
+    while (mounted && _starting < 4 && _toStart.isNotEmpty) {
+      final id = _toStart.keys.first;
+      final start = _toStart.remove(id)!;
+      _starting++;
+      start()
+          .then<void>((_) {}, onError: (Object e) => log('Could not start the download of $id: $e'))
+          .whenComplete(() {
+        _starting--;
+        _startNext();
+      });
+    }
+  }
+
+  /// Starts the download of one file: asks the server for its address, writes
+  /// down what is known of it, and hands the video to the downloader. What
+  /// comes with it - subtitles, trick play, chapter pictures - follows
+  /// alongside (see [_fetchExtras]); it used to go first, which held a film
+  /// back for minutes.
   Future<bool?> syncFile(
     SyncedItem syncItem,
     bool skipDownload, {
@@ -1206,47 +1600,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     // come back.
     if (isBeingRemoved(syncItem.id)) return null;
 
-    final directory = await Directory(syncItem.directory.path).create(recursive: true);
-
     final requestedSourceId = streamModel?.currentVersionStream?.id;
-    final newState = VideoStream.fromPlayBackInfo(playbackData, ref, mediaSourceId: requestedSourceId)?.copyWith();
-    final subtitles = isAudioItem
-        ? <SubStreamModel>[]
-        : await saveExternalSubtitles(newState?.mediaStreamsModel?.subStreams, syncItem);
-
-    final trickPlayFile = isAudioItem ? null : await saveTrickPlayData(item, directory);
-    final mediaSegments = isAudioItem ? null : (await api.mediaSegmentsGet(id: syncItem.id))?.body;
-
-    syncItem = syncItem.copyWith(
-      fChapters: await saveChapterImages(item.overview.chapters, directory) ?? [],
-      subtitles: subtitles,
-      videoFileName: transcodeEnabled
-          ? syncItem.videoFileName?.replaceAll(
-              path.extension(syncItem.videoFileName ?? ""),
-              isAudioItem
-                  ? effectiveMusicTranscodeModel.container.extension
-                  : effectiveTranscodeModel.container.extension,
-            )
-          : syncItem.videoFileName,
-      fTrickPlayModel: trickPlayFile,
-      mediaSegments: mediaSegments,
-      transcodeDownloadModel: isAudioItem ? null : effectiveTranscodeModel,
-    );
-
-    if (isAudioItem) {
-      await writeMusicOverlayFile(syncItem, effectiveMusicTranscodeModel);
-      await _saveSyncedLyrics(syncItem);
-    } else {
-      await writeOverlayFile(syncItem, effectiveTranscodeModel, subtitles);
-    }
-
-    if (isBeingRemoved(syncItem.id)) return null;
-    await updateItem(syncItem);
-
-    final currentTask = ref.read(downloadTasksProvider(syncItem.id));
     final user = ref.read(userProvider);
-
-    if (user == null) return null;
+    if (user == null || user.id != userId) return null;
 
     final mediaSource = playbackData.mediaSources.sourceFor(requestedSourceId);
 
@@ -1273,6 +1629,44 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       return null;
     }
 
+    // Again as it is now: removed meanwhile, it must not come back.
+    final row = await getSyncedItem(syncItem.id);
+    if (row == null || isBeingRemoved(syncItem.id)) return null;
+    // An earlier try's extras, which would write over what follows.
+    await _extras.drop([syncItem.id]);
+
+    final stream = VideoStream.fromPlayBackInfo(playbackData, ref, mediaSourceId: requestedSourceId);
+    final subtitles = isAudioItem ? <SubStreamModel>[] : [...?stream?.mediaStreamsModel?.subStreams];
+
+    // The subtitles and chapter pictures with the server's address, until they
+    // are in; [_fetchExtras] knows what is still to come by that.
+    syncItem = row.copyWith(
+      fChapters: item.overview.chapters ?? [],
+      subtitles: subtitles,
+      videoFileName: transcodeEnabled
+          ? row.videoFileName?.replaceAll(
+              path.extension(row.videoFileName ?? ""),
+              isAudioItem
+                  ? effectiveMusicTranscodeModel.container.extension
+                  : effectiveTranscodeModel.container.extension,
+            )
+          : row.videoFileName,
+      fTrickPlayModel: null,
+      mediaSegments: null,
+      transcodeDownloadModel: isAudioItem ? null : effectiveTranscodeModel,
+    );
+
+    await Directory(syncItem.directory.path).create(recursive: true);
+    if (isAudioItem) {
+      await writeMusicOverlayFile(syncItem, effectiveMusicTranscodeModel);
+    } else {
+      await writeOverlayFile(syncItem, effectiveTranscodeModel, subtitles);
+    }
+    if (!skipDownload) await syncItem.extrasFile.writeAsString(jsonEncode({'refusals': 0}));
+    if (isBeingRemoved(syncItem.id)) return null;
+    await _db.updateDownload(syncItem);
+
+    final currentTask = ref.read(downloadTasksProvider(syncItem.id));
     try {
       if (currentTask.task != null) {
         await ref.read(backgroundDownloaderProvider).cancelTaskWithId(currentTask.id);
@@ -1306,7 +1700,13 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
         final defaultDownloadStream = DownloadStream(id: syncItem.id, task: downloadTask, status: TaskStatus.enqueued);
         ref.read(downloadTasksProvider(syncItem.id).notifier).update((state) => defaultDownloadStream);
-        return await ref.read(backgroundDownloaderProvider).enqueue(downloadTask);
+        final enqueued = await ref.read(backgroundDownloaderProvider).enqueue(downloadTask);
+        if (enqueued) {
+          _extras.add([syncItem.id]);
+        } else if (await syncItem.extrasFile.exists()) {
+          await syncItem.extrasFile.delete();
+        }
+        return enqueued;
       }
     } catch (e) {
       log(e.toString());
@@ -1317,6 +1717,10 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   Future<void> removeAllSyncedData() async {
+    _toStart.clear();
+    _unfinishedLists.clear();
+    await Future.wait([_extras.clear(), _artwork.clear()]);
+    _artworkToWrite.clear();
     if (await mainDirectory.exists()) {
       await mainDirectory.delete(recursive: true);
     }
@@ -1391,25 +1795,33 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     });
   }
 
-  Future<void> _saveSyncedLyrics(SyncedItem syncItem) async {
+  Future<FetchOutcome> _saveSyncedLyrics(SyncedItem syncItem) async {
     try {
-      final response = await api.audioItemIdLyricsGet(itemId: syncItem.id);
+      // Not through the service, which answers "none" without a connection.
+      final response = await api.api.audioItemIdLyricsGet(itemId: syncItem.id);
+      final outcome = FetchOutcome.ofStatus(response.statusCode);
       final lyrics = response.body;
-      if (lyrics == null) {
-        if (syncItem.lyricsFile.existsSync()) {
-          await syncItem.lyricsFile.delete();
-        }
-        return;
+      if (outcome == FetchOutcome.saved && lyrics != null) {
+        await syncItem.lyricsFile.writeAsString(jsonEncode(lyrics.toJson()));
+        return outcome;
       }
-
-      await syncItem.lyricsFile.writeAsString(jsonEncode(lyrics.toJson()));
+      if (outcome == FetchOutcome.saved || outcome == FetchOutcome.absent) {
+        if (await syncItem.lyricsFile.exists()) await syncItem.lyricsFile.delete();
+        return FetchOutcome.absent;
+      }
+      return outcome;
     } catch (e) {
       log('Error saving lyrics for item ${syncItem.id}: ${e.toString()}');
+      return FetchOutcome.unreachable;
     }
   }
 }
 
 extension SyncNotifierHelpers on SyncNotifier {
+  /// The row for an item the server described: the one there is, or a new one,
+  /// which [_addRows] writes. Its pictures still have the server's address and
+  /// come in afterwards, so a long show does not hold up the episode asked
+  /// for.
   Future<SyncedItem> createSyncItem(BaseItemDto response, {SyncedItem? parent}) async {
     final ItemBaseModel item = ItemBaseModel.fromBaseDto(response, ref);
 
@@ -1419,10 +1831,6 @@ extension SyncNotifierHelpers on SyncNotifier {
 
     SyncedItem syncItem = await _syncItemData(parent, item, response);
 
-    if (parent == null) {
-      await _db.insertItem(syncItem);
-    }
-
     return syncItem.copyWith(
       fileSize: response.mediaSources?.firstOrNull?.size ?? 0,
       syncing: false,
@@ -1430,7 +1838,12 @@ extension SyncNotifierHelpers on SyncNotifier {
     );
   }
 
-  Future<SyncedItem> _syncItemData(SyncedItem? parent, ItemBaseModel item, BaseItemDto response) async {
+  Future<SyncedItem> _syncItemData(
+    SyncedItem? parent,
+    ItemBaseModel item,
+    BaseItemDto response, {
+    bool picturesNow = false,
+  }) async {
     final Directory? parentDirectory = parent?.directory;
 
     // Never join onto "": that yields a bare item id, which is a path relative
@@ -1450,7 +1863,9 @@ extension SyncNotifierHelpers on SyncNotifier {
     await dataFile.writeAsString(jsonEncode(response.toJson()));
     final imageData = item is AudioModel
         ? _audioImageDataFromParent(parent: parent, directory: directory)
-        : await saveImageData(item.images, directory);
+        : picturesNow
+            ? await saveImageData(item.images, directory)
+            : _onlyRealPictures(item.images);
 
     SyncedItem syncItem = SyncedItem(
       syncing: true,
@@ -1465,6 +1880,16 @@ extension SyncNotifierHelpers on SyncNotifier {
     return syncItem;
   }
 
+  static ImagesData? _onlyRealPictures(ImagesData? images) {
+    ImageData? real(ImageData? image) => image == null || image.path.isEmpty ? null : image;
+    return images?.copyWith(
+      primary: () => real(images.primary),
+      thumb: () => real(images.thumb),
+      logo: () => real(images.logo),
+      backDrop: () => images.backDrop?.map(real).nonNulls.toList(),
+    );
+  }
+
   ImagesData? _audioImageDataFromParent({required SyncedItem? parent, required Directory directory}) {
     final parentImages = parent?.fImages;
     final parentDirectory = parent?.directory;
@@ -1473,40 +1898,156 @@ extension SyncNotifierHelpers on SyncNotifier {
 
     ImageData? rebasePath(ImageData? image) {
       final imagePath = image?.path;
-      if (imagePath == null || imagePath.isEmpty) return null;
-
-      final absoluteParentPath = path.join(parentDirectory.path, imagePath);
-      final relativePath = path.relative(absoluteParentPath, from: directory.path);
-
-      return image?.copyWith(path: relativePath);
+      if (image == null || imagePath == null || imagePath.isEmpty) return null;
+      // The album's own is still to come, and is handed down then.
+      if (SyncNotifier._isOnServer(image)) return image;
+      return SyncNotifier._picturesFrom(parentDirectory, directory, image);
     }
 
     return parentImages.copyWith(
       primary: () => rebasePath(parentImages.primary),
+      thumb: () => rebasePath(parentImages.thumb),
       logo: () => rebasePath(parentImages.logo),
       backDrop: () => (parentImages.backDrop ?? []).map((image) => rebasePath(image)).whereType<ImageData>().toList(),
     );
   }
+
+  /// Writes the rows of [items] that have none yet, and has their pictures
+  /// fetched. What is being removed is left out: it must not come back.
+  Future<void> _addRows(Iterable<SyncedItem> items) async {
+    final rows = items.where((item) => !isBeingRemoved(item.id)).toList();
+    await _db.insertNew(rows);
+    _artwork.add([
+      for (final row in rows)
+        if (SyncNotifier._missesPictures(row.fImages)) row.id,
+    ]);
+  }
+
+  /// The row of [id]: the one there is, without asking the server again, or a
+  /// new one. Null when the server does not give it.
+  Future<SyncedItem?> _rowFor(String id, {SyncedItem? parent}) async {
+    final stored = await getSyncedItem(id);
+    if (stored != null) return stored;
+    final dto = (await api.usersUserIdItemsItemIdGetBaseItem(itemId: id)).body;
+    if (dto == null) return null;
+    final row = await createSyncItem(dto, parent: parent);
+    await _addRows([row]);
+    return row;
+  }
+
+  /// An album is stored under its artist; its parent is only the folder it
+  /// sits in.
+  Future<SyncedItem?> _albumRowFor(String id, {SyncedItem? artist}) async {
+    final stored = await getSyncedItem(id);
+    if (stored != null) return stored;
+    final dto = (await api.usersUserIdItemsItemIdGetBaseItem(itemId: id)).body;
+    if (dto == null) return null;
+    final artistId = dto.albumArtistId;
+    final parent = artist ?? (artistId != null ? await _rowFor(artistId) : null);
+    final row = await createSyncItem(dto, parent: parent);
+    await _addRows([row]);
+    return row;
+  }
+
+  /// All the server knows of each of [ids], fifty to a request, in their order.
+  /// One it leaves out of the answer is asked for by itself.
+  Future<List<BaseItemDto>> _detailsOf(List<String> ids) async {
+    final found = <String, BaseItemDto>{};
+    var answered = true;
+    for (final some in ids.slices(50)) {
+      try {
+        final response = await api.api.usersUserIdItemsGet(
+          userId: ref.read(userProvider)?.id,
+          ids: some,
+          fields: _everyField,
+          enableUserData: true,
+        );
+        for (final dto in response.bodyOrThrow.items ?? const <BaseItemDto>[]) {
+          if (dto.id case final id?) found[id] = dto;
+        }
+      } catch (e) {
+        answered = false;
+        log('Could not read ${some.length} items at once: $e');
+      }
+    }
+    for (final id in ids) {
+      if (found.containsKey(id)) continue;
+      final dto = (await api.usersUserIdItemsItemIdGetBaseItem(itemId: id)).body;
+      if (dto != null) {
+        found[id] = dto;
+      } else if (!answered) {
+        // Neither way: the server is away, and every one more is a wait.
+        break;
+      }
+    }
+    return [for (final id in ids) ?found[id]];
+  }
+
+  /// The rows of the tracks [ids], under [album] or each under its own. Gives
+  /// how many could not be read, for the caller to say so: a track left out
+  /// without a word is one that is missed on the plane.
+  Future<int> _addTracks(
+    List<String> ids, {
+    SyncedItem? album,
+    required void Function(SyncedItem track) onTrack,
+  }) async {
+    final tracks = <String, SyncedItem>{};
+    for (final id in ids) {
+      if (await getSyncedItem(id) case final stored?) tracks[id] = stored;
+    }
+    final unknown = ids.whereNot(tracks.containsKey).toSet().toList();
+    final details = await _detailsOf(unknown);
+    // Removed while the server answered: its tracks must not come back.
+    if (album != null && !await _stillStored(album)) return 0;
+    for (final dto in details) {
+      final albumId = dto.albumId;
+      final parent = album ?? (albumId != null ? await _albumRowFor(albumId) : null);
+      final row = await createSyncItem(dto, parent: parent);
+      tracks[row.id] = row;
+    }
+    await _addRows(unknown.map((id) => tracks[id]).nonNulls);
+    // Once each: a playlist may hold a song twice.
+    for (final id in ids.toSet()) {
+      if (tracks[id] case final track?) onTrack(track);
+    }
+    return ids.whereNot(tracks.containsKey).length;
+  }
+
+  static void _allRead(int missing) {
+    if (missing > 0) throw StateError('$missing could not be read from the server');
+  }
+
+  /// Runs [list], which writes the rows under [root]. Until it is through a
+  /// file next to the row says so, and the next launch or connection finishes
+  /// the list (see [_finishLists]).
+  Future<void> _listing(SyncedItem root, Future<void> Function() list) async {
+    await root.listingFile.writeAsString('{}');
+    try {
+      await list();
+      // Cut short by a change of account: finished when this one is back.
+      if (!await _stillStored(root)) return;
+      _unfinishedLists.remove(root.id);
+      if (await root.listingFile.exists()) await root.listingFile.delete();
+    } catch (_) {
+      _unfinishedLists.add(root.id);
+      rethrow;
+    }
+  }
+
+  /// Whether [root] still has its row: a list that goes on behind a download
+  /// stops when the show is removed, or the account is another.
+  Future<bool> _stillStored(SyncedItem root) async =>
+      mounted && !isBeingRemoved(root.id) && (await getSyncedItem(root.id))?.path == root.path;
 
   Future<SyncedItem?> syncMovie(
     ItemBaseModel item, {
     bool skipDownload = false,
     TranscodeDownloadModel? transcodeModel,
   }) async {
-    final response = await api.usersUserIdItemsItemIdGetBaseItem(
-      itemId: item.id,
-    );
+    final syncItem = await _rowFor(item.id);
+    if (syncItem == null || !syncItem.directory.existsSync()) return null;
 
-    final itemBaseModel = response.body;
-    if (itemBaseModel == null) return null;
-
-    SyncedItem syncItem = await createSyncItem(itemBaseModel);
-
-    if (!syncItem.directory.existsSync()) return null;
-
-    await _db.insertItem(syncItem);
-
-    await syncFile(syncItem, skipDownload, transcodeModel: transcodeModel);
+    if (!skipDownload) await syncFile(syncItem, false, transcodeModel: transcodeModel);
 
     return syncItem;
   }
@@ -1517,50 +2058,38 @@ extension SyncNotifierHelpers on SyncNotifier {
     SyncedItem? parent,
     TranscodeMusicDownloadModel? musicTranscodeModel,
   }) async {
-    final existingSyncedItem = await getSyncedItem(item.id);
-    if (existingSyncedItem != null && existingSyncedItem.videoFile.existsSync()) {
-      return existingSyncedItem;
-    }
+    SyncedItem? syncItem;
+    await _addTracks([item.id], album: parent, onTrack: (track) => syncItem = track);
 
-    final response = await api.usersUserIdItemsItemIdGetBaseItem(
-      itemId: item.id,
+    final track = syncItem;
+    if (track == null || !track.directory.existsSync()) return null;
+
+    if (!skipDownload) await syncFile(track, false, musicTranscodeModel: musicTranscodeModel);
+
+    return track;
+  }
+
+  /// Lists the tracks of [album] and starts the downloads of those not on the
+  /// device. Gives how many could not be read.
+  Future<int> _syncTracksOf(
+    SyncedItem album, {
+    required bool skipDownload,
+    TranscodeMusicDownloadModel? musicTranscodeModel,
+  }) async {
+    // Only which tracks there are: what is not known of them yet is asked for
+    // in full.
+    final response = await api.itemsGet(
+      parentId: album.id,
+      includeItemTypes: [BaseItemKind.audio],
+      recursive: false,
     );
-
-    final itemBaseModel = response.body;
-    if (itemBaseModel == null) return null;
-
-    SyncedItem? albumParent = parent;
-    if (albumParent == null && itemBaseModel.albumId != null) {
-      final albumResponse = await api.usersUserIdItemsItemIdGetBaseItem(
-        itemId: itemBaseModel.albumId!,
-      );
-      if (albumResponse.body != null) {
-        SyncedItem? artistItem;
-        final artistId = albumResponse.body!.albumArtistId;
-        if (artistId != null) {
-          final artistResponse = await api.usersUserIdItemsItemIdGetBaseItem(
-            itemId: artistId,
-          );
-          if (artistResponse.body != null) {
-            artistItem = await createSyncItem(artistResponse.bodyOrThrow);
-            await _db.insertItem(artistItem);
-          }
-        }
-        final albumItem = await createSyncItem(albumResponse.bodyOrThrow, parent: artistItem);
-        await _db.insertItem(albumItem);
-        albumParent = albumItem;
-      }
-    }
-
-    SyncedItem syncItem = await createSyncItem(itemBaseModel, parent: albumParent);
-
-    if (!syncItem.directory.existsSync()) return null;
-
-    await _db.insertItem(syncItem);
-
-    await syncFile(syncItem, skipDownload, musicTranscodeModel: musicTranscodeModel);
-
-    return syncItem;
+    return _addTracks(
+      response.bodyOrThrow.items.map((track) => track.id).toList(),
+      album: album,
+      onTrack: (track) {
+        if (!skipDownload && !track.videoFile.existsSync()) _startSoon(track, musicTranscodeModel: musicTranscodeModel);
+      },
+    );
   }
 
   Future<SyncedItem?> syncAlbum(
@@ -1569,70 +2098,15 @@ extension SyncNotifierHelpers on SyncNotifier {
     SyncedItem? parent,
     TranscodeMusicDownloadModel? musicTranscodeModel,
   }) async {
-    final response = await api.usersUserIdItemsItemIdGetBaseItem(
-      itemId: item.id,
+    final albumItem = await _albumRowFor(item.id, artist: parent);
+    if (albumItem == null || !albumItem.directory.existsSync()) return null;
+
+    await _listing(
+      albumItem,
+      () async => _allRead(
+        await _syncTracksOf(albumItem, skipDownload: skipDownload, musicTranscodeModel: musicTranscodeModel),
+      ),
     );
-
-    final itemBaseModel = response.body;
-    if (itemBaseModel == null) return null;
-
-    // The album is stored under its artist; its parent is only the folder it
-    // sits in.
-    SyncedItem? artistItem = parent;
-    final artistId = itemBaseModel.albumArtistId;
-    if (artistItem == null && artistId != null) {
-      final artistResponse = await api.usersUserIdItemsItemIdGetBaseItem(
-        itemId: artistId,
-      );
-      if (artistResponse.body != null) {
-        artistItem = await createSyncItem(artistResponse.bodyOrThrow);
-        await _db.insertItem(artistItem);
-      }
-    }
-
-    final albumItem = await createSyncItem(itemBaseModel, parent: artistItem);
-    if (!albumItem.directory.existsSync()) return null;
-
-    final tracksResponse = await api.itemsGet(
-      parentId: item.id,
-      includeItemTypes: [BaseItemKind.audio],
-      recursive: false,
-      enableUserData: true,
-      fields: [
-        ItemFields.mediastreams,
-        ItemFields.mediasources,
-        ItemFields.overview,
-        ItemFields.path,
-        ItemFields.parentid,
-        ItemFields.sortname,
-      ],
-    );
-
-    final tracks = tracksResponse.body?.items ?? [];
-
-    final Map<String, SyncedItem> newItems = {albumItem.id: albumItem};
-    final Map<String, SyncedItem> itemsToDownload = {};
-
-    for (var i = 0; i < tracks.length; i++) {
-      final track = tracks[i];
-      final trackDto = await api.usersUserIdItemsItemIdGetBaseItem(itemId: track.id);
-      if (trackDto.body == null) continue;
-      final syncedTrack = await createSyncItem(trackDto.bodyOrThrow, parent: albumItem);
-      newItems[syncedTrack.id] = syncedTrack;
-      if (!await syncedTrack.videoFile.exists()) {
-        itemsToDownload[syncedTrack.id] = syncedTrack;
-      }
-    }
-
-    await _db.insertMultipleEntries(newItems.values.toList());
-
-    if (!skipDownload) {
-      for (var i = 0; i < itemsToDownload.length; i++) {
-        final track = itemsToDownload.values.elementAt(i);
-        syncFile(track, false, musicTranscodeModel: musicTranscodeModel);
-      }
-    }
-
     return albumItem;
   }
 
@@ -1641,81 +2115,26 @@ extension SyncNotifierHelpers on SyncNotifier {
     bool skipDownload = false,
     TranscodeMusicDownloadModel? musicTranscodeModel,
   }) async {
-    final response = await api.usersUserIdItemsItemIdGetBaseItem(
-      itemId: item.id,
-    );
+    final artistItem = await _rowFor(item.id);
+    if (artistItem == null || !artistItem.directory.existsSync()) return null;
 
-    final itemBaseModel = response.body;
-    if (itemBaseModel == null) return null;
-
-    final artistItem = await createSyncItem(itemBaseModel);
-    if (!artistItem.directory.existsSync()) return null;
-
-    final albumsResponse = await api.itemsGet(
-      parentId: item.id,
-      includeItemTypes: [BaseItemKind.musicalbum],
-      recursive: false,
-      enableUserData: true,
-      fields: [
-        ItemFields.mediastreams,
-        ItemFields.mediasources,
-        ItemFields.overview,
-        ItemFields.path,
-        ItemFields.parentid,
-        ItemFields.sortname,
-      ],
-    );
-
-    final albums = albumsResponse.body?.items ?? [];
-
-    final Map<String, SyncedItem> newItems = {artistItem.id: artistItem};
-    final Map<String, SyncedItem> itemsToDownload = {};
-
-    for (var i = 0; i < albums.length; i++) {
-      final album = albums[i];
-      final albumDto = await api.usersUserIdItemsItemIdGetBaseItem(itemId: album.id);
-      if (albumDto.body == null) continue;
-      final syncedAlbum = await createSyncItem(albumDto.bodyOrThrow, parent: artistItem);
-      newItems[syncedAlbum.id] = syncedAlbum;
-
-      final tracksResponse = await api.itemsGet(
-        parentId: album.id,
-        includeItemTypes: [BaseItemKind.audio],
+    await _listing(artistItem, () async {
+      final response = await api.itemsGet(
+        parentId: item.id,
+        includeItemTypes: [BaseItemKind.musicalbum],
         recursive: false,
-        enableUserData: true,
-        fields: [
-          ItemFields.mediastreams,
-          ItemFields.mediasources,
-          ItemFields.overview,
-          ItemFields.path,
-          ItemFields.parentid,
-          ItemFields.sortname,
-        ],
       );
-
-      final tracks = tracksResponse.body?.items ?? [];
-
-      for (var j = 0; j < tracks.length; j++) {
-        final track = tracks[j];
-        final trackDto = await api.usersUserIdItemsItemIdGetBaseItem(itemId: track.id);
-        if (trackDto.body == null) continue;
-        final syncedTrack = await createSyncItem(trackDto.bodyOrThrow, parent: syncedAlbum);
-        newItems[syncedTrack.id] = syncedTrack;
-        if (!await syncedTrack.videoFile.exists()) {
-          itemsToDownload[syncedTrack.id] = syncedTrack;
-        }
+      // Album by album, so the first songs start while the rest is listed.
+      var missing = 0;
+      for (final album in response.bodyOrThrow.items) {
+        final albumItem = await _albumRowFor(album.id, artist: artistItem);
+        if (!await _stillStored(artistItem)) return;
+        missing += albumItem == null
+            ? 1
+            : await _syncTracksOf(albumItem, skipDownload: skipDownload, musicTranscodeModel: musicTranscodeModel);
       }
-    }
-
-    await _db.insertMultipleEntries(newItems.values.toList());
-
-    if (!skipDownload) {
-      for (var i = 0; i < itemsToDownload.length; i++) {
-        final track = itemsToDownload.values.elementAt(i);
-        syncFile(track, false, musicTranscodeModel: musicTranscodeModel);
-      }
-    }
-
+      _allRead(missing);
+    });
     return artistItem;
   }
 
@@ -1724,44 +2143,36 @@ extension SyncNotifierHelpers on SyncNotifier {
     bool skipDownload = false,
     TranscodeMusicDownloadModel? musicTranscodeModel,
   }) async {
-    final response = await api.usersUserIdItemsItemIdGetBaseItem(
-      itemId: item.id,
-    );
+    final playlistItem = await _rowFor(item.id);
+    if (playlistItem == null || !playlistItem.directory.existsSync()) return null;
 
-    final itemBaseModel = response.body;
-    if (itemBaseModel == null) return null;
+    await _listing(playlistItem, () async {
+      final response = await api.playlistsPlaylistIdItemsGet(playlistId: item.id);
+      final childIds = response.bodyOrThrow.items.whereType<AudioModel>().map((track) => track.id).toList();
 
-    final playlistItem = await createSyncItem(itemBaseModel);
-    if (!playlistItem.directory.existsSync()) return null;
+      // Before the tracks: a playlist lists the ones of these that have a row,
+      // and cut short it listed none.
+      await writePlaylistChildrenOverlay(playlistItem, childIds);
 
-    await _db.insertItem(playlistItem);
-
-    final tracksResponse = await api.playlistsPlaylistIdItemsGet(
-      playlistId: item.id,
-      enableUserData: true,
-      fields: [
-        ItemFields.mediastreams,
-        ItemFields.mediasources,
-        ItemFields.overview,
-        ItemFields.path,
-        ItemFields.parentid,
-        ItemFields.sortname,
-      ],
-    );
-
-    final playlistTracks = tracksResponse.body?.items.whereType<AudioModel>().toList() ?? [];
-
-    final childIds = playlistTracks.map((e) => e.id).whereType<String>().toList();
-
-    for (final track in playlistTracks) {
-      await syncAudio(track, skipDownload: skipDownload, musicTranscodeModel: musicTranscodeModel);
-    }
-
-    await writePlaylistChildrenOverlay(playlistItem, childIds);
-
+      var missing = 0;
+      for (final some in childIds.slices(50)) {
+        if (!await _stillStored(playlistItem)) return;
+        missing += await _addTracks(some, onTrack: (track) {
+          if (!skipDownload && !track.videoFile.existsSync()) {
+            _startSoon(track, musicTranscodeModel: musicTranscodeModel);
+          }
+        });
+      }
+      _allRead(missing);
+    });
     return playlistItem;
   }
 
+  /// Lists [item] with its seasons and episodes, and downloads the episode or
+  /// the season asked for, or all of it.
+  ///
+  /// What was asked for goes first: its season is listed, its download starts,
+  /// and this returns. The rest of a long show is listed behind it.
   Future<SyncedItem?> syncSeries(
     SeriesModel item, {
     SeasonModel? season,
@@ -1771,104 +2182,102 @@ extension SyncNotifierHelpers on SyncNotifier {
     /// Only write the rows for what the server has: nothing is downloaded.
     bool skipDownload = false,
   }) async {
-    final response = await api.usersUserIdItemsItemIdGetBaseItem(
-      itemId: item.id,
-    );
+    final seriesItem = await _rowFor(item.id);
+    if (seriesItem == null || !seriesItem.directory.existsSync()) return null;
 
-    List<SyncedItem> newItems = [];
+    final wholeShow = skipDownload || (season == null && episode == null);
+    var found = wholeShow;
+    late final List<BaseItemDto> seasons;
+    var listed = 0;
 
-    List<SyncedItem>? itemsToDownload = [];
-
-    SyncedItem seriesItem = await createSyncItem(response.bodyOrThrow);
-    newItems.add(seriesItem);
-    if (!seriesItem.directory.existsSync()) return null;
-
-    final seasonsResponse = await api.showsSeriesIdSeasonsGet(
-      seriesId: item.id,
-      isMissing: false,
-      enableUserData: true,
-      fields: [
-        ItemFields.mediastreams,
-        ItemFields.mediasources,
-        ItemFields.overview,
-        ItemFields.mediasourcecount,
-        ItemFields.airtime,
-        ItemFields.datecreated,
-        ItemFields.datelastmediaadded,
-        ItemFields.datelastrefreshed,
-        ItemFields.sortname,
-        ItemFields.seasonuserdata,
-        ItemFields.externalurls,
-        ItemFields.genres,
-        ItemFields.parentid,
-        ItemFields.path,
-        ItemFields.chapters,
-        ItemFields.trickplay,
-      ],
-    );
-
-    final seasons = seasonsResponse.body?.items ?? [];
-
-    for (var i = 0; i < seasons.length; i++) {
-      final newSeason = seasons[i];
-      final syncedSeason = await createSyncItem(newSeason, parent: seriesItem);
-      newItems.add(syncedSeason);
-      final episodesResponse = await api.showsSeriesIdEpisodesGet(
-        isMissing: false,
-        enableUserData: true,
-        fields: [
-          ItemFields.mediastreams,
-          ItemFields.mediasources,
-          ItemFields.overview,
-          ItemFields.mediasourcecount,
-          ItemFields.airtime,
-          ItemFields.datecreated,
-          ItemFields.datelastmediaadded,
-          ItemFields.datelastrefreshed,
-          ItemFields.sortname,
-          ItemFields.seasonuserdata,
-          ItemFields.externalurls,
-          ItemFields.genres,
-          ItemFields.parentid,
-          ItemFields.path,
-          ItemFields.chapters,
-          ItemFields.trickplay,
-        ],
-        seasonId: newSeason.id,
-        seriesId: seriesItem.id,
-      );
-
-      final episodes = episodesResponse.body?.items?.where((ep) => ep.seasonId == newSeason.id).toList() ?? [];
-
-      final episodeResults = await Future.wait(
-        episodes.map((ep) async {
-          final newEpisode = await createSyncItem(ep, parent: syncedSeason);
-          return (ep, newEpisode);
-        }),
-      );
-
-      for (final (ep, newEpisode) in episodeResults) {
-        newItems.add(newEpisode);
-        // A whole show asked for with neither a season nor an episode named
-        // used to write every row and download nothing at all.
-        final wanted = episode == null && season == null
-            ? true
-            : episode?.id == ep.id || newSeason.id == season?.id;
-        if (wanted && !skipDownload && !await newEpisode.videoFile.exists()) {
-          itemsToDownload.add(newEpisode);
+    // Season by season, until what was asked for is found - or to the end.
+    Future<void> list({required bool toTheEnd}) async {
+      while (listed < seasons.length && (toTheEnd || !found)) {
+        if (!await _stillStored(seriesItem)) return;
+        final next = seasons[listed];
+        final episodes = await _addSeason(seriesItem, next);
+        listed++;
+        for (final row in episodes) {
+          // A whole show asked for with neither a season nor an episode named
+          // used to write every row and download nothing at all.
+          final wanted = (episode == null && season == null) || episode?.id == row.id || next.id == season?.id;
+          if (wanted && !skipDownload && !await row.videoFile.exists()) {
+            _startSoon(row, transcodeModel: transcodeModel);
+          }
         }
+        if (next.id == season?.id || episodes.any((row) => row.id == episode?.id)) found = true;
       }
     }
 
-    // Removed while the rows were being gathered: they must not come back.
-    await _db.insertMultipleEntries(newItems.where((item) => !isBeingRemoved(item.id)).toList());
-
-    for (var i = 0; i < itemsToDownload.length; i++) {
-      final item = itemsToDownload[i];
-      //No need to await file sync happens in the background
-      syncFile(item, false, transcodeModel: transcodeModel);
+    await seriesItem.listingFile.writeAsString('{}');
+    try {
+      // Not through the service: that answers with the rows there are when the
+      // server cannot be reached, and the list would pass for complete.
+      final response = await api.api.showsSeriesIdSeasonsGet(
+        seriesId: item.id,
+        isMissing: false,
+        enableUserData: true,
+        fields: _showFields,
+      );
+      final all = response.bodyOrThrow.items ?? const <BaseItemDto>[];
+      bool isAskedFor(BaseItemDto dto) =>
+          season != null ? dto.id == season.id : episode != null && dto.indexNumber == episode.season;
+      seasons = [...all.where(isAskedFor), ...all.whereNot(isAskedFor)];
+      if (!wholeShow) await list(toTheEnd: false);
+    } catch (_) {
+      _unfinishedLists.add(seriesItem.id);
+      rethrow;
     }
 
-    return seriesItem;
+    if (wholeShow) {
+      await _listing(seriesItem, () => list(toTheEnd: true));
+    } else if (_listingBehind.add(seriesItem.id)) {
+      // One at a time per show: the one under way goes over every season too.
+      unawaited(
+        _listing(seriesItem, () => list(toTheEnd: true))
+            .catchError((Object e) => log('Listing the rest of ${seriesItem.id} failed: $e'))
+            .whenComplete(() => _listingBehind.remove(seriesItem.id)),
+      );
+    }
+
+    return found ? seriesItem : null;
   }
+
+  /// Writes the rows of one season and its episodes; gives the episodes.
+  Future<List<SyncedItem>> _addSeason(SyncedItem seriesItem, BaseItemDto season) async {
+    final syncedSeason = await createSyncItem(season, parent: seriesItem);
+    final response = await api.api.showsSeriesIdEpisodesGet(
+      userId: ref.read(userProvider)?.id,
+      isMissing: false,
+      enableUserData: true,
+      fields: _showFields,
+      seasonId: season.id,
+      seriesId: seriesItem.id,
+    );
+    final episodes = response.bodyOrThrow.items?.where((ep) => ep.seasonId == season.id) ?? const <BaseItemDto>[];
+    final rows = await Future.wait(episodes.map((ep) => createSyncItem(ep, parent: syncedSeason)));
+    // Removed while the rows were being gathered: they must not come back.
+    if (!await _stillStored(seriesItem)) return const [];
+    await _addRows([syncedSeason, ...rows]);
+    return rows;
+  }
+
+  static const _showFields = [
+    ItemFields.mediastreams,
+    ItemFields.mediasources,
+    ItemFields.overview,
+    ItemFields.mediasourcecount,
+    ItemFields.airtime,
+    ItemFields.datecreated,
+    ItemFields.datelastmediaadded,
+    ItemFields.datelastrefreshed,
+    ItemFields.sortname,
+    ItemFields.seasonuserdata,
+    ItemFields.externalurls,
+    ItemFields.genres,
+    ItemFields.parentid,
+    ItemFields.path,
+    ItemFields.chapters,
+    ItemFields.trickplay,
+  ];
 }

@@ -53,8 +53,14 @@ abstract class SyncedItem with _$SyncedItem {
 
   static String trickPlayPath = "TrickPlay";
   static String chaptersPath = "Chapters";
+  static const extrasFileName = "extras_pending.json";
+  static const listingFileName = "listing_pending.json";
 
-  List<Chapter> get chapters => fChapters.map((e) => e.copyWith(imageUrl: joinAll({"$path", e.imageUrl}))).toList();
+  /// A chapter picture that has not come down yet still has the server's
+  /// address.
+  List<Chapter> get chapters => fChapters
+      .map((e) => e.imageUrl.startsWith("http") ? e : e.copyWith(imageUrl: joinAll({"$path", e.imageUrl})))
+      .toList();
 
   ImagesData? get images => fImages?.copyWith(
         primary: () => _onDisk(fImages?.primary),
@@ -82,6 +88,16 @@ abstract class SyncedItem with _$SyncedItem {
   File get dataFile => File(joinAll(["$path", "data.json"]));
   File get overlayFile => File(joinAll(["$path", "overlay.json"]));
   File get lyricsFile => File(joinAll(["$path", "lyrics.json"]));
+
+  /// There while the subtitles, trick play, chapter pictures or lyrics of a
+  /// download are still to come. On disk with the item rather than in memory:
+  /// they come behind the video and may have to wait for Wi-Fi, and the app
+  /// can be closed in between.
+  File get extrasFile => File(joinAll(["$path", extrasFileName]));
+
+  /// There while the rows under a show, an album, an artist or a playlist are
+  /// being written, so a list cut short is finished at the next launch.
+  File get listingFile => File(joinAll(["$path", listingFileName]));
 
   Future<List<String>> getPlaylistChildIdsAsync() async {
     if (!overlayFile.existsSync()) return [];
@@ -154,6 +170,7 @@ abstract class SyncedItem with _$SyncedItem {
       videoFile,
       overlayFile,
       lyricsFile,
+      extrasFile,
       Directory(joinAll([directory.path, trickPlayPath])),
       Directory(joinAll([directory.path, chaptersPath])),
     ]) {

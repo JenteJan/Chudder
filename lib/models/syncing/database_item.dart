@@ -131,9 +131,46 @@ class AppDatabase extends _$AppDatabase {
         );
       });
 
-  Future<int> updateImages(String id, ImagesData images) =>
-      (update(databaseItems)..where((tbl) => tbl.id.equals(id) & tbl.userId.equals(userId)))
-          .write(DatabaseItemsCompanion(images: Value(jsonEncode(images.toJson()))));
+  /// Every row's id and folder, without reading what is in either.
+  Selectable<({String id, String? path})> get getFolders => (selectOnly(databaseItems)
+        ..addColumns([databaseItems.id, databaseItems.path])
+        ..where(databaseItems.userId.equals(userId)))
+      .map((row) => (id: row.read(databaseItems.id)!, path: row.read(databaseItems.path)));
+
+  /// The row of [item], and only while it is still in the same folder: the
+  /// other accounts on this device can have downloaded the same item.
+  Expression<bool> _rowOf(DatabaseItems tbl, SyncedItem item) =>
+      tbl.id.equals(item.id) & tbl.userId.equals(userId) & tbl.path.equals(item.path ?? '');
+
+  /// Writes the pictures of several rows at once: every write has all the
+  /// watchers read their rows again. A row whose pictures changed since it was
+  /// read is left alone.
+  Future<void> updateImages(Iterable<({SyncedItem row, ImagesData images})> changes) => transaction(() async {
+        for (final (:row, :images) in changes) {
+          final stored = await (selectOnly(databaseItems)
+                ..addColumns([databaseItems.images])
+                ..where(_rowOf(databaseItems, row)))
+              .map((found) => found.read(databaseItems.images))
+              .getSingleOrNull();
+          if (stored == null || ImagesData.fromJson(jsonDecode(stored)).toJson() != row.fImages?.toJson()) continue;
+          await (update(databaseItems)..where((tbl) => _rowOf(tbl, row)))
+              .write(DatabaseItemsCompanion(images: Value(jsonEncode(images.toJson()))));
+        }
+      });
+
+  /// Writes what a download brought along, and nothing else: the watched state
+  /// in [item] may be older than the row's by the time all of it has come
+  /// down. A row that has gone stays gone.
+  Future<int> updateDownload(SyncedItem item) {
+    final row = toDataBaseItem(item);
+    return (update(databaseItems)..where((tbl) => _rowOf(tbl, item))).write(DatabaseItemsCompanion(
+      videoFileName: row.videoFileName,
+      trickPlayModel: row.trickPlayModel,
+      mediaSegments: row.mediaSegments,
+      chapters: row.chapters,
+      subtitles: row.subtitles,
+    ));
+  }
 
   /// Every download's folder and artwork, for [SyncedArtwork]. Two columns
   /// and no [databaseConverter], which would read each row's data.json.
@@ -220,6 +257,15 @@ class AppDatabase extends _$AppDatabase {
         items.map(toDataBaseItem),
         mode: InsertMode.insertOrReplace,
       );
+    });
+  }
+
+  /// Adds those of [items] that have no row yet. The others are left as they
+  /// are: a download under way may have written to them since [items] was
+  /// read.
+  Future<void> insertNew(List<SyncedItem> items) async {
+    await batch((batch) {
+      batch.insertAll(databaseItems, items.map(toDataBaseItem), mode: InsertMode.insertOrIgnore);
     });
   }
 
