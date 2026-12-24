@@ -26,6 +26,7 @@ class LibraryChange {
     this.foldersRemovedFrom = const {},
     this.collectionFolders = const {},
     this.overflow = false,
+    this.unplaced = false,
   });
 
   /// Everything changed: more ids came in than are worth keeping (see
@@ -46,6 +47,14 @@ class LibraryChange {
 
   /// See [LibraryChange.everything].
   final bool overflow;
+
+  /// Whether a message merged into this batch named no library, whatever the
+  /// others name: see [librariesKnown].
+  final bool unplaced;
+
+  /// Whether [collectionFolders] says where all of it is. A server that could
+  /// not work that out, or only changed things, names none.
+  bool get librariesKnown => !overflow && !unplaced && collectionFolders.isNotEmpty;
 
   int get _size =>
       added.length +
@@ -112,6 +121,7 @@ class LibraryChange {
       foldersAddedTo: {...foldersAddedTo, ...other.foldersAddedTo},
       foldersRemovedFrom: {...foldersRemovedFrom, ...other.foldersRemovedFrom},
       collectionFolders: {...collectionFolders, ...other.collectionFolders},
+      unplaced: !librariesKnown || !other.librariesKnown,
     );
     return merged._size > kLibraryChangeMaxIds ? const LibraryChange.everything() : merged;
   }

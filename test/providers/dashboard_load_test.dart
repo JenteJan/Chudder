@@ -24,6 +24,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
@@ -58,6 +59,10 @@ class _FakeService extends JellyService {
       answer(name, value);
     }
   }
+
+  /// The oldest unanswered request called [name], to be answered by the test
+  /// when it likes.
+  Completer<Object?> takeBack(String name) => _pending[name]!.removeAt(0);
 
   int count(String name) => sent.where((request) => request == name).length;
 
@@ -97,10 +102,12 @@ class _FakeService extends JellyService {
     bool? groupItems,
   }) {
     latestFields.add(fields ?? const []);
+    latestOf.add(parentId);
     return _hold('latest');
   }
 
   final latestFields = <List<ItemFields>>[];
+  final latestOf = <String?>[];
   final resumeFields = <List<ItemFields>>[];
 
   @override
@@ -921,6 +928,107 @@ void main() {
       api.answerAll('latest', refused<List<BaseItemDto>>(500));
       await second;
       expect(latest(), before);
+    });
+  });
+
+  group('a change in the libraries', () {
+    final twoFilms = [
+      for (final id in ['old', 'older']) BaseItemDto(id: id, name: id, type: BaseItemKind.movie),
+    ];
+
+    Future<ViewsNotifier> load() async {
+      container.listen(jellyApiProvider, (_, _) {});
+      final views = container.read(viewsProvider.notifier);
+      final fetch = views.fetchViews();
+      await settle();
+      api.answer('views', _libraries([('films', CollectionType.movies), ('docs', CollectionType.movies)]));
+      await settle();
+      api.answer('latest', _FakeService.ok([twoFilms.first]));
+      api.answer('latest', _FakeService.ok([twoFilms.last]));
+      await fetch;
+      api.sent.clear();
+      api.latestOf.clear();
+      return views;
+    }
+
+    Map<String, List<String>> rows() => {
+      for (final view in container.read(viewsProvider).dashboardViews)
+        view.id: [for (final item in view.recentlyAdded) item.id],
+    };
+
+    test('asks for the Latest row of the library it is in, and leaves the others as they are', () async {
+      final views = await load();
+      final docs = container.read(viewsProvider).dashboardViews.last;
+      final fetch = views.fetchLatestFor(const LibraryChange(added: {'new'}, collectionFolders: {'films'}));
+      await settle();
+      expect(api.sent, ['latest']);
+      expect(api.latestOf, ['films']);
+      api.answer('latest', _FakeService.ok([const BaseItemDto(id: 'new', name: 'new', type: BaseItemKind.movie)]));
+      await fetch;
+      expect(rows(), {
+        'films': ['new'],
+        'docs': ['older'],
+      });
+      expect(identical(container.read(viewsProvider).dashboardViews.last, docs), isTrue);
+      expect(views.lastFetchAnswered, isTrue);
+    });
+
+    test('asks for the row holding something it changed as well', () async {
+      final views = await load();
+      final fetch = views.fetchLatestFor(
+        const LibraryChange(added: {'new'}, updated: {'older'}, collectionFolders: {'films'}),
+      );
+      await settle();
+      expect(api.latestOf, ['films', 'docs']);
+      api.answerAll('latest', _FakeService.ok(twoFilms));
+      await fetch;
+    });
+
+    for (final (what, change) in const [
+      ('that is too large to say', LibraryChange.everything()),
+      ('that names no library', LibraryChange(added: {'new'})),
+      ('in a library not known here', LibraryChange(added: {'new'}, collectionFolders: {'films', 'fresh'})),
+      ('of a library itself', LibraryChange(updated: {'docs'}, collectionFolders: {'films'})),
+    ]) {
+      test('$what asks for all of it', () async {
+        final views = await load();
+        final fetch = views.fetchLatestFor(change);
+        await settle();
+        expect(api.count('views'), 1);
+        expect(api.latestOf, ['films', 'docs']);
+        api.answer('views', _libraries([('films', CollectionType.movies), ('docs', CollectionType.movies)]));
+        api.answerAll('latest', _FakeService.ok(twoFilms));
+        await fetch;
+      });
+    }
+
+    test('that is refused keeps the row, and Home knows it is behind', () async {
+      final views = await load();
+      final fetch = views.fetchLatestFor(const LibraryChange(added: {'new'}, collectionFolders: {'films'}));
+      await settle();
+      api.answer('latest', Response<List<BaseItemDto>>(http.Response('', 503), null));
+      await fetch;
+      expect(rows()['films'], ['old']);
+      expect(views.lastFetchAnswered, isFalse);
+    });
+
+    test('answered after a newer fetch of everything is dropped', () async {
+      final views = await load();
+      final older = views.fetchLatestFor(const LibraryChange(added: {'new'}, collectionFolders: {'films'}));
+      await settle();
+      final newer = views.fetchViews();
+      await settle();
+      // The change's own request is the oldest; it is answered last here by
+      // holding it back.
+      final held = api.takeBack('latest');
+      api.answer('views', _libraries([('films', CollectionType.movies), ('docs', CollectionType.movies)]));
+      await settle();
+      api.answer('latest', _FakeService.ok([const BaseItemDto(id: 'newest', name: 'n', type: BaseItemKind.movie)]));
+      api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+      await newer;
+      held.complete(_FakeService.ok([const BaseItemDto(id: 'new', name: 'new', type: BaseItemKind.movie)]));
+      await older;
+      expect(rows()['films'], ['newest']);
     });
   });
 

@@ -17,6 +17,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
@@ -191,6 +192,54 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
 
   Future<ViewsModel?> fetchViews() => _inFlight ??= _fetchViews().whenComplete(() => _inFlight = null);
 
+  /// The Latest rows the server's [change] can move: those of the libraries
+  /// it names, and any holding something it touches. Everything is fetched
+  /// again where it does not say which libraries those are, or names one not
+  /// known here - a new one.
+  Future<void> fetchLatestFor(LibraryChange change) async {
+    // One under way may have been asked for before the change.
+    await _inFlight;
+    if (!mounted) return;
+    final known = {for (final view in state.views) view.id};
+    if (!_answered ||
+        !change.librariesKnown ||
+        !known.containsAll(change.collectionFolders) ||
+        change.updatedAny(known) ||
+        change.removedAny(known)) {
+      await fetchViews();
+      return;
+    }
+    if (inOfflineBlip(ref)) {
+      _lastFetchAnswered = false;
+      return;
+    }
+    final changes = _connectivityChanges;
+    final fetches = _fetches;
+    final showAllCollections = ref.read(clientSettingsProvider).showAllCollectionTypes;
+    final latest = <String, List<ItemBaseModel>?>{};
+    await Future.wait([
+      for (final view in state.views)
+        if (!_excludedFromLatest(view.id) &&
+            (change.contentsChangedIn([view.id]) || change.touches(view.recentlyAdded.map((item) => item.id))))
+          _guarded(_fetchLatest(view.libraryKey, showAllCollections)).then((result) {
+            final (items, error, _) = result;
+            // The row stays as it was, and Home does not take it for new.
+            error == null ? latest[view.id] = items : _lastFetchAnswered = false;
+          }),
+    ]);
+    // Gone offline on the way, or everything asked for since: that is newer.
+    if (!mounted || latest.isEmpty || changes != _connectivityChanges || fetches != _fetches) return;
+    List<ViewModel> updated(List<ViewModel> views) => [
+          for (final view in views)
+            latest.containsKey(view.id) ? view.copyWith(recentlyAdded: latest[view.id]) : view,
+        ];
+    state = state.copyWith(views: updated(state.views), dashboardViews: updated(state.dashboardViews));
+    _snapshot.scheduleWrite();
+  }
+
+  /// Moves on with every fetch of everything.
+  int _fetches = 0;
+
   /// The libraries of the fetch under way, once the server has listed them.
   Completer<List<ViewModel>>? _listed;
 
@@ -260,6 +309,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
 
   Future<ViewsModel?> _fetchViews() async {
     _lastFetchAnswered = false;
+    _fetches++;
     // Offline every request answers "nothing" at once, and for a moment
     // offline that would empty the libraries and their rows; see
     // [kOfflineLayoutDelay].
@@ -420,6 +470,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
   }
 
   void clear() {
+    _fetches++;
     _answered = false;
     _lastFetchAnswered = false;
     state = ViewsModel();

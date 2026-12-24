@@ -85,6 +85,18 @@ void main() {
       expect(b.merge(a).added, {_id(1)});
     });
 
+    test('a batch knows its libraries only where every message in it does', () {
+      const film = LibraryChange(added: {'film'}, collectionFolders: {_movies});
+      const episode = LibraryChange(added: {'episode'}, collectionFolders: {_shows});
+      const lost = LibraryChange(added: {'somewhere'});
+      expect(film.merge(episode).librariesKnown, isTrue);
+      expect(film.merge(episode).collectionFolders, {_movies, _shows});
+      expect(lost.librariesKnown, isFalse);
+      expect(film.merge(lost).librariesKnown, isFalse);
+      expect(lost.merge(film).merge(episode).librariesKnown, isFalse);
+      expect(const LibraryChange.everything().librariesKnown, isFalse);
+    });
+
     test('too many ids become "everything changed", which concerns everything', () {
       var change = const LibraryChange();
       for (var n = 0; n <= kLibraryChangeMaxIds; n++) {

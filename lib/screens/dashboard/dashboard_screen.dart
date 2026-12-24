@@ -180,12 +180,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ]);
   }
 
-  /// The rows a change in the libraries can move - every library's Latest
-  /// row, Continue and Next up - and not the rest of [_refreshHome]: the
-  /// account, the banner and the genre and suggestion rows stay as they are.
-  Future<void> _refreshForLibraryChange() async {
+  /// The rows a change in the libraries can move - the Latest rows of the
+  /// libraries it is in, Continue and Next up - and not the rest of
+  /// [_refreshHome]: the account, the banner and the genre and suggestion rows
+  /// stay as they are.
+  Future<void> _refreshForLibraryChange(LibraryChange change) async {
     await Future.wait([
-      ref.read(viewsProvider.notifier).fetchViews().then<void>((_) {}, onError: (_) {}),
+      ref.read(viewsProvider.notifier).fetchLatestFor(change).then<void>((_) {}, onError: (_) {}),
       ref.read(dashboardProvider.notifier).fetchNextUpAndResume().then<void>((_) {}, onError: (_) {}),
     ]);
   }
@@ -360,7 +361,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         onRefresh: _refreshHome,
         liveUpdates: LiveLibraryUpdates(
           affects: _libraryChangeAffects,
-          refresh: (_) => _refreshForLibraryChange(),
+          refresh: _refreshForLibraryChange,
         ),
         child: (context) => PinchPosterZoom(
           scaleDifference: (difference) => ref.read(clientSettingsProvider.notifier).addPosterSize(difference),
