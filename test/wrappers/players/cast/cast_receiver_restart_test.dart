@@ -15,6 +15,7 @@ import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
 import 'package:chudder/wrappers/players/cast/desktop/desktop_cast_player.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
+import 'package:chudder/wrappers/players/jellyfin_cast_channel.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 class _Channel implements CastV2Channel {
@@ -67,7 +68,7 @@ class _Channel implements CastV2Channel {
 
 class _Sessions implements GoogleCastSessionManagerPlatformInterface {
   final log = <String>[];
-  final ended = StreamController<Object?>.broadcast();
+  final ended = StreamController<CastSessionEvent>.broadcast();
   final _sessions = StreamController<GoogleCastSession?>.broadcast();
 
   /// How many starts come to nothing first.
@@ -86,7 +87,7 @@ class _Sessions implements GoogleCastSessionManagerPlatformInterface {
     Timer(const Duration(milliseconds: 50), () {
       _state = GoogleCastConnectState.disconnected;
       log.add('stopped');
-      ended.add(null);
+      ended.add(CastSessionEvent.ended);
     });
     return true;
   }
@@ -362,6 +363,8 @@ void main() {
       sessionManager: sessions,
     );
 
+    // The SDK's own events, as the app hands them over: a null in their place
+    // broke every restart on Android.
     test('the next session waits until the one before is over', () async {
       final sessions = _Sessions();
       await restart(sessions);

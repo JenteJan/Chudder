@@ -141,7 +141,9 @@ Future<void> restartCastSession(
   GoogleCastSessionManagerPlatformInterface? sessionManager,
 }) async {
   final sessions = sessionManager ?? GoogleCastSessionManager.instance;
-  final over = ended.first.timeout(endTimeout, onTimeout: () => null);
+  // Taken to nothing first: the stream is one of the SDK's own events, and a
+  // timeout on that has no null to give.
+  final over = ended.first.then<void>((_) {}).timeout(endTimeout, onTimeout: () {});
   await sessions.endSessionAndStopCasting().timeout(endTimeout, onTimeout: () => false);
   await over;
   await settled();
