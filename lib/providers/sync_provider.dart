@@ -158,6 +158,10 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   /// Shows whose other seasons are being listed behind the download.
   final Set<String> _listingBehind = {};
 
+  /// Lists being made now. Their file says cut short as well, and is not to be
+  /// taken at its word.
+  final Set<String> _listingNow = {};
+
   /// Lists that were cut short, to be finished when there is a connection.
   final Set<String> _unfinishedLists = {};
 
@@ -309,7 +313,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   Future<void> _finishLists() async {
     for (final id in _unfinishedLists.toList()) {
       if (!mounted || ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
-      if (_listingBehind.contains(id) || !_unfinishedLists.remove(id)) continue;
+      if (_listingNow.contains(id) || !_unfinishedLists.remove(id)) continue;
       try {
         final root = await getSyncedItem(id);
         if (root != null) await _listAgain(root);
@@ -2022,8 +2026,9 @@ extension SyncNotifierHelpers on SyncNotifier {
   /// file next to the row says so, and the next launch or connection finishes
   /// the list (see [_finishLists]).
   Future<void> _listing(SyncedItem root, Future<void> Function() list) async {
-    await root.listingFile.writeAsString('{}');
+    final first = _listingNow.add(root.id);
     try {
+      await root.listingFile.writeAsString('{}');
       await list();
       // Cut short by a change of account: finished when this one is back.
       if (!await _stillStored(root)) return;
@@ -2032,6 +2037,8 @@ extension SyncNotifierHelpers on SyncNotifier {
     } catch (_) {
       _unfinishedLists.add(root.id);
       rethrow;
+    } finally {
+      if (first) _listingNow.remove(root.id);
     }
   }
 

@@ -591,6 +591,21 @@ void main() {
       }, 'the album cover on its track');
     });
 
+    test('a list still being made is not taken for one cut short', () async {
+      addArtist();
+      final gate = server.held['/Users/me/Items'] = Completer<void>();
+      final app = start();
+      final artist = app.container.read(Provider((ref) => ArtistModel.fromBaseDto(dto('artist'), ref)));
+      final listed = app.sync.syncArtist(artist, musicTranscodeModel: music);
+      // Past the look for unfinished lists, three seconds after the start.
+      await Future<void>.delayed(const Duration(milliseconds: 3600));
+      expect(server.asked('/Users/me/Items'), hasLength(1));
+      gate.complete();
+      await listed;
+      await until(() => server.asked('VIDEO').length == 10, 'ten songs');
+      expect(server.asked('/Users/me/Items'), hasLength(5));
+    });
+
     test('a playlist asks for each album and artist once', () async {
       addArtist();
       server.add('list', 'Playlist');
