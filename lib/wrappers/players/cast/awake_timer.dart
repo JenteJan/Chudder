@@ -69,3 +69,49 @@ class StandstillWatch {
     return now.difference(_since!) >= limit;
   }
 }
+
+/// Since when a television has stood still, paused or done, by the clock on
+/// the wall: a phone that sleeps through the pause has no timers.
+///
+/// After a pause as long as [covers] the television may have put its
+/// screensaver over the receiver. Resumed, there is only the sound, with
+/// nothing in what the device says to show it, and no other stream gets a
+/// picture either: only a receiver started anew has one.
+class LongStill {
+  static const covers = Duration(minutes: 5);
+
+  DateTime? _since;
+
+  /// When the device was last heard, and the silence before that: what comes
+  /// first after it can be from before it.
+  DateTime? _heardAt;
+  ({DateTime from, DateTime to})? _silence;
+
+  bool get mayBeCovered => switch (_since) {
+    final since? => time.clock.now().difference(since) >= covers,
+    null => false,
+  };
+
+  /// The device was heard, of whatever.
+  void heard() {
+    final now = time.clock.now();
+    if (_heardAt case final last? when now.difference(last) > const Duration(seconds: 3)) {
+      _silence = (from: last, to: now);
+    }
+    _heardAt = now;
+  }
+
+  void moves() => _since = null;
+
+  /// Nothing plays from now on.
+  void stops() => _since ??= time.clock.now();
+
+  /// The device says it is paused. Paused with its own remote while this phone
+  /// slept, that can have been any moment since.
+  void pauses() {
+    final now = time.clock.now();
+    final silence = _silence;
+    final slept = silence != null && now.difference(silence.to) < const Duration(seconds: 3);
+    _since ??= slept ? silence.from : now;
+  }
+}

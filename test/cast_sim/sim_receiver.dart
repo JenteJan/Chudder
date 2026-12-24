@@ -28,7 +28,7 @@ class ReceiverEngine extends TvEngine {
   int get subtitleShown => subtitle;
 }
 
-class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaStatus {
+class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaStatus, RestartsReceiver {
   SimReceiver(super.server, super.proxy, super.random);
 
   @override
@@ -91,6 +91,37 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   @override
   Future<void> askMediaStatus() async {
     if (!_lost) later(toPhone: false, _tellMedia);
+  }
+
+  /// Paused for ten minutes it is behind the screensaver, as measured: then
+  /// there is only sound, and nothing new begins.
+  int _stood = 0;
+  int restarts = 0;
+  bool _restarting = false;
+
+  /// Just started, it does not listen yet.
+  bool _deaf = false;
+
+  @override
+  bool get canRestart => !_lost && !_restarting;
+
+  @override
+  Future<bool> restartReceiver() async {
+    restarts++;
+    _restarting = true;
+    _idle();
+    tv.covered = false;
+    for (var tries = 0; tries < 4; tries++) {
+      await Future<void>.delayed(Duration(milliseconds: 2000 + random.nextInt(3000)));
+      if (closed) return false;
+      if (_lost) continue;
+      _restarting = false;
+      _deaf = random.nextBool();
+      _phone.zone.parent!.run(() => Timer(const Duration(seconds: 2), () => _deaf = false));
+      return true;
+    }
+    link(CastLinkEvent.ended);
+    return false;
   }
 
   bool get _lost => linkDown || server.net.cut || closed;
@@ -166,7 +197,10 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
       return;
     }
     _serverGone = 0;
+    _stood = tv.state == TvState.paused ? _stood + 1 : 0;
+    if (_stood >= 600) tv.covered = true;
     if (tv.state == TvState.loading) {
+      if (tv.covered) return;
       if (--_secondsLeft > 0) return;
       if (refuses > 0) {
         refuses--;
@@ -207,7 +241,11 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   @override
   void remotePause() => _pause(true);
   @override
-  void remotePlay() => _pause(false);
+  void remotePlay() {
+    // A key wakes it, as far as is known.
+    tv.covered = false;
+    _pause(false);
+  }
 
   @override
   void takeOver() {
@@ -234,6 +272,7 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   }
 
   void _take(Map<String, Object?> message) {
+    if (_deaf || _restarting) return;
     final options = message['options']! as Map<String, Object?>;
     switch (message['command']) {
       case 'Identify':

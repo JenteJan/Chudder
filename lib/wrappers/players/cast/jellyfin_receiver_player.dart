@@ -13,6 +13,7 @@ import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/awake_timer.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
@@ -326,6 +327,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   }
 
   Future<void> _sendItem(bool play, Duration startPosition) async {
+    if (_startsAnew(startPosition, play: play)) return;
     // The receiver fetches the item itself; its address is not needed.
     acknowledged = false;
     _gaveUp = false;
@@ -361,6 +363,86 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     await beginPlayback();
   }
 
+  final _still = LongStill();
+
+  /// The receiver is being started anew, and the place the item goes on from
+  /// then: null when it was stopped meanwhile.
+  bool _startingAnew = false;
+  Duration? _anewAt;
+
+  /// Resumed while the link was down: the receiver is started anew once it is
+  /// back.
+  bool _anewOwed = false;
+
+  bool get _canRestartReceiver => switch (transport) {
+    final RestartsReceiver receiver => receiver.canRestart,
+    _ => false,
+  };
+
+  bool get _mayBeCovered => _still.mayBeCovered && _itemStub['MediaType'] != 'Audio';
+
+  /// Starts the receiver anew when a screensaver may have covered it, and
+  /// hands it the item from [at] with whatever is picked by then. Returns
+  /// whether it does, or did already: nothing else is to be sent then.
+  bool _startsAnew(Duration at, {bool? play}) {
+    final starts = !_startingAnew && _mayBeCovered && _canRestartReceiver;
+    if (!starts && !_startingAnew) return false;
+    if (play != null) _want(play: play);
+    _anewAt = at;
+    _completedSignaled = false;
+    _position.set(at);
+    _holdStartAt(at);
+    _syncPositionTicker(false);
+    lastState = lastState.update(
+      buffering: true,
+      playing: _wantsPlay,
+      completed: false,
+      error: false,
+      position: at,
+      duration: knownDuration?.call(),
+    );
+    _stateController.add(lastState);
+    if (starts) unawaited(_startAnew());
+    return true;
+  }
+
+  Future<void> _startAnew() async {
+    _log.info('It stood still for long - starting the receiver on "$deviceName" anew');
+    _startingAnew = true;
+    _anewOwed = false;
+    _restarts++;
+    _restarting = false;
+    _awaitingStart = false;
+    for (final timer in [
+      _playNowTimer,
+      _startWatchdog,
+      _mediaPoll,
+      _clearSubtitlesTimer,
+      _advanceWatchdog,
+      _lateStopTimer,
+      _seekStopTimer,
+      _endTimer,
+      _resumeWatchdog,
+    ]) {
+      timer?.cancel();
+    }
+    // The server hears that it stopped only from the receiver itself.
+    if (_playNowOptions != null) await _stopAndWait(const Duration(seconds: 2));
+    final back = !_closed && await (transport as RestartsReceiver).restartReceiver();
+    _startingAnew = false;
+    _still.moves();
+    final at = _anewAt;
+    if (!back || _closed || _sessionEnded || at == null) return;
+    receiverStartedAnew();
+    _linkSuspended = false;
+    await identify();
+    await _sendItem(_wantsPlay, at);
+  }
+
+  /// For subclasses that keep what they know of the receiver.
+  @protected
+  void receiverStartedAnew() {}
+
   /// A track or quality change is on its way: the item has been asked for again
   /// and does not play yet.
   bool _restarting = false;
@@ -392,17 +474,24 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   DateTime? _playNowAt;
   DateTime? _itemSentAt;
 
+  /// The last PlayNow was one more for a receiver that had not answered.
+  bool _sentTwice = false;
+
   Timer? _lateStopTimer;
 
   /// The stop to expect is that of a seek.
   bool _sought = false;
+  DateTime? _seekedAt;
   Timer? _seekStopTimer;
 
   /// Whether a stop may still be that of the stream being replaced.
   bool get _changingStream {
     final sent = _playNowAt;
+    final asked = _itemSentAt;
     return _restarting ||
         _startingAt != null ||
+        // Sent twice to a receiver slow to answer, it drops the first of the two.
+        (_sentTwice && asked != null && !_streamPlayed && time.clock.now().difference(asked) < const Duration(seconds: 20)) ||
         (sent != null && !_reachedEnd() && time.clock.now().difference(sent) < const Duration(seconds: 10));
   }
 
@@ -432,7 +521,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (_lateStopTimer?.isActive ?? false) return;
     _log.info('A stop while the stream is being changed - waiting for the new one to start');
     _lateStopTimer = Timer(lateStopWait, () {
-      if (!_closed) signalSessionEnded('nothing started after the receiver stopped');
+      if (_closed) return;
+      // Changed in its last seconds, that was all there was left to play.
+      if (_reachedEnd(within: const Duration(seconds: 5))) return _signalCompleted();
+      signalSessionEnded('nothing started after the receiver stopped');
     });
   }
 
@@ -558,11 +650,12 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _playNowTimer?.cancel();
     const retryDelays = [Duration(seconds: 5), Duration(seconds: 12), Duration(seconds: 18)];
     var attempts = 0;
+    _sentTwice = false;
 
     Future<void> attempt() async {
       final options = _playNowOptions;
       if (acknowledged || options == null) return;
-      attempts++;
+      _sentTwice = ++attempts > 1;
       _log.info('PlayNow → "$deviceName" (attempt $attempts, item ${_itemStub['Id']})');
       await sendCommand('PlayNow', options);
     }
@@ -600,6 +693,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (lastState.error && _itemStub['Id'] != null && !_awaitingStart) {
       return loadVideo('', true, startPosition: lastState.position);
     }
+    if (_startsAnew(_startingAt ?? lastState.position, play: true)) return;
+    if (_mayBeCovered && transport is RestartsReceiver) _anewOwed = true;
     _want(play: true);
     _pauseOnceStarted = false;
     // Optimistic; the receiver confirms via playstatechange.
@@ -612,6 +707,12 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
 
   @override
   Future<void> pause() async {
+    if (_startingAnew) {
+      _want(play: false);
+      lastState = lastState.update(playing: false);
+      _stateController.add(lastState);
+      return;
+    }
     // One that still loads does not take a pause; it gets it again then.
     _want(play: false);
     _pauseOnceStarted = true;
@@ -630,6 +731,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// button while casting). Ending the session is [dispose] / [leave].
   @override
   Future<void> stop() async {
+    _anewAt = null;
+    _anewOwed = false;
+    _still.stops();
     _playNowTimer?.cancel();
     _startWatchdog?.cancel();
     _awaitingStart = false;
@@ -649,6 +753,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
 
   @override
   Future<void> seek(Duration position) async {
+    if (_playNowOptions != null && _startsAnew(position)) return;
     // A seek restarts the stream on the receiver (transcodes begin again at the
     // new position), and it reports the old one stopped. That stop is ours.
     // And like any start it plays, with whatever subtitle the television likes.
@@ -666,6 +771,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (!_awaitingStart) _clearSubtitlesOnStart = (_chosenSubtitle ?? -1) == -1;
     expectReceiverStop();
     _sought = true;
+    _seekedAt = time.clock.now();
     await sendCommand('Seek', {'position': position.inSeconds});
     _position.set(position);
     _holdStartAt(position);
@@ -750,7 +856,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
 
   Future<void> _restartAtCurrentPosition(String reason) async {
     // The film is over and the next one is on its way.
-    if (_completedSignaled) return;
+    if (_completedSignaled || _startsAnew(_startingAt ?? lastState.position)) return;
     final resumeAt = lastState.position;
     final restart = ++_restarts;
     _pauseOnceStarted = !_wantsPlay && !lastState.error && !lastState.completed;
@@ -1042,6 +1148,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _log.finer('Receiver raw: ${raw.length > 700 ? raw.substring(0, 700) : raw}');
     _linkSuspended = false;
     final report = parseReceiverMessage(raw);
+    // The last words of the receiver that is stopped.
+    if (_startingAnew) {
+      if (report?.type == 'playbackstop') confirmReceiverStopped();
+      return;
+    }
     // A receiver with nothing on answers Identify too, naming no item.
     final emptyReply = report?.type == 'playbackstop' && report?.itemId == null && _awaitingIdentifyReply;
     // Nor does the answer to a question of ours that there is no media.
@@ -1066,6 +1177,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       }
     }
     onReport(report);
+    _still.heard();
     _noteMediaState(report.mediaPlayerState);
     if (report.mediaPlayerState case final state?) {
       noteMedia(state, session: report.mediaSession, broke: state == 'IDLE' && report.mediaIdleReason == 'ERROR');
@@ -1151,6 +1263,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       _matchReceiverTracks();
     }
     if (report.volumeLevel != null) _volumeLevel = report.volumeLevel;
+    if (stopped) {
+      _still.stops();
+    } else if (reportedItem != null && report.playing != null) {
+      report.playing! ? _still.moves() : _still.pauses();
+    }
 
     // The receiver's report is the authoritative position — re-anchor to it.
     // Except in a stop: that one carries no position (zero), and taking it
@@ -1165,6 +1282,15 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
         reportedItem == _itemStub['Id'] &&
         position > _sentTo + const Duration(seconds: 30) &&
         time.clock.now().difference(wentBackAt) < const Duration(seconds: 6)) {
+      position = null;
+    }
+    // Of several seeks in a row it tells of each: only the last one counts.
+    final seekedAt = _seekedAt;
+    if (position != null &&
+        seekedAt != null &&
+        reportedItem == _itemStub['Id'] &&
+        (position - _sentTo).abs() > const Duration(seconds: 12) &&
+        time.clock.now().difference(seekedAt) < const Duration(seconds: 6)) {
       position = null;
     }
     // The stream before was still where the new one is to begin, and its last
@@ -1229,7 +1355,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // reports its own stop position and the server applies its resume rules.
     if (!stopped && reportedItem != null) _seekStopTimer?.cancel();
     if (reportedItem != null && !stopped) _endTimer?.cancel();
-    if (stopped && _stopExpected && !_sought && !_restarting) _watchEnd();
+    if (stopped && _stopExpected && !_sought && (!_restarting || _restartSent)) _watchEnd();
     if (stopped && _stopExpected && _sought && !_restarting) {
       // Near the end the film can be over before the seek gets there: that stop
       // was its end, and nothing starts after it.
@@ -1357,7 +1483,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   void _watchEnd() {
     if (!_reachedEnd(within: const Duration(seconds: 5)) || (_endTimer?.isActive ?? false)) return;
     _endTimer = Timer(const Duration(seconds: 15), () {
-      if (_closed || _restarting || _linkSuspended || !_reachedEnd()) return;
+      if (_closed || (_restarting && !_restartSent) || _linkSuspended || !_reachedEnd()) return;
       _signalCompleted();
     });
   }
@@ -1370,6 +1496,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   void _signalCompleted() {
     if (_completedSignaled || _sessionEnded) return;
     _completedSignaled = true;
+    _still.stops();
     _position.stop();
     _log.info('Receiver reached the end of the item — signaling completion');
     lastState = lastState.update(playing: false, buffering: false, completed: true);
@@ -1409,6 +1536,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     unawaited(transport.refreshVolumeControl());
     final resumedAt = time.clock.now();
     _resumeWatchdog?.cancel();
+    if (_anewOwed && _wantsPlay && _startsAnew(_startingAt ?? lastState.position)) return;
+    _anewOwed = false;
     // What was sent meanwhile is lost, and [_startWatchdog] watches this one.
     if (_awaitingStart) {
       if (!acknowledged) startPlayNowAttempts();

@@ -85,12 +85,6 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// How often the receiver may be started anew, at most.
   static const restartEvery = Duration(minutes: 10);
 
-  /// After a pause this long the television may have put its screensaver over
-  /// the receiver. Resumed, there is only the sound, with nothing in what the
-  /// device says to show it, and no other stream gets a picture either: only a
-  /// receiver started anew has one.
-  static const screensaverAfter = Duration(minutes: 5);
-
   /// What is left of a film that is over, at most: the credits a device skips
   /// or counts differently.
   static const endedEarly = Duration(seconds: 30);
@@ -159,14 +153,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   Future<bool>? _restarting;
   DateTime? _restartedAt;
 
-  /// Since when the device has stood still, paused or done. By the clock on the
-  /// wall: a phone that sleeps through the pause has no timers.
-  DateTime? _stillSince;
-
-  /// When the device was last heard, and the silence before that: from when to
-  /// when. What comes first after it can be from before it.
-  DateTime? _heardAt;
-  ({DateTime from, DateTime to})? _silence;
+  final _still = LongStill();
 
   /// Resumed while the link was down: the receiver is started anew once it is
   /// back.
@@ -341,20 +328,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final position = status.position == null ? null : _offset + status.position!;
     if (status.state != CastMediaState.buffering) _stallWatch?.cancel();
     if (status.state != CastMediaState.playing) _standstill.reset();
-    final now = time.clock.now();
-    if (_heardAt case final last? when now.difference(last) > const Duration(seconds: 3)) {
-      _silence = (from: last, to: now);
-    }
-    _heardAt = now;
-    if (status.state == CastMediaState.playing) {
-      _stillSince = null;
-    } else if (status.state == CastMediaState.paused) {
-      // Paused with its own remote while this phone slept, that can have been
-      // any moment since.
-      final silence = _silence;
-      final slept = silence != null && now.difference(silence.to) < const Duration(seconds: 3);
-      _stillSince ??= slept ? silence.from : now;
-    }
+    _still.heard();
+    if (status.state == CastMediaState.playing) _still.moves();
+    if (status.state == CastMediaState.paused) _still.pauses();
     if (_catchesUp(status.state)) return;
     _noteTheirs(status.state);
     switch (status.state) {
@@ -421,7 +397,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   }
 
   void _finish() {
-    _stillSince ??= time.clock.now();
+    _still.stops();
     _loaded = false;
     _loading = false;
     _stopWatches();
@@ -452,7 +428,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// paused as was asked for last. Whatever is picked meanwhile comes first.
   Future<void> _loadAnew(Duration from) {
     _fresh = true;
-    _stillSince = null;
+    _still.moves();
     _restartOwed = false;
     final restarting = _restarting = _link.restart();
     unawaited(
@@ -464,12 +440,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   }
 
   /// Whether a screensaver may have covered the receiver.
-  bool get _mayBeCovered {
-    final since = _stillSince;
-    return since != null &&
-        !(media?.call()?.audio ?? _audioOnly) &&
-        time.clock.now().difference(since) >= screensaverAfter;
-  }
+  bool get _mayBeCovered => _still.mayBeCovered && !(media?.call()?.audio ?? _audioOnly);
 
   /// When play or pause was last sent: what the device says just after may be
   /// from before it.
@@ -579,7 +550,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
 
   void _giveUp(String why) {
     _log.warning('Nothing "$deviceName" plays: $why');
-    _stillSince ??= time.clock.now();
+    _still.stops();
     _loaded = false;
     _loading = false;
     _update(buffering: false, playing: false, error: true);
@@ -636,7 +607,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @override
   Future<void> stop() async {
     _load++;
-    _stillSince ??= time.clock.now();
+    _still.stops();
     _stopWatches();
     _breakDelay?.cancel();
     _seekDelay?.cancel();
