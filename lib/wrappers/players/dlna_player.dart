@@ -30,7 +30,7 @@ final _log = Logger('Cast.dlna');
 /// generic DLNA "play to" targets) via AVTransport SOAP actions. Playback happens
 /// on the remote device; this class sends commands and polls the renderer's
 /// transport/position state back into a [PlayerState] stream.
-class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer {
+class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer, FedPlayer {
   DlnaPlayer(this.renderer, this._streamBuilder,
       {this.image, this.castServerBase, this.onSessionEnded, RemoteStreamLadder? ladder})
       : _ladder = ladder ?? RemoteStreamLadder();
@@ -76,6 +76,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// the renderer can fetch directly. When unset, the stream is proxied through
   /// the phone instead (the zero-config default).
   final String? castServerBase;
+
+  // Hardly any of them does https, or finds the server by its name.
+  @override
+  late final ValueListenable<RemoteFeed?> feed = ValueNotifier(
+    (castServerBase ?? '').isEmpty ? RemoteFeed.throughApp : RemoteFeed.direct,
+  );
 
   /// Called when the renderer's session ends outside the app — it stopped, was
   /// taken over by another source, or went unreachable (turned off). Lets the

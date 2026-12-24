@@ -49,6 +49,21 @@ void main() {
     });
   });
 
+  test('a television that has the film from the server lets the phone sleep in a pause', () {
+    fakeAsync((async) {
+      final hold = made();
+      hold.update(casting: true, playing: true, needsPhone: false);
+      async.elapse(const Duration(hours: 2));
+      expect(said, ['hold']);
+      hold.update(casting: true, playing: false, needsPhone: false);
+      async.flushMicrotasks();
+      expect(said, ['hold', 'release', 'endPause']);
+      hold.update(casting: true, playing: true, needsPhone: false);
+      async.flushMicrotasks();
+      expect(said.last, 'hold');
+    });
+  });
+
   test('one forgotten in a pause lets the phone sleep, and playing on takes it back', () {
     fakeAsync((async) {
       final hold = made();

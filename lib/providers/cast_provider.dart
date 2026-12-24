@@ -56,6 +56,7 @@ import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link_sdk.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
+import 'package:chudder/wrappers/players/cast/direct_stream.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
 import 'package:chudder/wrappers/players/cast/matroska_start.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
@@ -1447,7 +1448,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     );
   }
 
-  /// A Chromecast on Google's receiver, fed by this app.
+  /// Which televisions get films from the server themselves.
+  final Map<String, DirectRoute> _routes = {};
+
+  /// A Chromecast on Google's receiver, with the streams this app picks.
   CastMediaPlayer _originalFilePlayer(CastMediaLink link, RemoteDevice device) {
     final current = ref.read(playBackModel);
     return CastMediaPlayer(
@@ -1457,6 +1461,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       image: _currentItemImage(),
       streamBuilder: streamsFor(device),
       ladder: _ladderFor(device),
+      route: _routes.putIfAbsent(device.id, DirectRoute.new),
       subtitleBuilder: _remoteSubtitle,
       media: _remoteMedia,
       knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,

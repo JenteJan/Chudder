@@ -34,6 +34,34 @@ Future<String?> directStreamUrl(
       .toString();
 }
 
+/// Whether a television gets a film from the server itself, by server: what it
+/// showed so far. Kept for as long as the app runs, as both can be on another
+/// network the next time.
+class DirectRoute {
+  DirectRoute({this.resolve = directStreamUrl});
+
+  final Future<String?> Function(String url) resolve;
+  final _reached = <String>{};
+  final _refused = <String>{};
+
+  /// [url] for the television to fetch itself, or null when it has to come
+  /// through this app.
+  Future<String?> urlFor(String url) async => _refused.contains(_server(url)) ? null : resolve(url);
+
+  /// Whether the television has had anything from the server of [url].
+  bool reached(String url) => _reached.contains(_server(url));
+
+  void markReached(String url) => _reached.add(_server(url));
+
+  /// It did not get it, or not fast enough.
+  void refuse(String url) => _refused.add(_server(url));
+
+  /// Through this app it did not play either: the way was not the trouble.
+  void forgive(String url) => _refused.remove(_server(url));
+
+  static String _server(String url) => Uri.parse(url).authority;
+}
+
 const _signIn = {'apikey', 'api_key', 'x-emby-token', 'x-mediabrowser-token'};
 
 /// Names a television cannot look up: this device's own, a Tailscale one, and
