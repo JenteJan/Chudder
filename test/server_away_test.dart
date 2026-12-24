@@ -19,6 +19,7 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
+import 'package:chudder/models/playback/transcode_playback_model.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -45,6 +46,19 @@ class _Jellyfin extends FakeJellyfin {
   final List<int?> bitrates = [];
   int asked = 0;
   final List<Duration> stops = [];
+
+  /// The conversions it was told to throw away.
+  final List<String?> thrownAway = [];
+
+  @override
+  Future<chopper.Response> videosActiveEncodingsDelete({
+    required String? deviceId,
+    required String? playSessionId,
+  }) async {
+    if (away) throw http.ClientException('Connection refused');
+    thrownAway.add(playSessionId);
+    return chopper.Response(http.Response('', 204), null);
+  }
   final List<(String?, Duration)> progress = [];
 
   @override
@@ -113,7 +127,14 @@ class _Player extends SimPlayer {
   final List<({String url, Duration at})> loads = [];
 
   @override
-  Stream<PlayerState> get stateStream => _said.stream;
+  Stream<PlayerState> get stateStream => Stream.multi((listener) {
+    final sub = _said.stream.listen(listener.addSync);
+    listener.onCancel = () {
+      unawaited(sub.cancel());
+      // One of this zone: that of the cancel is never done under fakeAsync.
+      return Future<void>.value();
+    };
+  }, isBroadcast: true);
 
   void says({Duration? position, bool? playing, bool? buffering}) {
     lastState = lastState.update(
@@ -244,7 +265,12 @@ void main() {
   MediaPlaybackModel now() => container.read(mediaPlaybackProvider);
 
   /// Runs [body] with the player set up and nothing playing.
-  void ready(void Function(FakeAsync async, VideoPlayerNotifier notifier) body, {_Player? on}) => fakeAsync((async) {
+  void ready(
+    void Function(FakeAsync async, VideoPlayerNotifier notifier) body, {
+    _Player? on,
+    bool group = false,
+    bool incognito = false,
+  }) => fakeAsync((async) {
     final film = FakeVideo.movie(itemId: 'film', title: 'Film', folder: '/films/Film', baseName: 'Film');
     final next = FakeVideo.movie(itemId: 'next', title: 'Next', folder: '/films/Next', baseName: 'Next');
     final servers = FakeSubtitleServers([film, next]);
@@ -257,9 +283,9 @@ void main() {
         userProvider.overrideWith(() => FakeSignedIn(admin: true)),
         jellyApiProvider.overrideWith(() => FakeJellyApi(jellyfin)),
         serverUrlProvider.overrideWith((ref) => fakeJellyfinUrl),
-        isSyncPlayActiveProvider.overrideWithValue(false),
+        isSyncPlayActiveProvider.overrideWithValue(group),
         sharedPreferencesProvider.overrideWithValue(preferences),
-        incognitoProvider.overrideWithValue(false),
+        incognitoProvider.overrideWithValue(incognito),
         syncProvider.overrideWith((ref) => _NoSync()),
         offlineStateProvider.overrideWithValue(false),
         videoPlayerProvider.overrideWith((ref) => _Notifier(ref, player)),
@@ -438,6 +464,103 @@ void main() {
         jellyfin.away = false;
         async.elapse(const Duration(minutes: 1));
         expect(player.loads, isEmpty);
+      });
+    });
+  });
+
+  // One that was finished stays on the server's disk until it is asked to
+  // throw it away: tens of GB for a film whose picture is copied.
+  group('what the server converted is thrown away', () {
+    PlaybackModel converted(PlaybackModel model, String session) => TranscodePlaybackModel(
+      item: model.item,
+      mediaStreams: model.mediaStreams,
+      media: Media(url: '$fakeJellyfinUrl/videos/1/master.m3u8?DeviceId=here&PlaySessionId=$session'),
+      playbackInfo: PlaybackInfoResponse(playSessionId: session),
+    );
+
+    void plays(FakeAsync async, VideoPlayerNotifier notifier, PlaybackModel model) {
+      unawaited(notifier.loadPlaybackItem(model, place));
+      async.elapse(const Duration(seconds: 2));
+      player.says(position: place + const Duration(seconds: 1), playing: true, buffering: false);
+      async.elapse(const Duration(seconds: 2));
+    }
+
+    for (final (name, group, incognito) in [('', false, false), (' in a group', true, false), (' unseen', false, true)]) {
+      test('once another plays$name, and after a stop', () {
+        ready(group: group, incognito: incognito, (async, notifier) {
+          plays(async, notifier, converted(first, 'one'));
+          expect(jellyfin.thrownAway, isEmpty);
+          // Another track, or back after a break: the same film anew.
+          plays(async, notifier, converted(first, 'two'));
+          expect(jellyfin.thrownAway, ['one']);
+          plays(async, notifier, converted(second, 'three'));
+          expect(jellyfin.thrownAway, ['one', 'two']);
+          if (incognito) expect(jellyfin.stops, isEmpty);
+          unawaited(container.read(videoPlayerProvider).stop());
+          async.elapse(const Duration(seconds: 3));
+          expect(jellyfin.thrownAway, ['one', 'two', 'three']);
+        });
+      });
+    }
+
+    test('not when the same stream is opened again', () {
+      ready((async, notifier) {
+        final model = converted(first, 'one');
+        plays(async, notifier, model);
+        unawaited(container.read(videoPlayerProvider).loadVideo(model, place, true));
+        async.elapse(const Duration(seconds: 3));
+        expect(jellyfin.thrownAway, isEmpty);
+      });
+    });
+
+    test('never without a session, which would take every conversion of this device', () {
+      ready((async, notifier) {
+        plays(async, notifier, converted(first, ''));
+        plays(async, notifier, first);
+        unawaited(container.read(videoPlayerProvider).stop());
+        async.elapse(const Duration(seconds: 3));
+        expect(jellyfin.thrownAway, isEmpty);
+      });
+    });
+
+    test('from before a cast, when the television is left playing', () {
+      ready((async, notifier) {
+        plays(async, notifier, converted(first, 'one'));
+        final wrapper = container.read(videoPlayerProvider);
+        unawaited(wrapper.startCasting(_Tv()));
+        async.elapse(const Duration(seconds: 5));
+        expect(wrapper.isCasting, isTrue);
+        expect(jellyfin.thrownAway, isEmpty, reason: 'it may come back to this device');
+        unawaited(wrapper.leaveCasting());
+        async.elapse(const Duration(seconds: 5));
+        expect(jellyfin.thrownAway, ['one']);
+      });
+    });
+
+    test('from before a cast that was stopped, once the television is let go of', () {
+      ready((async, notifier) {
+        plays(async, notifier, converted(first, 'one'));
+        final wrapper = container.read(videoPlayerProvider);
+        unawaited(wrapper.startCasting(_Tv()));
+        async.elapse(const Duration(seconds: 5));
+        unawaited(wrapper.stop());
+        async.elapse(const Duration(seconds: 5));
+        unawaited(wrapper.stopCasting());
+        async.elapse(const Duration(seconds: 5));
+        expect(jellyfin.thrownAway, ['one']);
+      });
+    });
+
+    test('later, when the server is away just then', () {
+      ready((async, notifier) {
+        plays(async, notifier, converted(first, 'one'));
+        jellyfin.away = true;
+        plays(async, notifier, converted(second, 'two'));
+        jellyfin.away = false;
+        expect(jellyfin.thrownAway, isEmpty);
+        unawaited(container.read(videoPlayerProvider).stop());
+        async.elapse(const Duration(seconds: 3));
+        expect(jellyfin.thrownAway, unorderedEquals(['one', 'two']));
       });
     });
   });
