@@ -2,6 +2,7 @@
 // it, and not a moment before.
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -84,6 +85,28 @@ void main() {
     out.plays(_url('a'));
     await out.over(close: true);
     expect(asked, ['a', 'a']);
+  });
+
+  test('stopped before it played, it is thrown away again: the television may only then have asked for it', () async {
+    out.made(_url('a'));
+    await out.over();
+    expect(asked, ['a']);
+    out
+      ..made(_url('b'))
+      ..plays(_url('b'));
+    await settle();
+    expect(asked, ['a', 'a']);
+    await out.over(close: true);
+    expect(asked, ['a', 'a', 'b']);
+  });
+
+  test('also when nothing follows', () {
+    fakeAsync((async) {
+      out.made(_url('a'));
+      unawaited(out.over(close: true));
+      async.elapse(const Duration(seconds: 30));
+      expect(asked, ['a', 'a']);
+    });
   });
 
   test('a server that is away is asked once more, with what comes next', () async {

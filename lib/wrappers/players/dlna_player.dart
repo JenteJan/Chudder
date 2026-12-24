@@ -523,9 +523,13 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     if (overtaken()) return;
     // Busy says nothing about the file: converting it would not help, and
     // would be remembered against it.
-    if (accepted == null && !busy() && _lastSoapErrors['SetAVTransportURI'] != null && _convertAfterFailure()) {
-      await loadVideo('', _wantsPlay, startPosition: _restartTarget ?? startPosition);
-      return;
+    if (accepted == null && !busy() && _lastSoapErrors['SetAVTransportURI'] != null) {
+      final why = _turnedDown('SetAVTransportURI');
+      if (why == StreamFailure.feed && _tryAgain(startPosition, 'it did not take it')) return;
+      if (_convertAfterFailure(why)) {
+        await loadVideo('', _wantsPlay, startPosition: _restartTarget ?? startPosition);
+        return;
+      }
     }
     _handingOver = false;
     if (accepted == null) {
@@ -643,7 +647,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       }
       // Some take any address and only look at the file when told to play it.
       if (!_wasActive && _refusedFormat('Play')) {
-        if (_convertAfterFailure()) {
+        if (_convertAfterFailure(_turnedDown('Play'))) {
           await loadVideo('', true, startPosition: _startPosition);
           return;
         }
@@ -1155,9 +1159,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
 
   /// The stream handed over was refused or dropped: from here on the item
   /// goes out at the next step. False when nothing is left to try.
-  bool _convertAfterFailure({bool certain = true}) {
+  bool _convertAfterFailure(StreamFailure why) {
     final tried = _ladder.current;
-    if (!_ladder.failed(certain: certain)) return false;
+    if (!_ladder.failed(why)) return false;
     _log.info('"${renderer.name}" cannot play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}) - '
         'having the server change more of it');
     return true;
@@ -1166,6 +1170,16 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   /// Whether [action] was last answered with 704 or 714: not a kind of file
   /// the renderer plays.
   bool _refusedFormat(String action) => const {'704', '714'}.contains(_lastSoapErrors[action]);
+
+  /// Why it does not play, when the renderer does not say. Only what went
+  /// through this app was seen to arrive.
+  StreamFailure get _unexplained =>
+      _proxy.isRunning && _proxy.delivered && !_proxy.upstreamBroke ? StreamFailure.refused : StreamFailure.feed;
+
+  /// The same for an [action] it turned down. A server that gives an error page
+  /// is not a kind of file it plays either.
+  StreamFailure _turnedDown(String action) =>
+      _refusedFormat(action) && !_proxy.upstreamBroke ? StreamFailure.format : _unexplained;
 
   /// The renderer is not playing yet and says [state]. Decides whether it is
   /// still starting; when it has given up, the server converts the file, and
@@ -1191,11 +1205,15 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     // Not the file: the server was not there to give it, or this renderer has
     // played its like before.
     final slow = !droppedIt && !neverBegan;
-    if ((_proxy.upstreamBroke || (_ladder.hasPlayed && (!slow || _retries.slowStart()))) &&
+    final why = switch (_unexplained) {
+      StreamFailure.refused when slow => StreamFailure.slow,
+      final other => other,
+    };
+    if ((_proxy.upstreamBroke || (_ladder.hasPlayed && (!slow || _retries.slowStart())) || _ladder.onceMore(why)) &&
         _tryAgain(_startPosition, 'it did not start')) {
       return;
     }
-    if (_convertAfterFailure(certain: !slow && !_proxy.upstreamBroke)) {
+    if (_convertAfterFailure(why)) {
       await loadVideo('', true, startPosition: _startPosition);
       return;
     }

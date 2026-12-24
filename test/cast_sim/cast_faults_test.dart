@@ -91,6 +91,26 @@ void main() {
         expect(e.server.leftBehind, isEmpty);
       });
 
+      _story(kind, 'stopped just as it is handed over, and something else put on', (e) {
+        e.pass(minute * 10);
+        for (var i = 0; i < 6; i++) {
+          final before = e.loads;
+          e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio);
+          while (e.loads == before) {
+            e.pass(ms(10));
+          }
+          e.pass(ms(10 * i));
+          e.disturb(loads: 1);
+          final at = Duration(seconds: e.shown.round());
+          e.goingTo(e.shown);
+          e.app((p) async {
+            await p.stop();
+            await p.loadVideo('', true, startPosition: at);
+          });
+          e.settle();
+        }
+      });
+
       _story(kind, 'someone else takes the television: it is thrown away', (e) {
         e.pass(minute * 10);
         e.mayEnd();
@@ -316,6 +336,22 @@ void main() {
         e.settle();
         expect(e.tv.plan!['step'], CastStreamStep.keepVideo.name);
       });
+      for (final direct in [if (kind == chromecast) true, false]) {
+        _story(kind, 'breaks in its first seconds are not held against the film', direct: direct, (e) {
+          for (var i = 0; i < 2; i++) {
+            while (e.tv.plan == null || e.tv.state == TvState.idle) {
+              e.pass(ms(100));
+            }
+            e.pass(ms(300));
+            e.breakStreams();
+            e.pass(seconds(2));
+          }
+          e.settle();
+          e.pickSubtitle(3);
+          e.settle();
+          expect(e.tv.plan!['step'] ?? CastStreamStep.keepVideo.name, CastStreamStep.keepVideo.name);
+        });
+      }
       _story(kind, 'a conversion that ends early goes on from there, and is not the end of the film', (e) {
         e.pass(minute * 20);
         e.endEarly();
@@ -940,6 +976,34 @@ void main() {
         expect(e.errors, 0);
       });
     }
+    for (final kind in [chromecast, receiver]) {
+      _story(kind, 'away, a long pause, and away again at a load with the same number', (e) {
+        for (var i = 0; i < 4; i++) {
+          e.pass(minute * 5);
+          e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio);
+          e.settle();
+        }
+        final number = e.device.mediaSession;
+        e.serverAway(seconds(70));
+        e.settle();
+        e.pass(minute);
+        e.pressPause();
+        e.pass(minute * 25);
+        e.pressPlay();
+        e.settle();
+        e.pass(minute);
+        expect(e.device.mediaSession, lessThan(number), reason: 'its receiver was started anew');
+        while (e.device.mediaSession < number) {
+          e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio);
+          e.settle();
+        }
+        e.pass(minute * 2);
+        e.serverAway(seconds(70));
+        e.settle();
+        e.pass(minute * 2);
+        expect(e.errors, 0);
+      });
+    }
     _story(receiver, 'a server that takes long to answer is not asked twice', (e) {
       e.seesServer = true;
       e.pass(minute * 5);
@@ -985,7 +1049,7 @@ void main() {
       final learned = <CastStreamStep>[];
       final ladder = RemoteStreamLadder(onLearned: (_, step) => learned.add(step));
       await ladder.open(build);
-      expect(ladder.failed(certain: false), isTrue);
+      expect(ladder.failed(StreamFailure.slow), isTrue);
       expect((await ladder.open(build))!.step, CastStreamStep.safe);
       ladder.played();
       expect((await ladder.open(build))!.step, CastStreamStep.keepVideo);

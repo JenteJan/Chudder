@@ -87,6 +87,10 @@ class _File {
   _File(this.done);
   final DateTime done;
   int readers = 0;
+
+  /// Begun after it was asked to throw it away: nobody ends it then, reader or
+  /// not.
+  bool forgotten = false;
 }
 
 class SimServer {
@@ -157,6 +161,7 @@ class SimServer {
   final _plans = <int, Map<String, Object>>{};
   final _live = <_Live>{};
   final _files = <int, _File>{};
+  final _disowned = <int>{};
 
   /// What went wrong with throwing conversions away.
   final misdeeds = <String>[];
@@ -190,6 +195,7 @@ class SimServer {
     if (playedByTv() == id) misdeeds.add('conversion $id was thrown away while it played');
     thrownAway++;
     _files.remove(id);
+    _disowned.add(id);
     for (final live in _live.where((live) => live.conversion == id).toList()) {
       _live.remove(live);
       _send(live, () {
@@ -203,7 +209,7 @@ class SimServer {
     final file = _files[conversion];
     if (file == null) return;
     file.readers--;
-    if (file.readers <= 0 && time.clock.now().isBefore(file.done)) _files.remove(conversion);
+    if (file.readers <= 0 && !file.forgotten && time.clock.now().isBefore(file.done)) _files.remove(conversion);
   }
 
   void _send(_Live live, void Function() f) => live.direct ? net.phone.zone.parent!.run(f) : net.phone.deliver(f);
@@ -335,7 +341,9 @@ class SimServer {
           // A copied picture is through a whole film in a minute or two.
           final rest = film.length - at;
           final needs = Duration(seconds: plan['encodes'] == true ? rest ~/ 3 : 40 + rest ~/ 100);
-          (_files[conversion] ??= _File(time.clock.now().add(needs))).readers++;
+          (_files[conversion] ??= _File(
+            time.clock.now().add(needs),
+          )..forgotten = _disowned.contains(conversion)).readers++;
         }
         body.add(utf8.encode(jsonEncode(plan)));
         go(conversion == null ? 50 : 500 + random.nextInt(2500));

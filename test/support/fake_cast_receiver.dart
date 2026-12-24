@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -16,6 +17,17 @@ class FakeCastReceiver implements CastMessageTransport, RestartsReceiver {
   FakeCastReceiver({this.judge});
 
   final CastVerdict Function(int load)? judge;
+
+  /// Looks at the stream before it gives up on it, as a real one does.
+  Future<void> _look(String url) async {
+    try {
+      final uri = Uri.parse(url);
+      if (!uri.hasAuthority) return;
+      // The app's own address is this computer's; it listens on all of them.
+      final request = await HttpClient().getUrl(uri.replace(host: '127.0.0.1'));
+      await (await request.close()).first;
+    } catch (_) {}
+  }
 
   final _messages = StreamController<String>.broadcast();
   final _links = StreamController<CastLinkEvent>.broadcast();
@@ -108,7 +120,8 @@ class FakeCastReceiver implements CastMessageTransport, RestartsReceiver {
         loads.add(message);
         _verdict = judge?.call(loads.length) ?? CastVerdict.plays;
         if (_verdict == CastVerdict.refuses) {
-          scheduleMicrotask(() => _say({'type': 'LOAD_FAILED', 'requestId': request, 'detailedErrorCode': 905}));
+          await _look((message['media'] as Map)['contentId'] as String);
+          _say({'type': 'LOAD_FAILED', 'requestId': request, 'detailedErrorCode': 905});
           return;
         }
         _session++;
@@ -120,6 +133,7 @@ class FakeCastReceiver implements CastMessageTransport, RestartsReceiver {
         if (!quietLoads) scheduleMicrotask(() => _tell(request: request));
         if (_verdict == CastVerdict.hangs || _verdict == CastVerdict.stuck) return;
         final session = _session;
+        if (_verdict == CastVerdict.breaks) await _look(_media!['contentId'] as String);
         Timer(const Duration(milliseconds: 300), () {
           if (session != _session) return;
           if (_verdict == CastVerdict.breaks) return end('ERROR');

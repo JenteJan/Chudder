@@ -94,6 +94,10 @@ abstract class CastMediaLink {
   Future<void> load(CastMediaLoad media);
   Future<void> play();
   Future<void> pause();
+
+  /// Done once the stop went out. The device takes none for a load it has not
+  /// said anything of yet: that one is stopped as soon as it does, or it
+  /// began with nobody there to control it.
   Future<void> stop();
   Future<void> seek(Duration position);
   Future<void> showSubtitles(bool show);
@@ -149,6 +153,12 @@ class MessageCastMediaLink implements CastMediaLink {
   int? _lastSession;
   int? _sessionBefore;
   bool _closed = false;
+  Completer<void>? _stopOwed;
+
+  void _stopDone() {
+    _stopOwed?.complete();
+    _stopOwed = null;
+  }
 
   @override
   Stream<CastMediaStatus> get status => _status.stream;
@@ -170,6 +180,7 @@ class MessageCastMediaLink implements CastMediaLink {
 
   @override
   Future<void> load(CastMediaLoad media) async {
+    _stopDone();
     _url = media.url;
     _mediaSession = null;
     _sessionBefore = _lastSession;
@@ -242,11 +253,14 @@ class MessageCastMediaLink implements CastMediaLink {
     _log.info('Receiver: ${message['type']} ${error ?? message['reason'] ?? ''}');
     _mediaSession = null;
     _loadRequest = null;
+    _stopDone();
     _add(CastMediaStatus(CastMediaState.failed, error: error));
   }
 
   void _onStatus(Map<String, dynamic> status) {
     final session = (status['mediaSessionId'] as num?)?.toInt();
+    // They only go up, unless the receiver began anew without our doing.
+    if (session != null && session < (_sessionBefore ?? session)) _sessionBefore = null;
     if (session != null && session == _sessionBefore) return;
     final media = status['media'];
     // A status can still be about the item before this one, and only some of
@@ -255,6 +269,10 @@ class MessageCastMediaLink implements CastMediaLink {
     if (id != null) {
       if (id != _url) return;
       _mediaSession = session;
+      if (_stopOwed != null) {
+        unawaited(_command('STOP'));
+        _stopDone();
+      }
     }
     if (_mediaSession == null || session != _mediaSession) return;
     _lastSession = session;
@@ -296,7 +314,10 @@ class MessageCastMediaLink implements CastMediaLink {
   Future<void> pause() => _command('PAUSE');
 
   @override
-  Future<void> stop() => _command('STOP');
+  Future<void> stop() async {
+    if (_mediaSession != null || _loadRequest == null || _closed) return _command('STOP');
+    await (_stopOwed ??= Completer<void>()).future;
+  }
 
   @override
   Future<void> seek(Duration position) => _command('SEEK', {'currentTime': position.inMilliseconds / 1000});
@@ -332,6 +353,7 @@ class MessageCastMediaLink implements CastMediaLink {
     _url = null;
     _mediaSession = null;
     _lastSession = null;
+    _sessionBefore = null;
     _loadRequest = null;
     return switch (_transport) {
       final RestartsReceiver receiver => receiver.restartReceiver(),
@@ -343,6 +365,7 @@ class MessageCastMediaLink implements CastMediaLink {
   Future<void> close({required bool stopReceiver}) async {
     if (_closed) return;
     _closed = true;
+    _stopDone();
     _poll.cancel();
     unawaited(_messages.cancel());
     unawaited(_links.cancel());

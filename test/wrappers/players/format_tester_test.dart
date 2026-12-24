@@ -1,6 +1,9 @@
 // The test that finds out what a device plays, against a receiver that plays
 // some of it, some without a picture and some without a sound.
 
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/profiles/format_choices.dart';
@@ -10,8 +13,16 @@ import 'package:chudder/wrappers/players/format_tester.dart';
 
 import '../../support/fake_cast_receiver.dart';
 
+/// The clips themselves: one that a device never got is not one it refused.
+class _Files extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) async => ByteData.sublistView(await File(key).readAsBytes());
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // The binding answers every request with a 400.
+  HttpOverrides.global = null;
 
   /// [judge] by clip name; [heard] whether its tone comes out.
   (FormatTester, FakeCastReceiver) device(CastVerdict Function(String clip) judge, bool Function(String clip) heard) {
@@ -26,6 +37,7 @@ void main() {
         streamBuilder: streams,
         onSessionEnded: onEnded,
       ),
+      assets: _Files(),
     )..enough = const Duration(milliseconds: 300);
     tester.addListener(() {
       if (tester.asking) tester.answer(heard(clip()) ? HeardAnswer.yes : HeardAnswer.no);
@@ -52,9 +64,9 @@ void main() {
       PlaybackFormat.trueHd: false,
       PlaybackFormat.flac: true,
     });
-    // Refused ones twice, the plain one again ahead of the sounds, the rest
+    // Refused ones twice, and each time twice by the player, the plain one again ahead of the sounds, the rest
     // once, and the device is let go after.
-    expect(receiver.loads, hasLength(tester.total + 3));
+    expect(receiver.loads, hasLength(tester.total + 7));
     expect(receiver.closedWithStop, isTrue);
   });
 
@@ -115,6 +127,7 @@ void main() {
         streamBuilder: streams,
         onSessionEnded: onEnded,
       ),
+      assets: _Files(),
     )..enough = const Duration(milliseconds: 300);
     tester.addListener(() => asked |= tester.asking);
     expect(await tester.run(), isTrue);

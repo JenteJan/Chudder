@@ -26,6 +26,9 @@ abstract class SimDevice {
   /// How many streams or items it was handed.
   int loads = 0;
 
+  /// The number its receiver gives to what is on, from one.
+  int get mediaSession => 0;
+
   /// The app has told it to stop, whether or not it has heard that yet.
   bool dismissed = false;
 
@@ -79,6 +82,8 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
   final _messages = StreamController<String>.broadcast();
   final _links = StreamController<CastLinkEvent>.broadcast();
   int _session = 0;
+  @override
+  int get mediaSession => _session;
   String? _idle;
   Map<String, Object?>? _media;
   int? _pendingLoad;

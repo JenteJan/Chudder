@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
@@ -82,6 +84,10 @@ void main() {
   }
 
   List<CastStreamStep> steps() => [for (final (step, _) in built) step];
+
+  /// A device that does this with the file itself, however often it gets it.
+  CastVerdict Function(int load) withTheFile(CastVerdict verdict) =>
+      (_) => built.last.$1 == CastStreamStep.original ? verdict : CastVerdict.plays;
   Map<String, dynamic> media(int load) => receiver.loads[load]['media'] as Map<String, dynamic>;
 
   Future<String> sidecar(int load) async {
@@ -141,7 +147,7 @@ void main() {
     });
 
     test('a film it cannot play either way is converted, and that comes from the server again', () async {
-      await cast((load) => load <= 2 ? CastVerdict.refuses : CastVerdict.plays, route: route);
+      await cast(withTheFile(CastVerdict.refuses), route: route);
       expect(await until(() => player.feed.value != null), isTrue);
       expect(steps(), [CastStreamStep.original, CastStreamStep.original, CastStreamStep.keepVideo]);
       expect([for (var i = 0; i < 3; i++) direct(i)], [true, false, true]);
@@ -149,10 +155,19 @@ void main() {
     });
 
     test('a film it opens there and does not play is the film', () async {
-      await cast((load) => load == 1 ? CastVerdict.breaks : CastVerdict.plays, route: route);
+      await cast(withTheFile(CastVerdict.breaks), route: route);
       expect(await until(() => player.feed.value != null), isTrue);
-      expect(steps(), [CastStreamStep.original, CastStreamStep.keepVideo]);
-      expect(direct(1), isTrue);
+      expect(steps(), [...List.filled(3, CastStreamStep.original), CastStreamStep.keepVideo]);
+      // The last time through this app, which sees whether it got there.
+      expect([for (var i = 0; i < 4; i++) direct(i)], [true, true, false, true]);
+    });
+
+    test('one that breaks off as it begins is not the film', () async {
+      for (final times in [1, 2]) {
+        await cast((load) => load <= times ? CastVerdict.breaks : CastVerdict.plays, route: route);
+        expect(await until(() => player.feed.value != null), isTrue);
+        expect(steps().toSet(), {CastStreamStep.original});
+      }
     });
 
     test('a way that is lost later is not held against the film, and tried again after a while', () async {
@@ -214,6 +229,22 @@ void main() {
     expect(text, isNot(contains('Hello')), reason: 'over before the stream begins');
   });
 
+  test('stopped before the device said anything of the film, it is stopped once it does', () {
+    fakeAsync((async) {
+      final receiver = FakeCastReceiver()..quietLoads = true;
+      final link = MessageCastMediaLink(receiver);
+      unawaited(link.load(const CastMediaLoad(url: 'film', contentType: 'video/mp4', title: 'Film')));
+      var stopped = false;
+      unawaited(link.stop().then((_) => stopped = true));
+      async.elapse(const Duration(milliseconds: 200));
+      expect((stopped, receiver.commands.contains('STOP')), (false, false));
+      async.elapse(const Duration(seconds: 2));
+      expect((stopped, receiver.commands.contains('STOP')), (true, true));
+      unawaited(link.close(stopReceiver: false));
+      async.flushMicrotasks();
+    });
+  });
+
   test('a seek in the file is a seek', () async {
     await cast(null);
     await until(() => player.lastState.position > const Duration(milliseconds: 300));
@@ -225,17 +256,20 @@ void main() {
 
   for (final verdict in [CastVerdict.refuses, CastVerdict.breaks, CastVerdict.noPicture]) {
     test('a file that ${verdict.name} is converted, and the next episode is at once', () async {
-      await cast((load) => load == 1 ? verdict : CastVerdict.plays, start: const Duration(minutes: 20));
-      expect(await until(() => receiver.loads.length == 2 && !player.lastState.buffering), isTrue);
-      expect(steps(), [CastStreamStep.original, CastStreamStep.keepVideo]);
+      await cast(withTheFile(verdict), start: const Duration(minutes: 20));
+      expect(await until(() => player.transcoding == true && !player.lastState.buffering), isTrue);
+      // Giving up it says the same of a network that broke: once more, then.
+      final tries = verdict == CastVerdict.noPicture ? 1 : 2;
+      expect(steps(), [...List.filled(tries, CastStreamStep.original), CastStreamStep.keepVideo]);
       expect(built.last.$2.inMinutes, 20);
       expect(player.lastState.error, isFalse);
       expect(player.transcoding, isTrue);
       expect(ended, 0);
 
+      await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 9));
       player.updateTrackSelection();
       await player.loadVideo('', true);
-      expect(receiver.loads, hasLength(3));
+      expect(receiver.loads, hasLength(tries + 2));
       expect(player.transcoding, isTrue);
     });
   }
@@ -283,8 +317,8 @@ void main() {
 
   test('nothing plays: said once, after every step', () async {
     await cast((_) => CastVerdict.refuses);
-    expect(await until(() => player.lastState.error), isTrue);
-    expect(steps(), CastStreamStep.values);
+    expect(await until(() => player.lastState.error, seconds: 20), isTrue);
+    expect(steps().toSet().toList(), CastStreamStep.values);
     expect(player.lastState.buffering, isFalse);
     expect(ended, 0);
   });
@@ -344,13 +378,28 @@ void main() {
 
     final second = RemoteStreamLadder(onLearned: (format, step) => kept[format] = step);
     await second.open((step) async => stream(step));
-    second.failed();
+    expect(second.onceMore(StreamFailure.refused), isTrue);
+    expect(second.onceMore(StreamFailure.refused), isFalse);
+    second.failed(StreamFailure.refused);
     await second.open((step) async => stream(step));
     second.played();
     expect(kept, {'mkv/hevc': CastStreamStep.keepVideo});
 
     final later = RemoteStreamLadder(learned: kept);
     expect((await later.open((step) async => stream(step)))!.step, CastStreamStep.keepVideo);
+  });
+
+  test('what the network or the server broke off is held against nothing, however often', () async {
+    final kept = <String, CastStreamStep>{};
+    RemoteStream stream(CastStreamStep step) => RemoteStream('x', transcoding: false, format: 'mkv/hevc', step: step);
+    final ladder = RemoteStreamLadder(onLearned: (format, step) => kept[format] = step);
+    for (var i = 0; i < 3; i++) {
+      expect((await ladder.open((step) async => stream(step)))!.step, CastStreamStep.original);
+      ladder.failed(StreamFailure.feed);
+      expect((await ladder.open((step) async => stream(step)))!.step, CastStreamStep.keepVideo);
+      ladder.played();
+    }
+    expect(kept, isEmpty);
   });
 
   test('SRT becomes WebVTT', () {

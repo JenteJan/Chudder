@@ -183,6 +183,22 @@ class RemoteStreamRetries {
   }
 }
 
+/// Why a stream did not play, as far as can be told.
+enum StreamFailure {
+  /// The device named the file, or played it without its picture.
+  format,
+
+  /// The device gave up on it: over the file, or because the network or the
+  /// server broke off under it. It says the same of both.
+  refused,
+
+  /// It did not begin in time.
+  slow,
+
+  /// The network or the server broke it off, or may well have.
+  feed,
+}
+
 /// Finds the stream a device plays, one step at a time (see [CastStreamStep]),
 /// and remembers per kind of file what it took: the next episode does not
 /// have to fail first.
@@ -205,6 +221,12 @@ class RemoteStreamLadder {
   int _opened = 0;
   final Map<String, CastStreamStep> _learned;
   String? _unconfirmed;
+
+  /// What was known of it before.
+  CastStreamStep? _knownBefore;
+
+  /// Given up on by the device since that kind of stream last went anywhere.
+  final _refused = <(String?, CastStreamStep)>{};
 
   /// The stream last handed out.
   RemoteStream? get current => _tried;
@@ -232,6 +254,11 @@ class RemoteStreamLadder {
   /// Another item: it starts from the original again.
   void newItem() {
     _step = CastStreamStep.original;
+    // Nothing played after it, so nothing says it was the file.
+    if (_unconfirmed case final format?) {
+      _learned.remove(format);
+      if (_knownBefore case final before?) _learned[format] = before;
+    }
     _unconfirmed = null;
     _backTo = null;
   }
@@ -240,6 +267,7 @@ class RemoteStreamLadder {
   void played() {
     if (_tried case final tried?) {
       _proven.add(_kind(tried));
+      _refused.remove(_kind(tried));
       conversions?.plays(tried.url);
     }
     _detourPlayed = _backTo != null;
@@ -273,20 +301,36 @@ class RemoteStreamLadder {
     return _tried = stream;
   }
 
+  /// Whether the same stream has to go out afresh before [failed]: a device
+  /// that gives up once may have lost the network, and only one that does so
+  /// again is taken at its word.
+  bool onceMore(StreamFailure why) => switch (_tried) {
+    final tried? => why == StreamFailure.refused && !hasPlayed && _refused.add(_kind(tried)),
+    null => false,
+  };
+
   /// The device did not play the stream from [open]: whether there is
-  /// another to try, which the next [open] then brings. Not [certain] when all
-  /// it did was not begin in time.
-  bool failed({bool certain = true}) {
+  /// another to try, which the next [open] then brings. Only what is certainly
+  /// about the file is held against it; else the next change has it back.
+  bool failed([StreamFailure why = StreamFailure.format]) {
     final tried = _tried;
+    if (tried != null) _refused.remove(_kind(tried));
     final next = tried?.step.next;
     if (tried == null || next == null) return false;
     _step = next;
-    if (hasPlayed || (!certain && _slow.add(_kind(tried)))) {
+    final doubtful = switch (why) {
+      StreamFailure.feed => true,
+      StreamFailure.slow => _slow.add(_kind(tried)),
+      StreamFailure.format || StreamFailure.refused => false,
+    };
+    // On a way round, what is below it was never given a fair try either.
+    if (hasPlayed || doubtful || _backTo != null) {
       _backTo ??= tried.step;
       _detourPlayed = false;
       return true;
     }
     if (tried.format case final format?) {
+      if (_unconfirmed == null) _knownBefore = _learned[format];
       _learned[format] = next;
       _unconfirmed = format;
     }

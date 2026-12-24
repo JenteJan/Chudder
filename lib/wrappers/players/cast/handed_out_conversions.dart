@@ -42,6 +42,12 @@ class SpentConversions {
     }
   }
 
+  /// Once more in a while, for those the device was only just told to fetch: a
+  /// request that gets there after the first time has the server make it anew.
+  void onceMoreLater(Set<Conversion> spent) {
+    if (spent.isNotEmpty) Timer(const Duration(seconds: 15), () => unawaited(giveUp(spent)));
+  }
+
   Future<void> giveUp(Iterable<Conversion> spent) async {
     final again = _owed.toList();
     _owed.clear();
@@ -67,6 +73,13 @@ class HandedOutConversions {
   bool _closed = false;
   bool _told = false;
 
+  /// The one that played, so that the device has long asked for it.
+  Conversion? _begun;
+
+  /// Thrown away before it was seen to play. The device can still have been on
+  /// its way to ask for it, until something else plays there.
+  final _early = <Conversion>{};
+
   /// The stream at [url] is about to be handed over.
   void made(String url) {
     _told = false;
@@ -91,8 +104,10 @@ class HandedOutConversions {
     if (_told) return;
     _told = true;
     final now = conversionAt(url);
-    final spent = {..._out, ...?_spent._leftOn.remove(device)}..remove(now);
+    final spent = {..._out, ..._early, ...?_spent._leftOn.remove(device)}..remove(now);
     _out.removeAll(spent);
+    _early.clear();
+    _begun = now;
     // Played once more after it was stopped, the server makes it again.
     if (now != null) _out.add(now);
     unawaited(_spent.giveUp(spent));
@@ -106,6 +121,11 @@ class HandedOutConversions {
     _told = false;
     final out = {..._out};
     _out.clear();
+    if (!mayPlayOn) _early.addAll({...out}..remove(_begun));
+    if (close) {
+      _spent.onceMoreLater({..._early});
+      _early.clear();
+    }
     if (mayPlayOn) (_spent._leftOn[device] ??= {}).addAll(out);
     // Never held up by a server that is away.
     await _spent.giveUp(mayPlayOn ? const [] : out).timeout(const Duration(seconds: 2), onTimeout: () {});
