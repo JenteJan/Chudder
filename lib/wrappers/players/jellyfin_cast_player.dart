@@ -52,7 +52,8 @@ class NativeCastTransport implements CastMessageTransport, RestartsReceiver {
       .map((event) => switch (event) {
             CastSessionEvent.suspended => CastLinkEvent.suspended,
             CastSessionEvent.resumed => CastLinkEvent.resumed,
-            CastSessionEvent.ended || CastSessionEvent.resumeFailed => CastLinkEvent.ended,
+            CastSessionEvent.ended => CastLinkEvent.ended,
+            CastSessionEvent.lost || CastSessionEvent.resumeFailed => CastLinkEvent.lost,
             CastSessionEvent.started || CastSessionEvent.startFailed => null,
           })
       .where((event) => event != null)
@@ -86,7 +87,7 @@ class NativeCastTransport implements CastMessageTransport, RestartsReceiver {
       }
       await restartCastSession(
         device,
-        ended: JellyfinCastChannel.instance.sessionEvents.where((event) => event == CastSessionEvent.ended),
+        ended: JellyfinCastChannel.instance.sessionEvents.where((event) => event == CastSessionEvent.ended || event == CastSessionEvent.lost),
         settled: () => untilQuiet(GoogleCastDiscoveryManager.instance.devicesStream),
         cancel: _closed.future,
       );
@@ -109,7 +110,7 @@ class NativeCastTransport implements CastMessageTransport, RestartsReceiver {
   /// has not heard yet that someone else took the device: starting over it
   /// would stop what they watch.
   Future<bool> _stillOurs() => castStillOurs(
-    ended: _sessionLinks.where((event) => event == CastLinkEvent.ended),
+    ended: _sessionLinks.where((event) => event.isOver),
     answers: JellyfinCastChannel.instance.receiverAnswers,
     connected: () => GoogleCastSessionManager.instance.connectionState == GoogleCastConnectState.connected,
   );

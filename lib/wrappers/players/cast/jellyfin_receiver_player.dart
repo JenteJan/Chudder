@@ -308,7 +308,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
         onConnectionSuspended();
       case CastLinkEvent.resumed:
         unawaited(onConnectionResumed());
-      case CastLinkEvent.ended:
+      case CastLinkEvent.ended || CastLinkEvent.lost:
         signalSessionEnded('the transport reported the session over');
     }
   }

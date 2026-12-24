@@ -270,6 +270,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   /// spams "Client is closed" forever.
   bool _disposed = false;
 
+  /// It was seen to have nothing of ours on any more.
+  bool _endedOnDevice = false;
+
   /// Whether the newest load has yet to hand its stream over. What is asked for
   /// meanwhile is only noted ([_wantsPlay]): the load carries it out.
   bool _handingOver = false;
@@ -366,6 +369,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     // resolution below, whose awaits would otherwise let a stale `completed`
     // re-trigger the auto-advance for an item that is already gone.
     _endedSignaled = false;
+    _endedOnDevice = false;
     _completedSignaled = false;
     final load = ++_loadGeneration;
     bool overtaken() => load != _loadGeneration || _disposed;
@@ -726,7 +730,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     _breakDelay?.cancel();
     // A renderer we left playing is not ours to stop any more.
     if (_disposed) return;
-    await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+    final stopped = await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+    if (stopped != null && !_handingOver) unawaited(_ladder.conversions?.over());
   }
 
   @override
@@ -1013,11 +1018,14 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     _statusPoll?.cancel();
     _restartTimer?.cancel();
     _breakDelay?.cancel();
+    // What it fetches from the server itself it may play on.
+    var stopped = _proxy.isRunning || _endedOnDevice;
     // Close the renderer's session so the TV stops and returns to its home
     // screen instead of holding the (now orphaned) stream.
     if (stopRenderer) {
       try {
-        await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+        final reply = await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+        stopped |= reply != null;
       } catch (_) {}
     }
     await _proxy.stop();
@@ -1025,6 +1033,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       _http.close(force: true);
     } catch (_) {}
     if (!_stateController.isClosed) await _stateController.close();
+    await _ladder.conversions?.over(mayPlayOn: !stopped, close: true);
   }
 
   /// True when the renderer stopped at (or very near) the end of the item — a
@@ -1294,6 +1303,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     // shown as the position here and saved as how far the film had been
     // watched. The cast is over; the position stays where this stream was.
     if ((_wasActive || !_wantsPlay) && _playingSomethingElse(positionInfo)) {
+      _endedOnDevice = true;
       _signalEnded('the renderer is playing something else');
       return;
     }
@@ -1332,10 +1342,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
           final reported = stoppedAt == null || stoppedAt == Duration.zero ? null : _streamStartOffset + stoppedAt;
           if (_reachedEnd(reported: reported)) {
             _signalCompleted();
+            unawaited(_ladder.conversions?.over());
           } else if (_streamGaveOut(reported ?? lastState.position) &&
               _tryAgain(lastState.position, 'the stream broke off')) {
             return;
           } else {
+            _endedOnDevice = true;
             _signalEnded('renderer reported $transportState');
           }
           return;

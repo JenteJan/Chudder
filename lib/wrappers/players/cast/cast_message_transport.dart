@@ -16,8 +16,14 @@ enum CastLinkEvent {
   resumed,
 
   /// The session is over: the receiver app closed, another app took the
-  /// device, or the link could not be restored.
+  /// device.
   ended,
+
+  /// The link could not be restored, so the session is over for this app. What
+  /// the device has it may play on.
+  lost;
+
+  bool get isOver => this == ended || this == lost;
 }
 
 /// A transport that can ask the device what the media it plays is doing. The

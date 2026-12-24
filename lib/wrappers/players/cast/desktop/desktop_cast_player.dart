@@ -159,7 +159,7 @@ class DesktopCastTransport implements CastMessageTransport, RestartsReceiver, As
       }
     }
     _log.warning('Could not reach ${lost.host} again — ending the cast');
-    _emit(CastLinkEvent.ended);
+    _emit(CastLinkEvent.lost);
   }
 
   @override

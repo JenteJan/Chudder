@@ -897,13 +897,20 @@ class JellyService {
     }
   }
 
-  /// Has the server give up a conversion nobody needs any more. It would find
-  /// out by itself, so a failure is no matter.
-  Future<void> stopConversion({required String? deviceId, required String session}) async {
+  /// Has the server throw away a conversion nobody needs any more, finished or
+  /// not. Whether it did.
+  Future<bool> stopConversion({required String deviceId, required String session}) async {
+    // Without one it would stop every conversion of this device.
+    if (session.isEmpty) return false;
     try {
-      await api.videosActiveEncodingsDelete(deviceId: deviceId, playSessionId: session);
+      final answer = await api
+          .videosActiveEncodingsDelete(deviceId: deviceId, playSessionId: session)
+          .timeout(const Duration(seconds: 10));
+      if (!answer.isSuccessful) _playbackLog.info('The server did not stop a conversion: ${answer.statusCode}');
+      return answer.isSuccessful;
     } catch (error) {
-      _playbackLog.fine('Could not stop a conversion: $error');
+      _playbackLog.info('Could not stop a conversion: $error');
+      return false;
     }
   }
 

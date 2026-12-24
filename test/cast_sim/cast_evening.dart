@@ -19,6 +19,7 @@ import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/direct_stream.dart';
+import 'package:chudder/wrappers/players/cast/handed_out_conversions.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
@@ -164,7 +165,12 @@ class CastEvening {
 
   /// What the television was said not to play, by kind of file.
   final learned = <String>[];
-  RemoteStreamLadder? _ladder;
+
+  late final _spent = SpentConversions((c) => server.throwAway(deviceId: c.deviceId, session: c.session));
+  RemoteStreamLadder _newLadder() => RemoteStreamLadder(
+    onLearned: (format, step) => learned.add('$format ${step.name}'),
+    conversions: HandedOutConversions(_spent, device: 'tv'),
+  );
   DateTime get now => time.clock.now();
   PlayerState get state => player.lastState;
   double get shown => state.position.inMilliseconds / 1000;
@@ -197,6 +203,7 @@ class CastEvening {
     LocalMediaProxy.debugAddress = 'phone';
     LocalMediaProxy.debugBind = () async => _http = SimHttpServer(phone, 5000 + random.nextInt(1000));
     device = _newDevice();
+    server.playedByTv = () => !tv.direct && (_http?.closed ?? true) ? null : device.conversion;
     _connect(0);
     _watching = Timer.periodic(const Duration(seconds: 1), (_) => _watch());
   }
@@ -244,7 +251,11 @@ class CastEvening {
 
   Future<void> _connectNow(double at) async {
     final from = Duration(milliseconds: (at * 1000).round());
-    if (device.closed) device = _newDevice();
+    if (device.closed) {
+      // What it still played makes way.
+      tv.halt();
+      device = _newDevice();
+    }
     if (device case final SimReceiver receiver) {
       final created = _ReceiverPlayer(
         receiver,
@@ -276,7 +287,7 @@ class CastEvening {
         subtitleBuilder: _sidecar,
         knownDuration: _length,
         route: route,
-        ladder: _ladder ??= RemoteStreamLadder(onLearned: (format, step) => learned.add('$format ${step.name}')),
+        ladder: _newLadder(),
         initialAudioStreamIndex: audio,
         initialSubtitleStreamIndex: subtitle,
         initialMaxBitrate: cap,
@@ -286,6 +297,7 @@ class CastEvening {
       player = await DlnaPlayer.connect(
         DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: Uri.parse('http://tv/avt')),
         streamBuilder: _plan,
+        ladder: _newLadder(),
         subtitleSidecarBuilder: _sidecar,
         knownDuration: _length,
         initialAudioStreamIndex: audio,
@@ -387,6 +399,8 @@ class CastEvening {
   }
 
   void _check() {
+    problems.addAll(server.misdeeds);
+    server.misdeeds.clear();
     if (problems.isEmpty) return;
     fail(problems.removeAt(0));
   }
@@ -499,6 +513,11 @@ class CastEvening {
     final filmBefore = film;
     pass(const Duration(seconds: 20));
     if (!allDone && film == filmBefore && loads != before) fail('streams handed over at rest');
+    // By now the new one has played long enough to be sure of it.
+    final plays = connected && playing && film == filmBefore && tv.state == TvState.playing;
+    if (!allDone && plays && server.unheard == 0 && server.leftBehind.isNotEmpty) {
+      fail('replaced conversions on the server: ${server.leftBehind}');
+    }
   }
 
   void _settled() {
@@ -734,7 +753,7 @@ class CastEvening {
       note('! link back');
     } else {
       mayEnd();
-      device.link(CastLinkEvent.ended);
+      device.link(CastLinkEvent.lost);
       note('! link ended');
     }
     disturb(loads: 1);
@@ -749,10 +768,17 @@ class CastEvening {
   void end() {
     _watching?.cancel();
     unawaited(_states?.cancel());
-    phone.frozen = false;
+    phone.zone.parent!.run(phone.thaw);
     final last = connected || ends > 0 || allDone ? player : null;
     if (last != null) phone.run(() => unawaited(last.dispose()));
     async.elapse(const Duration(seconds: 30));
+    problems.addAll(server.misdeeds);
+    if (problems.isEmpty && server.leftBehind.isNotEmpty) {
+      problems.add(
+        'left on the server: ${server.leftBehind}, ${server.unheard} times unheard\n'
+        '    ${log.reversed.take(logLines).toList().reversed.join('\n    ')}',
+      );
+    }
     unawaited(_logs?.cancel());
     LocalMediaProxy.debugAddress = null;
     LocalMediaProxy.debugBind = null;

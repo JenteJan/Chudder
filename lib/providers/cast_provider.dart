@@ -59,6 +59,7 @@ import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/players/cast/direct_stream.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
 import 'package:chudder/wrappers/players/cast/matroska_start.dart';
+import 'package:chudder/wrappers/players/cast/handed_out_conversions.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
@@ -1400,7 +1401,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   RemoteStreamLadder _ladderFor(RemoteDevice device) => RemoteStreamLadder(
         learned: ref.read(clientSettingsProvider).castLearnedFor(device.id),
         onLearned: (format, step) => ref.read(clientSettingsProvider.notifier).learnFormat(device.id, format, step),
+        conversions: HandedOutConversions(_spentConversions, device: device.id),
       );
+
+  late final _spentConversions = SpentConversions(
+    (conversion) => ref
+        .read(jellyApiProvider)
+        .stopConversion(deviceId: conversion.deviceId, session: conversion.session),
+  );
 
   @visibleForTesting
   RemoteStreamBuilder streamsFor(RemoteDevice device) =>
@@ -1426,14 +1434,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// together.
   Future<Duration?> _keyframeBefore(String address) async {
     final session = const Uuid().v4().replaceAll('-', '');
-    final begins = await readConversionStart(conversionToMeasure(address, session: session));
-    final deviceId = Uri.parse(address)
-        .queryParameters
-        .entries
-        .firstWhereOrNull((entry) => entry.key.toLowerCase() == 'deviceid')
-        ?.value;
+    final measured = conversionToMeasure(address, session: session);
+    final begins = await readConversionStart(measured);
     // Only its first bytes were wanted; the server would make the rest.
-    unawaited(ref.read(jellyApiProvider).stopConversion(deviceId: deviceId, session: session));
+    unawaited(_spentConversions.giveUp([?conversionAt(measured)]));
     return begins;
   }
 

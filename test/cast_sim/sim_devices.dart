@@ -26,6 +26,12 @@ abstract class SimDevice {
   /// How many streams or items it was handed.
   int loads = 0;
 
+  /// The app has told it to stop, whether or not it has heard that yet.
+  bool dismissed = false;
+
+  /// The conversion it plays and is meant to.
+  int? get conversion => dismissed || tv.state == TvState.idle ? null : tv.plan?['id'] as int?;
+
   /// The link is down: nothing gets through either way.
   bool linkDown = false;
   Duration lag = const Duration(milliseconds: 30);
@@ -223,6 +229,8 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
   @override
   Future<void> sendMessage(String json) async {
     if (_lost) return;
+    if (json.contains('"STOP"')) dismissed = true;
+    if (json.contains('"LOAD"')) dismissed = false;
     later(toPhone: false, () => _take(jsonDecode(json) as Map<String, Object?>));
   }
 
@@ -277,8 +285,9 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
 
   @override
   Future<void> close({required bool stopReceiver}) async {
+    // Out of reach it plays on.
+    if (stopReceiver && !_lost) tv.halt();
     closed = true;
-    if (stopReceiver) tv.halt();
     unawaited(_messages.close());
     unawaited(_links.close());
   }
