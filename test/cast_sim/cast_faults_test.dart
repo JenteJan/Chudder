@@ -976,6 +976,34 @@ void main() {
         expect(e.errors, 0);
       });
     }
+    for (final kind in [chromecast, receiver]) {
+      _story(kind, 'away, a long pause, and away again at a load with the same number', (e) {
+        for (var i = 0; i < 4; i++) {
+          e.pass(minute * 5);
+          e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio);
+          e.settle();
+        }
+        final number = e.device.mediaSession;
+        e.serverAway(seconds(70));
+        e.settle();
+        e.pass(minute);
+        e.pressPause();
+        e.pass(minute * 25);
+        e.pressPlay();
+        e.settle();
+        e.pass(minute);
+        expect(e.device.mediaSession, lessThan(number), reason: 'its receiver was started anew');
+        while (e.device.mediaSession < number) {
+          e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio);
+          e.settle();
+        }
+        e.pass(minute * 2);
+        e.serverAway(seconds(70));
+        e.settle();
+        e.pass(minute * 2);
+        expect(e.errors, 0);
+      });
+    }
     _story(receiver, 'a server that takes long to answer is not asked twice', (e) {
       e.seesServer = true;
       e.pass(minute * 5);

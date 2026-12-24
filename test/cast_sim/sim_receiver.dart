@@ -58,6 +58,8 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   /// status has it, as measured.
   int refuses = 0;
   int _media = 0;
+  @override
+  int get mediaSession => _media;
   bool _refused = false;
 
   void breakOff() {
@@ -65,7 +67,10 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
     _tick?.cancel();
     tv.state = TvState.loading;
     // The one time it is told can get lost.
-    if (random.nextBool()) _tellMedia();
+    if (random.nextBool()) return;
+    _tellMedia();
+    // And can come with the word of an ordinary stop, as measured.
+    if (random.nextBool()) _say('playbackstop', _state(placeless: true));
   }
 
   void _tellMedia() {
@@ -126,6 +131,8 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
     restarts++;
     _restarting = true;
     _idle();
+    // The new one counts its loads from one again, as measured.
+    _media = 0;
     tv.covered = false;
     for (var tries = 0; tries < 4; tries++) {
       await Future<void>.delayed(Duration(milliseconds: 2000 + random.nextInt(3000)));

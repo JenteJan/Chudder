@@ -259,6 +259,8 @@ class MessageCastMediaLink implements CastMediaLink {
 
   void _onStatus(Map<String, dynamic> status) {
     final session = (status['mediaSessionId'] as num?)?.toInt();
+    // They only go up, unless the receiver began anew without our doing.
+    if (session != null && session < (_sessionBefore ?? session)) _sessionBefore = null;
     if (session != null && session == _sessionBefore) return;
     final media = status['media'];
     // A status can still be about the item before this one, and only some of
@@ -351,6 +353,7 @@ class MessageCastMediaLink implements CastMediaLink {
     _url = null;
     _mediaSession = null;
     _lastSession = null;
+    _sessionBefore = null;
     _loadRequest = null;
     return switch (_transport) {
       final RestartsReceiver receiver => receiver.restartReceiver(),

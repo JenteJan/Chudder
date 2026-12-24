@@ -499,6 +499,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _still.moves();
     final at = _anewAt;
     if (!back || _closed || _sessionEnded || at == null) return;
+    _forgetMedia();
     receiverStartedAnew();
     _linkSuspended = false;
     await identify();
@@ -620,7 +621,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   bool _gaveUp = false;
 
   /// The load last told of, the one there was when the item was sent, and the
-  /// one that broke. An error stays the answer until the next load.
+  /// one that broke. An error stays the answer until the next load. Each
+  /// receiver counts from one: see [_forgetMedia].
   int? _mediaSession;
   int? _mediaBefore;
   int? _mediaBroken;
@@ -629,6 +631,14 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// number.
   bool _mediaSeen = false;
   Timer? _mediaPoll;
+
+  /// Another receiver answers now, and the numbers of the last one say nothing.
+  void _forgetMedia() {
+    _mediaSession = null;
+    _mediaBefore = null;
+    _mediaBroken = null;
+    _mediaSeen = false;
+  }
 
   /// The stream last sent has played for some seconds.
   bool _streamPlayed = false;
@@ -651,9 +661,13 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   @protected
   void noteMedia(String state, {int? session, bool broke = false}) {
     if (_gaveUp && state == 'PLAYING') _gaveUp = false;
+    // They only go up, unless the receiver began anew without our doing.
+    if (session != null && session < (_mediaSession ?? session)) _forgetMedia();
     _mediaSession = session ?? _mediaSession;
     if (!broke) {
       if (state != 'IDLE') {
+        // It goes again, so the next error is a new one.
+        if (session == _mediaBroken) _mediaBroken = null;
         _mediaSeen = true;
         if (session == null || session != _mediaBefore) _tookHold();
       }
