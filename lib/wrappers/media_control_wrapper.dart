@@ -404,6 +404,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   bool _awayInBackground = false;
 
   Future<void> _onBackInApp() async {
+    final playHeldAt = _playHeldAt;
+    _playHeldAt = null;
+    if (playHeldAt != null && clock.now().difference(playHeldAt) < heldPlayLasts && !_isStopped) {
+      unawaited(_playerNotifier.mediaCommand(MediaCommand.play, MediaCommandSource.mediaSession));
+    }
     if (_awayInBackground) {
       _awayInBackground = false;
       if (ref.read(isSyncPlayActiveProvider)) ref.read(syncPlayProvider.notifier).followGroupIfPlaying();
@@ -1597,6 +1602,34 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     return true;
   }
 
+  /// How soon after a play held back off the screen the app has to be back
+  /// for it to be carried out after all.
+  static const heldPlayLasts = Duration(seconds: 5);
+  DateTime? _playHeldAt;
+
+  /// Whether a play from outside the app is held back because the app has
+  /// left a television's screen: nobody there can see the film it starts.
+  /// Google TV's Assistant pauses what plays when it is called up and starts
+  /// it again when it goes - also when the person has gone to the home
+  /// screen by then, where the film played on unseen. Back in the app within
+  /// [heldPlayLasts] - it was only the Assistant over the film - it plays.
+  ///
+  /// Only a television, where the film is the picture: on a phone the
+  /// notification and a headset start it on purpose. Not music, a video
+  /// meant to play on in the background, or the native player, whose own
+  /// activity is on screen while this one is not.
+  bool holdsOutsidePlay(String what) {
+    if (!ref.read(argumentsStateProvider).leanBackMode || isCasting || _player is NativePlayer) return false;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != AppLifecycleState.paused && lifecycle != AppLifecycleState.hidden) return false;
+    final item = ref.read(playBackModel)?.item;
+    if (item == null || item is AudioModel || _player?.lastState.playing == true) return false;
+    if (ref.read(videoPlayerSettingsProvider).playVideoInBackground) return false;
+    _log.info('$what from outside the app held back: the app is not on the television\'s screen');
+    _playHeldAt = clock.now();
+    return true;
+  }
+
   Future<void> pauseFromOutside() async {
     if (!holdsOutsidePause('pause')) await pause();
   }
@@ -2596,11 +2629,15 @@ class OutsideControls extends CompositeAudioHandler {
 
   @override
   // ignore: must_call_super
-  Future<void> play() => _command(MediaCommand.play);
+  Future<void> play() async {
+    if (!_wrapper.holdsOutsidePlay('play')) await _command(MediaCommand.play);
+  }
 
   @override
   // ignore: must_call_super
   Future<void> pause() async {
+    // A play held back is taken back by a pause.
+    _wrapper._playHeldAt = null;
     if (!_wrapper.holdsOutsidePause('pause')) await _command(MediaCommand.pause);
   }
 
@@ -2612,7 +2649,7 @@ class OutsideControls extends CompositeAudioHandler {
   Future<void> click([MediaButton button = MediaButton.media]) async {
     switch (button) {
       case MediaButton.media:
-        if (_wrapper.holdsOutsidePause('headset button')) return;
+        if (_wrapper.holdsOutsidePause('headset button') || _wrapper.holdsOutsidePlay('media button')) return;
         await _command(MediaCommand.playPause);
       case MediaButton.next:
         await _command(MediaCommand.next);

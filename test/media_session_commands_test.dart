@@ -9,10 +9,14 @@ import 'package:audio_service/audio_service.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
@@ -92,6 +96,88 @@ void main() {
       session.click(MediaButton.media);
       async.elapse(const Duration(seconds: 1));
       expect(phone.sim.lastState.playing, isTrue);
+    });
+  });
+
+  // Google TV's Assistant pauses the film when it is called up, and starts it
+  // again when it goes: also with the person on the home screen by then.
+  group('the app gone from the screen with the film paused', () {
+    /// Paused from outside, then left; [body] goes on from there.
+    void left(
+      void Function(FakeAsync async, SimMember device, OutsideControls session, void Function(AppLifecycleState) goes)
+      body, {
+      bool television = true,
+      bool inBackground = false,
+    }) => playing((async, device, session, logged) {
+      final binding = WidgetsBinding.instance;
+      final controls = device.container.read(videoPlayerProvider);
+      void goes(AppLifecycleState state) {
+        binding.handleAppLifecycleStateChanged(state);
+        controls.didChangeAppLifecycleState(state);
+        async.elapse(const Duration(milliseconds: 50));
+      }
+
+      device.container.read(argumentsStateProvider.notifier).state = ArgumentsModel(
+        htpcMode: television,
+        leanBackMode: television,
+      );
+      device.container.read(videoPlayerSettingsProvider.notifier).setPlayVideoInBackground(inBackground);
+      goes(AppLifecycleState.resumed);
+      session.pause();
+      async.elapse(const Duration(seconds: 1));
+      goes(AppLifecycleState.paused);
+      expect(device.sim.lastState.playing, isFalse);
+      body(async, device, session, goes);
+      goes(AppLifecycleState.resumed);
+    });
+
+    test('on a television a play, or the button, leaves it paused', () {
+      left((async, device, session, goes) {
+        session.play();
+        async.elapse(const Duration(seconds: 1));
+        expect(device.sim.lastState.playing, isFalse);
+        session.click(MediaButton.media);
+        async.elapse(const Duration(seconds: 10));
+        expect(device.sim.lastState.playing, isFalse);
+        goes(AppLifecycleState.resumed);
+        async.elapse(const Duration(seconds: 1));
+        expect(device.sim.lastState.playing, isFalse, reason: 'back long after, it waits as after any leaving');
+      });
+    });
+
+    test('back at once - it was only the Assistant over the film - it plays', () {
+      left((async, device, session, goes) {
+        session.play();
+        async.elapse(const Duration(seconds: 1));
+        goes(AppLifecycleState.resumed);
+        async.elapse(const Duration(seconds: 1));
+        expect(device.sim.lastState.playing, isTrue);
+      });
+    });
+
+    test('back at once without a play, or with a pause after it, it stays paused', () {
+      left((async, device, session, goes) {
+        goes(AppLifecycleState.resumed);
+        async.elapse(const Duration(seconds: 1));
+        expect(device.sim.lastState.playing, isFalse);
+        goes(AppLifecycleState.paused);
+        session.play();
+        session.pause();
+        async.elapse(const Duration(seconds: 1));
+        goes(AppLifecycleState.resumed);
+        async.elapse(const Duration(seconds: 1));
+        expect(device.sim.lastState.playing, isFalse);
+      });
+    });
+
+    test('a phone, and a television meant to play on in the background, play', () {
+      for (final television in [false, true]) {
+        left(television: television, inBackground: television, (async, device, session, goes) {
+          session.play();
+          async.elapse(const Duration(seconds: 1));
+          expect(device.sim.lastState.playing, isTrue);
+        });
+      }
     });
   });
 
