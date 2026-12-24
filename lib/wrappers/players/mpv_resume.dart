@@ -10,8 +10,9 @@ import 'dart:async';
 ///
 /// Going on a moment earlier is no loss, going on half a minute earlier is:
 /// where the keyframe is more than [reach] back, one exact seek goes to the
-/// place as soon as the film has started. That gets there about when an
-/// exact start would have, with a picture up meanwhile.
+/// place as soon as the film has started. That is the slow way: a picture is
+/// up sooner, but the place itself comes later than with an exact start (on a
+/// Mac, 10 s past a keyframe: 7 s against 5).
 ///
 /// `hr-seek` says how both the start and a plain seek land, so it is off only
 /// until the film has started.
@@ -26,8 +27,10 @@ class MpvResume {
   /// An exact seek.
   final Future<void> Function(Duration target) seek;
 
-  /// How much earlier than its place a film may go on.
-  static const reach = Duration(seconds: 5);
+  /// How much earlier than its place a film may go on. Just over the longest
+  /// distance x264 and x265 leave between keyframes unless told otherwise:
+  /// 250 frames, 10.4 s at 24 a second.
+  static const reach = Duration(seconds: 11);
 
   Duration? _place;
 

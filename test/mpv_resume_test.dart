@@ -31,14 +31,15 @@ void main() {
   test('a keyframe within reach is where the film goes on, and seeks are exact again', () async {
     await resume.begin(place, near: true);
     expect(did, ['hr-seek=no']);
-    at = const Duration(seconds: 95);
+    // 250 frames at 23.976 a second.
+    at = const Duration(milliseconds: 100000 - 10427);
     await resume.started();
     expect(did, ['hr-seek=no', 'hr-seek=yes']);
   });
 
   test('a keyframe too far back is left for the exact place, with an exact seek', () async {
     await resume.begin(place, near: true);
-    at = const Duration(milliseconds: 94900);
+    at = const Duration(milliseconds: 88900);
     await resume.started();
     expect(did, ['hr-seek=no', 'hr-seek=yes', 'seek 100']);
   });
