@@ -193,9 +193,12 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
           ref.read(mediaPlaybackProvider).state == VideoPlayerState.disposed &&
           !ref.read(syncPlayStartPlaybackInProgressProvider) &&
           ref.read(playerOpeningProvider) == null;
-      if (stillEmpty && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
+      final navigator = Navigator.of(context);
+      if (!stillEmpty || !navigator.canPop()) return;
+      // A panel or menu of the player may lie on top of it: that goes too.
+      final route = ModalRoute.of(context);
+      if (route != null && route.isActive) navigator.popUntil((other) => other == route);
+      navigator.pop();
     });
   }
 

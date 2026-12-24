@@ -6,9 +6,14 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/video_player.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
@@ -79,4 +84,33 @@ void main() {
     expect(r.container.read(isVideoPlayerRouteOpenProvider), isTrue);
     expect(r.container.read(mediaPlaybackProvider).state, VideoPlayerState.fullScreen);
   });
+
+  // Stopped from another device with the episodes open: only the panel went,
+  // and an empty player stood there.
+  renderScreen('player_stopped_under_a_panel', sizes: [ScreenSize.phone, ScreenSize.tv], (r) async {
+    await r.open('/');
+    final film = ItemBaseModel.fromBaseDto(r.cat.get('movie-0'), r.container.read(_ref));
+    r.container.read(playBackModel.notifier).state = DirectPlaybackModel(
+      item: film,
+      media: const Media(url: 'film'),
+      mediaStreams: film.streamModel ?? MediaStreamsModel(versionStreams: const []),
+      queue: [film],
+    );
+    final navigator = r.router.navigatorKey.currentState!;
+    navigator.push(VideoPlayerRoute());
+    await r.settle(rounds: 16);
+    navigator.push(PageRouteBuilder<void>(opaque: false, pageBuilder: (_, _, _) => const SizedBox.shrink()));
+    await r.settle(rounds: 8);
+
+    r.container
+        .read(mediaPlaybackProvider.notifier)
+        .update((state) => state.copyWith(state: VideoPlayerState.disposed, playing: false));
+    r.container.read(playBackModel.notifier).state = null;
+    await r.tester.pump(const Duration(milliseconds: 1300));
+    await r.settle(rounds: 16);
+    expect(find.byType(VideoPlayer), findsNothing);
+    expect(r.container.read(isVideoPlayerRouteOpenProvider), isFalse);
+  });
 }
+
+final _ref = Provider<Ref>((ref) => ref);
