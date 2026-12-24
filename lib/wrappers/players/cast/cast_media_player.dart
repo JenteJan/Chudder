@@ -192,6 +192,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// back.
   bool _restartOwed = false;
 
+  /// The device does not hear this app, now or ever again.
+  bool _outOfReach = false;
+
   /// Nothing has begun yet on the receiver started anew.
   bool _fresh = false;
 
@@ -235,7 +238,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       _link.linkEvents.listen((event) {
         // Asleep until now, what the device said before that is read first: that
         // the film is over, say.
-        if (event == CastLinkEvent.ended) Timer.run(() => _signalEnded('the session is over'));
+        if (event.isOver) Timer.run(() => _signalEnded('the session is over'));
+        _outOfReach = event == CastLinkEvent.suspended || event == CastLinkEvent.lost;
         if (event == CastLinkEvent.resumed && _restartOwed) {
           _restartOwed = false;
           if (_loaded && _wantsPlay && _link.canRestart) unawaited(_loadAnew(_seekTarget ?? lastState.position));
@@ -397,6 +401,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         final left = length == null ? Duration.zero : length - (_seekTarget ?? lastState.position);
         if (left > endedEarly) return _failed('it ended ${left.inSeconds}s before the end');
         _finish();
+        unawaited(_ladder.conversions?.over());
       case CastMediaState.gone:
         // Fed by this app it broke off with the link; from the server itself it
         // was stopped, or it would have gone on.
@@ -726,6 +731,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _loading = false;
     if (loaded) await _link.stop();
     _update(playing: false, buffering: false);
+    if (loaded && !_outOfReach) unawaited(_ladder.conversions?.over());
   }
 
   @override
@@ -847,5 +853,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     await _link.close(stopReceiver: !_ended);
     await _proxy.stop();
     await _states.close();
+    // What goes through this app ends with it; the rest may play on out there.
+    final direct = _direct != null || _feed.value == RemoteFeed.direct;
+    await _ladder.conversions?.over(mayPlayOn: direct && _outOfReach, close: true);
   }
 }

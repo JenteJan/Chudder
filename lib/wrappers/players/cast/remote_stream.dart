@@ -1,4 +1,5 @@
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/wrappers/players/cast/handed_out_conversions.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
 
 /// A resolved stream for a device this app feeds itself (a DLNA renderer, a
@@ -189,7 +190,11 @@ class RemoteStreamLadder {
   /// [learned] is what the device did not play before, and [onLearned] hears
   /// of more: once the stream after it does play, or a network that dropped
   /// out would be held against the file.
-  RemoteStreamLadder({Map<String, CastStreamStep> learned = const {}, this.onLearned}) : _learned = {...learned};
+  RemoteStreamLadder({Map<String, CastStreamStep> learned = const {}, this.onLearned, this.conversions})
+    : _learned = {...learned};
+
+  /// Has the server throw away what is replaced.
+  final HandedOutConversions? conversions;
 
   final void Function(String format, CastStreamStep step)? onLearned;
   CastStreamStep _step = CastStreamStep.original;
@@ -233,7 +238,10 @@ class RemoteStreamLadder {
 
   /// The stream from [open] plays.
   void played() {
-    if (_tried case final tried?) _proven.add(_kind(tried));
+    if (_tried case final tried?) {
+      _proven.add(_kind(tried));
+      conversions?.plays(tried.url);
+    }
     _detourPlayed = _backTo != null;
     final format = _unconfirmed;
     _unconfirmed = null;
@@ -247,14 +255,21 @@ class RemoteStreamLadder {
       _step = before;
       _backTo = null;
     }
+    RemoteStream? overtaken(RemoteStream? stream) {
+      if (stream != null) conversions?.unused(stream.url);
+      return stream;
+    }
+
     var stream = await build(_step);
-    if (opened != _opened) return stream;
+    if (opened != _opened) return overtaken(stream);
     final known = _learned[stream?.format];
     if (stream != null && known != null && known.index > stream.step.index) {
       _step = known;
+      conversions?.unused(stream.url);
       stream = await build(_step);
-      if (opened != _opened) return stream;
+      if (opened != _opened) return overtaken(stream);
     }
+    if (stream != null) conversions?.made(stream.url);
     return _tried = stream;
   }
 

@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:clock/clock.dart' as time;
+
 import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 
@@ -78,6 +80,15 @@ class _Live {
   bool stalled = false;
 }
 
+/// The file a conversion is written to. As measured on Jellyfin 12.4: with
+/// nobody reading it any more it goes when it was still being made, and stays
+/// when it was done, until someone asks for it to be thrown away.
+class _File {
+  _File(this.done);
+  final DateTime done;
+  int readers = 0;
+}
+
 class SimServer {
   SimServer(this.net, this.random, {required this.playsOriginals, this.kind = 'mkv/hevc'}) {
     net.hosts['server'] = _answer;
@@ -145,6 +156,55 @@ class SimServer {
   int conversions = 0;
   final _plans = <int, Map<String, Object>>{};
   final _live = <_Live>{};
+  final _files = <int, _File>{};
+
+  /// What went wrong with throwing conversions away.
+  final misdeeds = <String>[];
+
+  /// The conversion a television plays, unless the app is done with it.
+  int? Function() playedByTv = () => null;
+
+  /// How many were thrown away because the app asked.
+  int thrownAway = 0;
+
+  /// How often it was asked to while out of reach.
+  int unheard = 0;
+
+  /// What is on its disk that no television plays.
+  List<int> get leftBehind => [
+    for (final id in _files.keys)
+      if (id != playedByTv()) id,
+  ];
+
+  static const deviceId = 'phone';
+
+  /// DELETE /Videos/ActiveEncodings; false when the server is out of reach.
+  Future<bool> throwAway({required String deviceId, required String session}) async {
+    await Future<void>.delayed(net.latency);
+    if (down || net.cut) {
+      unheard++;
+      return false;
+    }
+    if (deviceId != SimServer.deviceId || !session.startsWith('s')) misdeeds.add('asked for $deviceId $session');
+    final id = int.parse(session.substring(1));
+    if (playedByTv() == id) misdeeds.add('conversion $id was thrown away while it played');
+    thrownAway++;
+    _files.remove(id);
+    for (final live in _live.where((live) => live.conversion == id).toList()) {
+      _live.remove(live);
+      _send(live, () {
+        if (!live.body.isClosed) live.body.addError(const HttpException('Connection closed while receiving data'));
+      });
+    }
+    return true;
+  }
+
+  void _letGo(int? conversion) {
+    final file = _files[conversion];
+    if (file == null) return;
+    file.readers--;
+    if (file.readers <= 0 && time.clock.now().isBefore(file.done)) _files.remove(conversion);
+  }
 
   void _send(_Live live, void Function() f) => live.direct ? net.phone.zone.parent!.run(f) : net.phone.deliver(f);
 
@@ -176,6 +236,8 @@ class SimServer {
     final begin = encodes ? asked : film.keyframeBefore(asked);
     final id = conversions;
     _plans[id] = {
+      'id': id,
+      'encodes': encodes,
       'film': film.id,
       'begin': begin,
       'first': 0.0,
@@ -185,7 +247,7 @@ class SimServer {
       'step': (step == CastStreamStep.original ? CastStreamStep.keepVideo : step).name,
     };
     return RemoteStream(
-      'http://server/conversion/$id.mkv',
+      'http://server/conversion/$id.mkv?DeviceId=$deviceId&PlaySessionId=s$id',
       transcoding: true,
       startOffset: Duration(milliseconds: (begin * 1000).round()),
       step: step == CastStreamStep.original ? CastStreamStep.keepVideo : step,
@@ -269,6 +331,12 @@ class SimServer {
     live = _Live(conversion, body, direct: direct);
     body
       ..onListen = () {
+        if (conversion != null) {
+          // A copied picture is through a whole film in a minute or two.
+          final rest = film.length - at;
+          final needs = Duration(seconds: plan['encodes'] == true ? rest ~/ 3 : 40 + rest ~/ 100);
+          (_files[conversion] ??= _File(time.clock.now().add(needs))).readers++;
+        }
         body.add(utf8.encode(jsonEncode(plan)));
         go(conversion == null ? 50 : 500 + random.nextInt(2500));
       }
@@ -276,6 +344,7 @@ class SimServer {
       ..onCancel = () {
         timer?.cancel();
         _live.remove(live);
+        _letGo(conversion);
       };
     _live.add(live);
     return body.stream;
@@ -292,7 +361,10 @@ class SimServer {
       });
     }
     // A conversion does not outlive the server.
-    if (down) _plans.clear();
+    if (down) {
+      _plans.clear();
+      _files.clear();
+    }
   }
 
   /// The conversions that run end as if the film were over.
@@ -429,6 +501,11 @@ class TvEngine {
   void _alignSubtitle() {
     final cue = _cue;
     if (plan == null || cue == null) return;
+    // Begun after the last line there is nothing left to be out of step.
+    if (cue.film < _begin) {
+      sidecarOff = 0;
+      return;
+    }
     sidecarOff = (cue.clock - _first + _begin) - cue.film;
   }
 
