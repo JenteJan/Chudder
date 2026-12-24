@@ -450,6 +450,9 @@ class TvEngine {
   double sidecarOff = 0;
   bool sidecarOn = false;
 
+  /// The stream began after the last line: there is none to tell it by.
+  bool sidecarEmpty = false;
+
   SimFilm get film => server.films[plan!['film']! as int];
   double get _begin => (plan!['begin']! as num).toDouble();
   double get _first => (plan!['first']! as num).toDouble();
@@ -479,6 +482,7 @@ class TvEngine {
     _retries = 0;
     _searches = 0;
     sidecar = -1;
+    sidecarEmpty = false;
     sidecarOn = subtitle != null;
     _fetch(start);
     if (subtitle != null) _fetchSubtitle(subtitle);
@@ -495,7 +499,10 @@ class TvEngine {
       onEnd: ({required clean}) {
         if (!clean || uri != forStream) return;
         final cue = RegExp(r'(\d+):(\d+):(\d+)[.,](\d+) -->.*\n(\d+)@(\d+)').allMatches(utf8.decode(text)).lastOrNull;
-        if (cue == null) return;
+        if (cue == null) {
+          sidecarEmpty = true;
+          return;
+        }
         sidecar = int.parse(cue[5]!);
         final shown =
             int.parse(cue[1]!) * 3600 + int.parse(cue[2]!) * 60 + int.parse(cue[3]!) + int.parse(cue[4]!) / 1000;

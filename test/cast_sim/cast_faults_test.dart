@@ -900,6 +900,60 @@ void main() {
       e.settle();
       expect(e.shown, greaterThan(4000));
     });
+    for (final (kind, direct) in [(chromecast, false), (chromecast, true), (dlna, false), (receiver, false)]) {
+      for (final after in const [1, 4, 8, 14]) {
+        _story(
+          kind,
+          'the server away ${after}s after the first change${direct ? ', straight from the server' : ''}',
+          direct: direct,
+          (e) {
+            e.pass(seconds(12));
+            e.pickAudio(otherAudio);
+            e.pass(seconds(after));
+            e.serverAway(seconds(45));
+            e.settle();
+            expect((e.errors, e.ends), (0, 0));
+          },
+        );
+      }
+      _story(
+        kind,
+        'the server away within seconds of a change${direct ? ', straight from the server' : ''}',
+        direct: direct,
+        (e) {
+          for (final after in const [0, 1, 2, 4, 7, 11, 15]) {
+            for (final change in <void Function()>[
+              () => e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio),
+              () => e.seekTo(1500.0 + 100 * after),
+            ]) {
+              e.pass(minute * 2);
+              change();
+              e.pass(seconds(after));
+              e.serverAway(seconds(20 + 5 * after));
+              e.settle();
+            }
+          }
+          expect((e.errors, e.ends), (0, 0));
+        },
+      );
+    }
+    _story(dlna, 'a seek back as the film ends plays from there', (e) {
+      for (var i = 0; i < 9; i++) {
+        e.pass(minute);
+        e.seekTo(6900);
+        e.settle();
+        while (e.tv.filmAt! < 7198) {
+          e.pass(ms(100));
+        }
+        e.pass(ms(1000 + 100 * i));
+        // Known to be over: the next film is what comes now.
+        if (e.player.lastState.completed) return;
+        e.seekTo(4000);
+        e.settle();
+        expect((e.film, e.ends), (0, 0));
+        expect(e.shown, greaterThan(4000));
+      }
+    });
     _story(receiver, 'a change in the last seconds still ends in the next film', (e) {
       e.pass(minute);
       e.seekTo(7140);

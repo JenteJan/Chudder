@@ -401,7 +401,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
         ));
     if (overtaken()) return;
     if (resolved == null) {
-      if (_retries.anyBegan && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
+      final away = _retries.anyBegan && !_ladder.exhausted;
+      if (away && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
       _handingOver = false;
       _loading = false;
       _hasMedia = false;
@@ -1348,6 +1349,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       case 'STOPPED':
       case 'NO_MEDIA_PRESENT':
         playing = false;
+        // The film ran out just as somebody went back in it: that brings it on
+        // again in a moment.
+        if (_restartTimer?.isActive ?? false) return;
         // The renderer stopped on its own. Near the end that is a natural
         // finish (mark watched + advance); anywhere else the user stopped it
         // from the TV or another source took over, so hand playback back to

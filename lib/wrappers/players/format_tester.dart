@@ -127,7 +127,9 @@ class FormatTester extends ChangeNotifier {
       final player = opened = await open(
         ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async =>
             // There is no conversion to fall back on: refused is refused.
-            step == CastStreamStep.original ? RemoteStream(clips.urlOf(_clip), transcoding: false) : null,
+            step == CastStreamStep.original
+                ? RemoteStream(clips.urlOf(_clip), transcoding: false)
+                : throw const NoSuchStream(),
         cancel,
       );
       await player.init(settings ?? VideoPlayerSettingsModel());
