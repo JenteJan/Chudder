@@ -26,6 +26,7 @@ void main() {
   late CastMediaPlayer player;
   late int ended;
   int? cap;
+  var away = false;
   final built = <(CastStreamStep, Duration)>[];
 
   Future<void> cast(
@@ -38,6 +39,7 @@ void main() {
     DirectRoute? route,
   }) async {
     built.clear();
+    away = false;
     ended = 0;
     receiver = FakeCastReceiver(judge: judge);
     server = FakeMediaServer();
@@ -55,6 +57,7 @@ void main() {
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
             built.add((step, startPosition ?? Duration.zero));
             cap = maxBitrate;
+            if (away) return null;
             final original = step == CastStreamStep.original && !converted;
             return RemoteStream(
               server.url(original ? 'film.mkv' : 'converted.mkv'),
@@ -182,6 +185,21 @@ void main() {
         now = now.add(const Duration(minutes: 11));
         expect(await route.urlFor(server.url('film.mkv')), isNotNull);
       });
+    });
+
+    test('a server that is away soon after it began is waited for, and nothing held against the way there', () async {
+      await cast(null, route: route);
+      expect(await until(() => player.feed.value == RemoteFeed.direct), isTrue);
+      away = true;
+      receiver.end('ERROR');
+      expect(await until(() => built.length >= 3), isTrue);
+      expect(player.lastState.error, isFalse);
+      expect(player.lastState.buffering, isTrue);
+      final loads = receiver.loads.length;
+      away = false;
+      expect(await until(() => receiver.loads.length > loads && player.lastState.playing && !player.lastState.buffering, seconds: 20), isTrue);
+      expect(player.feed.value, RemoteFeed.direct);
+      expect(steps().toSet(), {CastStreamStep.original});
     });
 
     test('a connection that breaks soon after it began goes through this app', () async {

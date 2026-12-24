@@ -50,6 +50,8 @@ import 'package:chudder/widgets/shared/safe_html.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_phone_hold.dart';
+import 'package:chudder/wrappers/players/cast/handed_out_conversions.dart';
+import 'package:chudder/wrappers/players/own_conversions.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/windows_thumbnail_controls.dart';
 import 'package:chudder/wrappers/players/dlna_player.dart';
@@ -708,7 +710,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     });
   }
 
-  Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play) async {
+  /// [goesOn] to the next item: see [BasePlayer.goesOn].
+  Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play, {bool goesOn = false}) async {
     _betweenItems = false;
     _lastLoadPosition = startPosition;
     _loadedAt = clock.now();
@@ -755,6 +758,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       }
       if (activePlayer is ServerItemPlayer) pointReceiverAt(activePlayer as ServerItemPlayer, model);
       _isNewPlayback = play;
+      // Not where the film before ended, should it say something before it
+      // knows better (see [reloadPosition]).
+      if (!isCasting) activePlayer?.lastState.update(position: startPosition);
       final video = model.mediaStreams?.videoStreams.firstOrNull;
       if (activePlayer is LibMPV && video != null) activePlayer.videoSizeHint = (video.width, video.height);
       if (activePlayer is LibMPV) {
@@ -801,8 +807,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // Asked for again should its connection break (see PlaybackFailure.brokeOff).
       activePlayer?.fromServer =
           !model.isAudioPlayback && (model is DirectPlaybackModel || model is TranscodePlaybackModel);
+      activePlayer?.goesOn = goesOn;
+      final url = model.media?.url ?? "";
+      final replaced = isCasting ? const <Conversion>{} : _conversions.made(url);
       try {
-        await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
+        await _player?.loadVideo(url, play, startPosition: startPosition);
+        _conversions.giveUp(replaced);
       } finally {
         // Re-arm end-of-stream handling only once the player has loaded and
         // cleared its own completed flag. Re-arming earlier lets a stale
@@ -821,6 +831,15 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       _isStopped = false;
     }
   }
+
+  /// What the server converted for the player on this device.
+  late final _conversions = OwnConversions(
+    SpentConversions(
+      (conversion) => ref
+          .read(jellyApiProvider)
+          .stopConversion(deviceId: conversion.deviceId, session: conversion.session),
+    ),
+  );
 
   /// The item the last film load was for, for [_askUpscalingGenres].
   ItemBaseModel? _upscalingFor;
@@ -1198,6 +1217,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         return;
       }
       if (resume) await play();
+    } else {
+      // Stopped on the television before: nothing goes on here, and what
+      // played before the cast is still open.
+      final spent = _conversions.held;
+      await _player?.stop();
+      _conversions.giveUp(spent);
     }
   }
 
@@ -1432,7 +1457,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     final stops = _stops;
     // Cast, nothing plays on this device: the keys are taken for the remote
     // controls, but the phone's audio focus is left to whatever plays here.
-    await systemMediaKeys.take(audioFocus: !isCasting);
+    await systemMediaKeys.take(audioFocus: !isCasting && _player?.takesAudioFocus != true);
     if (_stops != stops) {
       // A stop came in meanwhile and gave the keys up before this had them;
       // given up again now, unless a start since has taken them for itself.
@@ -2027,11 +2052,22 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// plays here (see [LibMPV.preopenNext]); nothing while casting.
   Future<void> preopenNext(String url) async {
     final player = _player;
-    if (player is LibMPV && !isCasting) await player.preopenNext(url);
+    if (player is LibMPV && !isCasting) {
+      _conversions.made(url);
+      await player.preopenNext(url);
+    }
   }
 
   @override
   Future<void> stop() => _stop();
+
+  /// After a stop that came from elsewhere - another device, the system's
+  /// media controls: Android's own player has a screen of its own, which
+  /// stood on the last picture. The app's player page closes itself.
+  Future<void> closeStoppedScreen() async {
+    final player = _player;
+    if (player is NativePlayer && !isCasting) await player.closeScreen();
+  }
 
   Future<void> _stop({bool reportStopped = true}) async {
     if (isCasting) {
@@ -2043,8 +2079,11 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // of the conditions below used to return with the player still playing:
     // no playback model (cancelled before it was set) and an already-latched
     // stop (a load that finished after the first stop and started playing).
+    // Not while casting: the player here is paused then, and may still read.
+    final spent = isCasting ? const <Conversion>{} : _conversions.held;
     if (playbackModel == null || _isStopped) {
       await _silence();
+      _conversions.giveUp(spent);
       return;
     }
     _isStopped = true;
@@ -2065,6 +2104,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // below waits a second and then goes to the network, and none of that is
     // a reason to keep playing sound at someone who pressed stop.
     await _silence();
+    _conversions.giveUp(spent);
 
     // Reported in a moment, and not waited for. The report waits a second so
     // it does not land on top of a progress post, then goes to the network;

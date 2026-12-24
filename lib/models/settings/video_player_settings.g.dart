@@ -9,9 +9,12 @@ part of 'video_player_settings.dart';
 _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
   Map<String, dynamic> json,
 ) => _VideoPlayerSettingsModel(
-  videoFit:
-      $enumDecodeNullable(_$BoxFitEnumMap, json['videoFit']) ?? BoxFit.contain,
-  fillScreen: json['fillScreen'] as bool? ?? false,
+  pictureSize: $enumDecodeNullable(
+    _$PictureSizeEnumMap,
+    readPictureSize(json, 'pictureSize'),
+    unknownValue: JsonKey.nullForUndefinedEnumValue,
+  ),
+  cameraArea: readCameraArea(json, 'cameraArea') as bool? ?? false,
   hardwareAccel: json['hardwareAccel'] as bool? ?? true,
   allowSoftwareDecoding: json['allowSoftwareDecoding'] as bool?,
   useLibass: json['useLibass'] as bool? ?? false,
@@ -119,8 +122,8 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
 Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   _VideoPlayerSettingsModel instance,
 ) => <String, dynamic>{
-  'videoFit': _$BoxFitEnumMap[instance.videoFit]!,
-  'fillScreen': instance.fillScreen,
+  'pictureSize': _$PictureSizeEnumMap[instance.pictureSize],
+  'cameraArea': instance.cameraArea,
   'hardwareAccel': instance.hardwareAccel,
   'allowSoftwareDecoding': instance.allowSoftwareDecoding,
   'useLibass': instance.useLibass,
@@ -177,14 +180,11 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'audioDelays': instance.audioDelays,
 };
 
-const _$BoxFitEnumMap = {
-  BoxFit.fill: 'fill',
-  BoxFit.contain: 'contain',
-  BoxFit.cover: 'cover',
-  BoxFit.fitWidth: 'fitWidth',
-  BoxFit.fitHeight: 'fitHeight',
-  BoxFit.none: 'none',
-  BoxFit.scaleDown: 'scaleDown',
+const _$PictureSizeEnumMap = {
+  PictureSize.automatic: 'automatic',
+  PictureSize.whole: 'whole',
+  PictureSize.fill: 'fill',
+  PictureSize.stretch: 'stretch',
 };
 
 const _$PlayerOptionsEnumMap = {

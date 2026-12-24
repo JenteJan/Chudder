@@ -401,7 +401,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
         ));
     if (overtaken()) return;
     if (resolved == null) {
-      if (_retries.devicePlays && _tryAgain(startPosition, 'the server gave no stream')) return;
+      if (_retries.anyBegan && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
       _handingOver = false;
       _loading = false;
       _hasMedia = false;
@@ -1107,7 +1107,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
 
   /// The stream broke off under the renderer: the same again from [from],
   /// sooner or later. False when that was done often enough.
-  bool _tryAgain(Duration from, String why) {
+  bool _tryAgain(Duration from, String why, {bool away = false}) {
     final whole = _knownDuration?.call();
     // From the very end there is nothing to hand over: it is over.
     if (whole != null && whole - from < const Duration(seconds: 5)) {
@@ -1115,7 +1115,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       _signalCompleted();
       return true;
     }
-    final delay = _retries.next(from, began: _playedFrom != null);
+    final delay = _retries.next(from, began: _playedFrom != null, away: away);
     if (delay == null) return false;
     _log.info('$why - again from ${from.inSeconds}s in ${delay.inSeconds}s');
     _statusPoll?.cancel();

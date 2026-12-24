@@ -109,10 +109,6 @@ enum VideoPlayerFit {
   fill,
   contain,
   cover,
-  fitWidth,
-  fitHeight,
-  none,
-  scaleDown,
 }
 
 enum PlayerOrientations {
@@ -152,7 +148,7 @@ class PlayerSettings {
     required this.skipBackward,
     required this.autoNextType,
     required this.acceptedOrientations,
-    required this.fillScreen,
+    required this.cameraArea,
     required this.videoFit,
     required this.screensaver,
     required this.matchRefreshRate,
@@ -172,7 +168,7 @@ class PlayerSettings {
 
   List<PlayerOrientations> acceptedOrientations;
 
-  bool fillScreen;
+  bool cameraArea;
 
   VideoPlayerFit videoFit;
 
@@ -189,7 +185,7 @@ class PlayerSettings {
       skipBackward,
       autoNextType,
       acceptedOrientations,
-      fillScreen,
+      cameraArea,
       videoFit,
       screensaver,
       matchRefreshRate,
@@ -209,7 +205,7 @@ class PlayerSettings {
       skipBackward: result[4]! as int,
       autoNextType: result[5]! as AutoNextType,
       acceptedOrientations: (result[6]! as List<Object?>).cast<PlayerOrientations>(),
-      fillScreen: result[7]! as bool,
+      cameraArea: result[7]! as bool,
       videoFit: result[8]! as VideoPlayerFit,
       screensaver: result[9]! as Screensaver,
       matchRefreshRate: result[10]! as bool,
@@ -225,7 +221,7 @@ class PlayerSettings {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(enableTunneling, other.enableTunneling) && _deepEquals(skipTypes, other.skipTypes) && _deepEquals(themeColor, other.themeColor) && _deepEquals(skipForward, other.skipForward) && _deepEquals(skipBackward, other.skipBackward) && _deepEquals(autoNextType, other.autoNextType) && _deepEquals(acceptedOrientations, other.acceptedOrientations) && _deepEquals(fillScreen, other.fillScreen) && _deepEquals(videoFit, other.videoFit) && _deepEquals(screensaver, other.screensaver) && _deepEquals(matchRefreshRate, other.matchRefreshRate);
+    return _deepEquals(enableTunneling, other.enableTunneling) && _deepEquals(skipTypes, other.skipTypes) && _deepEquals(themeColor, other.themeColor) && _deepEquals(skipForward, other.skipForward) && _deepEquals(skipBackward, other.skipBackward) && _deepEquals(autoNextType, other.autoNextType) && _deepEquals(acceptedOrientations, other.acceptedOrientations) && _deepEquals(cameraArea, other.cameraArea) && _deepEquals(videoFit, other.videoFit) && _deepEquals(screensaver, other.screensaver) && _deepEquals(matchRefreshRate, other.matchRefreshRate);
   }
 
   @override
@@ -234,7 +230,7 @@ class PlayerSettings {
 
   @override
   String toString() {
-    return 'PlayerSettings(enableTunneling: $enableTunneling, skipTypes: $skipTypes, themeColor: $themeColor, skipForward: $skipForward, skipBackward: $skipBackward, autoNextType: $autoNextType, acceptedOrientations: $acceptedOrientations, fillScreen: $fillScreen, videoFit: $videoFit, screensaver: $screensaver, matchRefreshRate: $matchRefreshRate)';
+    return 'PlayerSettings(enableTunneling: $enableTunneling, skipTypes: $skipTypes, themeColor: $themeColor, skipForward: $skipForward, skipBackward: $skipBackward, autoNextType: $autoNextType, acceptedOrientations: $acceptedOrientations, cameraArea: $cameraArea, videoFit: $videoFit, screensaver: $screensaver, matchRefreshRate: $matchRefreshRate)';
   }
 }
 

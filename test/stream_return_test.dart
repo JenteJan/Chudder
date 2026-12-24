@@ -18,6 +18,7 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/stream_return.dart';
@@ -39,6 +40,16 @@ class _Jellyfin extends FakeJellyfinOpenApi {
   bool away = false;
   int asked = 0;
 
+  /// Away without a word: what it is asked meanwhile is never answered.
+  bool silent = false;
+  int probed = 0;
+
+  Future<bool> answers(String _) async {
+    probed++;
+    if (silent) await Future<void>.delayed(const Duration(seconds: 5));
+    return !away && !silent;
+  }
+
   @override
   Future<chopper.Response<PlaybackInfoResponse>> itemsItemIdPlaybackInfoPost({
     required String? itemId,
@@ -59,6 +70,7 @@ class _Jellyfin extends FakeJellyfinOpenApi {
     required PlaybackInfoDto? body,
   }) async {
     asked++;
+    if (silent) await Completer<void>().future;
     if (away) throw http.ClientException('Connection refused');
     final source = servers.sourceOf(servers.video(itemId!)).copyWith(supportsDirectPlay: true);
     return chopper.Response(http.Response('', 200), PlaybackInfoResponse(mediaSources: [source]));
@@ -93,6 +105,7 @@ class _Player extends SimPlayer {
   }
 
   /// The next loads do not open: the player gives up on each.
+  bool unexplained = false;
   bool wontOpen = false;
   double speed = 1.0;
 
@@ -124,7 +137,11 @@ class _Player extends SimPlayer {
       says(position: Duration.zero, playing: play, buffering: true);
       Timer(
         const Duration(seconds: 2),
-        () => _failures.add(const PlaybackFailure(PlaybackFailureKind.network, detail: 'HTTP error 503', gaveUp: true)),
+        () => _failures.add(
+          unexplained
+              ? const PlaybackFailure(PlaybackFailureKind.unknown, detail: 'Source error', gaveUp: true)
+              : const PlaybackFailure(PlaybackFailureKind.network, detail: 'HTTP error 503', gaveUp: true),
+        ),
       );
       return;
     }
@@ -176,6 +193,8 @@ void main() {
     preferences = await SharedPreferences.getInstance();
   });
 
+  tearDown(() => ConnectivityStatus.probeServer = probeJellyfinReachable);
+
   MediaPlaybackModel now() => container.read(mediaPlaybackProvider);
 
   /// Runs [body] with the film playing at [place]. Each question to the server
@@ -185,6 +204,7 @@ void main() {
     final servers = FakeSubtitleServers([film]);
     player = _Player();
     jellyfin = _Jellyfin(servers);
+    ConnectivityStatus.probeServer = jellyfin.answers;
     container = ProviderContainer(
       overrides: [
         userProvider.overrideWith(() => FakeSignedIn(admin: true)),
@@ -217,13 +237,25 @@ void main() {
         async.elapse(const Duration(seconds: 90));
         expect(player.loads, isEmpty);
         expect((now().playing, now().buffering, now().errorPlaying), (true, true, false));
-        expect(jellyfin.asked, greaterThan(10));
+        expect(jellyfin.probed, greaterThan(10));
 
         jellyfin.away = false;
         async.elapse(const Duration(seconds: 10));
         expect(player.loads.single.at, place);
         expect(player.loads.single.url, contains('Static=true'), reason: 'the file as it is, as it was');
         expect((now().playing, now().buffering), (true, false));
+      });
+    });
+
+    test('comes back soon after a network that went without a word', () {
+      playing((async) {
+        jellyfin.silent = true;
+        player.breakOff(place);
+        async.elapse(const Duration(seconds: 90));
+        expect(player.loads, isEmpty);
+        jellyfin.silent = false;
+        async.elapse(const Duration(seconds: 14));
+        expect(player.loads.single.at, place);
       });
     });
 
@@ -370,6 +402,17 @@ void main() {
       });
     });
 
+    test('one that fails for no reason given, time after time, shows the error', () {
+      playing((async) {
+        player.unexplained = true;
+        player.wontOpen = true;
+        player.breakOff(place);
+        async.elapse(const Duration(minutes: 1));
+        expect(now().errorPlaying, isTrue);
+        expect(player.loads.length, inInclusiveRange(3, 8));
+      });
+    });
+
     test('a server that stays away shows the error in the end, and trying again starts at the place', () {
       playing((async) {
         jellyfin.away = true;
@@ -378,9 +421,9 @@ void main() {
         expect(now().errorPlaying, isFalse);
         async.elapse(const Duration(minutes: 11));
         expect(now().errorPlaying, isTrue);
-        final asked = jellyfin.asked;
+        final asked = jellyfin.probed;
         async.elapse(const Duration(minutes: 5));
-        expect(jellyfin.asked, asked);
+        expect(jellyfin.probed, asked);
       });
     });
   });
@@ -487,6 +530,26 @@ void main() {
     for (var s = 0; s < 120; s++) {
       expect(slow.observe(Duration(seconds: s), at(3000 + s % 2)), isFalse);
     }
+  });
+
+  test('silence while the buffer played out counts, until something comes in', () {
+    DeadStreamSample at(int speed, {int ahead = 0}) =>
+        DeadStreamSample(waiting: true, bytesPerSecond: speed, ahead: Duration(milliseconds: ahead));
+    int? deadAfter(Duration silentFor, [List<DeadStreamSample> first = const []]) {
+      final judge = DeadStreamJudge(patience: const Duration(seconds: 20), silentFor: silentFor);
+      for (var s = 0; s < 40; s++) {
+        if (judge.observe(Duration(seconds: s), s < first.length ? first[s] : at(900))) return s;
+      }
+      return null;
+    }
+
+    expect(deadAfter(Duration.zero), 21);
+    expect(deadAfter(const Duration(seconds: 10)), 11);
+    expect(deadAfter(const Duration(minutes: 1)), 4);
+    // The last of the buffer going is not film coming in.
+    expect(deadAfter(const Duration(minutes: 1), [at(900, ahead: 80), at(900, ahead: 20)]), 6);
+    // One that is back after all has its full patience again.
+    expect(deadAfter(const Duration(minutes: 1), [at(900), at(5000), at(7000)]), greaterThan(20));
   });
 
   test('the waits between tries stay short', () {

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:audio_service_platform_interface/audio_service_platform_interface.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
@@ -79,5 +81,15 @@ void main() {
       expect(said.last, 'hold');
       expect(keeps, [true, false, true]);
     });
+  });
+
+  test('the notification is not for media alone, which Android 16 lets go ten minutes into a pause', () {
+    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    final service = RegExp(r'<service\s[^>]*audioservice\.AudioService"[^>]*>').firstMatch(manifest)!.group(0)!;
+    final types = RegExp('foregroundServiceType="([^"]*)"').firstMatch(service)!.group(1)!.split('|');
+    expect(types, unorderedEquals(['mediaPlayback', 'connectedDevice']));
+    for (final permission in ['FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'FOREGROUND_SERVICE_CONNECTED_DEVICE', 'CHANGE_WIFI_MULTICAST_STATE']) {
+      expect(manifest, contains('android.permission.$permission"'), reason: 'or Android refuses the types');
+    }
   });
 }

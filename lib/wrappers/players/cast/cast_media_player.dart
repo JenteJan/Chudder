@@ -308,7 +308,11 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     );
     if (load != _load || _closed) return;
     if (stream == null) {
-      if (_retries.devicePlays && _tryAgain(startPosition, 'the server gave no stream')) return;
+      // Away for this app too: it was not the television's way there.
+      final detour = _detour;
+      _detour = null;
+      if (detour != null) route?.forgive(detour);
+      if (_retries.anyBegan && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
       return _giveUp('the server has no stream');
     }
     _subtitleStreamIndex = stream.subtitleStreamIndex ?? _subtitleStreamIndex;
@@ -686,14 +690,14 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
 
   /// Hands the same stream over again from [from], sooner or later; false
   /// when that was done often enough.
-  bool _tryAgain(Duration from, String why) {
+  bool _tryAgain(Duration from, String why, {bool away = false}) {
     final whole = knownDuration?.call();
     // From the very end there is nothing to hand over: it is over.
     if (whole != null && whole - from < const Duration(seconds: 5)) {
       _finish();
       return true;
     }
-    final delay = _retries.next(from, began: _began);
+    final delay = _retries.next(from, began: _began, away: away);
     if (delay == null) return false;
     _log.info('$why - again from ${from.inSeconds}s in ${delay.inSeconds}s');
     _loaded = false;

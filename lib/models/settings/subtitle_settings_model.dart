@@ -190,11 +190,11 @@ class SubtitleText extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final fillScreen = ref.watch(videoPlayerSettingsProvider.select((value) => value.fillsScreen));
+    final cameraArea = ref.watch(videoPlayerSettingsProvider.select((value) => value.usesCameraArea));
     final fontSize = ref.read(subtitleSettingsProvider.select((value) => value.fontSize));
 
     return Padding(
-      padding: (fillScreen ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right))
+      padding: (cameraArea ? EdgeInsets.zero : EdgeInsets.only(left: padding.left, right: padding.right))
           .add(const EdgeInsets.all(_inset)),
       child: LayoutBuilder(
         builder: (context, constraints) {

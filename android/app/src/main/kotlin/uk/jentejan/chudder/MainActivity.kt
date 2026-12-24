@@ -31,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.cast.MediaError
@@ -820,6 +821,11 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     override fun launchActivity(callback: (Result<StartResult>) -> Unit) {
         try {
             videoPlayerCallback = callback
+            // Already in front, for what another device has it play next.
+            // Launched over itself it is paused for a moment, and the player
+            // pauses with it: the film stood still at its start.
+            val open = VideoPlayerObject.currentActivity
+            if (open != null && !open.isFinishing && open.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
             val intent = Intent(this, VideoPlayerActivity::class.java)
             videoPlayerLauncher.launch(intent)
         } catch (e: Exception) {

@@ -514,13 +514,17 @@ class LibMPV extends BasePlayer {
 
   Timer? _deadStreamWatch;
 
+  /// Since film last came in, or was last asked for anew: a paused film's
+  /// full buffer asks for nothing.
+  final Stopwatch _sinceArrival = Stopwatch()..start();
+
   /// Runs while the player waits for film: a connection that died without a
   /// word is waited on by mpv for as long as it takes (see [DeadStreamJudge]).
   void _watchForDeadStream() {
     final patience = _silencePatience;
     final player = _player;
     if (patience == null || player == null || _deadStreamWatch?.isActive == true) return;
-    final judge = DeadStreamJudge(patience: patience);
+    final judge = DeadStreamJudge(patience: patience, silentFor: _sinceArrival.elapsed);
     final clock = Stopwatch()..start();
     var asking = false;
     _deadStreamWatch = Timer.periodic(const Duration(seconds: 1), (timer) async {
@@ -1689,7 +1693,10 @@ class LibMPV extends BasePlayer {
         setState(lastState.update(volume: value));
       }),
       player.stream.rate.listen((value) => setState(lastState.update(rate: value))),
-      player.stream.buffer.listen((value) => setState(lastState.update(buffer: value))),
+      player.stream.buffer.listen((value) {
+        if (value != lastState.buffer) _sinceArrival.reset();
+        setState(lastState.update(buffer: value));
+      }),
       player.stream.completed.listen((value) {
         if (value && _breakOff()) return;
         setState(lastState.update(completed: value));
@@ -1933,12 +1940,15 @@ class LibMPV extends BasePlayer {
     _loadCompleter = Completer<void>();
     _brokenOff = false;
     _deadStreamWatch?.cancel();
+    _sinceArrival.reset();
     _silencePatience = !fromServer || kIsWeb
         ? null
         : conversion
             ? const Duration(seconds: 60)
             : const Duration(seconds: 20);
     fromServer = false;
+    final comesBack = goesOn && _silencePatience != null;
+    goesOn = false;
     _headedFor.open(_silencePatience == null || startPosition == Duration.zero ? null : startPosition);
     // The last film's size is not this one's.
     _videoSize.value = null;
@@ -2038,6 +2048,12 @@ class LibMPV extends BasePlayer {
             // Told even when a failure of this load was told before: that
             // one may have been waited out (the network), and this is the end.
             final failure = classifyStalledOpen(_openErrors.lines).asGivenUp();
+            if (comesBack && failure.kind == PlaybackFailureKind.network) {
+              _brokenOff = true;
+              setState(lastState.update(buffering: true, completed: false, position: startPosition));
+              _tellBroken(startPosition, failure.detail);
+              return;
+            }
             _log.warning('playback failed: $failure');
             if (!_failures.isClosed) _failures.add(failure);
           case LoadRetry.keepWaiting:
@@ -2249,6 +2265,7 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> play() async {
     _musicPaused = false;
+    _sinceArrival.reset();
     setState(lastState.update(playing: true));
     unawaited(_audioSession?.setActive(true));
     _startPlaybackFade(true);
@@ -2291,6 +2308,7 @@ class LibMPV extends BasePlayer {
     // A keyframe seek lands wherever the keyframe is: nothing to compare.
     _seekTarget = precision == SeekPrecision.exact ? position : null;
     _headedFor.place = _silencePatience == null ? null : position;
+    _sinceArrival.reset();
     // Back into the film, away from its end: the next item is not about to
     // come, and the film gets its full read-ahead back.
     final duration = _player?.state.duration ?? Duration.zero;

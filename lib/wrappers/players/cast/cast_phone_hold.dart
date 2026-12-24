@@ -43,7 +43,12 @@ AudioServiceConfigMessage _message(AudioServiceConfig config) => AudioServiceCon
 /// something plays its notification keeps it awake; a pause gave that up, so
 /// minutes into a paused film the phone was gone. A cast now keeps it through
 /// a pause as well, for [pauseLimit]: one forgotten overnight must not empty
-/// the battery. It also keeps the Wi-Fi from dozing.
+/// the battery. It also asks for the Wi-Fi to stay quick, which Android 14 and
+/// up only grant while the screen is on.
+///
+/// From Android 16 on the system lets go of a paused service by itself after
+/// ten minutes when that is for media alone; the manifest gives this one the
+/// connected device as well.
 class CastPhoneHold {
   CastPhoneHold({
     required this.endPause,

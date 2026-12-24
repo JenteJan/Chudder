@@ -1,5 +1,5 @@
 // Settings that only work on some devices, and what they become elsewhere:
-// filling the screen (phones and tablets), card previews (not by finger),
+// the room around the camera (phones and tablets), card previews (not by finger),
 // passthrough taking the device, subtitles mpv draws, the lock's options.
 
 import 'package:flutter/foundation.dart';
@@ -23,24 +23,24 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  group('filling the screen', () {
+  group('the room around the camera', () {
     test('a phone or tablet\'s: a computer reads it as off, and neither takes nor sends it', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      expect(SettingFields.fillScreen.appliesHere, isTrue);
-      expect(VideoPlayerSettingsModel(fillScreen: true).fillsScreen, isTrue);
+      expect(SettingFields.cameraArea.appliesHere, isTrue);
+      expect(VideoPlayerSettingsModel(cameraArea: true).usesCameraArea, isTrue);
 
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      expect(SettingFields.fillScreen.appliesHere, isFalse);
-      expect(VideoPlayerSettingsModel(fillScreen: true).fillsScreen, isFalse);
-      expect(SettingFields.stayingHere(SettingsSection.player), contains('fillScreen'));
-      final held = SettingFields.withFixedValues(SettingsSection.player, {'fillScreen': true});
-      expect(VideoPlayerSettingsModel.fromJson(held).fillScreen, isFalse);
+      expect(SettingFields.cameraArea.appliesHere, isFalse);
+      expect(VideoPlayerSettingsModel(cameraArea: true).usesCameraArea, isFalse);
+      expect(SettingFields.stayingHere(SettingsSection.player), contains('cameraArea'));
+      final held = SettingFields.withFixedValues(SettingsSection.player, {'cameraArea': true});
+      expect(VideoPlayerSettingsModel.fromJson(held).cameraArea, isFalse);
     });
 
     test('nor a television', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       leanBackMode = true;
-      expect(SettingFields.fillScreen.appliesHere, isFalse);
+      expect(SettingFields.cameraArea.appliesHere, isFalse);
     });
   });
 

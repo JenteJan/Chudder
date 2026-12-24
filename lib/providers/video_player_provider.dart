@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 
 import 'package:chudder/providers/adaptive_quality_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
@@ -194,6 +195,13 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   PlaybackFailure? _brokeOff;
   String? _brokeOffItem;
 
+  /// The server did not answer since it broke off.
+  bool _awayInBreak = false;
+
+  /// How often a return ended in a failure that says nothing of the server:
+  /// one that keeps coming is the film's, and is no longer waited out.
+  int _unexplained = 0;
+
   /// The load that is to get it back has not played yet.
   bool _returning = false;
 
@@ -233,6 +241,19 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (!stillBroken()) return ReturnTry.over;
     // Loading it again plays it. In a group the load waits for the group.
     if (!playbackState.playing && !_isSyncPlayActive) return ReturnTry.held;
+    // Asked first, as that says no within seconds. Asked for the film, a
+    // network that is gone without a word is waited on by the system, for
+    // two minutes and more: well after it was back.
+    if (!await ref.read(connectivityStatusProvider.notifier).serverAnswers()) {
+      _awayInBreak = true;
+      return ReturnTry.notYet;
+    }
+    if (_awayInBreak) {
+      // The connections kept from before are dead, and would be waited on.
+      _awayInBreak = false;
+      ConnectivityStatus.retireConnections();
+    }
+    if (!stillBroken()) return ReturnTry.over;
     // A return that did not open reads 0:00.
     final stands = state.lastState?.position ?? Duration.zero;
     final position = returning && stands < const Duration(seconds: 1) ? _loadStart : stands;
@@ -477,6 +498,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (!openingHasPlayed(value, from)) return;
     _watchFirstFrame = false;
     _returning = false;
+    _unexplained = 0;
     mediaState.update((state) => state.copyWith(awaitingFirstFrame: false));
   }
 
@@ -495,7 +517,11 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
     // The server answers again, but its stream does not open yet: still the
     // same break, and no end of it.
-    if (_returning && model.item.id == _brokeOffItem && failure.endsPlayback && _mayPass.contains(failure.kind)) {
+    if (_returning &&
+        model.item.id == _brokeOffItem &&
+        failure.endsPlayback &&
+        _mayPass.contains(failure.kind) &&
+        (failure.kind != PlaybackFailureKind.unknown || ++_unexplained < 5)) {
       _onBrokeOff(model, PlaybackFailure.brokeOff(position: _loadStart, detail: failure.detail));
       return;
     }
@@ -918,6 +944,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     });
   }
 
+  /// Where what is being opened starts, until the player has it open. What
+  /// the player reads until then may still be the film before: under the next
+  /// episode's name, the end of the last one marked it watched before it
+  /// had started. Not over a cast, whose device is the one that knows.
+  Duration? _openingAt;
+
   Future<void> updatePlaying(bool event) async {
     final currentState = playbackState;
     if (!state.hasPlayer || currentState.playing == event) return;
@@ -929,7 +961,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // `currentState` was captured before the mediaState update above, so
       // report `event` â€” its `playing` still holds the superseded value.
       // Not the 0:00 of a stream just loaded; see [MediaControlsWrapper.reloadPosition].
-      ref.read(playBackModel)?.updatePlaybackPosition(state.reloadPosition(currentState.position), event, ref);
+      final position = _openingAt ?? state.reloadPosition(currentState.position);
+      ref.read(playBackModel)?.updatePlaybackPosition(position, event, ref);
     }
   }
 
@@ -942,6 +975,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (playbackState.playing == false && !state.isCasting) return;
     final currentState = playbackState;
     if (currentState.state == VideoPlayerState.disposed) return;
+    if (_openingAt != null) return;
     final currentPosition = currentState.position;
 
     if ((currentPosition - event).inSeconds.abs() < 1) {
@@ -1035,6 +1069,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     /// that way whatever position it was left at.
     bool previousFinished = false,
 
+    /// The next item of what plays: see [BasePlayer.goesOn].
+    bool goesOn = false,
+
     /// A step of [recovery]: the same item, played on through the server.
     bool recovering = false,
   }) async {
@@ -1047,7 +1084,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       }
     }
     recovery.beginLoad(model.item.id, recovering: recovering);
-    if (!recovering) _returning = false;
+    if (!recovering) {
+      _returning = false;
+      _unexplained = 0;
+    }
     // Opening from here, before the stop of what played: what set this load
     // up (see [whilePreparing]) hands over without a gap, and the button
     // shows loading rather than the pause of what is going.
@@ -1170,7 +1210,15 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // what drives playback for the group; auto-playing here races
       // the protocol and produces a stale isPlaying:false Ready (see
       // _isLoadingForSyncPlay docstring above).
-      await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay);
+      if (!state.isCasting) {
+        _openingAt = effectiveStartPosition;
+        mediaState.update((state) => state.copyWith(position: effectiveStartPosition, lastPosition: effectiveStartPosition));
+      }
+      try {
+        await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay, goesOn: goesOn);
+      } finally {
+        _openingAt = null;
+      }
       _watchFirstFrame = true;
       _playbackLog.info('load: player opened after ${loadTimer.elapsedMilliseconds}ms, '
           'at ${effectiveStartPosition.inSeconds}s');
@@ -1731,7 +1779,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
         return;
       case MediaCommand.stop:
         note('stopping');
-        return state.stop();
+        await state.stop();
+        return state.closeStoppedScreen();
       case MediaCommand.next:
         note('next item');
         return state.skipToNext();

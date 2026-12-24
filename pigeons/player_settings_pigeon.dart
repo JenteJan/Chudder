@@ -20,7 +20,8 @@ class PlayerSettings {
   final int skipBackward;
   final AutoNextType autoNextType;
   final List<PlayerOrientations> acceptedOrientations;
-  final bool fillScreen;
+  // The picture may use the room around the camera.
+  final bool cameraArea;
   final VideoPlayerFit videoFit;
   final Screensaver screensaver;
   // The screen at the film's own refresh rate while it plays (televisions).
@@ -34,7 +35,7 @@ class PlayerSettings {
     required this.skipBackward,
     required this.autoNextType,
     required this.acceptedOrientations,
-    required this.fillScreen,
+    required this.cameraArea,
     required this.videoFit,
     required this.screensaver,
     required this.matchRefreshRate,
@@ -53,10 +54,6 @@ enum VideoPlayerFit {
   fill,
   contain,
   cover,
-  fitWidth,
-  fitHeight,
-  none,
-  scaleDown,
 }
 
 enum PlayerOrientations {

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:chudder/models/playback/picture_size.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
@@ -86,11 +87,12 @@ enum VideoHotKeys {
 abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   const VideoPlayerSettingsModel._();
 
-  /// [fillScreen] as it applies here: on a phone or a tablet. A computer's
-  /// window and a television have no bars to draw under, and filling them
-  /// only cropped the film - from a value a phone's settings profile could
-  /// bring along.
-  bool get fillsScreen => fillScreen && SettingFields.fillScreen.appliesHere;
+  /// [pictureSize], or this kind of device's own until one is picked.
+  PictureSize get wantedPictureSize => pictureSize ?? PictureSize.platformDefault;
+
+  /// [cameraArea] as it applies here: on a phone or a tablet, whatever a
+  /// phone's settings profile brings along to a computer.
+  bool get usesCameraArea => cameraArea && SettingFields.cameraArea.appliesHere;
 
   static bool get crossfadeSupportedOnCurrentPlatform {
     if (kIsWeb) return true;
@@ -101,8 +103,13 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
   }
 
   factory VideoPlayerSettingsModel({
-    @Default(BoxFit.contain) BoxFit videoFit,
-    @Default(false) bool fillScreen,
+    /// How the film sits on the screen; null until one is picked (see
+    /// [wantedPictureSize]).
+    @JsonKey(readValue: readPictureSize, unknownEnumValue: JsonKey.nullForUndefinedEnumValue) PictureSize? pictureSize,
+    /// Whether the picture may use the room around the camera and the rounded
+    /// corners, with the screen on its side. Only where it may be: how it is
+    /// scaled is [pictureSize]'s.
+    @JsonKey(readValue: readCameraArea) @Default(false) bool cameraArea,
     @Default(true) bool hardwareAccel,
     /// Films the hardware cannot decode still played directly, decoded on the
     /// processor; null for this kind of device's default (see
@@ -304,8 +311,8 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     if (identical(this, other)) return true;
 
     return other is VideoPlayerSettingsModel &&
-        other.videoFit == videoFit &&
-        other.fillScreen == fillScreen &&
+        other.pictureSize == pictureSize &&
+        other.cameraArea == cameraArea &&
         other.hardwareAccel == hardwareAccel &&
         other.useLibass == useLibass &&
         other.enableTunneling == enableTunneling &&
@@ -317,8 +324,8 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
 
   @override
   int get hashCode {
-    return videoFit.hashCode ^
-        fillScreen.hashCode ^
+    return pictureSize.hashCode ^
+        cameraArea.hashCode ^
         hardwareAccel.hashCode ^
         useLibass.hashCode ^
         enableTunneling.hashCode ^

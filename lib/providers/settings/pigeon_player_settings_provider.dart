@@ -10,9 +10,13 @@ import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/models/playback/picture_size.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/src/player_settings_helper.g.dart' as pigeon;
 import 'package:chudder/util/settings_fields.dart';
+
+Size? _screenSize() => WidgetsBinding.instance.platformDispatcher.views.firstOrNull?.physicalSize;
 
 final pigeonPlayerSettingsSyncProvider = Provider<void>((ref) {
   void sendSettings() {
@@ -64,15 +68,14 @@ final pigeonPlayerSettingsSyncProvider = Provider<void>((ref) {
           },
           skipBackward: (userData?.userSettings?.skipBackDuration ?? const Duration(seconds: 15)).inMilliseconds,
           skipForward: (userData?.userSettings?.skipForwardDuration ?? const Duration(seconds: 30)).inMilliseconds,
-          fillScreen: value.fillsScreen,
-          videoFit: switch (value.videoFit) {
+          cameraArea: value.usesCameraArea,
+          // Decided here, for the film playing: the native player only lays
+          // it out.
+          videoFit: switch (PictureChoice(value.wantedPictureSize)
+              .fitFor(serverPictureSize(ref.read(playBackModel)?.mediaStreams), _screenSize())) {
             BoxFit.fill => pigeon.VideoPlayerFit.fill,
-            BoxFit.contain => pigeon.VideoPlayerFit.contain,
             BoxFit.cover => pigeon.VideoPlayerFit.cover,
-            BoxFit.fitWidth => pigeon.VideoPlayerFit.fitWidth,
-            BoxFit.fitHeight => pigeon.VideoPlayerFit.fitHeight,
-            BoxFit.none => pigeon.VideoPlayerFit.none,
-            BoxFit.scaleDown => pigeon.VideoPlayerFit.scaleDown,
+            _ => pigeon.VideoPlayerFit.contain,
           },
           acceptedOrientations: (value.allowedOrientations?.toList() ?? DeviceOrientation.values)
               .map(
@@ -92,6 +95,10 @@ final pigeonPlayerSettingsSyncProvider = Provider<void>((ref) {
   ref.listen(userProvider, (_, _) => sendSettings());
   ref.listen(clientSettingsProvider, (_, _) => sendSettings());
   ref.listen(videoPlayerSettingsProvider, (_, _) => sendSettings());
+  // Another film can be of another shape, which decides the automatic size.
+  ref.listen(playBackModel.select((value) => serverPictureSize(value?.mediaStreams)), (_, _) {
+    if (ref.read(videoPlayerSettingsProvider).wantedPictureSize == PictureSize.automatic) sendSettings();
+  });
 
   sendSettings();
 });
