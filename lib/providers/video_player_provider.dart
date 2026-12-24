@@ -258,6 +258,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// as far as playing stood.
   Duration _loadStart = Duration.zero;
 
+  /// A new item starts at the normal speed, on the player as on the screen.
+  void _normalSpeed() {
+    ref.read(playbackRateProvider.notifier).state = 1.0;
+    unawaited(state.setSpeed(1.0));
+  }
+
   /// Whether the open of the item loading now has been handed to the player,
   /// so what it reports is about this item (see [_noteFirstFrame]), and the
   /// first position it reported then.
@@ -1101,7 +1107,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       _playbackLog.info('load: previous item stopped after ${loadTimer.elapsedMilliseconds}ms');
       // The same film loaded again - another track, back after a break - keeps
       // the speed it was at, as the player does.
-      if (oldPlaybackModel?.item.id != model.item.id) ref.read(playbackRateProvider.notifier).state = 1.0;
+      if (oldPlaybackModel?.item.id != model.item.id) _normalSpeed();
 
       // Audio / no-video items play in the minimized player. While casting, a
       // load the app makes by itself (the next episode) leaves the phone as it
@@ -1311,7 +1317,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final effectiveStartPosition = await queuedModel.resolvedStartPosition(startPosition);
 
     ref.read(playBackModel.notifier).update((state) => queuedModel);
-    ref.read(playbackRateProvider.notifier).state = 1.0;
+    _normalSpeed();
 
     mediaState.update((state) => state.copyWith(
           state: keepFullScreenLayout ? VideoPlayerState.fullScreen : VideoPlayerState.minimized,

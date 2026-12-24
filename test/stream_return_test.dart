@@ -230,10 +230,23 @@ void main() {
     test('keeps its speed', () {
       playing((async) {
         container.read(playbackRateProvider.notifier).state = 1.5;
+        unawaited(container.read(videoPlayerProvider).setSpeed(1.5));
         player.breakOff(place);
         async.elapse(const Duration(seconds: 3));
         expect(player.loads, hasLength(1));
-        expect(container.read(playbackRateProvider), 1.5);
+        expect((player.speed, container.read(playbackRateProvider)), (1.5, 1.5));
+      });
+    });
+
+    test('and one that only waits for film does too', () {
+      playing((async) {
+        container.read(playbackRateProvider.notifier).state = 1.5;
+        unawaited(container.read(videoPlayerProvider).setSpeed(1.5));
+        player.says(buffering: true);
+        async.elapse(const Duration(seconds: 3));
+        player.says(buffering: false);
+        async.elapse(const Duration(seconds: 3));
+        expect(player.speed, 1.5);
       });
     });
 
@@ -369,6 +382,19 @@ void main() {
         async.elapse(const Duration(minutes: 5));
         expect(jellyfin.asked, asked);
       });
+    });
+  });
+
+  test('a new film starts at the normal speed, on the player as on the screen', () {
+    playing((async) {
+      container.read(playbackRateProvider.notifier).state = 1.5;
+      unawaited(container.read(videoPlayerProvider).setSpeed(1.5));
+      expect(player.speed, 1.5);
+      final model = container.read(playBackModel)!;
+      final other = (model as DirectPlaybackModel).copyWith(item: model.item.copyWith(id: 'other'));
+      unawaited(container.read(videoPlayerProvider.notifier).loadPlaybackItem(other, Duration.zero));
+      async.elapse(const Duration(seconds: 3));
+      expect((player.speed, container.read(playbackRateProvider)), (1.0, 1.0));
     });
   });
 

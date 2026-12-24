@@ -235,7 +235,10 @@ class SyncPlayController {
       _syncCorrectionTimer?.cancel();
       _syncCorrectionTimer = null;
       final setSpeed = _commandHandler.onSetSpeed;
-      if (setSpeed != null) {
+      // Only a group's correction is undone: the speed a person watches at
+      // alone is theirs, and a film loaded again fell back to normal under a
+      // screen that said otherwise.
+      if (setSpeed != null && _state.isInGroup) {
         unawaited(
           setSpeed(1.0).catchError((Object error, StackTrace stackTrace) {
             log('SyncPlay: Failed to reset speed while buffering: $error');
