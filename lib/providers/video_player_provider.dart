@@ -918,6 +918,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     });
   }
 
+  /// Where what is being opened starts, until the player has it open. What
+  /// the player reads until then may still be the film before: under the next
+  /// episode's name, the end of the last one marked it watched before it
+  /// had started. Not over a cast, whose device is the one that knows.
+  Duration? _openingAt;
+
   Future<void> updatePlaying(bool event) async {
     final currentState = playbackState;
     if (!state.hasPlayer || currentState.playing == event) return;
@@ -929,7 +935,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // `currentState` was captured before the mediaState update above, so
       // report `event` â€” its `playing` still holds the superseded value.
       // Not the 0:00 of a stream just loaded; see [MediaControlsWrapper.reloadPosition].
-      ref.read(playBackModel)?.updatePlaybackPosition(state.reloadPosition(currentState.position), event, ref);
+      final position = _openingAt ?? state.reloadPosition(currentState.position);
+      ref.read(playBackModel)?.updatePlaybackPosition(position, event, ref);
     }
   }
 
@@ -942,6 +949,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (playbackState.playing == false && !state.isCasting) return;
     final currentState = playbackState;
     if (currentState.state == VideoPlayerState.disposed) return;
+    if (_openingAt != null) return;
     final currentPosition = currentState.position;
 
     if ((currentPosition - event).inSeconds.abs() < 1) {
@@ -1170,7 +1178,15 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // what drives playback for the group; auto-playing here races
       // the protocol and produces a stale isPlaying:false Ready (see
       // _isLoadingForSyncPlay docstring above).
-      await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay);
+      if (!state.isCasting) {
+        _openingAt = effectiveStartPosition;
+        mediaState.update((state) => state.copyWith(position: effectiveStartPosition, lastPosition: effectiveStartPosition));
+      }
+      try {
+        await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay, goesOn: previousFinished);
+      } finally {
+        _openingAt = null;
+      }
       _watchFirstFrame = true;
       _playbackLog.info('load: player opened after ${loadTimer.elapsedMilliseconds}ms, '
           'at ${effectiveStartPosition.inSeconds}s');

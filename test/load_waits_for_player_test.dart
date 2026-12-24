@@ -37,7 +37,7 @@ class _Wrapper extends MediaControlsWrapper {
   Future<void> dispose({bool releasePlayer = true}) async {}
 
   @override
-  Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play) async => did.add('load');
+  Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play, {bool goesOn = false}) async => did.add('load');
 }
 
 class _Notifier extends VideoPlayerNotifier {

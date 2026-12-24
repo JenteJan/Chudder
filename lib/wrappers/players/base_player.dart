@@ -38,6 +38,11 @@ abstract class BasePlayer {
   /// download or a file here.
   bool fromServer = false;
 
+  /// The next [loadVideo] goes on by itself after the item before it ended,
+  /// with nobody there to try again: a server away just then is a break to
+  /// come back from, not a failure to open. Used up by it, as [fromServer].
+  bool goesOn = false;
+
   /// Whether what was loaded broke off (see PlaybackFailure.brokeOff) and has
   /// not come back: nothing plays until it is loaded again. [lastState]
   /// then has where it stands and whether it is to play on.

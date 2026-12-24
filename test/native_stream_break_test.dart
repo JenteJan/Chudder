@@ -82,6 +82,25 @@ void main() {
     expect((state.playing, state.buffering, state.completed, state.position), (true, true, false, _place));
   });
 
+  test('the next episode, begun by itself with the server away, waits for it', () async {
+    player.goesOn = true;
+    await load();
+    networkFails(Duration.zero);
+    says(Duration.zero, failed: true, toPlay: true);
+    await pumpEventQueue();
+    expect(told.single.streamBroke, isTrue);
+    expect(player.brokenOff, isTrue);
+    expect((player.lastState.playing, player.lastState.buffering), (true, true));
+  });
+
+  test('a film somebody starts with the server away says so', () async {
+    await load();
+    networkFails(Duration.zero);
+    await pumpEventQueue();
+    expect(told.single.streamBroke, isFalse);
+    expect(told.single.gaveUp, isTrue);
+  });
+
   test('a proxy in front of a server that restarts is the same break', () async {
     await load();
     says(_place, playing: true);

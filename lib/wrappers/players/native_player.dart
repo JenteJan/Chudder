@@ -66,7 +66,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     _opening = true;
     _comesBack = fromServer;
     fromServer = false;
-    _returning = _brokenOff;
+    _returning = _brokenOff || goesOn;
+    goesOn = false;
     _brokenOff = false;
     _wantsPlaying = play;
     _started = false;
@@ -95,7 +96,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   bool _started = false;
 
   /// Where it was loaded to start, and whether that was to get it back after
-  /// a break: failing to open is that same break then.
+  /// a break, or [goesOn]: failing to open is a break then too.
   Duration _start = Duration.zero;
   bool _returning = false;
 

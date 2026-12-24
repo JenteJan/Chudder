@@ -708,7 +708,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     });
   }
 
-  Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play) async {
+  /// [goesOn] after the item before it ended: see [BasePlayer.goesOn].
+  Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play, {bool goesOn = false}) async {
     _betweenItems = false;
     _lastLoadPosition = startPosition;
     _loadedAt = clock.now();
@@ -755,6 +756,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       }
       if (activePlayer is ServerItemPlayer) pointReceiverAt(activePlayer as ServerItemPlayer, model);
       _isNewPlayback = play;
+      // Not where the film before ended, should it say something before it
+      // knows better (see [reloadPosition]).
+      if (!isCasting) activePlayer?.lastState.update(position: startPosition);
       final video = model.mediaStreams?.videoStreams.firstOrNull;
       if (activePlayer is LibMPV && video != null) activePlayer.videoSizeHint = (video.width, video.height);
       if (activePlayer is LibMPV) {
@@ -801,6 +805,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // Asked for again should its connection break (see PlaybackFailure.brokeOff).
       activePlayer?.fromServer =
           !model.isAudioPlayback && (model is DirectPlaybackModel || model is TranscodePlaybackModel);
+      activePlayer?.goesOn = goesOn;
       try {
         await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
       } finally {

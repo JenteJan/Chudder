@@ -45,6 +45,7 @@ class _Jellyfin extends FakeJellyfin {
   final List<int?> bitrates = [];
   int asked = 0;
   final List<Duration> stops = [];
+  final List<(String?, Duration)> progress = [];
 
   @override
   Future<chopper.Response<BaseItemDto>> itemsItemIdGet({String? userId, required String? itemId}) async {
@@ -92,8 +93,10 @@ class _Jellyfin extends FakeJellyfin {
       chopper.Response(http.Response('', 204), null);
 
   @override
-  Future<chopper.Response> sessionsPlayingProgressPost({required PlaybackProgressInfo? body}) async =>
-      chopper.Response(http.Response('', 204), null);
+  Future<chopper.Response> sessionsPlayingProgressPost({required PlaybackProgressInfo? body}) async {
+    progress.add((body?.itemId, Duration(microseconds: (body?.positionTicks ?? 0) ~/ 10)));
+    return chopper.Response(http.Response('', 204), null);
+  }
 
   @override
   Future<chopper.Response> sessionsPlayingStoppedPost({required PlaybackStopInfo? body}) async {
@@ -135,6 +138,20 @@ class _Player extends SimPlayer {
   Future<void> pause() async => says(playing: false);
   @override
   Future<void> stop() async {}
+}
+
+/// Still says where the last film was as it opens the next, as mpv does.
+class _SlowPlayer extends _Player {
+  @override
+  Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
+    loads.add((url: url, at: startPosition));
+    final before = lastState.position;
+    says(playing: play, buffering: true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    says(position: before + const Duration(milliseconds: 40));
+    await Future<void>.delayed(const Duration(seconds: 1));
+    says(position: startPosition);
+  }
 }
 
 /// A television that says where it is, and when it has ended.
@@ -303,6 +320,27 @@ void main() {
     });
   });
 
+  // Told of the second film, the first one's end marks it watched.
+  test('the next item is never told to be where the last one ended', () {
+    final slow = _SlowPlayer();
+    ready(on: slow, (async, notifier) {
+      const end = Duration(minutes: 119, seconds: 55);
+      unawaited(notifier.loadPlaybackItem(first, const Duration(minutes: 119)));
+      async.elapse(const Duration(seconds: 6));
+      player.says(position: end, playing: true, buffering: false);
+      async.elapse(const Duration(seconds: 2));
+      player.says(playing: false);
+      async.elapse(const Duration(seconds: 2));
+      jellyfin.progress.clear();
+      unawaited(notifier.loadPlaybackItem(second, Duration.zero));
+      async.elapse(const Duration(seconds: 15));
+      expect((player.loads.length, container.read(playBackModel)?.item.id), (2, 'next'));
+      expect(now().position, Duration.zero);
+      expect(jellyfin.progress.where((told) => told.$1 == 'next' && told.$2 > const Duration(minutes: 1)), isEmpty);
+      expect(jellyfin.progress.where((told) => told.$1 == 'film' && told.$2 < end), isEmpty);
+    });
+  });
+
   group('the next item, with the server away as it is due', () {
     /// The first film at its end, and going on to the second asked for.
     void due(void Function(FakeAsync async) body) => ready((async, notifier) {
@@ -324,6 +362,7 @@ void main() {
         jellyfin.away = false;
         async.elapse(const Duration(seconds: 60));
         expect(player.loads.single.url, contains('next'));
+        expect(player.goesOn, isTrue, reason: 'away once more as it opens, it is waited for too');
       });
     });
 

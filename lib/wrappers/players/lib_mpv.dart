@@ -1939,6 +1939,8 @@ class LibMPV extends BasePlayer {
             ? const Duration(seconds: 60)
             : const Duration(seconds: 20);
     fromServer = false;
+    final comesBack = goesOn && _silencePatience != null;
+    goesOn = false;
     _headedFor.open(_silencePatience == null || startPosition == Duration.zero ? null : startPosition);
     // The last film's size is not this one's.
     _videoSize.value = null;
@@ -2038,6 +2040,12 @@ class LibMPV extends BasePlayer {
             // Told even when a failure of this load was told before: that
             // one may have been waited out (the network), and this is the end.
             final failure = classifyStalledOpen(_openErrors.lines).asGivenUp();
+            if (comesBack && failure.kind == PlaybackFailureKind.network) {
+              _brokenOff = true;
+              setState(lastState.update(buffering: true, completed: false, position: startPosition));
+              _tellBroken(startPosition, failure.detail);
+              return;
+            }
             _log.warning('playback failed: $failure');
             if (!_failures.isClosed) _failures.add(failure);
           case LoadRetry.keepWaiting:
