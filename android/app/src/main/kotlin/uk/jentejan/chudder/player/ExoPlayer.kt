@@ -89,7 +89,7 @@ internal fun ExoPlayer(
     }
 
     val dataSourceFactory = remember {
-        DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory())
+        DefaultDataSource.Factory(context, EarlySoundDataSource.Factory(DefaultHttpDataSource.Factory()))
     }
 
     val audioAttributes = AudioAttributes.Builder()
