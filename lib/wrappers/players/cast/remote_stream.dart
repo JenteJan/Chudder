@@ -136,9 +136,12 @@ class RemoteStreamRetries {
   /// The step at which this item has played, so the device can.
   CastStreamStep? playedStep;
 
-  /// Whether the device has played anything in this session: no stream from
-  /// the server is then the server being away for a moment.
+  /// Whether the device has played anything for a while in this session.
   bool devicePlays = false;
+
+  /// Whether anything has begun there at all: no stream from the server is
+  /// then the server being away for a moment.
+  bool anyBegan = false;
   int _breaks = 0;
   int _sameSpot = 0;
   Duration? _at;
@@ -159,6 +162,7 @@ class RemoteStreamRetries {
 
   /// The stream has played for [length] by now.
   void played(CastStreamStep? step, Duration length) {
+    anyBegan = true;
     if (length > const Duration(seconds: 15)) {
       playedStep = step;
       devicePlays = true;
@@ -173,12 +177,13 @@ class RemoteStreamRetries {
   bool slowStart() => _slowStarts++ < 1;
 
   /// The wait before the stream goes out again from [from]; null when that was
-  /// done often enough, or when it breaks at this very place each time.
-  Duration? next(Duration from, {required bool began}) {
+  /// done often enough, or when it breaks at this very place each time. A
+  /// server that is [away] says nothing about the device.
+  Duration? next(Duration from, {required bool began, bool away = false}) {
     final at = _at;
     _sameSpot = began && at != null && (from - at).abs() < const Duration(seconds: 10) ? _sameSpot + 1 : 0;
     _at = from;
-    if (_sameSpot >= 3 || _breaks >= (!devicePlays ? 2 : _waits.length)) return null;
+    if (_sameSpot >= 3 || _breaks >= (devicePlays || away ? _waits.length : 2)) return null;
     return Duration(seconds: _waits[_breaks++]);
   }
 }
