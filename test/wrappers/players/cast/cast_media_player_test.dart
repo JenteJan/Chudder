@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
@@ -9,8 +10,10 @@ import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/cast/direct_stream.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 import '../../../support/fake_cast_receiver.dart';
 import '../../../support/fake_dlna_tv.dart' show FakeMediaServer;
@@ -30,6 +33,7 @@ void main() {
     Duration? begins,
     int? subtitle,
     bool play = true,
+    DirectRoute? route,
   }) async {
     built.clear();
     ended = 0;
@@ -41,6 +45,7 @@ void main() {
       'TV',
       deviceHost: '127.0.0.1',
       initialSubtitleStreamIndex: subtitle,
+      route: route,
       subtitleBuilder: (index) async {
         return const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n\n2\n00:06:35,000 --> 00:06:37,000\nLater\n');
       },
@@ -97,6 +102,80 @@ void main() {
     expect(media(0)['contentType'], 'video/x-matroska');
     expect(media(0)['contentId'], isNot(contains(server.url(''))));
     expect(player.reportsOwnProgress, isFalse);
+  });
+
+  group('straight from the server', () {
+    // The sign-in is off in directStreamUrl, which has tests of its own.
+    late DirectRoute route;
+    setUp(() => route = DirectRoute(resolve: (url) async => '$url?direct'));
+    bool direct(int load) => (media(load)['contentId'] as String).endsWith('?direct');
+
+    test('the television gets the film there, and its subtitle from this app', () async {
+      await cast(null, route: route, subtitle: 3);
+      expect(await until(() => player.feed.value != null), isTrue);
+      expect(player.feed.value, RemoteFeed.direct);
+      expect(direct(0), isTrue);
+      expect(await sidecar(0), contains('Hello'));
+    });
+
+    test('one that does not get there has it through this app at the same place, and nothing held against the film', () async {
+      await cast((load) => load == 1 ? CastVerdict.refuses : CastVerdict.plays, route: route, start: const Duration(minutes: 20));
+      expect(await until(() => player.feed.value != null), isTrue);
+      expect(player.feed.value, RemoteFeed.throughApp);
+      expect(steps(), [CastStreamStep.original, CastStreamStep.original]);
+      expect([direct(0), direct(1)], [true, false]);
+      expect(receiver.loads.last['currentTime'], 1200);
+      await player.seek(const Duration(minutes: 30));
+      player.updateTrackSelection();
+      await player.loadVideo('', true);
+      expect(direct(2), isFalse, reason: 'known from then on');
+    });
+
+    test('one that waits for ever on the server is helped after a moment', () async {
+      await cast((load) => load == 1 ? CastVerdict.hangs : CastVerdict.plays, route: route, play: false);
+      player.directLimit = const Duration(milliseconds: 500);
+      receiver.loads.clear();
+      await player.loadVideo('', true);
+      expect(await until(() => player.feed.value == RemoteFeed.throughApp), isTrue);
+      expect(steps().toSet(), {CastStreamStep.original});
+    });
+
+    test('a film it cannot play either way is converted, and that comes from the server again', () async {
+      await cast((load) => load <= 2 ? CastVerdict.refuses : CastVerdict.plays, route: route);
+      expect(await until(() => player.feed.value != null), isTrue);
+      expect(steps(), [CastStreamStep.original, CastStreamStep.original, CastStreamStep.keepVideo]);
+      expect([for (var i = 0; i < 3; i++) direct(i)], [true, false, true]);
+      expect(player.feed.value, RemoteFeed.direct);
+    });
+
+    test('a film it opens there and does not play is the film', () async {
+      await cast((load) => load == 1 ? CastVerdict.breaks : CastVerdict.plays, route: route);
+      expect(await until(() => player.feed.value != null), isTrue);
+      expect(steps(), [CastStreamStep.original, CastStreamStep.keepVideo]);
+      expect(direct(1), isTrue);
+    });
+
+    test('a way that is lost later is not held against the film, and tried again after a while', () async {
+      var now = DateTime(2026);
+      await withClock(Clock(() => now), () async {
+        await cast((load) => load == 2 ? CastVerdict.refuses : CastVerdict.plays, route: route);
+        expect(await until(() => player.feed.value == RemoteFeed.direct), isTrue);
+        await player.loadVideo('', true);
+        expect(await until(() => player.feed.value == RemoteFeed.throughApp), isTrue);
+        expect(steps().toSet(), {CastStreamStep.original});
+        expect(await route.urlFor(server.url('film.mkv')), isNull);
+        now = now.add(const Duration(minutes: 11));
+        expect(await route.urlFor(server.url('film.mkv')), isNotNull);
+      });
+    });
+
+    test('a connection that breaks soon after it began goes through this app', () async {
+      await cast(null, route: route);
+      expect(await until(() => player.feed.value == RemoteFeed.direct), isTrue);
+      receiver.end('ERROR');
+      expect(await until(() => player.feed.value == RemoteFeed.throughApp), isTrue);
+      expect(steps().toSet(), {CastStreamStep.original});
+    });
   });
 
   test('a conversion counts from where it begins, and a seek starts another', () async {

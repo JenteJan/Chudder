@@ -1333,7 +1333,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     subscriptions.add(_player!.stateStream.listen((value) {
       final keepForegroundAlive = !_betweenItems && (value.playing || value.buffering || _audioQueueTransitioning);
 
-      _castHold.update(casting: isCasting, playing: keepForegroundAlive);
+      _castHold.update(
+        casting: isCasting,
+        playing: keepForegroundAlive,
+        needsPhone: switch (_player) {
+          final FedPlayer fed => fed.feed.value != RemoteFeed.direct,
+          _ => true,
+        },
+      );
 
       // Before the stop guard below: a stop that swallowed this left the
       // keys counted as taken, and the next start never took them.
