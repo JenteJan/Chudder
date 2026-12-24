@@ -94,8 +94,6 @@ list. Each one still needs its test before it ships.
 
 | Idea | What a viewer gets | Test before it ships |
 |---|---|---|
-| Deinterlacing | DVDs, live TV and old series without comb lines, with smoother motion. Windows first, with a switch per film. | 1080i H.264, 576i and 480i MPEG-2, and a film wrongly marked as interlaced, with hardware decoding on and off. |
-| Kinder scaling for poor files | "Best" scaling stops sharpening the blocks and noise in a poor file. | Good and poor files of the same scene, side by side. |
 | Clean up a blocky picture | Fewer square blocks in skin, walls and dark areas, as a choice per film. | Moving scenes as well as stills. A good file must not lose detail by default. |
 | Better downscaling | Less shimmer when a 4K film plays in a small window. | A slow pan at several window sizes, and the cost on a laptop. |
 | "Colours look wrong" | A fix by hand for files with wrong or missing colour information, remembered per film. | Files with the wrong matrix and the wrong range. |
@@ -106,8 +104,6 @@ list. Each one still needs its test before it ships.
 
 | Idea | What a viewer gets | Test before it ships |
 |---|---|---|
-| HDR on the Mac by default | HDR films in HDR without a hidden switch, then Dolby Vision Profile 5 in original quality. | Built-in, external HDR and SDR screens, second windows and picture-in-picture. |
-| HDR on Android phones | HDR films in HDR on phones with an HDR screen. Start with the decoder drawing straight to the screen, as on TV. | Subtitles, the floating player, picture-in-picture and power use. |
 | Missing decoders on Windows | VVC and some old formats play, or are converted straight away instead of failing first. | One sample per format. |
 | DVD subtitles drawn by the app | The picture is not converted again just to add the subtitles. | Converted and original playback, seeking and changing tracks. |
 
@@ -115,7 +111,6 @@ list. Each one still needs its test before it ships.
 
 | Idea | What a viewer gets | Test before it ships |
 |---|---|---|
-| Refresh rate matching on a PC | Smoother 24 fps films. This also needs the video in a window layer of its own. | Frame timing at 23.976, 24, 25, 50 and 59.94 fps, and the old mode coming back. |
 | Newer player on Linux | A newer mpv in the Flatpak, and then the renderer Windows already uses. | Intel, AMD and NVIDIA. |
 | Android checks | Dolby Vision Profile 7 and background sound keep working on new Android versions. | Profile 7 samples and sound with the screen off. |
 | Atmos and TrueHD on the Mac | Passthrough that really reaches the receiver, or no setting for it. | A real receiver. |
