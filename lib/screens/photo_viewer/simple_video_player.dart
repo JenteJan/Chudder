@@ -20,12 +20,23 @@ import 'package:chudder/widgets/shared/fladder_slider.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
+import 'package:chudder/wrappers/players/player_states.dart';
 
 class SimpleVideoPlayer extends ConsumerStatefulWidget {
   final PhotoModel video;
   final bool showOverlay;
   final VoidCallback onTapped;
-  const SimpleVideoPlayer({required this.video, required this.showOverlay, required this.onTapped, super.key});
+
+  /// Makes the clip's player; a stand-in in the tests.
+  @visibleForTesting
+  final BasePlayer Function()? createPlayer;
+  const SimpleVideoPlayer({
+    required this.video,
+    required this.showOverlay,
+    required this.onTapped,
+    this.createPlayer,
+    super.key,
+  });
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _SimpleVideoPlayerState();
@@ -38,10 +49,14 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
   late String videoUrl = "";
 
   bool playing = false;
-  bool wasPlaying = false;
-  Duration position = Duration.zero;
-  Duration lastPosition = Duration.zero;
-  Duration duration = Duration.zero;
+
+  /// One key for as long as the clip is open: with a new one on each build
+  /// the picture was taken down and put up again for every frame's position.
+  final _pictureKey = UniqueKey();
+
+  /// Whether the player had a picture to show when this was last built. It
+  /// has none until it is set up.
+  bool _hasPicture = false;
 
   List<StreamSubscription> subscriptions = [];
 
@@ -67,12 +82,10 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
     super.initState();
     // mpv whatever the film player is: the native one plays only full
     // screen, and a clip in the photo viewer sits inside the page.
-    player = LibMPV();
+    player = widget.createPlayer?.call() ?? LibMPV();
     windowManager.addListener(this);
     WidgetsBinding.instance.addObserver(this);
     playing = player.lastState.playing;
-    position = player.lastState.position;
-    duration = player.lastState.duration;
     WidgetsBinding.instance.addPostFrameCallback((value) async {
       await Future.delayed(const Duration(milliseconds: 500));
       if (mounted) _init();
@@ -103,15 +116,16 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
         '';
 
     subscriptions.add(player.stateStream.listen((event) {
-      setState(() {
-        playing = event.playing;
-        position = event.position;
-        duration = event.duration;
-      });
+      playing = event.playing;
+      // Where the clip is concerns its controls, not the picture.
+      if (!_hasPicture) setState(() {});
     }));
-    await player.loadVideo(videoUrl, !ref.watch(photoViewSettingsProvider).autoPlay);
-    await player.setVolume(ref.watch(photoViewSettingsProvider.select((value) => value.mute)) ? 0 : 100);
-    await player.loop(ref.watch(photoViewSettingsProvider.select((value) => value.repeat)));
+    await player.loadVideo(videoUrl, !ref.read(photoViewSettingsProvider).autoPlay);
+    if (!mounted) return;
+    if (!_hasPicture) setState(() {});
+    await player.setVolume(ref.read(photoViewSettingsProvider).mute ? 0 : 100);
+    if (!mounted) return;
+    await player.loop(ref.read(photoViewSettingsProvider).repeat);
   }
 
   @override
@@ -127,7 +141,6 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
 
   @override
   Widget build(BuildContext context) {
-    final textStyle = Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold);
     ref.listen(
       photoViewSettingsProvider.select((value) => value.repeat),
       (previous, next) => player.loop(next),
@@ -136,6 +149,8 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
       photoViewSettingsProvider.select((value) => value.mute),
       (previous, next) => player.setVolume(next ? 0 : 100),
     );
+    final picture = player.videoWidget(_pictureKey, BoxFit.contain);
+    _hasPicture = picture != null;
     return GestureDetector(
       onTap: widget.onTapped,
       child: Stack(
@@ -151,97 +166,159 @@ class _SimpleVideoPlayerState extends ConsumerState<SimpleVideoPlayer> with Wind
           //Fixes small overlay problems with thumbnail
           Transform.scale(
             scaleY: 1.004,
-            child: player.videoWidget(
-              UniqueKey(),
-              BoxFit.contain,
-            ),
+            child: picture,
           ),
           IgnorePointer(
             ignoring: !widget.showOverlay,
             child: AnimatedOpacity(
               opacity: widget.showOverlay ? 1 : 0,
               duration: const Duration(milliseconds: 250),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12)
-                        .add(EdgeInsets.only(bottom: 80 + MediaQuery.paddingOf(context).bottom)),
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: SizedBox(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Flexible(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SizedBox(
-                                    height: 40,
-                                    child: FladderSlider(
-                                      min: 0.0,
-                                      max: duration.inMilliseconds.toDouble(),
-                                      value: position.inMilliseconds.toDouble().clamp(
-                                            0,
-                                            duration.inMilliseconds.toDouble(),
-                                          ),
-                                      onChangeEnd: (e) async {
-                                        await player.seek(Duration(milliseconds: e ~/ 1));
-                                        if (wasPlaying) {
-                                          player.play();
-                                        }
-                                      },
-                                      onChangeStart: (value) {
-                                        wasPlaying = player.lastState.playing;
-                                        player.pause();
-                                      },
-                                      onChanged: (e) {
-                                        setState(() => position = Duration(milliseconds: e ~/ 1));
-                                      },
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                                    child: Row(
-                                      children: [
-                                        Text(position.readAbleDuration, style: textStyle),
-                                        const Spacer(),
-                                        Text((duration - position).readAbleDuration, style: textStyle),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            LookIconButton(
-                              tooltip: context.localized.playPause,
-                              onTap: () async {
-                                await player.playOrPause();
-                                if (!context.mounted || AdaptiveLayout.isDesktop(context)) return;
-                                if (player.lastState.playing) {
-                                  WakelockPlus.enable();
-                                } else {
-                                  WakelockPlus.disable();
-                                }
-                              },
-                              icon: Icon(
-                                player.lastState.playing ? IconsaxPlusBold.pause_circle : IconsaxPlusBold.play_circle,
-                              ),
-                            )
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: _ClipControls(player: player, visible: widget.showOverlay),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The clip's slider, times and play button, following [player] on their own
+/// so that the picture under them is left alone.
+class _ClipControls extends StatefulWidget {
+  const _ClipControls({required this.player, required this.visible});
+
+  final BasePlayer player;
+
+  /// Faded out, they stand still.
+  final bool visible;
+
+  @override
+  State<_ClipControls> createState() => _ClipControlsState();
+}
+
+class _ClipControlsState extends State<_ClipControls> {
+  /// How far the clip plays on before the slider follows. The player tells
+  /// its position for every frame.
+  static const _step = Duration(milliseconds: 200);
+
+  BasePlayer get player => widget.player;
+
+  late final StreamSubscription<PlayerState> _states;
+  bool playing = false;
+  bool wasPlaying = false;
+  Duration position = Duration.zero;
+  Duration duration = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _take(player.lastState);
+    _states = player.stateStream.listen(_onState);
+  }
+
+  @override
+  void didUpdateWidget(_ClipControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible && !oldWidget.visible) _take(player.lastState);
+  }
+
+  @override
+  void dispose() {
+    _states.cancel();
+    super.dispose();
+  }
+
+  void _onState(PlayerState state) {
+    final moved = widget.visible && (state.position - position).abs() >= _step;
+    if (!moved && state.playing == playing && state.duration == duration) return;
+    setState(() => _take(state));
+  }
+
+  void _take(PlayerState state) {
+    playing = state.playing;
+    position = state.position;
+    duration = state.duration;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textStyle = Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12)
+              .add(EdgeInsets.only(bottom: 80 + MediaQuery.paddingOf(context).bottom)),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          height: 40,
+                          child: FladderSlider(
+                            min: 0.0,
+                            max: duration.inMilliseconds.toDouble(),
+                            value: position.inMilliseconds.toDouble().clamp(
+                                  0,
+                                  duration.inMilliseconds.toDouble(),
+                                ),
+                            onChangeEnd: (e) async {
+                              await player.seek(Duration(milliseconds: e ~/ 1));
+                              if (wasPlaying) {
+                                player.play();
+                              }
+                            },
+                            onChangeStart: (value) {
+                              wasPlaying = player.lastState.playing;
+                              player.pause();
+                            },
+                            onChanged: (e) {
+                              setState(() => position = Duration(milliseconds: e ~/ 1));
+                            },
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            children: [
+                              Text(position.readAbleDuration, style: textStyle),
+                              const Spacer(),
+                              Text((duration - position).readAbleDuration, style: textStyle),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  LookIconButton(
+                    tooltip: context.localized.playPause,
+                    onTap: () async {
+                      await player.playOrPause();
+                      if (!context.mounted || AdaptiveLayout.isDesktop(context)) return;
+                      if (player.lastState.playing) {
+                        WakelockPlus.enable();
+                      } else {
+                        WakelockPlus.disable();
+                      }
+                    },
+                    icon: Icon(
+                      playing ? IconsaxPlusBold.pause_circle : IconsaxPlusBold.play_circle,
+                    ),
+                  )
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

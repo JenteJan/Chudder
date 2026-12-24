@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import 'package:chudder/models/items/photos_model.dart';
 import 'package:chudder/providers/settings/photo_view_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/window_title_provider.dart';
+import 'package:chudder/screens/photo_viewer/photo_decode_size.dart';
 import 'package:chudder/screens/photo_viewer/photo_viewer_controls.dart';
 import 'package:chudder/screens/photo_viewer/simple_video_player.dart';
 import 'package:chudder/screens/shared/default_title_bar.dart';
@@ -56,9 +58,13 @@ class PhotoViewerScreen extends ConsumerStatefulWidget {
 
 class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with WidgetsBindingObserver {
   late List<PhotoModel> photos = widget.items ?? [];
-  late int currentPage = photos.indexWhere((value) => value.id == widget.selected).clamp(0, photos.length - 1);
+  late int currentPage =
+      photos.indexWhere((value) => value.id == widget.selected).clamp(0, math.max(0, photos.length - 1));
   late final ExtendedPageController controller = ExtendedPageController(initialPage: currentPage);
   double currentScale = 1.0;
+
+  /// The photo last zoomed into, by id: that one is shown in its larger copy.
+  String? _zoomedPhoto;
   bool showInterface = true;
   bool toolbarHover = false;
 
@@ -106,6 +112,9 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
 
   @override
   void dispose() {
+    // Left behind, a closed viewer went on setting the system bars each time
+    // the app came back, on whatever page was open then.
+    WidgetsBinding.instance.removeObserver(this);
     _windowTitleNotifier?.removeTitle(this);
     controller.dispose();
     super.dispose();
@@ -137,19 +146,25 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
     ));
   }
 
-  final gestureConfig = GestureConfig(
-    inertialSpeed: 300,
-    initialAlignment: InitialAlignment.center,
-    inPageView: true,
-    initialScale: 1.0,
-    maxScale: 6,
-    minScale: 1,
-    animationMinScale: 0.1,
-    animationMaxScale: 7,
-    cacheGesture: false,
-    reverseMousePointerScrollDirection: true,
-    hitTestBehavior: HitTestBehavior.translucent,
-  );
+  GestureConfig _gestureConfigFor(PhotoModel photo) => GestureConfig(
+        inertialSpeed: 300,
+        initialAlignment: InitialAlignment.center,
+        inPageView: true,
+        initialScale: 1.0,
+        maxScale: 6,
+        minScale: 1,
+        animationMinScale: 0.1,
+        animationMaxScale: 7,
+        cacheGesture: false,
+        reverseMousePointerScrollDirection: true,
+        hitTestBehavior: HitTestBehavior.translucent,
+        // The larger copy takes the place of the one on screen once it is
+        // decoded; the zoom stays where it is.
+        gestureDetailsIsChanged: (details) {
+          if (_zoomedPhoto == photo.id || (details?.totalScale ?? 1.0) < photoZoomedInFrom) return;
+          setState(() => _zoomedPhoto = photo.id);
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -242,7 +257,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                 key: Key(photo.id),
                 fit: BoxFit.contain,
                 mode: ExtendedImageMode.gesture,
-                initGestureConfigHandler: (state) => gestureConfig,
+                initGestureConfigHandler: (state) => _gestureConfigFor(photo),
                 handleLoadingProgress: true,
                 onDoubleTap: (state) {
                   return;
@@ -306,9 +321,6 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                     ],
                   );
                 },
-                // Capped at a 4K width. These are originals - a photo from a
-                // camera is twenty-odd megapixels, which is a hundred
-                // megabytes decoded - and seven of them are kept warm at once.
                 image: _originalProvider(photo),
               );
             },
@@ -558,26 +570,42 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
   }
 
   void cacheNeighbors(int index, int range) {
+    if (photos.isEmpty) return;
     photos
         .getRange((index - range).clamp(0, photos.length - 1), (index + range).clamp(0, photos.length - 1))
         .forEach((element) {
       final thumbnail = element.thumbnail?.primary;
       if (thumbnail != null) precacheImage(thumbnail.imageProvider, context);
-      if (AdaptiveLayout.of(context).isDesktop) {
-        // Exactly what the page will ask for. The bare original was a
-        // different cache entry: a full-size decode nobody was shown, which
-        // pushed the ones that were out of the image cache.
-        precacheImage(_originalProvider(element), context);
-      }
     });
+    if (!AdaptiveLayout.of(context).isDesktop) return;
+    final warm = photosToWarm(
+      index,
+      count: photos.length,
+      reach: range,
+      cacheBytes: PaintingBinding.instance.imageCache.maximumSizeBytes,
+    );
+    for (final other in warm) {
+      // Exactly what the page will ask for. The bare original was a
+      // different cache entry: a full-size decode nobody was shown, which
+      // pushed the ones that were out of the image cache.
+      precacheImage(_originalProvider(photos[other]), context);
+    }
   }
 
-  ImageProvider _originalProvider(PhotoModel photo) => ResizeImage(
-        CachedNetworkImageProvider(
-          photo.images?.primary?.path ?? "",
-          cacheManager: CustomCacheManager.forKind(ImageKind.photos),
-        ),
-        width: 3840,
-        policy: ResizeImagePolicy.fit,
-      );
+  ImageProvider _originalProvider(PhotoModel photo) {
+    final box = photoDecodeBox(
+      View.of(context).physicalSize,
+      device: ArtworkDevice.current,
+      zoomedIn: _zoomedPhoto == photo.id,
+    );
+    return ResizeImage(
+      CachedNetworkImageProvider(
+        photo.images?.primary?.path ?? "",
+        cacheManager: CustomCacheManager.forKind(ImageKind.photos),
+      ),
+      width: box.width.toInt(),
+      height: box.height.toInt(),
+      policy: ResizeImagePolicy.fit,
+    );
+  }
 }
