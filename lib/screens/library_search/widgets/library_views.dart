@@ -101,6 +101,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
   Object? _cellsMadeFor;
 
   Widget _cell(ItemBaseModel item, bool selected, Widget Function() make, {BuildContext? slot}) {
+    ref.read(librarySearchProvider(key!).notifier).noteSeen(item.id);
     final cached = _cells[item.id];
     if (cached != null && identical(cached.item, item) && cached.selected == selected && identical(cached.slot, slot)) {
       return cached.widget;

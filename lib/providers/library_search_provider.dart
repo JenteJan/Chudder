@@ -39,6 +39,7 @@ import 'package:chudder/providers/library_filters_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/library_cache/library_entry.dart';
 import 'package:chudder/providers/library_cache/library_query.dart';
+import 'package:chudder/providers/library_cache/local_pages.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
@@ -505,7 +506,112 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       libraryItemCounts: {local.view.id: matches.length},
     );
     _localAnswer = (generation: _generation, total: matches.length, ids: {for (final entry in page) entry.id});
+    // Not a search by name, each of whose pages is ranked on its own, nor a
+    // page without paging: the server's next page is waited for there.
+    _localPaging = _rankingSearch || size <= 0
+        ? null
+        : (
+            generation: _generation,
+            view: local.view,
+            list: local.list,
+            query: local.query,
+            pages: LocalPages(matches: [for (final entry in matches) entry.id], firstPage: size),
+            sent: {},
+          );
     return true;
+  }
+
+  /// The device's answer the page goes on with as it is scrolled, and what
+  /// the server has sent of it.
+  _LocalPaging? _localPaging;
+
+  /// [_localPaging], while it is this refresh's.
+  _LocalPaging? get _paging => _localPaging?.generation == _generation ? _localPaging : null;
+
+  /// A card for [id] was laid out: from here on it keeps its place.
+  void noteSeen(String id) => _paging?.pages.see(id);
+
+  /// Puts the titles [paging] now has on the page, [fresh] ones in the form
+  /// the server just sent.
+  void _putPages(
+    _LocalPaging paging, {
+    Map<String, ItemBaseModel> fresh = const {},
+    Map<String, int>? lastIndices,
+    Map<String, int>? libraryItemCounts,
+  }) {
+    final shown = {for (final poster in state.posters) poster.id: poster};
+    final posters = <ItemBaseModel>[];
+    for (final id in paging.pages.order(shown.keys.toList())) {
+      // What was taken out of the library since has no entry any more.
+      final kept = paging.list[id];
+      final poster =
+          fresh[id] ?? shown[id] ?? paging.sent[id] ?? (kept == null ? null : paging.list.modelOf(kept, ref));
+      if (poster != null) posters.add(poster);
+    }
+    state = state.copyWith(
+      posters: posters,
+      lastIndices: lastIndices ?? state.lastIndices,
+      libraryItemCounts: libraryItemCounts ?? state.libraryItemCounts,
+    );
+  }
+
+  /// The next page from the device, at once.
+  void _showNextLocal(_LocalPaging paging) {
+    final pages = paging.pages;
+    // One page past what is up at most, however often it is asked for where
+    // the device has no more.
+    final wanted = state.posters.length + pageSize;
+    if (wanted <= pages.wanted) return;
+    pages.wanted = wanted;
+    _putPages(paging);
+  }
+
+  /// The refresh whose further pages the server is being asked for.
+  int? _confirming;
+
+  /// Asks the server for its pages up to where the device's have got, one
+  /// after another, behind the page. One that fails leaves the posters up; the
+  /// next scroll asks again.
+  Future<void> _confirmPages(_LocalPaging paging) async {
+    final generation = paging.generation;
+    // The first page is still on its way, and goes on with this once in.
+    if (loading || _confirming == generation) return;
+    _confirming = generation;
+    int confirmed() => state.lastIndices[paging.view.id] ?? 0;
+    try {
+      while (generation == _generation && !state.allDoneFetching && confirmed() < paging.pages.wanted) {
+        final before = confirmed();
+        await _loadPage(quiet: true);
+        if (!mounted || generation != _generation || confirmed() <= before) return;
+      }
+    } catch (error) {
+      log('Further pages not confirmed: $error');
+    } finally {
+      if (_confirming == generation) _confirming = null;
+    }
+  }
+
+  /// Which of [ids] the server still has, and the page's filters still keep.
+  Future<List<String>> _stillThere(_LocalPaging paging, List<String> ids) async {
+    final there = <String>[];
+    for (final some in ids.slices(100)) {
+      final asked = _cache.heard;
+      final answer = await _fetchByIds(some);
+      // No answer is no word of them being gone.
+      if (answer == null) {
+        there.addAll(some);
+        continue;
+      }
+      _cache.confirm(paging.view.id, answer.sources, asked: asked);
+      final found = {for (final item in answer.items) item.id};
+      there.addAll(
+        some.where((id) {
+          final entry = paging.list[id];
+          return entry != null && found.contains(id) && paging.query.run([entry]).isNotEmpty;
+        }),
+      );
+    }
+    return there;
   }
 
   /// The answer from the device last shown: for which refresh, how many it
@@ -532,9 +638,17 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     required bool firstPage,
     required int asked,
     int? total,
+    bool passedOver = false,
   }) {
     _cache.confirm(view.id, served, asked: asked);
-    if (!firstPage) return;
+    if (!firstPage) {
+      // As for the first page: the device is behind the server.
+      final list = _paging?.list;
+      if (list != null && (passedOver || served.any((item) => item.id != null && list[item.id!] == null))) {
+        _cache.opened(view, differs: true);
+      }
+      return;
+    }
     if (LocalLibraryQuery(state.filters).mayFoldCollections && served.any((item) => item.type == BaseItemKind.boxset)) {
       _cache.noteFolding(view.id, true);
     }
@@ -600,13 +714,31 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// Asks for the next page if there is one, and says whether it is on its way.
   bool fetchingMore() {
     if (state.allDoneFetching) return false;
+    final shown = state.posters.length;
     unawaited(loadMore());
-    return loading;
+    return loading || _confirming == _generation || state.posters.length > shown;
   }
 
   /// The next page; [pageSize] in place of the usual one (a live search's
   /// small first page).
   Future<void> loadMore({bool? init, int? pageSize}) async {
+    if (init == true) {
+      await _loadPage(init: init, pageSize: pageSize);
+      // Scrolled on over the device's pages while the first was on its way.
+      if (mounted) if (_paging case final paging?) _confirmPages(paging).ignore();
+      return;
+    }
+    final paging = _paging;
+    if (paging == null) return _loadPage(pageSize: pageSize);
+    // Offline an empty answer is no answer; coming back refreshes the page.
+    if (state.allDoneFetching || ref.read(offlineStateProvider)) return;
+    _showNextLocal(paging);
+    await _confirmPages(paging);
+  }
+
+  /// A page from the server. [quiet]: behind pages the device has put up
+  /// already, so nothing says it is loading.
+  Future<void> _loadPage({bool? init, int? pageSize, bool quiet = false}) async {
     if ((loading && init != true) || state.allDoneFetching) return;
     if (!_titlesWanted) {
       // A search for people, studios or Discover asks for no titles: an empty
@@ -617,7 +749,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       }
       return;
     }
-    loading = true;
+    if (!quiet) loading = true;
     final generation = _generation;
     final pageSizeNow = pageSize ?? this.pageSize;
 
@@ -663,6 +795,39 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       return count == null || fetched == null || fetched < count;
     }
 
+    /// Takes in the server's next page of what the device has put up already,
+    /// asked for at [asked] by the library cache's count.
+    Future<void> handleLocalPaging(_LocalPaging paging, ServerQueryResult? result, int asked) async {
+      final view = paging.view;
+      final pages = paging.pages;
+      bool dropped() => !mounted || generation != _generation || ref.read(offlineStateProvider);
+      if (result == null || dropped()) return;
+      final served = [for (final item in result.items) item.id];
+      final last = !hasMore(view.id);
+      final doubted = pages.doubted(served, last: last);
+      final there = doubted.isEmpty ? const <String>[] : await _stillThere(paging, doubted);
+      if (dropped()) return;
+      _confirmLocal(
+        view,
+        result.sources,
+        firstPage: isEmpty,
+        asked: asked,
+        total: newLibraryItemCounts[view.id],
+        passedOver: doubted.isNotEmpty,
+      );
+      final shown = {for (final poster in state.posters) poster.id: poster};
+      final fresh = {
+        for (final item in result.items)
+          // Marked since it was asked for: the mark stands.
+          item.id: _cache.toldSince(item.id, asked) && shown[item.id] != null
+              ? item.copyWith(userData: shown[item.id]!.userData)
+              : item,
+      };
+      paging.sent.addAll(fresh);
+      pages.serve(served, last: last, there: there);
+      _putPages(paging, fresh: fresh, lastIndices: newLastIndices, libraryItemCounts: newLibraryItemCounts);
+    }
+
     /// The next page from each library or folder, as one list.
     ///
     /// Several of them are merged into one order, not each new page sorted on
@@ -679,6 +844,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         final asked = _cache.heard;
         final results =
             await Future.wait(sources.map((source) => loadPage(source.$1, limit, viewModel: source.$2)));
+        if (_paging case final paging? when generation == _generation) {
+          return handleLocalPaging(paging, results.single, asked);
+        }
         final newPosters = _rankedForSearch(results.nonNulls.expand((element) => element.items).toList());
         if (generation != _generation) return;
         state = state.copyWith(
@@ -824,7 +992,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         // A first page in: the answer to the search now, for [resultsFor],
         // which hears the flag come down.
         if (init == true) _resultsQuery = state.filters.searchQuery.trim();
-        loading = false;
+        if (!quiet) loading = false;
       }
     }
   }
@@ -1132,6 +1300,12 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// returns them in an order of its own.
   Future<List<ItemBaseModel>> _loadByIds(List<String> ids, {bool? childCount}) async {
     if (ids.isEmpty) return const [];
+    final answer = await _fetchByIds(ids, childCount: childCount);
+    final byId = {for (final item in answer?.items ?? const <ItemBaseModel>[]) item.id: item};
+    return ids.map((id) => byId[id]).nonNulls.toList();
+  }
+
+  Future<ServerQueryResult?> _fetchByIds(List<String> ids, {bool? childCount}) async {
     final response = await api.itemsGet(
       ids: ids,
       imageTypeLimit: 1,
@@ -1141,8 +1315,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         childCount: childCount ?? state.views.included.any((view) => view.collectionType == CollectionType.tvshows),
       ),
     );
-    final byId = {for (final item in response.body?.items ?? const <ItemBaseModel>[]) item.id: item};
-    return ids.map((id) => byId[id]).nonNulls.toList();
+    return response.body;
   }
 
   Future<ServerQueryResult?> _loadPlaylistItems({ViewModel? viewModel, String? id, int? startIndex, int? limit}) async {
@@ -1342,7 +1515,27 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   void removeFromPosters(Iterable<String> ids) {
     final gone = ids is Set<String> ? ids : ids.toSet();
     if (gone.isEmpty) return;
+    _dropFromPaging(gone);
     _dropPosters((poster) => gone.contains(poster.id));
+  }
+
+  /// [gone] is in no page still to come either, and the server's next one
+  /// starts as much earlier as it has fewer titles ahead of it.
+  void _dropFromPaging(Set<String> gone) {
+    final paging = _paging;
+    if (paging == null) return;
+    final known = gone.where(paging.pages.knows).toList();
+    if (known.isEmpty) return;
+    final served = known.where(paging.pages.remove).length;
+    final id = paging.view.id;
+    final from = state.lastIndices[id];
+    final count = state.libraryItemCounts[id];
+    state = state.copyWith(
+      lastIndices: from == null ? state.lastIndices : {...state.lastIndices, id: from - served},
+      libraryItemCounts: count == null
+          ? state.libraryItemCounts
+          : {...state.libraryItemCounts, id: math.max(count - known.length, (from ?? 0) - served)},
+    );
   }
 
   void _dropPosters(bool Function(ItemBaseModel poster) gone) {
@@ -1905,6 +2098,17 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     state = state.copyWith(folderOverwrite: value);
   }
 }
+
+/// A library's grid paged from the device: see [LocalPages]. [sent] is the
+/// server's form of what it has sent, for what is not on the page yet.
+typedef _LocalPaging = ({
+  int generation,
+  ViewModel view,
+  LibraryList list,
+  LocalLibraryQuery query,
+  LocalPages pages,
+  Map<String, ItemBaseModel> sent,
+});
 
 extension SimpleSorter on List<ItemBaseModel> {
   List<ItemBaseModel> hideEmptyChildren(bool hide) {

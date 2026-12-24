@@ -577,6 +577,10 @@ class LibraryCache {
   /// How much has been heard of the account so far, for [confirm].
   int get heard => _tellings;
 
+  /// Whether the account did something with [id] after [asked], so that an
+  /// answer asked for then says less than is known here.
+  bool toldSince(String id, int asked) => (_told[id]?.$1 ?? 0) > asked;
+
   void _tell(String id, UserItemDataDto data) {
     _told.remove(id);
     _told[id] = (++_tellings, data);
@@ -608,12 +612,12 @@ class LibraryCache {
       final id = item.id;
       final data = item.userData;
       final entry = id == null ? null : list[id];
-      if (entry == null || data == null || (_told[id]?.$1 ?? 0) > asked) continue;
+      if (entry == null || data == null || toldSince(id!, asked)) continue;
       final fresh = compactUserData(data);
       final kept = entry.withUserData(data, list.terms);
       if (kept.data == entry.data) continue;
       list._replace(kept);
-      changed[id!] = fresh;
+      changed[id] = fresh;
     }
     final owner = _owner;
     if (changed.isNotEmpty && owner != null) _run(userDataTask(owner, changed)).ignore();
