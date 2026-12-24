@@ -11,6 +11,11 @@ import 'package:chudder/seerr/seerr_models.dart';
 
 part 'seerr_dashboard_provider.g.dart';
 
+typedef _Title = (int? tmdbId, int? tvdbId);
+
+/// The titles one load of the tab has asked for.
+typedef _AskedTitles = Map<_Title, Future<SeerrDashboardPosterModel?>>;
+
 /// Kept, so the tab opens on the rows it had and asks for them again behind
 /// that. Another account, or another Seerr, starts over.
 @Riverpod(keepAlive: true)
@@ -24,6 +29,7 @@ class SeerrDashboard extends _$SeerrDashboard {
   SeerrService get api => ref.read(seerrApiProvider);
 
   Future<void> fetchDashboard() async {
+    final _AskedTitles asked = {};
     // Who the user is decides only whether there is a recently added row; the
     // others go out at once, and so does that one when the user is known.
     // Failing here - Seerr out of reach, as it is away from home without a
@@ -33,8 +39,8 @@ class SeerrDashboard extends _$SeerrDashboard {
         .refreshUser()
         .then<void>((_) {}, onError: (_) {});
     await Future.wait([
-      if (ref.read(seerrUserProvider) != null) ...[user, fetchRecentlyAdded()] else user.then((_) => fetchRecentlyAdded()),
-      fetchRecentRequests(),
+      if (ref.read(seerrUserProvider) != null) ...[user, _fetchRecentlyAdded(asked)] else user.then((_) => _fetchRecentlyAdded(asked)),
+      _fetchRecentRequests(asked),
       fetchTrending(),
       fetchPopularMovies(),
       fetchPopularSeries(),
@@ -43,7 +49,7 @@ class SeerrDashboard extends _$SeerrDashboard {
     ]);
   }
 
-  Future<void> fetchRecentlyAdded() async {
+  Future<void> _fetchRecentlyAdded(_AskedTitles asked) async {
     try {
       final user = ref.read(seerrUserProvider);
       if (user != null && !user.canViewRecent) {
@@ -63,7 +69,7 @@ class SeerrDashboard extends _$SeerrDashboard {
       }
 
       final media = response.body?.results ?? const <SeerrMedia>[];
-      final posters = await _postersFrom(media, _posterForMedia);
+      final posters = await _postersFrom(media, (item) => _posterForMedia(item, asked));
 
       state = state.copyWith(recentlyAdded: posters);
     } catch (_) {
@@ -71,7 +77,7 @@ class SeerrDashboard extends _$SeerrDashboard {
     }
   }
 
-  Future<void> fetchRecentRequests() async {
+  Future<void> _fetchRecentRequests(_AskedTitles asked) async {
     try {
       final response = await api.listRequests(
         filter: RequestFilter.all,
@@ -86,7 +92,7 @@ class SeerrDashboard extends _$SeerrDashboard {
       }
 
       final requests = response.body?.results ?? const [];
-      final items = await _postersFrom(requests, _posterForRequest);
+      final items = await _postersFrom(requests, (item) => _posterForRequest(item, asked));
 
       state = state.copyWith(recentRequests: items);
     } catch (_) {
@@ -109,21 +115,27 @@ class SeerrDashboard extends _$SeerrDashboard {
   Future<void> fetchExpectedSeries() async =>
       _safeSet(() => api.discoverExpectedSeries(), (items) => state.copyWith(expectedSeries: items));
 
-  Future<SeerrDashboardPosterModel?> _posterForMedia(SeerrMedia media) async {
+  /// The poster for a title Seerr only gave the ids of: a request for its full
+  /// details. A title just requested and just added is in both rows, and is
+  /// asked for once.
+  Future<SeerrDashboardPosterModel?> _posterFor(int? tmdbId, int? tvdbId, _AskedTitles asked) =>
+      asked[(tmdbId, tvdbId)] ??= api.fetchDashboardPosterFromIds(tmdbId: tmdbId, tvdbId: tvdbId);
+
+  Future<SeerrDashboardPosterModel?> _posterForMedia(SeerrMedia media, _AskedTitles asked) async {
     final tmdbId = media.tmdbId;
     final tvdbId = media.tvdbId;
     if (tmdbId == null && tvdbId == null) return null;
-    return api.fetchDashboardPosterFromIds(tmdbId: tmdbId, tvdbId: tvdbId);
+    return _posterFor(tmdbId, tvdbId, asked);
   }
 
-  Future<SeerrDashboardPosterModel?> _posterForRequest(SeerrMediaRequest request) async {
+  Future<SeerrDashboardPosterModel?> _posterForRequest(SeerrMediaRequest request, _AskedTitles asked) async {
     final media = request.media;
     if (media == null) return null;
     final tmdbId = media.tmdbId;
     final tvdbId = media.tvdbId;
     if (tmdbId == null && tvdbId == null) return null;
 
-    final poster = await api.fetchDashboardPosterFromIds(tmdbId: tmdbId, tvdbId: tvdbId);
+    final poster = await _posterFor(tmdbId, tvdbId, asked);
     if (poster == null) return null;
 
     List<int>? requestedSeasons;

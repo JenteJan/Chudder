@@ -13,6 +13,7 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
 import 'package:chudder/seerr/seerr_models.dart';
+import 'package:chudder/seerr/tmdb_images.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -78,7 +79,7 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
     final radius = FladderTheme.smallShape.borderRadius;
 
     ImageData? image = poster.images.primary;
-    image ??= poster.images.backDrop?.lastOrNull;
+    image ??= poster.images.backDrop?.lastOrNull?.tmdbAt(TmdbSize.w500);
 
     final user = ref.watch(seerrUserProvider);
     final canRequest = user?.canRequestMedia(isTv: poster.type == SeerrMediaType.tvshow) ?? true;

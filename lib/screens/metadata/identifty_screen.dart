@@ -1,19 +1,18 @@
 import 'package:flutter/material.dart';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/items/identify_provider.dart';
+import 'package:chudder/screens/metadata/remote_art_preview.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/focused_outlined_text_field.dart';
 import 'package:chudder/theme/button_look.dart';
-import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -232,9 +231,9 @@ class _IdentifyScreenState extends ConsumerState<IdentifyScreen> {
                           SizedBox(
                             width: 75,
                             child: Card(
-                              child: CachedNetworkImage(
-                                imageUrl: result.imageUrl ?? "",
-                                cacheManager: CustomCacheManager.instance,
+                              child: RemoteArtPreview(
+                                url: result.imageUrl ?? "",
+                                width: 75,
                                 errorWidget: (context, url, error) => SizedBox(
                                   height: 75,
                                   child: Card(

@@ -3,20 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
+import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/seerr_dashboard_provider.dart';
 import 'package:chudder/providers/seerr_user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/dashboard/dashboard_rows.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_row.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_request_banner_row.dart';
-import 'package:chudder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
 import 'package:chudder/screens/shared/nested_sliver_appbar.dart';
 import 'package:chudder/seerr/seerr_models.dart';
+import 'package:chudder/seerr/tmdb_images.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/focus_provider.dart';
+import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/sliver_list_padding.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
@@ -38,11 +39,6 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
   // does; doing it here as well sent the whole fan-out - seven requests - twice
   // over on every visit to the tab.
 
-  Future<void> openRequest(BuildContext context, SeerrDashboardPosterModel poster) async {
-    await openSeerrRequestPopup(context, poster);
-    await ref.read(seerrDashboardProvider.notifier).fetchDashboard();
-  }
-
   @override
   Widget build(BuildContext context) {
     final padding = AdaptiveLayout.adaptivePadding(context);
@@ -56,11 +52,8 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
       ...dashboardState.popularSeries,
       ...dashboardState.expectedMovies,
       ...dashboardState.expectedSeries,
-    ].map((e) => e.images).toList(growable: false);
+    ].map((e) => _behindThePage(e.images)).toList(growable: false);
 
-    // The first row the page shows takes the remote's focus.
-    var sectionsSeen = 0;
-    bool firstSection() => sectionsSeen++ == 0;
     return MediaQuery.removeViewInsets(
       context: context,
       child: NestedScaffold(
@@ -72,6 +65,7 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
           child: (context) => CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             controller: AdaptiveLayout.scrollOf(context, HomeTabs.seerr),
+            scrollCacheExtent: posterCacheExtent(ref),
             slivers: [
               if (AdaptiveLayout.viewSizeOf(context) == ViewSize.phone)
                 NestedSliverAppBar(parent: context)
@@ -85,90 +79,83 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
               // selection - to the next row down's posters. The selection went
               // with it, onto a card in the wrong row, and the page followed.
               // It looked random because the order the answers came in was.
-              if (canViewRecent && dashboardState.recentlyAdded.isNotEmpty)
-                _SeerrSection(
-                  key: const ValueKey('seerr-recently-added'),
-                  autoFocus: firstSection(),
-                  child: SeerrPosterRow(
-                    label: context.localized.recentlyAdded,
-                    posters: dashboardState.recentlyAdded,
-                    contentPadding: padding,
-                  ),
-                ),
-              if (dashboardState.recentRequests.isNotEmpty)
-                _SeerrSection(
-                  key: const ValueKey('seerr-recent-requests'),
-                  autoFocus: firstSection(),
-                  child: SeerrRequestBannerRow(
-                    label: context.localized.recentRequests,
-                    posters: dashboardState.recentRequests,
-                    contentPadding: padding,
-                    onRequestAddTap: (poster) => openRequest(context, poster),
-                  ),
-                ),
-              if (dashboardState.trending.isNotEmpty)
-                _SeerrSection(
-                  key: const ValueKey('seerr-trending'),
-                  autoFocus: firstSection(),
-                  child: SeerrPosterRow(
-                    label: context.localized.trending,
-                    posters: dashboardState.trending,
-                    contentPadding: padding,
-                    onLabelClick: () => context.pushRoute(SeerrSearchRoute(mode: SeerrSearchMode.trending)),
-                  ),
-                ),
-              if (dashboardState.popularMovies.isNotEmpty)
-                _SeerrSection(
-                  key: const ValueKey('seerr-popular-movies'),
-                  autoFocus: firstSection(),
-                  child: SeerrPosterRow(
-                    label: context.localized.popularMovies,
-                    posters: dashboardState.popularMovies,
-                    contentPadding: padding,
-                    onLabelClick: () => context.pushRoute(SeerrSearchRoute(mode: SeerrSearchMode.discoverMovies)),
-                  ),
-                ),
-              if (dashboardState.popularSeries.isNotEmpty)
-                _SeerrSection(
-                  key: const ValueKey('seerr-popular-series'),
-                  autoFocus: firstSection(),
-                  child: SeerrPosterRow(
-                    label: context.localized.popularSeries,
-                    posters: dashboardState.popularSeries,
-                    contentPadding: padding,
-                    onLabelClick: () => context.pushRoute(SeerrSearchRoute(mode: SeerrSearchMode.discoverTv)),
-                  ),
-                ),
-              if (dashboardState.expectedMovies.isNotEmpty)
-                _SeerrSection(
-                  key: const ValueKey('seerr-expected-movies'),
-                  autoFocus: firstSection(),
-                  child: SeerrPosterRow(
-                    label: context.localized.expectedMovies,
-                    posters: dashboardState.expectedMovies,
-                    contentPadding: padding,
-                    onLabelClick: () => context.pushRoute(
-                      SeerrSearchRoute(
-                        mode: SeerrSearchMode.discoverMovies,
-                        yearGte: DateTime.now().year,
-                      ),
-                    ),
-                  ),
-                ),
-              if (dashboardState.expectedSeries.isNotEmpty)
-                _SeerrSection(
-                  key: const ValueKey('seerr-expected-series'),
-                  autoFocus: firstSection(),
-                  child: SeerrPosterRow(
-                    label: context.localized.expectedSeries,
-                    posters: dashboardState.expectedSeries,
-                    contentPadding: padding,
-                    onLabelClick: () => context.pushRoute(
-                      SeerrSearchRoute(
-                        mode: SeerrSearchMode.discoverTv,
-                        yearGte: DateTime.now().year,
-                      ),
-                    ),
+              //
+              // Built as they come into view, as the Library tab's are. Each row
+              // was a box of its own, which is built wherever it stands: all
+              // seven were laid out on the first frame and had their pictures
+              // fetched and decoded, most of them never scrolled to. The first
+              // takes the remote's focus.
+              if (backgroundImages.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: sectionSpacing),
+                  sliver: DashboardRows(
+                    spacing: sectionSpacing,
+                    rows: [
+                      if (canViewRecent && dashboardState.recentlyAdded.isNotEmpty)
+                        SeerrPosterRow(
+                          key: const ValueKey('seerr-recently-added'),
+                          label: context.localized.recentlyAdded,
+                          posters: dashboardState.recentlyAdded,
+                          contentPadding: padding,
+                        ),
+                      if (dashboardState.recentRequests.isNotEmpty)
+                        SeerrRequestBannerRow(
+                          key: const ValueKey('seerr-recent-requests'),
+                          label: context.localized.recentRequests,
+                          posters: dashboardState.recentRequests,
+                          contentPadding: padding,
+                        ),
+                      if (dashboardState.trending.isNotEmpty)
+                        SeerrPosterRow(
+                          key: const ValueKey('seerr-trending'),
+                          label: context.localized.trending,
+                          posters: dashboardState.trending,
+                          contentPadding: padding,
+                          onLabelClick: () => context.pushRoute(SeerrSearchRoute(mode: SeerrSearchMode.trending)),
+                        ),
+                      if (dashboardState.popularMovies.isNotEmpty)
+                        SeerrPosterRow(
+                          key: const ValueKey('seerr-popular-movies'),
+                          label: context.localized.popularMovies,
+                          posters: dashboardState.popularMovies,
+                          contentPadding: padding,
+                          onLabelClick: () => context.pushRoute(SeerrSearchRoute(mode: SeerrSearchMode.discoverMovies)),
+                        ),
+                      if (dashboardState.popularSeries.isNotEmpty)
+                        SeerrPosterRow(
+                          key: const ValueKey('seerr-popular-series'),
+                          label: context.localized.popularSeries,
+                          posters: dashboardState.popularSeries,
+                          contentPadding: padding,
+                          onLabelClick: () => context.pushRoute(SeerrSearchRoute(mode: SeerrSearchMode.discoverTv)),
+                        ),
+                      if (dashboardState.expectedMovies.isNotEmpty)
+                        SeerrPosterRow(
+                          key: const ValueKey('seerr-expected-movies'),
+                          label: context.localized.expectedMovies,
+                          posters: dashboardState.expectedMovies,
+                          contentPadding: padding,
+                          onLabelClick: () => context.pushRoute(
+                            SeerrSearchRoute(
+                              mode: SeerrSearchMode.discoverMovies,
+                              yearGte: DateTime.now().year,
+                            ),
+                          ),
+                        ),
+                      if (dashboardState.expectedSeries.isNotEmpty)
+                        SeerrPosterRow(
+                          key: const ValueKey('seerr-expected-series'),
+                          label: context.localized.expectedSeries,
+                          posters: dashboardState.expectedSeries,
+                          contentPadding: padding,
+                          onLabelClick: () => context.pushRoute(
+                            SeerrSearchRoute(
+                              mode: SeerrSearchMode.discoverTv,
+                              yearGte: DateTime.now().year,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               // Seerr is a server of its own, but away from home without a
@@ -188,21 +175,7 @@ class _SeerrScreenState extends ConsumerState<SeerrScreen> {
   }
 }
 
-/// One of the page's rows with the section gap every page with rows leaves
-/// under it; the rows sat 12 px apart and their headings ran into the row
-/// above.
-class _SeerrSection extends StatelessWidget {
-  const _SeerrSection({required this.child, this.autoFocus = false, super.key});
-
-  final Widget child;
-
-  /// The first row on the page: a remote starts on its first card. Nothing
-  /// on the page was focused before, only the side bar.
-  final bool autoFocus;
-
-  @override
-  Widget build(BuildContext context) => SliverPadding(
-        padding: const EdgeInsets.only(bottom: sectionSpacing),
-        sliver: SliverToBoxAdapter(child: FocusProvider(autoFocus: autoFocus, child: child)),
-      );
-}
+/// What the page's background is made of: a smear 64 pixels tall, for which
+/// the original upload was fetched.
+ImagesData _behindThePage(ImagesData images) =>
+    ImagesData(primary: images.primary, backDrop: images.backDrop?.map((image) => image.tmdbAt(TmdbSize.w300)).toList());

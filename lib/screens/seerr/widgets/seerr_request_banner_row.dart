@@ -12,7 +12,6 @@ class SeerrRequestBannerRow extends ConsumerWidget {
   final EdgeInsets contentPadding;
   final void Function(SeerrDashboardPosterModel poster)? onTap;
   final void Function(SeerrDashboardPosterModel focused)? onFocused;
-  final void Function(SeerrDashboardPosterModel focused)? onRequestAddTap;
   final void Function()? onLabelClick;
 
   const SeerrRequestBannerRow({
@@ -21,7 +20,6 @@ class SeerrRequestBannerRow extends ConsumerWidget {
     this.contentPadding = const EdgeInsets.symmetric(horizontal: 16),
     this.onTap,
     this.onFocused,
-    this.onRequestAddTap,
     this.onLabelClick,
     super.key,
   });

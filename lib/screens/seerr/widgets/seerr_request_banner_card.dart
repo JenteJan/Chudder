@@ -13,6 +13,7 @@ import 'package:chudder/screens/seerr/widgets/download_status_label.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_user_label.dart';
 import 'package:chudder/seerr/seerr_models.dart';
+import 'package:chudder/seerr/tmdb_images.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
@@ -41,6 +42,9 @@ class SeerrRequestBannerCard extends ConsumerWidget {
 
     ImageData? posterImage = poster.images.primary;
     posterImage ??= poster.images.backDrop?.lastOrNull;
+    // The card is 350 wide, and the original can be 3840.
+    backgroundImage = backgroundImage?.tmdbAt(TmdbSize.w780);
+    posterImage = posterImage?.tmdbAt(TmdbSize.w500);
 
     final user = ref.watch(seerrUserProvider);
     final canRequest = user?.canRequestMedia(isTv: poster.type == SeerrMediaType.tvshow) ?? true;
@@ -114,6 +118,7 @@ class SeerrRequestBannerCard extends ConsumerWidget {
                 FladderImage(
                   image: backgroundImage,
                   fit: BoxFit.cover,
+                  decodeToLayout: true,
                 )
               else
                 Container(
@@ -208,6 +213,7 @@ class SeerrRequestBannerCard extends ConsumerWidget {
                               image: posterImage,
                               fit: BoxFit.cover,
                               disableBlur: false,
+                              decodeToLayout: true,
                             ),
                           ),
                         ),

@@ -6,12 +6,10 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/widgets/shared/search_field.dart';
 import 'package:chudder/models/items/images_models.dart';
-import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/seerr_search_provider.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_filter_chips.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_filter_dialogs.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_card.dart';
-import 'package:chudder/screens/seerr/widgets/seerr_request_popup.dart';
 import 'package:chudder/screens/shared/animated_fade_size.dart';
 import 'package:chudder/screens/shared/media/poster_grid.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
@@ -140,11 +138,6 @@ class _SeerrSearchScreenState extends ConsumerState<SeerrSearchScreen> {
     controller.dispose();
     scrollController.dispose();
     super.dispose();
-  }
-
-  Future<void> openRequest(BuildContext context, SeerrDashboardPosterModel poster) async {
-    await openSeerrRequestPopup(context, poster);
-    _triggerSubmitViaRefresh();
   }
 
   @override

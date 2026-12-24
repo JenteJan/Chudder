@@ -113,6 +113,10 @@ typedef _SortValues = ({String movie, String tv});
 
 const String _tmdbImageBaseUrl = 'https://image.tmdb.org/t/p/original';
 const String _tmdbPosterBaseUrl = 'https://image.tmdb.org/t/p/w500';
+
+/// An episode's still is drawn 175 wide: sharp at three times the density, for
+/// a tenth of what the original is to download.
+const String _tmdbStillBaseUrl = 'https://image.tmdb.org/t/p/w500';
 const String _tmdbProfileBaseUrl = 'https://image.tmdb.org/t/p/w185';
 const String _tmdbPortraitBaseUrl = 'https://image.tmdb.org/t/p/h632';
 
@@ -1737,7 +1741,7 @@ extension SeerrSeasonExtension on SeerrSeason {
 extension SeerrEpisodeExtension on SeerrEpisode {
   String? get stillUrl {
     if (internalStillPath == null || internalStillPath!.isEmpty) return null;
-    return '$_tmdbImageBaseUrl$internalStillPath';
+    return '$_tmdbStillBaseUrl$internalStillPath';
   }
 }
 

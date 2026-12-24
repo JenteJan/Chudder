@@ -23,6 +23,7 @@ import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/media/expanding_text.dart';
 import 'package:chudder/screens/shared/media/people_row.dart';
 import 'package:chudder/seerr/seerr_models.dart';
+import 'package:chudder/seerr/tmdb_images.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -100,7 +101,7 @@ class SeerrDetailsScreen extends ConsumerWidget {
 
     return DetailScaffold(
       label: currentPoster?.title ?? context.localized.request,
-      backDrops: currentPoster?.images,
+      backDrops: AdaptiveLayout.televisionOf(context) ? _forTelevision(currentPoster?.images) : currentPoster?.images,
       onRefresh: notifier.fetch,
       content: (context, padding) => currentPoster == null
           ? const SizedBox.shrink()
@@ -321,6 +322,12 @@ class SeerrDetailsScreen extends ConsumerWidget {
   }
 }
 
+/// A television decodes a page's backdrop far smaller than the original, which
+/// it still had to fetch and read whole. Other screens keep the original: a
+/// phone's tall band and a wide window both show more than 1280 has.
+ImagesData? _forTelevision(ImagesData? images) =>
+    images?.copyWith(backDrop: () => images.backDrop?.map((image) => image.tmdbAt(TmdbSize.w1280)).toList());
+
 class _SeerrSeasonsSection extends StatelessWidget {
   final SeerrDetailsModel state;
   final SeerrDetails notifier;
@@ -479,7 +486,7 @@ class _EpisodeCard extends StatelessWidget {
     final posterUrl = episode.stillUrl;
     final posterImage = posterUrl == null
         ? null
-        : ImageData(path: posterUrl, key: 'seerr_episode_${episode.id ?? episode.episodeNumber}');
+        : ImageData(path: posterUrl, key: 'seerr_episode_${episode.id ?? episode.episodeNumber}_w500');
 
     return FocusButton(
       onTap: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? () {} : null,
@@ -574,6 +581,7 @@ class _EpisodeCard extends StatelessWidget {
                     child: FladderImage(
                       image: posterImage,
                       fit: BoxFit.cover,
+                      decodeToLayout: true,
                       placeHolder: Container(
                         color: Theme.of(context).colorScheme.surfaceContainer,
                         child: Center(

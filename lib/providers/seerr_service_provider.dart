@@ -48,8 +48,10 @@ class SeerrService {
     List<SeerrSonarrServer> sonarrServers = [];
 
     if (servers.isSuccessful && servers.body?.isNotEmpty == true) {
-      for (final server in servers.body!) {
-        final serverSettings = await _api.getSonarrServer(server.id ?? 0);
+      // All at once: Seerr asks each Sonarr for its profiles and folders, and
+      // the request dialog waits for the slowest rather than for their sum.
+      final settings = await Future.wait(servers.body!.map((server) => _api.getSonarrServer(server.id ?? 0)));
+      for (final serverSettings in settings) {
         if (serverSettings.isSuccessful && serverSettings.body != null) {
           final response = serverSettings.body!;
           final server = response.server;
@@ -74,8 +76,8 @@ class SeerrService {
     List<SeerrRadarrServer> radarrServers = [];
 
     if (servers.isSuccessful && servers.body?.isNotEmpty == true) {
-      for (final server in servers.body!) {
-        final serverSettings = await _api.getRadarrServer(server.id ?? 0);
+      final settings = await Future.wait(servers.body!.map((server) => _api.getRadarrServer(server.id ?? 0)));
+      for (final serverSettings in settings) {
         if (serverSettings.isSuccessful && serverSettings.body != null) {
           final response = serverSettings.body!;
           final server = response.server;
@@ -191,6 +193,10 @@ class SeerrService {
       posterUrl: resolveImageUrl(path: credit.internalPosterPath),
       backdropUrl: resolveImageUrl(
         path: credit.internalBackdropPath,
+        // The address every other backdrop here has. It was the poster's 500
+        // wide one under the same key, so a title opened from a person's page
+        // showed that one, stretched, over its whole width.
+        tmdbBase: tmbdUrl,
       ),
       mediaStatus: credit.mediaInfo?.mediaStatus,
       mediaInfo: credit.mediaInfo,
@@ -214,84 +220,52 @@ class SeerrService {
   }) async {
     final isOffline = ref.read(offlineStateProvider);
     if (isOffline) return null;
-    if (tvdbId != null) {
-      if (tmdbId == null) return null;
-      final tvResponse = await tvDetails(tvId: tmdbId, language: language);
-      if (!tvResponse.isSuccessful || tvResponse.body == null) return null;
-      final details = tvResponse.body!;
-      final seasonStatusMap = _seasonStatusMap(details.mediaInfo?.seasons);
-      String? releaseYear;
-      final firstAirDate = details.firstAirDate;
-      if (firstAirDate != null && firstAirDate.isNotEmpty) {
-        releaseYear = firstAirDate.split('-').first;
-      }
-      return _posterFromDetails(
-        type: SeerrMediaType.tvshow,
+    if (tmdbId == null) return null;
+    if (tvdbId != null || mediaType == SeerrMediaType.tvshow) {
+      final response = await tvDetails(tvId: tmdbId, language: language);
+      final details = response.body;
+      return !response.isSuccessful || details == null ? null : posterFromTvDetails(details);
+    }
+    final response = await movieDetails(tmdbId: tmdbId, language: language);
+    final details = response.body;
+    return !response.isSuccessful || details == null ? null : posterFromMovieDetails(details);
+  }
+
+  /// The poster of a show whose details are in already, for a page that needs
+  /// both: asking for the poster by its id is asking for the same details.
+  SeerrDashboardPosterModel? posterFromTvDetails(SeerrTvDetails details) {
+    final seasonStatusMap = _seasonStatusMap(details.mediaInfo?.seasons);
+    return _posterFromDetails(
+      type: SeerrMediaType.tvshow,
+      tmdbId: details.id?.toInt() ?? 0,
+      jellyfinItemId: details.mediaInfo?.primaryJellyfinMediaId,
+      title: details.name ?? '',
+      overview: details.overview ?? '',
+      posterUrl: details.posterUrl,
+      backdropUrl: details.backdropUrl,
+      mediaStatus: details.mediaInfo?.mediaStatus,
+      seasons: details.seasons,
+      seasonStatuses: seasonStatusMap.isEmpty ? null : seasonStatusMap,
+      mediaInfo: details.mediaInfo,
+      releaseYear: _yearOf(details.firstAirDate),
+    );
+  }
+
+  /// As [posterFromTvDetails], for a film.
+  SeerrDashboardPosterModel? posterFromMovieDetails(SeerrMovieDetails details) => _posterFromDetails(
+        type: SeerrMediaType.movie,
         tmdbId: details.id?.toInt() ?? 0,
         jellyfinItemId: details.mediaInfo?.primaryJellyfinMediaId,
-        title: details.name ?? '',
+        title: details.title ?? '',
         overview: details.overview ?? '',
         posterUrl: details.posterUrl,
         backdropUrl: details.backdropUrl,
         mediaStatus: details.mediaInfo?.mediaStatus,
-        seasons: details.seasons,
-        seasonStatuses: seasonStatusMap.isEmpty ? null : seasonStatusMap,
         mediaInfo: details.mediaInfo,
-        releaseYear: releaseYear,
+        releaseYear: _yearOf(details.releaseDate),
       );
-    }
 
-    if (tmdbId != null) {
-      if (mediaType == SeerrMediaType.tvshow) {
-        final tvResponse = await tvDetails(tvId: tmdbId, language: language);
-        if (!tvResponse.isSuccessful || tvResponse.body == null) return null;
-        final details = tvResponse.body!;
-        final seasonStatusMap = _seasonStatusMap(details.mediaInfo?.seasons);
-        String? releaseYear;
-        final firstAirDate = details.firstAirDate;
-        if (firstAirDate != null && firstAirDate.isNotEmpty) {
-          releaseYear = firstAirDate.split('-').first;
-        }
-        return _posterFromDetails(
-          type: SeerrMediaType.tvshow,
-          tmdbId: details.id?.toInt() ?? 0,
-          jellyfinItemId: details.mediaInfo?.primaryJellyfinMediaId,
-          title: details.name ?? '',
-          overview: details.overview ?? '',
-          posterUrl: details.posterUrl,
-          backdropUrl: details.backdropUrl,
-          mediaStatus: details.mediaInfo?.mediaStatus,
-          seasons: details.seasons,
-          seasonStatuses: seasonStatusMap.isEmpty ? null : seasonStatusMap,
-          mediaInfo: details.mediaInfo,
-          releaseYear: releaseYear,
-        );
-      } else {
-        final movieResponse = await movieDetails(tmdbId: tmdbId, language: language);
-        if (!movieResponse.isSuccessful || movieResponse.body == null) return null;
-        final details = movieResponse.body!;
-        String? releaseYear;
-        final releaseDate = details.releaseDate;
-        if (releaseDate != null && releaseDate.isNotEmpty) {
-          releaseYear = releaseDate.split('-').first;
-        }
-        return _posterFromDetails(
-          type: SeerrMediaType.movie,
-          tmdbId: details.id?.toInt() ?? 0,
-          jellyfinItemId: details.mediaInfo?.primaryJellyfinMediaId,
-          title: details.title ?? '',
-          overview: details.overview ?? '',
-          posterUrl: details.posterUrl,
-          backdropUrl: details.backdropUrl,
-          mediaStatus: details.mediaInfo?.mediaStatus,
-          mediaInfo: details.mediaInfo,
-          releaseYear: releaseYear,
-        );
-      }
-    }
-
-    return null;
-  }
+  static String? _yearOf(String? date) => date == null || date.isEmpty ? null : date.split('-').first;
 
   Future<Response<SeerrMovieDetails>> movieDetails({required int tmdbId, String? language}) {
     return _api.getMovieDetails(tmdbId, language: language);

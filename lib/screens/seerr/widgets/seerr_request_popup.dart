@@ -28,23 +28,34 @@ import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_status_style.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
+/// Opens the request dialog for [poster], and refreshes the page under it once
+/// a request was sent from it. Closed again without one there is nothing new
+/// to show, and on Discover a refresh is some thirty requests.
 Future<void> openSeerrRequestPopup(
   BuildContext context,
   SeerrDashboardPosterModel poster,
 ) async {
+  var sent = false;
   await showDialogAdaptive(
     context: context,
     builder: (context) => SeerrRequestPopup(
       requestModel: poster,
+      onSent: () => sent = true,
     ),
   );
+  if (!sent || !context.mounted) return;
   await context.refreshData();
 }
 
 class SeerrRequestPopup extends ConsumerStatefulWidget {
   final SeerrDashboardPosterModel requestModel;
+
+  /// Called as a request goes out, whatever comes back: one that seemed to
+  /// fail may have been made all the same.
+  final VoidCallback? onSent;
   const SeerrRequestPopup({
     required this.requestModel,
+    this.onSent,
     super.key,
   });
 
@@ -317,6 +328,7 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
             FilledButtonAwait(
               onPressed: requestState.canSubmitRequest
                   ? () async {
+                      widget.onSent?.call();
                       await FladderSnack.showResponse(
                         notifier.submitRequest(),
                         successTitle: context.localized.requestedSuccessForItem(model.title),

@@ -11,6 +11,7 @@ import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/seerr_search_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/seerr/seerr_models.dart';
+import 'package:chudder/seerr/tmdb_images.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/debouncer.dart';
@@ -525,7 +526,8 @@ class _StudioSearchDialogState extends ConsumerState<_StudioSearchDialog> {
                                   borderRadius: FladderTheme.smallShape.borderRadius,
                                 ),
                                 child: CachedNetworkImage(
-                                  imageUrl: studio.logoUrl!,
+                                  // At most 112 wide; the studio's own page shows it large.
+                                  imageUrl: tmdbImageAt(studio.logoUrl!, TmdbSize.w300),
                                   cacheManager: CustomCacheManager.instance,
                                   fit: BoxFit.contain,
                                   errorWidget: (context, url, error) {

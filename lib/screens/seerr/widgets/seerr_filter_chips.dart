@@ -10,6 +10,7 @@ import 'package:chudder/providers/seerr_search_provider.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_filter_dialogs.dart';
 import 'package:chudder/screens/shared/chips/category_chip.dart';
 import 'package:chudder/seerr/seerr_models.dart';
+import 'package:chudder/seerr/tmdb_images.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/util/position_provider.dart';
@@ -92,7 +93,8 @@ class SeerrFilterChips extends ConsumerWidget {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(6),
                       child: CachedNetworkImage(
-                        imageUrl: item.logoUrl!,
+                        // 28 wide.
+                        imageUrl: tmdbImageAt(item.logoUrl!, TmdbSize.w92),
                         cacheManager: CustomCacheManager.instance,
                         fit: BoxFit.contain,
                         key: ValueKey(item.providerName),

@@ -21,62 +21,45 @@ class SeerrRequest extends _$SeerrRequest {
     return SeerrRequestModel();
   }
 
+  /// Fills the dialog in. The title, the account with its quota and the
+  /// servers are asked for at the same time: one after another they were five
+  /// or six waits before the request could be sent.
+  ///
+  /// It can be sent once the title and the account are in. The servers only
+  /// fill in the choices for who may make them, and Seerr picks the same
+  /// defaults itself for a request that names none - so a slow Sonarr no longer
+  /// holds up the button.
   Future<void> initialize(SeerrDashboardPosterModel poster) async {
     state = state.copyWith(poster: poster);
-
-    final currentUserBody = await ref.read(seerrUserProvider.notifier).refreshUser();
     final isTv = poster.type == SeerrMediaType.tvshow;
 
-    SeerrDashboardPosterModel updatedPoster = poster;
-    if (isTv) {
-      final tvDetailsResponse = await api.tvDetails(tvId: poster.tmdbId);
-      if (tvDetailsResponse.isSuccessful && tvDetailsResponse.body != null) {
-        final details = tvDetailsResponse.body!;
+    final title = isTv ? _loadShow(poster) : _loadMovie(poster);
+    final account = _loadAccount();
+    final sonarr = isTv ? api.sonarrServers() : null;
+    final radarr = isTv ? null : api.radarrServers();
+    // Each is awaited below; ignored only so that one failing before its turn,
+    // or after another has, is not also reported as nobody's.
+    title.ignore();
+    account.ignore();
+    sonarr?.ignore();
+    radarr?.ignore();
 
-        final isAnime = SeerrHelpers.isAnime(details);
-        final seasonStatusMap = SeerrHelpers.buildSeasonStatusMap(details);
+    final ratings = await title;
+    final user = await account;
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      contentRating: ratings == null
+          ? state.contentRating
+          : SeerrHelpers.extractContentRating(ratings, user?.settings?.discoverRegion ?? 'US'),
+      currentUser: user,
+      selectedUser: user,
+    );
 
-        updatedPoster = poster.copyWith(
-          seasons: details.seasons,
-          seasonStatuses: seasonStatusMap.isEmpty ? poster.seasonStatuses : seasonStatusMap,
-          mediaInfo: details.mediaInfo,
-        );
-        final userRegion = currentUserBody?.settings?.discoverRegion ?? 'US';
-        final contentRating = SeerrHelpers.extractContentRating(details.contentRatings, userRegion);
-        state = state.copyWith(
-          poster: updatedPoster,
-          isAnime: isAnime,
-          genres: details.genres ?? [],
-          voteAverage: details.voteAverage,
-          contentRating: contentRating,
-          releaseDate: details.firstAirDate,
-        );
-      }
-    } else if (!isTv) {
-      final movieDetailsResponse = await api.movieDetails(tmdbId: poster.tmdbId);
-      if (movieDetailsResponse.isSuccessful && movieDetailsResponse.body != null) {
-        final details = movieDetailsResponse.body!;
-        updatedPoster = poster.copyWith(mediaInfo: details.mediaInfo);
-        final userRegion = currentUserBody?.settings?.discoverRegion ?? 'US';
-        final contentRating = SeerrHelpers.extractContentRating(details.contentRatings, userRegion);
-        state = state.copyWith(
-          poster: updatedPoster,
-          genres: details.genres ?? [],
-          voteAverage: details.voteAverage,
-          contentRating: contentRating,
-          releaseDate: details.releaseDate,
-        );
-      }
-    }
-
-    if (isTv) {
-      _initializeSeasonSelection(updatedPoster);
-    }
-
-    await _loadQuotaForUser(currentUserBody?.id, force: true);
-
-    if (isTv) {
-      final servers = await api.sonarrServers();
+    // After the title: which profile and folder are the default depends on
+    // whether it is anime.
+    if (sonarr != null) {
+      final servers = await sonarr;
+      if (!ref.mounted) return;
       final nextState = state.copyWith(
         sonarrServers: servers,
         use4k: state.use4k && servers.firstWhereOrNull((s) => s.is4k == true) != null,
@@ -86,11 +69,10 @@ class SeerrRequest extends _$SeerrRequest {
         selectedSonarrServer: selectedServer,
         selectedProfile: nextState.pickProfileForServer(selectedServer),
         selectedRootFolder: nextState.pickRootFolderForServer(selectedServer),
-        currentUser: currentUserBody,
-        selectedUser: currentUserBody,
       );
-    } else {
-      final servers = await api.radarrServers();
+    } else if (radarr != null) {
+      final servers = await radarr;
+      if (!ref.mounted) return;
       final nextState = state.copyWith(
         radarrServers: servers,
         use4k: state.use4k && servers.firstWhereOrNull((s) => s.is4k == true) != null,
@@ -100,10 +82,61 @@ class SeerrRequest extends _$SeerrRequest {
         selectedRadarrServer: selectedServer,
         selectedProfile: nextState.pickProfileForServer(selectedServer),
         selectedRootFolder: nextState.pickRootFolderForServer(selectedServer),
-        currentUser: currentUserBody,
-        selectedUser: currentUserBody,
       );
     }
+  }
+
+  /// Fills in the show and its seasons, and hands back its ratings: which one
+  /// is shown depends on where the account is. Null when it was not found.
+  Future<List<SeerrContentRating>?> _loadShow(SeerrDashboardPosterModel poster) async {
+    final response = await api.tvDetails(tvId: poster.tmdbId);
+    if (!ref.mounted) return null;
+    final details = response.isSuccessful ? response.body : null;
+    if (details == null) {
+      _initializeSeasonSelection(poster);
+      return null;
+    }
+    final seasonStatusMap = SeerrHelpers.buildSeasonStatusMap(details);
+    final updatedPoster = poster.copyWith(
+      seasons: details.seasons,
+      seasonStatuses: seasonStatusMap.isEmpty ? poster.seasonStatuses : seasonStatusMap,
+      mediaInfo: details.mediaInfo,
+    );
+    state = state.copyWith(
+      poster: updatedPoster,
+      isAnime: SeerrHelpers.isAnime(details),
+      genres: details.genres ?? [],
+      voteAverage: details.voteAverage,
+      releaseDate: details.firstAirDate,
+    );
+    _initializeSeasonSelection(updatedPoster);
+    return details.contentRatings ?? const [];
+  }
+
+  /// As [_loadShow], for a film.
+  Future<List<SeerrContentRating>?> _loadMovie(SeerrDashboardPosterModel poster) async {
+    final response = await api.movieDetails(tmdbId: poster.tmdbId);
+    if (!ref.mounted) return null;
+    final details = response.isSuccessful ? response.body : null;
+    if (details == null) return null;
+    state = state.copyWith(
+      poster: poster.copyWith(mediaInfo: details.mediaInfo),
+      genres: details.genres ?? [],
+      voteAverage: details.voteAverage,
+      releaseDate: details.releaseDate,
+    );
+    return details.contentRatings ?? const [];
+  }
+
+  /// Who is asking, with what is left of their quota: that one needs their id,
+  /// which is nearly always known from before and asked with right away.
+  Future<SeerrUserModel?> _loadAccount() async {
+    final knownId = ref.read(seerrUserProvider)?.id;
+    final knownQuota = _loadQuotaForUser(knownId, force: true)..ignore();
+    final user = await ref.read(seerrUserProvider.notifier).refreshUser();
+    if (!ref.mounted) return user;
+    await (user?.id == knownId ? knownQuota : _loadQuotaForUser(user?.id, force: true));
+    return user;
   }
 
   Future<void> loadUsers() async {
@@ -116,6 +149,7 @@ class SeerrRequest extends _$SeerrRequest {
     if (!force && state.userQuotas.containsKey(userId)) return;
 
     final quota = await api.userQuota(userId: userId);
+    if (!ref.mounted) return;
     if (quota != null) {
       state = state.copyWith(userQuotas: {...state.userQuotas, userId: quota});
     } else if (force && state.userQuotas.containsKey(userId)) {

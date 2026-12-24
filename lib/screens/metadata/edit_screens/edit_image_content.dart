@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -10,10 +9,10 @@ import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/item_editing_model.dart';
 import 'package:chudder/providers/edit_item_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/screens/metadata/remote_art_preview.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/shared/file_picker.dart';
 import 'package:chudder/screens/shared/media/poster_grid.dart';
-import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -215,18 +214,17 @@ class _EditImageContentState extends ConsumerState<EditImageContent> {
                     color: isSelected ? Theme.of(context).colorScheme.onPrimary : null,
                     child: Opacity(
                       opacity: isHidden ? 0.35 : 1,
-                      child: isServerImage
-                          ? CachedNetworkImage(
-                              cacheKey: image.url ?? image.hashCode.toString(),
-                              imageUrl: image.url ?? "",
-                              cacheManager: CustomCacheManager.instance,
-                            )
-                          : (image.imageData != null
-                              ? Image(image: Image.memory(image.imageData!).image)
-                              : CachedNetworkImage(
-                                  imageUrl: image.url ?? "",
-                                  cacheManager: CustomCacheManager.instance,
-                                )),
+                      child: !isServerImage && image.imageData != null
+                          ? Image(image: Image.memory(image.imageData!).image)
+                          // The cell's own width: the grid stretches its
+                          // columns, and a backdrop fills one a poster does not.
+                          : LayoutBuilder(
+                              builder: (context, constraints) => RemoteArtPreview(
+                                url: image.url ?? "",
+                                width: constraints.hasBoundedWidth ? constraints.maxWidth : cellWidth,
+                                onServer: isServerImage,
+                              ),
+                            ),
                     ),
                   ),
                 ),
