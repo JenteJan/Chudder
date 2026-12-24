@@ -142,6 +142,9 @@ void main() {
         goes(AppLifecycleState.resumed);
         async.elapse(const Duration(seconds: 1));
         expect(device.sim.lastState.playing, isFalse, reason: 'back long after, it waits as after any leaving');
+        session.play();
+        async.elapse(const Duration(seconds: 1));
+        expect(device.sim.lastState.playing, isTrue, reason: 'one press plays it');
       });
     });
 
