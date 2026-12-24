@@ -58,6 +58,7 @@ void main() {
         'castServerUrl',
         'castLearned',
         'castFeedTold',
+        'castNoWay',
         'playerFormats',
         'playerFormatTests',
         'useSystemIME',

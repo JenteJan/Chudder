@@ -395,6 +395,12 @@ abstract final class SettingFields {
   );
 
   /// What was told on this device's screen.
+  static const castNoWay = SettingField(
+    SettingsSection.app,
+    'castNoWay',
+    scope: SettingScope.device,
+    appliesWhere: _dlnaFromHere,
+  );
   static const castFeedTold = SettingField(
     SettingsSection.app,
     'castFeedTold',
@@ -571,6 +577,7 @@ abstract final class SettingFields {
     castFormatTests,
     castLearned,
     castFeedTold,
+    castNoWay,
     playerFormats,
     playerFormatTests,
     systemKeyboard,

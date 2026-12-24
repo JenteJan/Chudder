@@ -387,9 +387,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
 
   /// Initializes the native Cast SDK once, with the receiver the user picked,
   /// and moves an already running SDK over when the pick changed since.
-  Future<void> _ensureCastInitialized() async {
+  Future<void> _ensureCastInitialized([String? receiver]) async {
     if (!_chromecastSupported) return;
-    final appId = _receiverAppId;
+    final appId = receiver ?? _receiverAppId;
     if (_castInitialized) {
       // Not under a running cast: a new receiver id ends the session on it.
       // The next connect applies it.
@@ -611,7 +611,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// picked up (see [adoptRemotePlayback]).
   bool playFollowsConnect = false;
 
-  /// Connects to [device] and hands the current playback off to it.
   /// The Chromecast cast to, while Jellyfin's receiver plays there and this
   /// device could feed it the original files instead; null otherwise.
   RemoteDevice? get couldPlayOriginals => _activeReceiverPlayer == null || !SettingFields.castOriginalFiles.appliesHere
@@ -646,7 +645,19 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (player != null) await _presentAirPlayPicker(player);
   }
 
-  Future<void> connect(RemoteDevice device) async {
+  /// A cast where Jellyfin's receiver has nothing the device plays: the server
+  /// decides there what it converts to, and can pick what this device refuses.
+  /// Google's receiver gets what this app picks, for as long as this cast lasts.
+  Future<void> _playAnotherWay() async {
+    final device = couldPlayOriginals;
+    if (device == null) return;
+    _log.info('Nothing plays on "${device.name}" through the Jellyfin receiver: going on with the one from Google');
+    await connect(device, originals: true);
+  }
+
+  /// Connects to [device] and hands the current playback off to it; with
+  /// [originals] through Google's receiver, whatever the setting says.
+  Future<void> connect(RemoteDevice device, {bool originals = false}) async {
     // Asked for again: whatever was left playing may be joined once more.
     _leftCast = null;
     if (state.status == CastConnectionStatus.connecting || state.status == CastConnectionStatus.disconnecting) {
@@ -702,7 +713,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           // Desktop: our own CASTV2 client launches (or joins) the Jellyfin
           // receiver and talks to it over the same custom namespace the mobile
           // SDK uses. Google's receiver takes the same connection.
-          if (!_useJellyfinReceiver) {
+          if (originals || !_useJellyfinReceiver) {
             // Nothing to rejoin later: what it plays comes through this app.
             final link = await _mediaLinkTo(device);
             _forgetDesktopSession();
@@ -720,7 +731,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           _rememberDesktopSession(device.desktopCast!, appId, desktop.sessionId);
           return desktop;
         } else if (device.kind == RemoteDeviceKind.chromecast) {
-          if (_useJellyfinReceiver) {
+          if (!originals && _useJellyfinReceiver) {
             // The Jellyfin receiver plays the item itself. Make sure the SDK
             // launches the receiver the user picked.
             await _ensureCastInitialized();
@@ -942,6 +953,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       player.serverStillPlaying = _serverStillPlaying;
       player.knownDuration = () => ref.read(playBackModel)?.item.overview.runTime;
       player.onItemSent = () => _checkReceiverStreamSoon(name);
+      if (SettingFields.castOriginalFiles.appliesHere) player.onCannotPlay = (_) => unawaited(_playAnotherWay());
       // A cast picked up while it plays sends nothing new: ask about it too.
       _checkReceiverStreamSoon(name);
     }
@@ -1423,7 +1435,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       final transport = DesktopCastTransport(channel, googleReceiverAppId, namespace: castMediaNamespace);
       return MessageCastMediaLink(transport, volumeLevel: () => transport.volumeLevel);
     }
-    await _ensureCastInitialized();
+    await _ensureCastInitialized(googleReceiverAppId);
     return SdkCastMediaLink.connect(device.cast!, cancel: cancel);
   }
 
@@ -1451,6 +1463,23 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// Which televisions get films from the server themselves.
   final Map<String, DirectRoute> _routes = {};
 
+  /// What was found out before about [device] is kept, by television and server.
+  DirectRoute _routeTo(String device) => DirectRoute(
+    refused: {
+      for (final MapEntry(:key, :value) in ref.read(clientSettingsProvider).castNoWay.entries)
+        if (key.startsWith('$device ')) key.substring(device.length + 1): value,
+    },
+    onRefused: (refused) => ref.read(clientSettingsProvider.notifier).update(
+      (settings) => settings.copyWith(
+        castNoWay: {
+          for (final MapEntry(:key, :value) in settings.castNoWay.entries)
+            if (!key.startsWith('$device ')) key: value,
+          for (final MapEntry(:key, :value) in refused.entries) '$device $key': value,
+        },
+      ),
+    ),
+  );
+
   /// A Chromecast on Google's receiver, with the streams this app picks.
   CastMediaPlayer _originalFilePlayer(CastMediaLink link, RemoteDevice device) {
     final current = ref.read(playBackModel);
@@ -1461,7 +1490,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       image: _currentItemImage(),
       streamBuilder: streamsFor(device),
       ladder: _ladderFor(device),
-      route: _routes.putIfAbsent(device.id, DirectRoute.new),
+      route: _routes.putIfAbsent(device.id, () => _routeTo(device.id)),
       subtitleBuilder: _remoteSubtitle,
       media: _remoteMedia,
       knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,

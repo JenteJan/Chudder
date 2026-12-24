@@ -149,6 +149,11 @@ _ClientSettingsModel _$ClientSettingsModelFromJson(
           ?.map((e) => e as String)
           .toSet() ??
       const {},
+  castNoWay:
+      (json['castNoWay'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, DateTime.parse(e as String)),
+      ) ??
+      const {},
   playerFormats:
       (json['playerFormats'] as Map<String, dynamic>?)?.map(
         (k, e) => MapEntry(k, Map<String, String>.from(e as Map)),
@@ -245,6 +250,9 @@ Map<String, dynamic> _$ClientSettingsModelToJson(
   'castFormatTests': instance.castFormatTests,
   'castLearned': instance.castLearned,
   'castFeedTold': instance.castFeedTold.toList(),
+  'castNoWay': instance.castNoWay.map(
+    (k, e) => MapEntry(k, e.toIso8601String()),
+  ),
   'playerFormats': instance.playerFormats,
   'playerFormatTests': instance.playerFormatTests,
   'omdbApiKey': instance.omdbApiKey,

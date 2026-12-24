@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:clock/clock.dart';
+
 /// The stream at [url] as a television may fetch it from the server itself:
 /// without the sign-in, as anyone on the network can read what a Chromecast
 /// plays. The server gives out a film by its id alone. Null when a television
@@ -35,18 +37,33 @@ Future<String?> directStreamUrl(
 }
 
 /// Whether a television gets a film from the server itself, by server: what it
-/// showed so far. Kept for as long as the app runs, as both can be on another
-/// network the next time.
+/// showed so far.
 class DirectRoute {
-  DirectRoute({this.resolve = directStreamUrl});
+  /// [refused] are the servers it did not get to before and until when that
+  /// holds; [onRefused] hears of each change, to be kept for the next cast.
+  DirectRoute({this.resolve = directStreamUrl, Map<String, DateTime> refused = const {}, this.onRefused})
+    : _refused = {...refused};
 
   final Future<String?> Function(String url) resolve;
+  final void Function(Map<String, DateTime> refused)? onRefused;
   final _reached = <String>{};
-  final _refused = <String>{};
+  final Map<String, DateTime> _refused;
+
+  /// One that got there before may well again: a server that restarts gives
+  /// nothing either.
+  static const secondLook = Duration(minutes: 10);
+
+  /// One that never did has another network or name server than this device:
+  /// that can be changed, but not from one evening to the next.
+  static const firstLook = Duration(days: 14);
 
   /// [url] for the television to fetch itself, or null when it has to come
   /// through this app.
-  Future<String?> urlFor(String url) async => _refused.contains(_server(url)) ? null : resolve(url);
+  Future<String?> urlFor(String url) async {
+    final server = _server(url);
+    final until = _refused[server];
+    return until != null && clock.now().isBefore(until) ? null : resolve(url);
+  }
 
   /// Whether the television has had anything from the server of [url].
   bool reached(String url) => _reached.contains(_server(url));
@@ -54,10 +71,15 @@ class DirectRoute {
   void markReached(String url) => _reached.add(_server(url));
 
   /// It did not get it, or not fast enough.
-  void refuse(String url) => _refused.add(_server(url));
+  void refuse(String url) {
+    _refused[_server(url)] = clock.now().add(reached(url) ? secondLook : firstLook);
+    onRefused?.call({..._refused});
+  }
 
   /// Through this app it did not play either: the way was not the trouble.
-  void forgive(String url) => _refused.remove(_server(url));
+  void forgive(String url) {
+    if (_refused.remove(_server(url)) != null) onRefused?.call({..._refused});
+  }
 
   static String _server(String url) => Uri.parse(url).authority;
 }

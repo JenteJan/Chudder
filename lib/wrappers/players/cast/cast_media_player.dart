@@ -81,6 +81,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// what goes through this app.
   String? _direct;
 
+  /// The device has shown something of what it was handed last.
+  bool _opened = false;
+
   /// The server's address of what goes through this app because the device did
   /// not get it there.
   String? _detour;
@@ -103,7 +106,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @visibleForTesting
   Duration directLimit = const Duration(seconds: 10);
   @visibleForTesting
-  Duration directConversionLimit = const Duration(seconds: 20);
+  Duration directConversionLimit = const Duration(seconds: 14);
 
   /// A stream straight from the server that breaks off again this soon goes
   /// through this app from then on.
@@ -353,6 +356,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     );
     _askedWhileLoading = false;
     _direct = direct == null ? null : stream.url;
+    _opened = false;
     final limit = switch (stream.transcoding) {
       final converted when direct != null && !route!.reached(stream.url) =>
         converted ? directConversionLimit : directLimit,
@@ -388,7 +392,10 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       _silence = (from: last, to: now);
     }
     _heardAt = now;
-    if (_direct case final url? when status.hasPicture ?? false) route?.markReached(url);
+    if (status.hasPicture ?? false) {
+      _opened = true;
+      if (_direct case final url?) route?.markReached(url);
+    }
     if (status.state == CastMediaState.playing) {
       _stillSince = null;
     } else if (status.state == CastMediaState.paused) {
@@ -609,7 +616,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       _detour = null;
       return false;
     }
-    if (_began ? lastState.position - _startedAt >= directHolds : route?.reached(url) ?? false) return false;
+    if (_began ? lastState.position - _startedAt >= directHolds : _opened) return false;
     _log.info('$why - not from the server itself, but through this app');
     route?.refuse(url);
     _detour = url;

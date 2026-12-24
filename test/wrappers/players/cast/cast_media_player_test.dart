@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
@@ -16,14 +17,6 @@ import 'package:chudder/wrappers/players/remote_device.dart';
 
 import '../../../support/fake_cast_receiver.dart';
 import '../../../support/fake_dlna_tv.dart' show FakeMediaServer;
-
-/// A television known to get to the server.
-class _Reached extends DirectRoute {
-  _Reached(DirectRoute like) : super(resolve: like.resolve);
-
-  @override
-  bool reached(String url) => true;
-}
 
 void main() {
   late FakeCastReceiver receiver;
@@ -155,11 +148,25 @@ void main() {
       expect(player.feed.value, RemoteFeed.direct);
     });
 
-    test('once it got something there, a film it does not play is the film', () async {
-      await cast((load) => load == 1 ? CastVerdict.refuses : CastVerdict.plays, route: _Reached(route));
+    test('a film it opens there and does not play is the film', () async {
+      await cast((load) => load == 1 ? CastVerdict.breaks : CastVerdict.plays, route: route);
       expect(await until(() => player.feed.value != null), isTrue);
       expect(steps(), [CastStreamStep.original, CastStreamStep.keepVideo]);
       expect(direct(1), isTrue);
+    });
+
+    test('a way that is lost later is not held against the film, and tried again after a while', () async {
+      var now = DateTime(2026);
+      await withClock(Clock(() => now), () async {
+        await cast((load) => load == 2 ? CastVerdict.refuses : CastVerdict.plays, route: route);
+        expect(await until(() => player.feed.value == RemoteFeed.direct), isTrue);
+        await player.loadVideo('', true);
+        expect(await until(() => player.feed.value == RemoteFeed.throughApp), isTrue);
+        expect(steps().toSet(), {CastStreamStep.original});
+        expect(await route.urlFor(server.url('film.mkv')), isNull);
+        now = now.add(const Duration(minutes: 11));
+        expect(await route.urlFor(server.url('film.mkv')), isNotNull);
+      });
     });
 
     test('a connection that breaks soon after it began goes through this app', () async {
