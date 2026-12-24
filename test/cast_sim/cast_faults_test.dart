@@ -50,6 +50,17 @@ void main() {
   Duration seconds(int n) => Duration(seconds: n);
   Duration ms(int n) => Duration(milliseconds: n);
 
+  _story(dlna, 'paused twice, it plays on when its own remote says so', (e) {
+    e.pass(minute * 5);
+    e.pressPause();
+    e.pass(minute);
+    e.pressPause();
+    e.pass(minute * 2);
+    e.playing = true;
+    e.remote(e.device.remotePlay, 'play');
+    e.settle();
+  });
+
   group('what the server made:', () {
     // Long enough on each for the server to be done with it.
     for (final kind in [chromecast, dlna]) {

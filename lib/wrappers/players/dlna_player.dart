@@ -1360,6 +1360,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       return;
     }
 
+    // Refused because it stood still already.
+    if (transportState == 'PAUSED_PLAYBACK') _pauseOwed = false;
     if (transportState == 'PLAYING' && _pauseOwed) {
       _pauseOwed = false;
       if (_pausesRefused < 3) {
