@@ -207,6 +207,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   @visibleForTesting
   Duration lateStopWait = const Duration(seconds: 20);
 
+  /// How long the device may take to say why it stopped.
+  @visibleForTesting
+  Duration stopReasonWait = const Duration(milliseconds: 1500);
+
   /// Ends the Identify-reply window early, as if its seconds had passed.
   @visibleForTesting
   void debugExpireIdentifyWindow() => _identifyReplyUntil = null;
@@ -343,6 +347,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _pauseOnceStarted = !play;
     _pauseSentAt = null;
     _lateStopTimer?.cancel();
+    _stopReasonTimer?.cancel();
     _ignoreOtherItemsUntil = time.clock.now().add(const Duration(seconds: 30));
     _playNowOptions = _buildPlayNowOptions(startPosition);
     _position.set(startPosition);
@@ -420,6 +425,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       _clearSubtitlesTimer,
       _advanceWatchdog,
       _lateStopTimer,
+      _stopReasonTimer,
       _seekStopTimer,
       _endTimer,
       _resumeWatchdog,
@@ -478,6 +484,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   bool _sentTwice = false;
 
   Timer? _lateStopTimer;
+  Timer? _stopReasonTimer;
 
   /// The stop to expect is that of a seek.
   bool _sought = false;
@@ -525,6 +532,15 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       // Changed in its last seconds, that was all there was left to play.
       if (_reachedEnd(within: const Duration(seconds: 5))) return _signalCompleted();
       signalSessionEnded('nothing started after the receiver stopped');
+    });
+  }
+
+  /// The receiver says that it stopped before the device says why: a stream that
+  /// broke or was refused looks like someone stopping the television until then.
+  void _awaitReasonOfStop() {
+    if (_stopReasonTimer?.isActive ?? false) return;
+    _stopReasonTimer = Timer(stopReasonWait, () {
+      if (!_closed) signalSessionEnded('receiver stopped playback before the end');
     });
   }
 
@@ -590,6 +606,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   void _mediaBroke() {
     // The stream being replaced, or nothing that is still wanted.
     if (_closed || _sessionEnded || _completedSignaled || _gaveUp || _playNowOptions == null) return;
+    _stopReasonTimer?.cancel();
     if (_restarting && !_restartSent) return confirmReceiverStopped();
     if (_itemPlayed && _reachedEnd(within: const Duration(seconds: 5))) return _signalCompleted();
     final at = _startingAt ?? (_itemPlayed ? lastState.position : _sentTo);
@@ -606,6 +623,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _startWatchdog?.cancel();
     _playNowTimer?.cancel();
     _lateStopTimer?.cancel();
+    _stopReasonTimer?.cancel();
     _seekStopTimer?.cancel();
     _endTimer?.cancel();
     _position.set(at);
@@ -745,6 +763,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _restarts++;
     _restarting = false;
     _lateStopTimer?.cancel();
+    _stopReasonTimer?.cancel();
     // We are tearing down — the resulting playbackstop is ours, not an
     // end-of-item.
     expectReceiverStop();
@@ -1090,6 +1109,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _position.stop();
     _advanceWatchdog?.cancel();
     _lateStopTimer?.cancel();
+    _stopReasonTimer?.cancel();
     _seekStopTimer?.cancel();
     _endTimer?.cancel();
     _follower.dispose();
@@ -1322,6 +1342,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (stopped) _log.info('Receiver reports playback stopped — halting local clock');
     final buffering = !stopped && _stillLoading(report);
     if (!stopped && _startingAt == null) _lateStopTimer?.cancel();
+    if (!stopped) _stopReasonTimer?.cancel();
     lastState = lastState.update(
       playing: stopped || _pauseOnceStarted ? false : report.playing,
       buffering: buffering,
@@ -1372,7 +1393,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       if (_changingStream) {
         _awaitStartAfterStop();
       } else if (!_reachedEnd() && !_endedUnheard) {
-        signalSessionEnded('receiver stopped playback before the end');
+        _awaitReasonOfStop();
       } else if (_receiverHasQueuedNext) {
         _awaitReceiverAdvance();
       } else {
