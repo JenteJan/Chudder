@@ -57,6 +57,7 @@ import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
 import 'package:chudder/wrappers/players/mpv_renderer.dart';
+import 'package:chudder/wrappers/players/mpv_resume.dart';
 import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/mpv_surface_hdr_output.dart';
@@ -824,6 +825,10 @@ class LibMPV extends BasePlayer {
     await nativePlayer.setProperty('volume-max', '${VideoPlayerSettingsModel.boostedVolumeMax.round()}');
     await nativePlayer.setProperty('force-seekable', 'yes');
     await nativePlayer.setProperty('gapless-audio', 'yes');
+    // On the way to an exact place, pictures no other needs are passed over.
+    // mpv's own default, which media_kit switches off: a fifth to a third
+    // sooner there (chudder-lab/bench/film_start).
+    await nativePlayer.setProperty('hr-seek-framedrop', 'yes');
     await nativePlayer.setProperty('cache', 'yes');
     // Sized by the machine's memory, see [demuxerCacheMegabytes].
     final cache = demuxerCacheMegabytes(totalBytes: SystemMemory.machineTotal(), bufferSizeMb: _settings.bufferSize);
@@ -1608,6 +1613,22 @@ class LibMPV extends BasePlayer {
   /// [MpvOpenTiming]), for the log.
   final _openTiming = MpvOpenTiming();
 
+  /// Whether the next file may start a little before its place (see
+  /// [MpvResume]): a film gone on with. Used up by the next [loadVideo].
+  bool resumeNearby = false;
+
+  late final _resume = MpvResume(
+    setProperty: (name, value) async {
+      final platform = _player?.platform;
+      if (platform is mpv.NativePlayer) await setMpvProperty(platform, name, value);
+    },
+    position: () async {
+      final seconds = double.tryParse(await _property('time-pos') ?? '');
+      return seconds == null ? null : Duration(milliseconds: (seconds * 1000).round());
+    },
+    seek: (target) async => await _player?.seek(target),
+  );
+
   /// The last line [_openTiming] wrote, for test probes.
   @visibleForTesting
   final ValueNotifier<String?> debugStartTiming = ValueNotifier(null);
@@ -1638,6 +1659,7 @@ class LibMPV extends BasePlayer {
         if (!identical(player, _player)) return;
         final line = _openTiming.playbackRestarted(output: _plan.layer ? 'layer' : _plan.textureVo ?? 'texture');
         if (line == null) return;
+        unawaited(_resume.started().catchError((Object e) => log('resume place not checked: $e')));
         _log.info(line);
         debugStartTiming.value = line;
       });
@@ -2001,6 +2023,10 @@ class LibMPV extends BasePlayer {
     // stream ignores it), and reports every position as at least the start, so
     // the seek below saw a film at 0:00 as already there and never went.
     await setStartPosition(startPosition);
+    // Told of the start by an event; where that is not followed, exact.
+    final nearby = resumeNearby && play && _player != null && _openingWatched[_player!] == true;
+    resumeNearby = false;
+    await _resume.begin(startPosition, near: nearby);
     final mediaStart = kIsWeb ? null : startPosition;
 
     // The surface under the app, while the picture goes there: for as long
@@ -2110,7 +2136,7 @@ class LibMPV extends BasePlayer {
         if (!identical(loading, _loadCompleter) || !identical(player, _player)) return;
         await player.seek(startPosition);
       }).catchError((_) {}));
-    } else if (startPosition != Duration.zero) {
+    } else if (startPosition != Duration.zero && !nearby) {
       // A backup seek for a start mpv did not take. Judged on the first
       // position mpv reports, not on the moment the file is known: by then
       // mpv is still on its way to the start and reads 0:00, and a second
@@ -2305,6 +2331,7 @@ class LibMPV extends BasePlayer {
   Duration? get scrubTarget => _scrubber.target;
 
   Future<void> _sendSeek(Duration position, SeekPrecision precision) async {
+    await _resume.cancel();
     // A keyframe seek lands wherever the keyframe is: nothing to compare.
     _seekTarget = precision == SeekPrecision.exact ? position : null;
     _headedFor.place = _silencePatience == null ? null : position;

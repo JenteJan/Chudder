@@ -710,8 +710,15 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     });
   }
 
+  /// The next [loadVideo] goes on with a film where it was left, for one
+  /// person: a few seconds before that place will do, and is there sooner
+  /// (see [LibMPV.resumeNearby]). Used up by it.
+  bool resumeNearby = false;
+
   /// [goesOn] to the next item: see [BasePlayer.goesOn].
   Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play, {bool goesOn = false}) async {
+    final nearby = resumeNearby;
+    resumeNearby = false;
     _betweenItems = false;
     _lastLoadPosition = startPosition;
     _loadedAt = clock.now();
@@ -767,6 +774,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         activePlayer.videoHdrHint = model is TranscodePlaybackModel ? null : video?.isHdr;
       }
       if (activePlayer is LibMPV) {
+        // A conversion's stream is made for its place already.
+        activePlayer.resumeNearby = nearby && video != null && model is! TranscodePlaybackModel;
         activePlayer.refreshSettings(ref.read(videoPlayerSettingsProvider));
         activePlayer.startTracks = MpvStartTracks.resolve(
           originalFile: model is DirectPlaybackModel,
