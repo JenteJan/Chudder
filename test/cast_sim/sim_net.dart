@@ -270,8 +270,17 @@ class SimHttpServer extends Stream<HttpRequest> implements HttpServer {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// What a television fetches, wherever from.
+abstract interface class TvFetch {
+  /// It has enough for now, or wants more again.
+  void hold(bool held);
+
+  /// It hangs up.
+  void cancel();
+}
+
 /// One request of the television's to [SimHttpServer], from both sides.
-class SimDownload {
+class SimDownload implements TvFetch {
   SimDownload._(this._server, Uri uri, String? range, this._onStatus, this._onData, this._onEnd) {
     _response = _Outgoing(this);
     request = _Incoming(uri, _response);
@@ -315,7 +324,7 @@ class SimDownload {
   /// The connection drops under it.
   void breakOff() => _end(clean: false);
 
-  /// The television has enough for now, or wants more again.
+  @override
   void hold(bool held) {
     if (held == _paused || _ended) return;
     _paused = held;
@@ -327,7 +336,7 @@ class SimDownload {
     });
   }
 
-  /// The television hangs up.
+  @override
   void cancel() {
     if (_ended) return;
     _ended = true;

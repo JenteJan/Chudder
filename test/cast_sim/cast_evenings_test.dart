@@ -45,7 +45,9 @@ void randomEvening(CastEvening e) {
   }
 
   void fault() {
-    switch (r.nextInt(17)) {
+    switch (r.nextInt(18)) {
+      case 17 when e.tv.direct:
+        e.tvLosesWay(r.nextBool() ? TvWay.refused : TvWay.silent);
       case 16 when receiver:
         e.refuses(1 + r.nextInt(3));
         e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio);
@@ -133,7 +135,16 @@ Broken _run(EveningDevice kind, List<int> seeds, {int logLines = 22}) {
   final broken = <String, List<int>>{};
   final told = <String>[];
   for (final seed in seeds) {
-    final problems = runEvening(kind, seed, randomEvening);
+    // Every other one with a television that is sent to the server itself, of
+    // which one in four is turned away there and one hears nothing.
+    final direct = kind == EveningDevice.chromecast && seed.isOdd;
+    final problems = runEvening(
+      kind,
+      seed,
+      randomEvening,
+      direct: direct,
+      way: direct ? const [TvWay.open, TvWay.refused, TvWay.open, TvWay.silent][seed ~/ 2 % 4] : TvWay.open,
+    );
     if (problems.isEmpty) continue;
     final what = problems.first.split('\n').first.replaceAll(RegExp(r'[\d:.-]+'), '#');
     if (!broken.containsKey(what)) told.add('seed $seed: ${problems.first}');

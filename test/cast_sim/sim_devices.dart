@@ -78,6 +78,9 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
   int? _pendingLoad;
   bool _theirs = false;
 
+  /// The receiver closed after some minutes with nothing on.
+  bool idledOut = false;
+
   /// How often its receiver was started anew.
   int restarts = 0;
   bool _restarting = false;
@@ -152,6 +155,16 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
   @override
   void ended(TvEnd end) {
     _idle = end == TvEnd.finished ? 'FINISHED' : 'ERROR';
+    // With nothing on, the receiver closes by itself after five minutes.
+    final session = _session;
+    final loaded = loads;
+    _phone.zone.parent!.run(
+      () => Timer(const Duration(minutes: 5), () {
+        if (closed || _restarting || loads != loaded || _session != session || tv.state != TvState.idle) return;
+        idledOut = true;
+        link(CastLinkEvent.ended);
+      }),
+    );
     if (_pendingLoad case final request? when end == TvEnd.broke && tv.plan == null) {
       _say({'type': 'LOAD_FAILED', 'requestId': request, 'detailedErrorCode': 905});
       return;

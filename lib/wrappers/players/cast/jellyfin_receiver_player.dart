@@ -1308,6 +1308,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // The stop of the stream being replaced says nothing about the new one.
     if (position != null && _startingAt != null && (stopped || _stillStarting(position, reportedItem))) position = null;
     if (position != null) _position.set(position);
+    if (position != null) _toldPlace = position;
     if (position != null && !stopped && reportedItem == _itemStub['Id']) {
       final played = position - _sentTo;
       if (played > const Duration(seconds: 5)) _itemPlayed = _streamPlayed = true;
@@ -1369,7 +1370,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (stopped && !_stopExpected && !_completedSignaled && !_sessionEnded) {
       if (_changingStream) {
         _awaitStartAfterStop();
-      } else if (!_reachedEnd()) {
+      } else if (!_reachedEnd() && !_endedUnheard) {
         signalSessionEnded('receiver stopped playback before the end');
       } else if (_receiverHasQueuedNext) {
         _awaitReceiverAdvance();
@@ -1478,6 +1479,20 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     return (total - position - unheard) <= within;
   }
 
+  /// The place the receiver itself told of last.
+  Duration _toldPlace = Duration.zero;
+
+  /// Whether a stop that comes after a silence, the phone asleep, can be the
+  /// end of the film: it played on meanwhile, long enough to get there.
+  bool get _endedUnheard {
+    final total = lastState.duration;
+    final unheard = _still.unheard;
+    return _wantsPlay &&
+        total > Duration.zero &&
+        unheard > const Duration(seconds: 15) &&
+        _toldPlace + unheard >= total - const Duration(seconds: 30);
+  }
+
   /// The end can come within the moment a stop of our own is expected, or not
   /// be told at all: at the end with nothing more heard of it, it is over.
   void _watchEnd() {
@@ -1499,7 +1514,15 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _still.stops();
     _position.stop();
     _log.info('Receiver reached the end of the item — signaling completion');
-    lastState = lastState.update(playing: false, buffering: false, completed: true);
+    // The end itself: a phone that slept knows an earlier place, and an end far
+    // from the length is taken for a break.
+    final total = lastState.duration;
+    lastState = lastState.update(
+      playing: false,
+      buffering: false,
+      completed: true,
+      position: total > Duration.zero ? total : null,
+    );
     _stateController.add(lastState);
   }
 
@@ -1583,7 +1606,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // Near the start there is nothing to tell apart from the receiver's 0:00.
     _startingAt = position > const Duration(seconds: 10) ? position : null;
     _startedFrom = _startingAt;
-    _sentTo = position;
+    _sentTo = _toldPlace = position;
     final now = _startHeldAt = time.clock.now();
     // A second seek right after one back, on ahead a little, is still back from
     // where the receiver last said it was.

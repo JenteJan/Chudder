@@ -18,6 +18,7 @@ import 'package:chudder/wrappers/players/base_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/cast/direct_stream.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
@@ -77,10 +78,14 @@ List<String> runEvening(
   bool? originals,
   List<int>? lengths,
   bool? queued,
+  bool direct = false,
+  TvWay way = TvWay.open,
 }) {
   final problems = <String>[];
   fakeAsync((async) {
-    final evening = CastEvening(async, kind, Random(seed), originals: originals, lengths: lengths, queued: queued);
+    final evening = CastEvening(async, kind, Random(seed), originals: originals, lengths: lengths, queued: queued)
+      ..route = direct ? DirectRoute(resolve: (url) async => url) : null
+      ..server.tvWay = way;
     try {
       evening.start();
       script(evening);
@@ -89,6 +94,8 @@ List<String> runEvening(
     } finally {
       evening.end();
     }
+    // Every film here plays on the television.
+    if (evening.learned.isNotEmpty) evening.problems.add('held against the film: ${evening.learned.join(', ')}');
     problems.addAll(evening.problems);
   }, initialTime: DateTime(2026, 12, 23, 20));
   return problems;
@@ -143,12 +150,21 @@ class CastEvening {
   DateTime? _woke;
   DateTime? _pausedAt;
   int _slowSeen = 0;
+  int _awaySeen = 0;
+  bool _eitherWay = false;
   int errors = 0;
   bool _handledError = false;
 
   SimDlnaTv get dlna => device as SimDlnaTv;
   int get loads => device.loads;
   late final bool queued;
+
+  /// Whether the television is sent to the server itself.
+  DirectRoute? route;
+
+  /// What the television was said not to play, by kind of file.
+  final learned = <String>[];
+  RemoteStreamLadder? _ladder;
   DateTime get now => time.clock.now();
   PlayerState get state => player.lastState;
   double get shown => state.position.inMilliseconds / 1000;
@@ -259,6 +275,8 @@ class CastEvening {
         streamBuilder: _plan,
         subtitleBuilder: _sidecar,
         knownDuration: _length,
+        route: route,
+        ladder: _ladder ??= RemoteStreamLadder(onLearned: (format, step) => learned.add('$format ${step.name}')),
         initialAudioStreamIndex: audio,
         initialSubtitleStreamIndex: subtitle,
         initialMaxBitrate: cap,
@@ -310,6 +328,9 @@ class CastEvening {
     audio = defaultAudio;
     if (subtitle == imageSubtitle) subtitle = 3;
     // Paused just as it went on, it is the next one that stands still.
+    // And paused in its last seconds it may have played those out: either will
+    // do for the next one.
+    if (!playing) _eitherWay = true;
     playing = _pausedAt == null || now.difference(_pausedAt!) > const Duration(seconds: 3);
     goingTo(0);
     // The app may want another track than the receiver took.
@@ -333,7 +354,11 @@ class CastEvening {
     ends++;
     if (ends > 1) problems.add('ended twice');
     final until = _mayEndUntil;
-    if (until == null || now.isAfter(until)) problems.add('the session ended by itself');
+    final idledOut = switch (device) {
+      final SimChromecast chromecast => chromecast.idledOut,
+      _ => false,
+    };
+    if (!idledOut && (until == null || now.isAfter(until))) problems.add('the session ended by itself');
     // The film goes on in the app from here: no further off than what was on
     // its way to the television.
     final truth = tv.filmAt ?? _lastTruth;
@@ -373,6 +398,7 @@ class CastEvening {
     final s = state;
     if (s.completed) {
       if (_lastTruth < server.films[film].length - 40) problems.add('called finished at ${_t(_lastTruth)}');
+      if (shown < server.films[film].length - 5) problems.add('finished with the place at ${_t(shown)}');
       _next();
       return;
     }
@@ -385,6 +411,11 @@ class CastEvening {
     if (tv.slowStarts > _slowSeen) {
       _slowSeen = tv.slowStarts;
       disturb(loads: 2);
+    }
+    // Once more through the app, now and again.
+    if (server.turnedAway > _awaySeen) {
+      _awaySeen = server.turnedAway;
+      disturb(loads: 1);
     }
     if (loads > _loadsAllowed) problems.add('$loads streams handed over, $_loadsAllowed expected');
   }
@@ -487,6 +518,8 @@ class CastEvening {
       if (allDone || state.completed || film != before) return;
     }
     if (truth == null) fail('nothing on the television');
+    if (_eitherWay) playing = state.playing;
+    _eitherWay = false;
     if (state.playing != playing) fail('the app says playing ${state.playing}');
     if (tv.state != (playing ? TvState.playing : TvState.paused)) fail('the television is ${tv.state.name}');
     if (state.buffering) fail('still loading for the app');
@@ -588,6 +621,9 @@ class CastEvening {
 
   void sleep(Duration length, {void Function()? soon}) {
     note('! phone asleep for $length');
+    // What it gets from the server itself goes on without the phone.
+    final alone = tv.direct && tv.state == TvState.playing && soon == null && !server.down;
+    final from = tv.filmAt ?? 0;
     phone.frozen = true;
     // What it was sent keeps coming for as long as it has some ahead.
     mayEnd(length + const Duration(minutes: 3));
@@ -596,6 +632,9 @@ class CastEvening {
       soon();
     }
     pass(length);
+    if (alone && (_lastTruth - from - length.inSeconds).abs() > 20 && _lastTruth < server.films[film].length - 30) {
+      fail('the film stopped with the phone, at ${_t(_lastTruth)}');
+    }
     note('! phone awake');
     _woke = now;
     phone.zone.parent!.run(phone.thaw);
@@ -662,7 +701,7 @@ class CastEvening {
     if (length > const Duration(seconds: 15)) mayEnd(length + const Duration(minutes: 1));
     pass(length < const Duration(seconds: 12) ? length : const Duration(seconds: 12));
     if (length > const Duration(seconds: 12)) {
-      server.breakStreams();
+      server.breakStreams(onlyPhone: true);
       _http?.breakAll();
       device.link(CastLinkEvent.suspended);
       pass(length - const Duration(seconds: 12));
@@ -671,6 +710,15 @@ class CastEvening {
     if (length > const Duration(seconds: 12)) device.link(CastLinkEvent.resumed);
     note('! wifi back');
     disturb(loads: 6);
+  }
+
+  /// The television no longer gets to the server, the phone still does.
+  void tvLosesWay(TvWay way) {
+    note('! the television loses its way to the server: ${way.name}');
+    disturb(loads: 5);
+    server.tvLosesWay(way);
+    pass(const Duration(minutes: 3));
+    disturb();
   }
 
   void linkSuspended(Duration length, {bool comesBack = true}) {

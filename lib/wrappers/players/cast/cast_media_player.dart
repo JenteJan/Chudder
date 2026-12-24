@@ -233,7 +233,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _subs.add(_link.status.listen(_onStatus));
     _subs.add(
       _link.linkEvents.listen((event) {
-        if (event == CastLinkEvent.ended) _signalEnded('the session is over');
+        // Asleep until now, what the device said before that is read first: that
+        // the film is over, say.
+        if (event == CastLinkEvent.ended) Timer.run(() => _signalEnded('the session is over'));
         if (event == CastLinkEvent.resumed && _restartOwed) {
           _restartOwed = false;
           if (_loaded && _wantsPlay && _link.canRestart) unawaited(_loadAnew(_seekTarget ?? lastState.position));
@@ -381,6 +383,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     }
     if (status.state == CastMediaState.playing) _still.moves();
     if (status.state == CastMediaState.paused) _still.pauses();
+    final length = knownDuration?.call();
+    _takePlace(status.state, position, length);
     if (_catchesUp(status.state)) return;
     _noteTheirs(status.state);
     switch (status.state) {
@@ -389,8 +393,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       case CastMediaState.finished:
         // A conversion the server broke off ends like a film that is over:
         // that marked it watched and put on the next episode.
-        final whole = knownDuration?.call();
-        final left = whole == null ? Duration.zero : whole - (_seekTarget ?? lastState.position);
+        final left = length == null ? Duration.zero : length - (_seekTarget ?? lastState.position);
         if (left > endedEarly) return _failed('it ended ${left.inSeconds}s before the end');
         _finish();
       case CastMediaState.stopped:
@@ -428,6 +431,24 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         }
         if (!_began) _watchOpen(status);
         _report(status, position, buffering: true);
+    }
+  }
+
+  /// The film went on without this phone while that slept, when the device gets
+  /// it from the server itself. What it says then of having stopped, of
+  /// whatever cause, is about a place further on than the last one heard of.
+  void _takePlace(CastMediaState state, Duration? position, Duration? length) {
+    if (!_began || _seekTarget != null) return;
+    if (state != CastMediaState.finished && state != CastMediaState.stopped && state != CastMediaState.failed) return;
+    final unheard = _still.unheard;
+    if (unheard == Duration.zero || !_wantsPlay) return;
+    final last = lastState.position;
+    final furthest = last + unheard + const Duration(seconds: 10);
+    if (position != null && position > last && position <= furthest) {
+      _update(position: position);
+    } else if (state == CastMediaState.finished && length != null && furthest >= length) {
+      // Without a place, there was time enough for the rest of it.
+      _update(position: length);
     }
   }
 

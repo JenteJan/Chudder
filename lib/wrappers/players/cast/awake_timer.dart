@@ -101,6 +101,14 @@ class LongStill {
     _heardAt = now;
   }
 
+  /// How long nothing was heard before what comes in now; zero when that was
+  /// a moment ago.
+  Duration get unheard => switch (_silence) {
+    final silence? when time.clock.now().difference(silence.to) < const Duration(seconds: 3) =>
+      silence.to.difference(silence.from),
+    _ => Duration.zero,
+  };
+
   void moves() => _since = null;
 
   /// Nothing plays from now on.
@@ -109,9 +117,6 @@ class LongStill {
   /// The device says it is paused. Paused with its own remote while this phone
   /// slept, that can have been any moment since.
   void pauses() {
-    final now = time.clock.now();
-    final silence = _silence;
-    final slept = silence != null && now.difference(silence.to) < const Duration(seconds: 3);
-    _since ??= slept ? silence.from : now;
+    _since ??= time.clock.now().subtract(unheard);
   }
 }
