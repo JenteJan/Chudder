@@ -107,10 +107,19 @@ class DeadStreamSample {
 /// under it, the server's machine went to sleep - from one that is slow:
 /// the player waits, and for [patience] on end not one byte came in.
 class DeadStreamJudge {
-  DeadStreamJudge({required this.patience});
+  DeadStreamJudge({required this.patience, this.silentFor = Duration.zero});
 
   /// Long for a conversion, which the server may be a while in starting.
   final Duration patience;
+
+  /// How long nothing had come in when the film ran out: a connection that
+  /// died under a full buffer has used up its patience by then.
+  final Duration silentFor;
+
+  /// The least that is waited for all that, for one just coming back.
+  static const _least = Duration(seconds: 3);
+
+  var _heard = false;
 
   Duration? _silentSince;
   DeadStreamSample? _before;
@@ -126,10 +135,13 @@ class DeadStreamJudge {
         sample.bytesPerSecond == before.bytesPerSecond &&
         sample.ahead == before.ahead;
     if (!silent) {
+      _heard =
+          _heard || before != null && (sample.bytesPerSecond != before.bytesPerSecond || sample.ahead > before.ahead);
       _silentSince = null;
       return false;
     }
     final since = _silentSince ??= at;
-    return at - since >= patience;
+    final left = _heard ? patience : patience - silentFor;
+    return at - since >= (left < _least ? _least : left);
   }
 }

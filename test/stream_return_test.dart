@@ -516,6 +516,26 @@ void main() {
     }
   });
 
+  test('silence while the buffer played out counts, until something comes in', () {
+    DeadStreamSample at(int speed, {int ahead = 0}) =>
+        DeadStreamSample(waiting: true, bytesPerSecond: speed, ahead: Duration(milliseconds: ahead));
+    int? deadAfter(Duration silentFor, [List<DeadStreamSample> first = const []]) {
+      final judge = DeadStreamJudge(patience: const Duration(seconds: 20), silentFor: silentFor);
+      for (var s = 0; s < 40; s++) {
+        if (judge.observe(Duration(seconds: s), s < first.length ? first[s] : at(900))) return s;
+      }
+      return null;
+    }
+
+    expect(deadAfter(Duration.zero), 21);
+    expect(deadAfter(const Duration(seconds: 10)), 11);
+    expect(deadAfter(const Duration(minutes: 1)), 4);
+    // The last of the buffer going is not film coming in.
+    expect(deadAfter(const Duration(minutes: 1), [at(900, ahead: 80), at(900, ahead: 20)]), 6);
+    // One that is back after all has its full patience again.
+    expect(deadAfter(const Duration(minutes: 1), [at(900), at(5000), at(7000)]), greaterThan(20));
+  });
+
   test('the waits between tries stay short', () {
     var total = Duration.zero;
     for (var i = 1; i <= StreamReturn.maxTries; i++) {
