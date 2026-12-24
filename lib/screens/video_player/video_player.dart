@@ -193,9 +193,12 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
           ref.read(mediaPlaybackProvider).state == VideoPlayerState.disposed &&
           !ref.read(syncPlayStartPlaybackInProgressProvider) &&
           ref.read(playerOpeningProvider) == null;
-      if (stillEmpty && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
+      final navigator = Navigator.of(context);
+      if (!stillEmpty || !navigator.canPop()) return;
+      // A panel or menu of the player may lie on top of it: that goes too.
+      final route = ModalRoute.of(context);
+      if (route != null && route.isActive) navigator.popUntil((other) => other == route);
+      navigator.pop();
     });
   }
 
@@ -269,10 +272,13 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
       // could go fullScreen, which vanished every minimized surface.
       final routeOpenNotifier = ref.read(isVideoPlayerRouteOpenProvider.notifier);
       final currentPlaybackState = ref.read(mediaPlaybackProvider).state;
+      // Only moved in the tree when it is still there afterwards: the first key
+      // of a remote does that, and the page stood on, taken for minimized.
       if (!identical(_latest, this)) {
         // Another player page is up already.
       } else if (currentPlaybackState == VideoPlayerState.fullScreen) {
         Future.microtask(() {
+          if (mounted) return;
           try {
             routeOpenNotifier.state = false;
             notifier.update(
@@ -284,6 +290,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
         });
       } else {
         Future.microtask(() {
+          if (mounted) return;
           try {
             routeOpenNotifier.state = false;
           } catch (_) {}
