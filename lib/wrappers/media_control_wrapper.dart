@@ -708,7 +708,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     });
   }
 
-  /// [goesOn] after the item before it ended: see [BasePlayer.goesOn].
+  /// [goesOn] to the next item: see [BasePlayer.goesOn].
   Future<void> loadVideo(PlaybackModel model, Duration startPosition, bool play, {bool goesOn = false}) async {
     _betweenItems = false;
     _lastLoadPosition = startPosition;

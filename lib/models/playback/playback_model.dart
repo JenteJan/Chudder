@@ -518,7 +518,7 @@ class PlaybackModelHelper {
       final start = await startOfNewVideo(next, finishedCurrent: finishedCurrent);
       unawaited(ref
           .read(videoPlayerProvider.notifier)
-          .loadPlaybackItem(next, start, previousFinished: finishedCurrent)
+          .loadPlaybackItem(next, start, previousFinished: finishedCurrent, goesOn: true)
           .then((loaded) => loaded ? ref.read(localPlaybackHelper).fillTracks(next) : null));
       return next;
     }
@@ -582,7 +582,7 @@ class PlaybackModelHelper {
     final advancedQueue = currentModel?.playbackQueue.advanceFromCurrentTo(currentModel.item.id, newItem.id);
     final modelToLoad = advancedQueue != null ? newModel.updatePlaybackQueue(advancedQueue) : newModel;
     final start = await startOfNewVideo(modelToLoad, finishedCurrent: finishedCurrent);
-    ref.read(videoPlayerProvider.notifier).loadPlaybackItem(modelToLoad, start, previousFinished: finishedCurrent);
+    ref.read(videoPlayerProvider.notifier).loadPlaybackItem(modelToLoad, start, previousFinished: finishedCurrent, goesOn: true);
     return modelToLoad;
   }
 

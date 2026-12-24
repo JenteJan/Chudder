@@ -1060,6 +1060,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     /// that way whatever position it was left at.
     bool previousFinished = false,
 
+    /// The next item of what plays: see [BasePlayer.goesOn].
+    bool goesOn = false,
+
     /// A step of [recovery]: the same item, played on through the server.
     bool recovering = false,
   }) async {
@@ -1200,7 +1203,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
         mediaState.update((state) => state.copyWith(position: effectiveStartPosition, lastPosition: effectiveStartPosition));
       }
       try {
-        await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay, goesOn: previousFinished);
+        await state.loadVideo(model, effectiveStartPosition, !reportingForSyncPlay, goesOn: goesOn);
       } finally {
         _openingAt = null;
       }
