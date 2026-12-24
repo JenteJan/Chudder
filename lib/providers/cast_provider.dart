@@ -648,12 +648,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// A cast where Jellyfin's receiver has nothing the device plays: the server
   /// decides there what it converts to, and can pick what this device refuses.
   /// Google's receiver gets what this app picks, for as long as this cast lasts.
-  Future<void> _playAnotherWay() async {
-    final device = couldPlayOriginals;
-    if (device == null) return;
+  Future<void> _playAnotherWay(RemoteDevice device) async {
+    if (!mounted || !state.isConnected || state.connectedDeviceId != device.id) return;
     _log.info('Nothing plays on "${device.name}" through the Jellyfin receiver: going on with the one from Google');
     await connect(device, originals: true);
   }
+
+  /// The device last connected to: the list can have lost it since.
+  RemoteDevice? _pickedDevice;
 
   /// Connects to [device] and hands the current playback off to it; with
   /// [originals] through Google's receiver, whatever the setting says.
@@ -678,6 +680,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       return;
     }
     if (needsFilmFirst(device)) return;
+    _pickedDevice = device;
     _log.info('Connecting to ${device.kind.name} device "${device.name}"');
     final cancel = Completer<void>();
     _connectCancel = cancel;
@@ -953,7 +956,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       player.serverStillPlaying = _serverStillPlaying;
       player.knownDuration = () => ref.read(playBackModel)?.item.overview.runTime;
       player.onItemSent = () => _checkReceiverStreamSoon(name);
-      if (SettingFields.castOriginalFiles.appliesHere) player.onCannotPlay = (_) => unawaited(_playAnotherWay());
+      final device = _pickedDevice;
+      if (SettingFields.castOriginalFiles.appliesHere && device != null && device.id == id) {
+        player.onCannotPlay = (_) => unawaited(_playAnotherWay(device));
+      }
       // A cast picked up while it plays sends nothing new: ask about it too.
       _checkReceiverStreamSoon(name);
     }
