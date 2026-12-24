@@ -91,6 +91,26 @@ void main() {
         expect(e.server.leftBehind, isEmpty);
       });
 
+      _story(kind, 'stopped just as it is handed over, and something else put on', (e) {
+        e.pass(minute * 10);
+        for (var i = 0; i < 6; i++) {
+          final before = e.loads;
+          e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio);
+          while (e.loads == before) {
+            e.pass(ms(10));
+          }
+          e.pass(ms(10 * i));
+          e.disturb(loads: 1);
+          final at = Duration(seconds: e.shown.round());
+          e.goingTo(e.shown);
+          e.app((p) async {
+            await p.stop();
+            await p.loadVideo('', true, startPosition: at);
+          });
+          e.settle();
+        }
+      });
+
       _story(kind, 'someone else takes the television: it is thrown away', (e) {
         e.pass(minute * 10);
         e.mayEnd();

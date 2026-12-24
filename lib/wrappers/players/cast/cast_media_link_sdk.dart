@@ -102,6 +102,21 @@ class SdkCastMediaLink implements CastMediaLink {
   bool _seen = false;
   CastMediaState? _state;
 
+  /// A load that was stopped before the receiver said anything of it.
+  ({String id, Completer<void> done})? _stopOwed;
+
+  void _stopDone() {
+    _stopOwed?.done.complete();
+    _stopOwed = null;
+  }
+
+  /// Stops it now, if this is that one.
+  void _stopIfOwed(String? id) {
+    if (id == null || _stopOwed?.id != id) return;
+    unawaited(_client.stop());
+    _stopDone();
+  }
+
   /// How often the receiver is asked where it is while it plays. In between the
   /// SDK only counts on, so a picture that stands still would go unseen.
   static const askEvery = Duration(seconds: 5);
@@ -121,6 +136,7 @@ class SdkCastMediaLink implements CastMediaLink {
 
   @override
   Future<void> load(CastMediaLoad media) async {
+    _stopDone();
     final id = _contentId = '${++_loads} ${media.url}';
     _seen = false;
     _state = null;
@@ -158,6 +174,9 @@ class SdkCastMediaLink implements CastMediaLink {
   }
 
   void _onStatus(GoggleCastMediaStatus? status) {
+    if (status != null && status.playerState != CastMediaPlayerState.idle) {
+      _stopIfOwed(status.mediaInformation?.contentId);
+    }
     if (status == null || _contentId == null) return;
     final id = status.mediaInformation?.contentId;
     // Still about the item before this one.
@@ -180,6 +199,9 @@ class SdkCastMediaLink implements CastMediaLink {
   }
 
   void _onAndroidStatus(Map<Object?, Object?> event) {
+    if (_stopOwed case final owed? when androidMediaStatus(event, contentId: owed.id, seen: false) != null) {
+      _stopIfOwed(owed.id);
+    }
     final load = _contentId;
     if (load == null) return;
     final status = androidMediaStatus(event, contentId: load, seen: _seen);
@@ -228,9 +250,14 @@ class SdkCastMediaLink implements CastMediaLink {
   Future<void> pause() => _client.pause();
 
   @override
-  Future<void> stop() {
+  Future<void> stop() async {
+    final id = _contentId;
     _contentId = null;
-    return _client.stop();
+    if (id == null || _seen) return _client.stop();
+    final owed = (id: id, done: Completer<void>());
+    _stopDone();
+    _stopOwed = owed;
+    await owed.done.future;
   }
 
   @override
@@ -273,6 +300,7 @@ class SdkCastMediaLink implements CastMediaLink {
 
   @override
   Future<void> close({required bool stopReceiver}) async {
+    _stopDone();
     for (final sub in _subs) {
       await sub.cancel();
     }

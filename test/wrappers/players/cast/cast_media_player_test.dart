@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
@@ -212,6 +214,22 @@ void main() {
     final text = await sidecar(0);
     expect(text, contains('00:00:02.000 --> 00:00:04.000\nLater'));
     expect(text, isNot(contains('Hello')), reason: 'over before the stream begins');
+  });
+
+  test('stopped before the device said anything of the film, it is stopped once it does', () {
+    fakeAsync((async) {
+      final receiver = FakeCastReceiver()..quietLoads = true;
+      final link = MessageCastMediaLink(receiver);
+      unawaited(link.load(const CastMediaLoad(url: 'film', contentType: 'video/mp4', title: 'Film')));
+      var stopped = false;
+      unawaited(link.stop().then((_) => stopped = true));
+      async.elapse(const Duration(milliseconds: 200));
+      expect((stopped, receiver.commands.contains('STOP')), (false, false));
+      async.elapse(const Duration(seconds: 2));
+      expect((stopped, receiver.commands.contains('STOP')), (true, true));
+      unawaited(link.close(stopReceiver: false));
+      async.flushMicrotasks();
+    });
   });
 
   test('a seek in the file is a seek', () async {

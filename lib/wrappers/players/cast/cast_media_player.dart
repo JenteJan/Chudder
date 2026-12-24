@@ -729,9 +729,15 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final loaded = _loaded;
     _loaded = false;
     _loading = false;
-    if (loaded) await _link.stop();
     _update(playing: false, buffering: false);
-    if (loaded && !_outOfReach) unawaited(_ladder.conversions?.over());
+    if (!loaded) return;
+    final load = _load;
+    unawaited(
+      _link.stop().then((_) {
+        // What was put on since sees to it once it plays.
+        if (load == _load && !_closed && !_outOfReach) unawaited(_ladder.conversions?.over());
+      }, onError: (Object error) => _log.warning('The device was not stopped: $error')),
+    );
   }
 
   @override
