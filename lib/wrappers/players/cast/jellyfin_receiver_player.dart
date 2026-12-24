@@ -531,6 +531,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   void _want({required bool play}) {
     _wantsPlay = play;
     _commandedAt = time.clock.now();
+    _still.commanded();
   }
 
   /// The PlayNow of a restart has gone out.
@@ -686,6 +687,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _stopReasonTimer?.cancel();
     if (_restarting && !_restartSent) return confirmReceiverStopped();
     if (_itemPlayed && _reachedEnd(within: const Duration(seconds: 5))) return _signalCompleted();
+    if (_still.silentForLong) return signalSessionEnded('it broke off long before this phone woke');
     final at = _goesOnAt;
     if (_onceMore(at)) return;
     unawaited(_unlessServerAway(at, () => _cannotPlay(at)));
@@ -1276,7 +1278,6 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (!emptyReply && !noMedia) {
       markAcknowledged('receiver message');
       _lastMessageAt = time.clock.now();
-      _suspendedAt = null;
     }
     if (report == null) return;
     if (report.type == 'playbackstart') {
@@ -1433,7 +1434,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // The stop of the stream being replaced says nothing about the new one.
     if (position != null && _startingAt != null && (stopped || _stillStarting(position, reportedItem))) position = null;
     if (position != null) _position.set(position);
-    if (position != null) _toldPlace = position;
+    if (position != null) _still.placed(position, playing: report.playing ?? _wantsPlay);
     if (position != null && !stopped && reportedItem == _itemStub['Id']) {
       final played = position - _sentTo;
       if (played > const Duration(seconds: 5)) _itemPlayed = _streamPlayed = true;
@@ -1605,19 +1606,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     return (total - position - unheard) <= within;
   }
 
-  /// The place the receiver itself told of last.
-  Duration _toldPlace = Duration.zero;
-
   /// Whether a stop that comes after a silence, the phone asleep, can be the
   /// end of the film: it played on meanwhile, long enough to get there.
-  bool get _endedUnheard {
-    final total = lastState.duration;
-    final unheard = _still.unheard;
-    return _wantsPlay &&
-        total > Duration.zero &&
-        unheard > const Duration(seconds: 15) &&
-        _toldPlace + unheard >= total - const Duration(seconds: 30);
-  }
+  bool get _endedUnheard => _wantsPlay && _still.canHaveEnded(lastState.duration);
 
   /// The end can come within the moment a stop of our own is expected, or not
   /// be told at all: at the end with nothing more heard of it, it is over.
@@ -1636,6 +1627,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// never look like an external takeover.
   void _signalCompleted() {
     if (_completedSignaled || _sessionEnded) return;
+    if (_wantsPlay && _still.longOver(lastState.duration)) {
+      return signalSessionEnded('it was over long before this phone woke');
+    }
     _completedSignaled = true;
     _still.stops();
     _position.stop();
@@ -1668,7 +1662,6 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// Freeze the position clock and show buffering; nothing is torn down.
   void onConnectionSuspended() {
     _linkSuspended = true;
-    _suspendedAt = lastState.playing ? time.clock.now() : null;
     _position.stop();
     _position.set(lastState.position);
     lastState = lastState.update(buffering: true);
@@ -1704,9 +1697,15 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       _stateController.add(lastState);
       _syncPositionTicker(false);
       // It came to the end meanwhile, and that is why it has nothing on.
-      final since = _wantsPlay ? _suspendedAt ?? last : null;
-      final unheard = since == null ? Duration.zero : time.clock.now().difference(since);
-      if (_reachedEnd(unheard: unheard)) return _signalCompleted();
+      // Counted from the last place told, and not from where this phone's own
+      // clock got to: that ran on for as long as the phone slept.
+      if (_still.told case final told?) {
+        final since = _wantsPlay ? time.clock.now().difference(told.at) : Duration.zero;
+        lastState = lastState.update(position: told.place);
+        _stateController.add(lastState);
+        final long = LongStill.endedLongAgo(told.place, lastState.duration, since);
+        if (_reachedEnd(unheard: since) && !long) return _signalCompleted();
+      }
       signalSessionEnded('the receiver did not answer after the link came back');
     });
     await identify();
@@ -1718,8 +1717,6 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   bool get linkSuspended => _linkSuspended;
   bool _linkSuspended = false;
 
-  /// Since when, if the item was playing: it plays on meanwhile.
-  DateTime? _suspendedAt;
   DateTime? _lastMessageAt;
   Timer? _resumeWatchdog;
 
@@ -1732,7 +1729,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // Near the start there is nothing to tell apart from the receiver's 0:00.
     _startingAt = position > const Duration(seconds: 10) ? position : null;
     _startedFrom = _startingAt;
-    _sentTo = _toldPlace = position;
+    _sentTo = position;
+    _still.placed(position, playing: _wantsPlay);
     final now = _startHeldAt = time.clock.now();
     // A second seek right after one back, on ahead a little, is still back from
     // where the receiver last said it was.

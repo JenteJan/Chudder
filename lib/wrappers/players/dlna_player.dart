@@ -14,6 +14,7 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/awake_timer.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
@@ -580,6 +581,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   Future<void> play() async {
     _wantsPlay = true;
     _commandedAt = time.clock.now();
+    // From before a pause it says nothing of how far the film got since.
+    if (!lastState.playing) _lastPlayingPollAt = null;
     _pauseOwed = false;
     if (_handingOver) {
       lastState = lastState.update(playing: true);
@@ -1069,7 +1072,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     if (reported != null && reported > Duration.zero) {
       position = reported;
     } else if (lastState.playing && _lastPlayingPollAt != null) {
-      position += _clock().difference(_lastPlayingPollAt!);
+      // No further than that: this app feeds it, and asleep for long it fed
+      // nothing.
+      final since = _clock().difference(_lastPlayingPollAt!);
+      if (since < LongStill.tooLong) position += since;
     }
     if (position <= Duration.zero) return false;
     return (total - position) <= const Duration(seconds: 30);
@@ -1362,10 +1368,19 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
           // conversion began it put the end of a film a minute short, and the
           // cast was over instead of on to the next episode.
           final reported = stoppedAt == null || stoppedAt == Duration.zero ? null : _streamStartOffset + stoppedAt;
-          if (_reachedEnd(reported: reported)) {
+          final played = _lastPlayingPollAt;
+          if (_reachedEnd(reported: reported) &&
+              lastState.playing &&
+              played != null &&
+              LongStill.endedLongAgo(lastState.position, lastState.duration, _clock().difference(played))) {
+            // Over long before this phone woke: nobody is there for the next.
+            _endedOnDevice = true;
+            _signalEnded('it was over long ago');
+          } else if (_reachedEnd(reported: reported)) {
             _signalCompleted();
             unawaited(_ladder.conversions?.over());
-          } else if (_streamGaveOut(reported ?? lastState.position) &&
+          } else if ((played == null || _clock().difference(played) < LongStill.tooLong || !lastState.playing) &&
+              _streamGaveOut(reported ?? lastState.position) &&
               _tryAgain(lastState.position, 'the stream broke off')) {
             return;
           } else {

@@ -45,7 +45,10 @@ void randomEvening(CastEvening e) {
   }
 
   void fault() {
-    switch (r.nextInt(20)) {
+    switch (r.nextInt(21)) {
+      case 20:
+        final slept = r.nextBool() ? seconds(1800, 7200) : seconds(7200, 36000);
+        e.stoppedAsleep(seconds(1, slept.inSeconds), slept, gone: r.nextBool());
       case 18 || 19:
         // Before what was picked has played for long.
         action();

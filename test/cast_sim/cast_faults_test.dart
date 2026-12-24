@@ -937,6 +937,92 @@ void main() {
         },
       );
     }
+    for (final (kind, direct) in [(receiver, false), (chromecast, true), (chromecast, false), (dlna, false)]) {
+      final where = direct ? ', straight from the server' : '';
+      for (final gone in [false, true]) {
+        final how = '$where, ${gone ? 'nothing told' : 'all told at once'}';
+        _story(kind, 'stopped at the television while the phone sleeps, nothing is put on there$how', direct: direct, (
+          e,
+        ) {
+          for (final (stop, slept) in const [(1, 80), (50, 80), (30, 95), (1, 600), (60, 600), (90, 1000)]) {
+            if (!e.connected) e.reconnect();
+            e.settle();
+            e.seekTo(600);
+            e.settle();
+            e.stoppedAsleep(minute * stop, minute * slept, gone: gone);
+            expect((e.film, e.connected), (0, false), reason: 'stopped after $stop of $slept minutes');
+          }
+        });
+        _story(kind, 'over for hours when the phone wakes, nothing is put on there$how', direct: direct, (e) {
+          e.settle();
+          e.seekTo(6000);
+          e.settle();
+          e.mayEnd(minute * 700);
+          if (gone || kind == dlna) e.target = e.shown;
+          e.phone.frozen = true;
+          e.pass(minute * 5);
+          if (gone) {
+            e.device
+              ..linkDown = true
+              ..link(CastLinkEvent.suspended);
+          }
+          e.pass(minute * 600);
+          if (gone) {
+            e.device
+              ..linkDown = false
+              ..link(CastLinkEvent.resumed);
+            if (e.device case final SimChromecast chromecast) chromecast.forgetsMedia();
+          }
+          final loads = e.loads;
+          e.phone.zone.parent!.run(e.phone.thaw);
+          e.pass(minute * 2);
+          // Its own list goes on by itself.
+          if (e.kind != receiver) expect((e.film, e.loads), (0, loads));
+        });
+      }
+    }
+    for (final (kind, direct) in [(receiver, false), (chromecast, true), (chromecast, false), (dlna, false)]) {
+      _story(
+        kind,
+        'resumed after hours of pause it goes on, however little is left${direct ? ', straight from the server' : ''}',
+        direct: direct,
+        (e) {
+          e.settle();
+          for (final at in const [3000.0, 7100.0]) {
+            e.seekTo(at);
+            e.settle();
+            if (e.film > 0) return;
+            e.pressPause();
+            e.pass(seconds(30));
+            e.phone.frozen = true;
+            e.pass(minute * 200);
+            e.phone.zone.parent!.run(e.phone.thaw);
+            e.pass(seconds(5));
+            e.pressPlay();
+            e.disturb(loads: 2);
+            e.settle();
+            expect(e.ends, 0);
+          }
+        },
+      );
+    }
+    _story(dlna, 'paused again as it begins on a stream that is gone, it does not go on loading', (e) {
+      for (var i = 0; i < 6; i++) {
+        e.pass(minute * 5);
+        e.pressPause();
+        e.pass(minute * 10);
+        e.pickSubtitle(i.isEven ? 4 : -1);
+        e.pass(ms(700 + 400 * i));
+        e.serverAway(seconds(50));
+        e.pass(minute * 5);
+        e.pressPlay();
+        e.pass(ms(300));
+        e.pressPause();
+        e.settle();
+        e.pressPlay();
+        e.settle();
+      }
+    });
     _story(dlna, 'a seek back as the film ends plays from there', (e) {
       for (var i = 0; i < 9; i++) {
         e.pass(minute);
