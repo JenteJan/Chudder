@@ -36,6 +36,8 @@ void main() {
     bool buffering = false,
     bool completed = false,
     bool failed = false,
+    bool? toPlay,
+    PlaybackChangeSource? by,
     Duration length = _length,
   }) => player.onPlaybackStateChanged(
     PlaybackState(
@@ -46,6 +48,8 @@ void main() {
       buffering: buffering,
       completed: completed,
       failed: failed,
+      playWhenReady: toPlay ?? playing,
+      changeSource: by,
     ),
   );
 
@@ -67,9 +71,9 @@ void main() {
   test('the connection fails: a break, loading where it stands and still to play', () async {
     await load();
     says(_place, playing: true);
-    says(_place, buffering: true);
+    says(_place, buffering: true, toPlay: true);
     networkFails();
-    says(_place, failed: true);
+    says(_place, failed: true, toPlay: true);
     await pumpEventQueue();
     expect(told.single.streamBroke, isTrue);
     expect(told.single.position, _place);
@@ -101,6 +105,52 @@ void main() {
     says(_place);
     networkFails();
     expect((player.brokenOff, player.lastState.playing), (true, false));
+  });
+
+  test('paused and broken off, play on its own screen is heard', () async {
+    await load();
+    says(_place, playing: true);
+    says(_place);
+    says(_place, buffering: true);
+    networkFails();
+    says(_place, failed: true);
+    expect((player.brokenOff, player.lastState.playing), (true, false));
+    final heard = <(bool, PlaybackChangeSource?)>[];
+    player.stateStream.listen((s) => heard.add((s.playing, s.changeSource)));
+    says(_place, failed: true, toPlay: true, by: PlaybackChangeSource.user);
+    says(_place, failed: true, toPlay: true);
+    await pumpEventQueue();
+    expect(heard.first, (true, PlaybackChangeSource.user));
+    expect((player.brokenOff, player.lastState.playing, player.lastState.buffering), (true, true, true));
+    says(_place, failed: true, by: PlaybackChangeSource.user);
+    expect(player.lastState.playing, isFalse);
+  });
+
+  test('a pause while it waits for film, just before the break, is one', () async {
+    await load();
+    says(_place, playing: true);
+    says(_place, buffering: true, toPlay: true);
+    says(_place, buffering: true, by: PlaybackChangeSource.user);
+    networkFails();
+    expect((player.brokenOff, player.lastState.playing), (true, false));
+  });
+
+  test('a scrub, which pauses, seeks and plays, is still to play when it breaks', () async {
+    await load();
+    says(_place, playing: true);
+    says(_place, by: PlaybackChangeSource.user);
+    says(_place + const Duration(minutes: 9), buffering: true, toPlay: true, by: PlaybackChangeSource.user);
+    networkFails(_place + const Duration(minutes: 9));
+    expect((player.lastState.playing, player.lastState.position), (true, _place + const Duration(minutes: 9)));
+  });
+
+  test('sought on its own screen while broken off, it comes back there', () async {
+    await load();
+    says(_place, playing: true);
+    networkFails();
+    says(_place, failed: true, toPlay: true);
+    says(const Duration(minutes: 80), failed: true, toPlay: true, by: PlaybackChangeSource.user);
+    expect(player.lastState.position, const Duration(minutes: 80));
   });
 
   test('an end far from the length is a break', () async {
