@@ -366,6 +366,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         start: stream.transcoding ? Duration.zero : startPosition,
         play: _wantsPlay,
         audio: _audioOnly,
+        throughApp: _direct == null,
       ),
     );
   }

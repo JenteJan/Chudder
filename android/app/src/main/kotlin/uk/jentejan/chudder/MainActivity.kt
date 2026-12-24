@@ -402,6 +402,12 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                     watchCastMedia(client)
                     result.success(client != null)
                 }
+                // The position in between is only counted on from the last thing
+                // the receiver said, also while its picture stands still.
+                "askMediaStatus" -> {
+                    castMediaClient?.requestStatus()
+                    result.success(null)
+                }
                 // Whether our own app still runs on the device and answers.
                 // Someone else who takes the device ends the session, but a
                 // phone that slept hears of that only once it asks.
