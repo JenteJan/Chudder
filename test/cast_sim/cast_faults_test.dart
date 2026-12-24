@@ -900,6 +900,23 @@ void main() {
       e.settle();
       expect(e.shown, greaterThan(4000));
     });
+    _story(dlna, 'a seek back as the film ends plays from there', (e) {
+      for (var i = 0; i < 9; i++) {
+        e.pass(minute);
+        e.seekTo(6900);
+        e.settle();
+        while (e.tv.filmAt! < 7198) {
+          e.pass(ms(100));
+        }
+        e.pass(ms(1000 + 100 * i));
+        // Known to be over: the next film is what comes now.
+        if (e.player.lastState.completed) return;
+        e.seekTo(4000);
+        e.settle();
+        expect((e.film, e.ends), (0, 0));
+        expect(e.shown, greaterThan(4000));
+      }
+    });
     _story(receiver, 'a change in the last seconds still ends in the next film', (e) {
       e.pass(minute);
       e.seekTo(7140);

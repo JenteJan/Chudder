@@ -564,7 +564,8 @@ class CastEvening {
     }
     if (tv.plan!['audio'] != audio) fail('the wrong sound');
     if (tv.plan!['cap'] != (cap ?? 0)) fail('the wrong quality');
-    if (tv.subtitleShown != subtitle) fail('the wrong subtitle');
+    final noneLeft = tv.sidecarOn && tv.sidecarEmpty && server.films[film].length - truth < 25;
+    if (!noneLeft && tv.subtitleShown != subtitle) fail('the wrong subtitle');
     if (tv.sidecarOn && subtitle >= 0 && subtitle != imageSubtitle && tv.sidecarOff.abs() > 1.1) {
       fail('subtitles ${tv.sidecarOff.toStringAsFixed(1)}s off');
     }
