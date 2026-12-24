@@ -101,6 +101,12 @@ typedef RemoteStreamBuilder =
       bool subtitlePicked,
     });
 
+/// From a [RemoteStreamBuilder] that has nothing for the step asked of it, now
+/// or later. No stream at all is the server being away, and worth a wait.
+class NoSuchStream implements Exception {
+  const NoSuchStream();
+}
+
 /// Resolves a text subtitle stream to an SRT URL on the server, on the film's
 /// times (the proxy moves them for a stream that begins further on, see
 /// [LocalMediaProxy.subtitleStart]); null for a track that can't be served as
@@ -281,8 +287,22 @@ class RemoteStreamLadder {
     if (format != null) onLearned?.call(format, _learned[format]!);
   }
 
+  /// Whether [open] brought none because there is none to be had.
+  bool get exhausted => _exhausted;
+  bool _exhausted = false;
+
   /// The stream to play now, from [build].
-  Future<RemoteStream?> open(Future<RemoteStream?> Function(CastStreamStep step) build) async {
+  Future<RemoteStream?> open(Future<RemoteStream?> Function(CastStreamStep step) make) async {
+    _exhausted = false;
+    Future<RemoteStream?> build(CastStreamStep step) async {
+      try {
+        return await make(step);
+      } on NoSuchStream {
+        _exhausted = true;
+        return null;
+      }
+    }
+
     final opened = ++_opened;
     if (_backTo case final before? when _detourPlayed) {
       _step = before;

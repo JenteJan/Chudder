@@ -401,7 +401,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
         ));
     if (overtaken()) return;
     if (resolved == null) {
-      if (_retries.anyBegan && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
+      final away = _retries.anyBegan && !_ladder.exhausted;
+      if (away && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
       _handingOver = false;
       _loading = false;
       _hasMedia = false;

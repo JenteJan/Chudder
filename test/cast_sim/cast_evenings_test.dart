@@ -45,7 +45,12 @@ void randomEvening(CastEvening e) {
   }
 
   void fault() {
-    switch (r.nextInt(18)) {
+    switch (r.nextInt(20)) {
+      case 18 || 19:
+        // Before what was picked has played for long.
+        action();
+        e.pass(Duration(milliseconds: r.nextInt(15000)));
+        if (e.connected && !e.allDone) e.serverAway(seconds(3, 90));
       case 17 when e.tv.direct:
         e.tvLosesWay(r.nextBool() ? TvWay.refused : TvWay.silent);
       case 16 when receiver:
@@ -103,6 +108,16 @@ void randomEvening(CastEvening e) {
     }
   }
 
+  // Before the television has played anything for long.
+  if (r.nextInt(3) == 0) {
+    e.pass(Duration(milliseconds: 4000 + r.nextInt(16000)));
+    if (r.nextBool()) {
+      action();
+      e.pass(Duration(milliseconds: r.nextInt(15000)));
+    }
+    if (e.connected && !e.allDone) e.serverAway(seconds(3, 90));
+    e.settle();
+  }
   while (!e.allDone) {
     if (!e.connected) {
       e.reconnect();

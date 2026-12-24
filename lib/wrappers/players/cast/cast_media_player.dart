@@ -312,7 +312,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       final detour = _detour;
       _detour = null;
       if (detour != null) route?.forgive(detour);
-      if (_retries.anyBegan && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
+      final away = _retries.anyBegan && !_ladder.exhausted;
+      if (away && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
       return _giveUp('the server has no stream');
     }
     _subtitleStreamIndex = stream.subtitleStreamIndex ?? _subtitleStreamIndex;
