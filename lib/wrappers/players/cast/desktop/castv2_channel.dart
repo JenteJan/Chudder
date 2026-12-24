@@ -184,11 +184,13 @@ List<(String, String)> decodeCastFramesForTest(Uint8List bytes) {
 }
 
 /// Finds [appId] among the applications of a `RECEIVER_STATUS` payload.
-Map<String, dynamic>? _findApplication(Map<String, dynamic> payload, String appId) {
+Map<String, dynamic>? _findApplication(Map<String, dynamic> payload, String appId, {String? butNot}) {
   final applications = (payload['status'] as Map<String, dynamic>?)?['applications'] as List<dynamic>?;
   if (applications == null) return null;
   for (final application in applications.cast<Map<String, dynamic>>()) {
-    if (application['appId'] == appId && application['transportId'] != null) return application;
+    if (application['appId'] == appId && application['transportId'] != null && application['sessionId'] != butNot) {
+      return application;
+    }
   }
   return null;
 }
@@ -280,6 +282,9 @@ class CastV2Channel {
   /// [CastSessionGoneException] says it is over — how a dropped connection or
   /// a restarted app finds its way back without starting anything new.
   ///
+  /// [insteadOf] is a session to be rid of: it is told to stop, should it not
+  /// have heard that over the connection before, and waited for to be gone.
+  ///
   /// Chromecasts present a self-signed TLS certificate, so the TLS check is
   /// off, as in the Cast SDKs. Like them, the device then has to prove it is
   /// genuine ([verifyAuthReply]) before anything is sent: the Jellyfin session
@@ -290,6 +295,7 @@ class CastV2Channel {
     int port,
     String appId, {
     String? joinSessionId,
+    String? insteadOf,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     _log.info('Opening CASTV2 connection to $host:$port');
@@ -374,7 +380,13 @@ class CastV2Channel {
       // Each wait subscribes before its request goes out.
       final currentStatus = nextStatus((_) => true);
       sendRaw(_platformReceiver, _receiverNs, {'type': 'GET_STATUS', 'requestId': 1});
-      var application = _findApplication(await currentStatus, appId);
+      var status = await currentStatus;
+      if (insteadOf != null && !receiverStatusShowsSessionGone(status, insteadOf)) {
+        final gone = nextStatus((status) => receiverStatusShowsSessionGone(status, insteadOf));
+        sendRaw(_platformReceiver, _receiverNs, {'type': 'STOP', 'sessionId': insteadOf, 'requestId': 3});
+        status = await gone;
+      }
+      var application = _findApplication(status, appId);
       final launching = application == null;
 
       if (joinSessionId != null && application?['sessionId'] != joinSessionId) {
@@ -385,9 +397,9 @@ class CastV2Channel {
       } else {
         // RECEIVER_STATUS arrives repeatedly while the app boots; wait for the
         // one that actually carries our app with a transportId.
-        final launched = nextStatus((status) => _findApplication(status, appId) != null);
+        final launched = nextStatus((status) => _findApplication(status, appId, butNot: insteadOf) != null);
         sendRaw(_platformReceiver, _receiverNs, {'type': 'LAUNCH', 'appId': appId, 'requestId': 2});
-        application = _findApplication(await launched, appId);
+        application = _findApplication(await launched, appId, butNot: insteadOf);
       }
 
       final transportId = application!['transportId'] as String;

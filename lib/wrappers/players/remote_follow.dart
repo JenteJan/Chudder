@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart' as time;
+
 /// Where a remote device is in its item between its own reports, for the
 /// controls here: the last position it reported and when that came - a
 /// wall-clock anchor, so a process frozen meanwhile (Android's cached-app
@@ -21,14 +23,14 @@ class RemotePositionClock {
   /// The device is at [position] now.
   void set(Duration position) {
     _position = position;
-    _at = DateTime.now();
+    _at = time.clock.now();
   }
 
   /// Where the device is by now: where it last was, moved on by the time
   /// since when [playing].
   Duration now({required bool playing}) {
     final at = _at;
-    return at == null || !playing ? _position : _position + DateTime.now().difference(at);
+    return at == null || !playing ? _position : _position + time.clock.now().difference(at);
   }
 
   /// Ticks while [running], and stops otherwise.
@@ -67,7 +69,7 @@ class RemoteItemFollower {
   /// The app now points the device at [next], away from [leaving]: whatever
   /// was being followed is done.
   void pointedAt(Object? leaving, Object? next) {
-    if (leaving is String && leaving != next) _recentlyLeft[leaving] = DateTime.now();
+    if (leaving is String && leaving != next) _recentlyLeft[leaving] = time.clock.now();
     _following = null;
     _retry?.cancel();
   }
@@ -77,7 +79,7 @@ class RemoteItemFollower {
   bool wants(String itemId) {
     if (_following == itemId) return false;
     final left = _recentlyLeft[itemId];
-    return left == null || DateTime.now().difference(left) >= leftFor;
+    return left == null || time.clock.now().difference(left) >= leftFor;
   }
 
   /// Follows to [itemId] with [follow]. Done, [pointedAt] says so; failed

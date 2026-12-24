@@ -74,8 +74,9 @@ class CastPhoneHold {
 
   bool get held => _held;
 
-  /// What the player does now.
-  void update({required bool casting, required bool playing}) {
+  /// What the player does now, and whether the television [needsPhone] for the
+  /// film: one that has it from the server may do without through a pause.
+  void update({required bool casting, required bool playing, bool needsPhone = true}) {
     if (!_supported) return;
     if (!casting) {
       _pauseEnd?.cancel();
@@ -85,13 +86,21 @@ class CastPhoneHold {
       _pauseEnd?.cancel();
       _pauseEnd = null;
       _hold(true);
+    } else if (_held && !needsPhone) {
+      _letSleep();
     } else if (_held) {
       _pauseEnd ??= Timer(pauseLimit, () {
         _log.info('Paused for ${pauseLimit.inMinutes} minutes: this phone may sleep again');
-        _hold(false);
-        unawaited(_last.then((_) => endPause()));
+        _letSleep();
       });
     }
+  }
+
+  void _letSleep() {
+    _pauseEnd?.cancel();
+    _pauseEnd = null;
+    _hold(false);
+    unawaited(_last.then((_) => endPause()));
   }
 
   void _hold(bool hold) {

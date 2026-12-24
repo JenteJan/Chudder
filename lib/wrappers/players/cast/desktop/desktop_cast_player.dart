@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import 'package:logging/logging.dart';
 
+import 'package:chudder/wrappers/players/cast/cast_media_link.dart' show castMediaNamespace;
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
@@ -25,6 +27,9 @@ const _reconnectDelays = [
   Duration(seconds: 30),
 ];
 
+/// How long before each try to start the receiver again.
+const _restartDelays = [Duration.zero, Duration(seconds: 2), Duration(seconds: 5), Duration(seconds: 10)];
+
 /// [CastMessageTransport] over a raw CASTV2 socket — the desktop counterpart to
 /// `NativeCastTransport` (mobile SDK) and `_WebCastTransport` (Cast Web Sender).
 ///
@@ -33,13 +38,28 @@ const _reconnectDelays = [
 /// suspension and the same receiver session is rejoined, and only a session
 /// the device itself ended — or one that cannot be reached for a minute —
 /// ends the cast.
-class DesktopCastTransport implements CastMessageTransport {
-  DesktopCastTransport(this._channel, this._appId, {this.namespace = jellyfinCastNamespace}) {
+class DesktopCastTransport implements CastMessageTransport, RestartsReceiver, AsksMediaStatus {
+  DesktopCastTransport(
+    this._channel,
+    this._appId, {
+    this.namespace = jellyfinCastNamespace,
+    @visibleForTesting this.connect = CastV2Channel.connect,
+  }) {
     _watch(_channel);
   }
 
   CastV2Channel _channel;
   final String _appId;
+
+  /// Opens a channel; [CastV2Channel.connect] but in tests.
+  final Future<CastV2Channel> Function(
+    String host,
+    int port,
+    String appId, {
+    String? joinSessionId,
+    String? insteadOf,
+    Duration timeout,
+  }) connect;
 
   /// The namespace [sendMessage] speaks on.
   final String namespace;
@@ -47,6 +67,10 @@ class DesktopCastTransport implements CastMessageTransport {
   final _linkEvents = StreamController<CastLinkEvent>.broadcast();
   StreamSubscription<String>? _messagesSub;
   bool _closed = false;
+  bool _stopOnceBack = false;
+
+  /// The link is being got back, or the receiver started anew.
+  bool _away = false;
 
   /// The receiver app's session on the device, for rejoining it later.
   String get sessionId => _channel.sessionId;
@@ -100,12 +124,13 @@ class DesktopCastTransport implements CastMessageTransport {
   Future<void> _reconnect() async {
     final lost = _channel;
     _log.info('Link to ${lost.host} lost — rejoining session ${lost.sessionId}');
+    _away = true;
     _emit(CastLinkEvent.suspended);
     for (final delay in _reconnectDelays) {
       await Future<void>.delayed(delay);
       if (_closed) return;
       try {
-        final channel = await CastV2Channel.connect(
+        final channel = await connect(
           lost.host,
           lost.port,
           _appId,
@@ -118,6 +143,7 @@ class DesktopCastTransport implements CastMessageTransport {
         }
         _channel = channel;
         _watch(channel);
+        _away = false;
         _log.info('Rejoined session ${lost.sessionId} on ${lost.host}');
         _emit(CastLinkEvent.resumed);
         return;
@@ -133,12 +159,50 @@ class DesktopCastTransport implements CastMessageTransport {
     _emit(CastLinkEvent.ended);
   }
 
+  @override
+  bool get canRestart => !_closed && !_away;
+
+  @override
+  Future<bool> restartReceiver() async {
+    if (!canRestart) return false;
+    _away = true;
+    final old = _channel;
+    // Its end is ours, so nobody hears of it.
+    await old.stop();
+    for (final delay in _restartDelays) {
+      if (!_closed) await Future<void>.delayed(delay);
+      if (_closed) return false;
+      try {
+        final channel = await connect(old.host, old.port, _appId, insteadOf: old.sessionId);
+        if (_closed) {
+          await (_stopOnceBack ? channel.stop() : channel.close());
+          return false;
+        }
+        _channel = channel;
+        _watch(channel);
+        _away = false;
+        _log.info('$_appId started anew on ${old.host} (session ${channel.sessionId})');
+        return true;
+      } catch (error) {
+        _log.info('Starting $_appId anew on ${old.host} failed: $error');
+      }
+    }
+    _emit(CastLinkEvent.ended);
+    return false;
+  }
+
   void _emit(CastLinkEvent event) {
     if (!_linkEvents.isClosed) _linkEvents.add(event);
   }
 
   @override
   Future<void> sendMessage(String json) async => _channel.sendCustom(namespace, json);
+
+  int _asked = 0;
+
+  @override
+  Future<void> askMediaStatus() async =>
+      _channel.sendCustom(castMediaNamespace, jsonEncode({'type': 'GET_STATUS', 'requestId': ++_asked}));
 
   @override
   Future<void> setVolume(double level) async {
@@ -149,6 +213,7 @@ class DesktopCastTransport implements CastMessageTransport {
   Future<void> close({required bool stopReceiver}) async {
     if (_closed) return;
     _closed = true;
+    _stopOnceBack = stopReceiver;
     _volumeSource?.volumeControl.removeListener(_followVolumeControl);
     await (stopReceiver ? _channel.stop() : _channel.close());
     await _messagesSub?.cancel();

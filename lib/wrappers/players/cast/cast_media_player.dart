@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/material.dart';
 
+import 'package:clock/clock.dart' as time;
 import 'package:logging/logging.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -12,8 +13,10 @@ import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/awake_timer.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/cast/direct_stream.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
@@ -24,10 +27,11 @@ final _log = Logger('Cast.original');
 
 /// Drives a Chromecast through Google's own receiver, which plays files as
 /// they are: Matroska, HEVC, HDR, where Jellyfin's receiver has the server
-/// encode them. This app picks the stream, hands it over through its own
-/// proxy (so the sign-in stays off the device, whose status anyone on the
-/// network can read) and reports the progress.
-class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer {
+/// encode them. This app picks the stream and reports the progress. The device
+/// gets the film from the server itself where it can ([DirectRoute]), and else
+/// through this app's own proxy; either way the sign-in stays off the device,
+/// whose status anyone on the network can read.
+class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer, FedPlayer {
   CastMediaPlayer(
     this._link,
     this.deviceName, {
@@ -38,6 +42,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     this.subtitleBuilder,
     this.knownDuration,
     this.onSessionEnded,
+    this.route,
     RemoteStreamLadder? ladder,
     int? initialAudioStreamIndex,
     int? initialSubtitleStreamIndex,
@@ -64,6 +69,25 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   final Duration? Function()? knownDuration;
   final void Function()? onSessionEnded;
 
+  /// The way past this app; null to pass everything on.
+  final DirectRoute? route;
+
+  final ValueNotifier<RemoteFeed?> _feed = ValueNotifier(null);
+
+  @override
+  ValueListenable<RemoteFeed?> get feed => _feed;
+
+  /// The server's address of what the device fetches from it itself; null for
+  /// what goes through this app.
+  String? _direct;
+
+  /// The device has shown something of what it was handed last.
+  bool _opened = false;
+
+  /// The server's address of what goes through this app because the device did
+  /// not get it there.
+  String? _detour;
+
   /// How long a stream may take to begin before the next is tried.
   @visibleForTesting
   Duration startLimit = const Duration(seconds: 20);
@@ -71,6 +95,38 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// The same for a conversion, which the server has to start first.
   @visibleForTesting
   Duration conversionStartLimit = const Duration(seconds: 45);
+
+  /// And once the device has read what is in the stream: from there the ones
+  /// that play it need a few seconds.
+  @visibleForTesting
+  Duration openLimit = const Duration(seconds: 15);
+
+  /// How long the device may take to get something from the server itself, as
+  /// long as it never did, before it gets it from this app.
+  @visibleForTesting
+  Duration directLimit = const Duration(seconds: 10);
+  @visibleForTesting
+  Duration directConversionLimit = const Duration(seconds: 14);
+
+  /// A stream straight from the server that breaks off again this soon goes
+  /// through this app from then on.
+  static const directHolds = Duration(minutes: 1);
+
+  /// How long the picture may stand still while the device says it plays.
+  final StandstillWatch _standstill = StandstillWatch(const Duration(seconds: 10));
+
+  /// How often the receiver may be started anew, at most.
+  static const restartEvery = Duration(minutes: 10);
+
+  /// After a pause this long the television may have put its screensaver over
+  /// the receiver. Resumed, there is only the sound, with nothing in what the
+  /// device says to show it, and no other stream gets a picture either: only a
+  /// receiver started anew has one.
+  static const screensaverAfter = Duration(minutes: 5);
+
+  /// What is left of a film that is over, at most: the credits a device skips
+  /// or counts differently.
+  static const endedEarly = Duration(seconds: 30);
 
   final LocalMediaProxy _proxy = LocalMediaProxy();
   final RemoteStreamLadder _ladder;
@@ -99,6 +155,13 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   bool _hasSubtitleTrack = false;
   bool _wantsPlay = true;
 
+  /// The subtitle was put off before the device had the stream it goes with.
+  bool _hideOnceSettled = false;
+
+  /// Where a seek was sent, and when: what was said before it comes later.
+  Duration? _seekedTo;
+  DateTime? _seekedAt;
+
   /// Play or pause was asked for while the device still loaded, when it takes
   /// neither.
   bool _askedWhileLoading = false;
@@ -110,8 +173,44 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
 
   /// The device never tells of a picture, not even for what every one plays.
   bool _pictureUntold = false;
-  Timer? _startWatch;
-  DateTime? _lastBreak;
+  AwakeTimer? _startWatch;
+
+  /// The same from when the device has the stream open.
+  AwakeTimer? _openWatch;
+
+  /// Whether a stream is on its way: from [loadVideo] until the device has it.
+  bool _loading = false;
+
+  /// The device has said anything at all about what it was handed.
+  bool _heard = false;
+
+  final _retries = RemoteStreamRetries();
+  Timer? _breakDelay;
+  AwakeTimer? _stallWatch;
+
+  /// The receiver being started anew, and when that was last done.
+  Future<bool>? _restarting;
+  DateTime? _restartedAt;
+
+  /// Since when the device has stood still, paused or done. By the clock on the
+  /// wall: a phone that sleeps through the pause has no timers.
+  DateTime? _stillSince;
+
+  /// When the device was last heard, and the silence before that: from when to
+  /// when. What comes first after it can be from before it.
+  DateTime? _heardAt;
+  ({DateTime from, DateTime to})? _silence;
+
+  /// Resumed while the link was down: the receiver is started anew once it is
+  /// back.
+  bool _restartOwed = false;
+
+  /// Nothing has begun yet on the receiver started anew.
+  bool _fresh = false;
+
+  /// How long the device may wait for more of a stream that played.
+  @visibleForTesting
+  Duration stallLimit = const Duration(seconds: 45);
   Timer? _seekDelay;
   Duration? _seekTarget;
 
@@ -134,7 +233,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @override
   ValueListenable<RemoteVolumeControl> get volumeControl => _link.volumeControl;
 
-  // The stream goes through this app, so it ends with it.
+  // Straight from the server it would play on, but nothing could take it over
+  // again: this app picks the streams and reports the progress.
   @override
   bool get canLeavePlaying => false;
 
@@ -147,6 +247,10 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _subs.add(
       _link.linkEvents.listen((event) {
         if (event == CastLinkEvent.ended) _signalEnded('the session is over');
+        if (event == CastLinkEvent.resumed && _restartOwed) {
+          _restartOwed = false;
+          if (_loaded && _wantsPlay && _link.canRestart) unawaited(_loadAnew(_seekTarget ?? lastState.position));
+        }
       }),
     );
     unawaited(_link.refreshVolumeControl());
@@ -169,13 +273,23 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
 
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
+    if (_mayBeCovered && _link.canRestart) {
+      _log.info('It stood still for long - starting the receiver on "$deviceName" anew');
+      _wantsPlay = play;
+      return _loadAnew(startPosition);
+    }
     final load = ++_load;
     _seekDelay?.cancel();
     _seekTarget = null;
-    _startWatch?.cancel();
+    _stopWatches();
+    _breakDelay?.cancel();
     _loaded = false;
+    _loading = true;
+    _heard = false;
     _began = false;
     _settled = false;
+    _hideOnceSettled = false;
+    _seekedTo = null;
     _askedWhileLoading = false;
     _wantsPlay = play;
     _startedAt = startPosition;
@@ -193,19 +307,25 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       ),
     );
     if (load != _load || _closed) return;
-    if (stream == null) return _giveUp('the server has no stream');
+    if (stream == null) {
+      if (_retries.devicePlays && _tryAgain(startPosition, 'the server gave no stream')) return;
+      return _giveUp('the server has no stream');
+    }
     _subtitleStreamIndex = stream.subtitleStreamIndex ?? _subtitleStreamIndex;
     final served = await _proxy.start(stream.url, rendererHost: deviceHost, rendererPort: 8009);
     if (load != _load || _closed) return;
-    if (served == null) return _giveUp('this device has no address on the network');
+    final direct = await route?.urlFor(stream.url);
+    if (load != _load || _closed) return;
+    final film = direct ?? served;
+    if (film == null) return _giveUp('this device has no address on the network');
 
     final about = media?.call();
-    final base = Uri.parse(served);
+    final base = served == null ? null : Uri.parse(served);
     String? vttUrl;
     _proxy.subtitleUpstreamUrl = null;
     _proxy.subtitleText = null;
     final subtitle = _subtitleStreamIndex;
-    if (!stream.drawsSubtitle && subtitle != null && subtitle >= 0 && subtitleBuilder != null) {
+    if (base != null && !stream.drawsSubtitle && subtitle != null && subtitle >= 0 && subtitleBuilder != null) {
       final sidecar = await subtitleBuilder!(subtitle);
       if (load != _load || _closed) return;
       if (sidecar != null) {
@@ -215,6 +335,11 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         vttUrl = _proxy.vttUrlFor(base);
       }
     }
+    // With all the rest ready: a pick or a seek made meanwhile has come first.
+    if (_restarting case final restarting?) {
+      await restarting;
+      if (load != _load || _closed) return;
+    }
     _proxy.artUpstreamUrl = about?.artUrl;
     _audioOnly = about?.audio ?? false;
     _hasSubtitleTrack = vttUrl != null;
@@ -223,19 +348,29 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final runtime = knownDuration?.call();
     final length = runtime == null || runtime <= stream.startOffset ? null : runtime - stream.startOffset;
     _loaded = true;
+    _loading = false;
     _log.info(
       'Loading on "$deviceName" from ${startPosition.inSeconds}s: '
-      '${stream.transcoding ? 'converted (${stream.step.name})' : 'the original file'}, ${_proxy.contentType}',
+      '${stream.transcoding ? 'converted (${stream.step.name})' : 'the original file'}, ${_proxy.contentType}'
+      '${direct == null ? '' : ', straight from the server'}',
     );
     _askedWhileLoading = false;
-    _startWatch = Timer(stream.transcoding ? conversionStartLimit : startLimit, () => _failed('it never began'));
+    _direct = direct == null ? null : stream.url;
+    _opened = false;
+    final limit = switch (stream.transcoding) {
+      final converted when direct != null && !route!.reached(stream.url) =>
+        converted ? directConversionLimit : directLimit,
+      true => conversionStartLimit,
+      false => startLimit,
+    };
+    _startWatch = AwakeTimer(limit, () => _failed('it never began', certain: false));
     await _link.load(
       CastMediaLoad(
-        url: served,
+        url: film,
         contentType: _proxy.contentType,
         title: about?.title ?? 'Chudder',
         subtitle: about?.artist,
-        artUrl: about?.artUrl == null ? null : _proxy.artUrlFor(base),
+        artUrl: about?.artUrl == null || base == null ? null : _proxy.artUrlFor(base),
         vttUrl: vttUrl,
         textStyle: vttUrl == null ? null : receiverTextTrackStyle(_subtitleStyle),
         duration: length,
@@ -248,16 +383,40 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
 
   void _onStatus(CastMediaStatus status) {
     if (!_loaded || _closed) return;
+    _heard = true;
     final position = status.position == null ? null : _offset + status.position!;
+    if (status.state != CastMediaState.buffering) _stallWatch?.cancel();
+    if (status.state != CastMediaState.playing) _standstill.reset();
+    final now = time.clock.now();
+    if (_heardAt case final last? when now.difference(last) > const Duration(seconds: 3)) {
+      _silence = (from: last, to: now);
+    }
+    _heardAt = now;
+    if (status.hasPicture ?? false) {
+      _opened = true;
+      if (_direct case final url?) route?.markReached(url);
+    }
+    if (status.state == CastMediaState.playing) {
+      _stillSince = null;
+    } else if (status.state == CastMediaState.paused) {
+      // Paused with its own remote while this phone slept, that can have been
+      // any moment since.
+      final silence = _silence;
+      final slept = silence != null && now.difference(silence.to) < const Duration(seconds: 3);
+      _stillSince ??= slept ? silence.from : now;
+    }
     if (_catchesUp(status.state)) return;
+    _noteTheirs(status.state);
     switch (status.state) {
       case CastMediaState.failed:
         _failed('error ${status.error ?? 'unknown'}');
       case CastMediaState.finished:
-        _loaded = false;
-        _startWatch?.cancel();
-        final total = lastState.duration;
-        _update(playing: false, buffering: false, completed: true, position: total > Duration.zero ? total : null);
+        // A conversion the server broke off ends like a film that is over:
+        // that marked it watched and put on the next episode.
+        final whole = knownDuration?.call();
+        final left = whole == null ? Duration.zero : whole - (_seekTarget ?? lastState.position);
+        if (left > endedEarly) return _failed('it ended ${left.inSeconds}s before the end');
+        _finish();
       case CastMediaState.stopped:
         // Ours are off the books before the receiver confirms them, so this
         // is the television's remote or another phone.
@@ -266,24 +425,124 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         final under = position == null ? Duration.zero : position - _startedAt;
         if (under > const Duration(milliseconds: 200)) {
           _began = true;
+          _fresh = false;
+          if (_direct case final url?) route?.markReached(url);
+          _detour = null;
+          _feed.value = _direct == null ? RemoteFeed.throughApp : RemoteFeed.direct;
           _startWatch?.cancel();
+          _openWatch?.cancel();
+        } else {
+          _watchOpen(status);
         }
         if (_missesPicture(status, under)) return;
         // Past the moment a missing picture would have shown.
         if (under > const Duration(seconds: 4)) _ladder.played();
+        _retries.played(_ladder.current?.step, under);
         _report(status, position, playing: true, buffering: !_began);
+        if (_began && _seekTarget == null && position != null && _standstill.stands(position)) _stoodStill(position);
       case CastMediaState.paused:
         _startWatch?.cancel();
+        _openWatch?.cancel();
         _report(status, position, playing: false, buffering: false);
       case CastMediaState.buffering || CastMediaState.loading:
+        // A connection can die without a word: then nothing comes any more and
+        // the device waits for ever.
+        if (_began && !(_stallWatch?.isActive ?? false)) {
+          _stallWatch = AwakeTimer(stallLimit, () => _failed('it waits for more of it'));
+        }
+        if (!_began) _watchOpen(status);
         _report(status, position, buffering: true);
     }
+  }
+
+  /// A receiver can get stuck: it opens every stream, says it is loading and
+  /// never begins, until it is started anew.
+  void _watchOpen(CastMediaStatus status) {
+    if (_openWatch != null || !(status.hasPicture ?? false)) return;
+    _openWatch = AwakeTimer(
+      openLimit,
+      () => _failed('it has the stream open and never began', certain: false),
+      unless: () => _proxy.waitsForServer,
+    );
+  }
+
+  /// A Chromecast that has run dry can go on saying that it plays.
+  void _stoodStill(Duration at) {
+    _standstill.reset();
+    const why = 'it stands still while it says it plays';
+    if (_goesThroughApp(why, at)) return;
+    if (!_tryAgain(at, why)) _failed(why);
+  }
+
+  void _finish() {
+    _stillSince ??= time.clock.now();
+    _loaded = false;
+    _loading = false;
+    _stopWatches();
+    final total = lastState.duration;
+    _update(playing: false, buffering: false, completed: true, position: total > Duration.zero ? total : null);
+  }
+
+  void _stopWatches() {
+    _startWatch?.cancel();
+    _openWatch?.cancel();
+    _openWatch = null;
+    _stallWatch?.cancel();
+    _standstill.reset();
+  }
+
+  /// Starts the receiver anew and hands it the same stream, from [from]; false
+  /// when that cannot be done, or was only just.
+  bool _restartReceiver(Duration from, String why) {
+    final last = _restartedAt;
+    if (!_link.canRestart || (last != null && time.clock.now().difference(last) < restartEvery)) return false;
+    _log.info('$why - starting the receiver on "$deviceName" anew');
+    _restartedAt = time.clock.now();
+    unawaited(_loadAnew(from));
+    return true;
+  }
+
+  /// Starts the receiver anew and hands it the film from [from], playing or
+  /// paused as was asked for last. Whatever is picked meanwhile comes first.
+  Future<void> _loadAnew(Duration from) {
+    _fresh = true;
+    _stillSince = null;
+    _restartOwed = false;
+    final restarting = _restarting = _link.restart();
+    unawaited(
+      restarting.whenComplete(() {
+        if (identical(restarting, _restarting)) _restarting = null;
+      }),
+    );
+    return loadVideo('', _wantsPlay, startPosition: from);
+  }
+
+  /// Whether a screensaver may have covered the receiver.
+  bool get _mayBeCovered {
+    final since = _stillSince;
+    return since != null &&
+        !(media?.call()?.audio ?? _audioOnly) &&
+        time.clock.now().difference(since) >= screensaverAfter;
+  }
+
+  /// When play or pause was last sent: what the device says just after may be
+  /// from before it.
+  DateTime? _commandedAt;
+
+  /// Paused or resumed with the television's own remote: that is what counts
+  /// from then on, or the next stream undid it.
+  void _noteTheirs(CastMediaState state) {
+    if (!_began || (state != CastMediaState.playing && state != CastMediaState.paused)) return;
+    final sent = _commandedAt;
+    if (sent != null && time.clock.now().difference(sent) < const Duration(seconds: 5)) return;
+    _wantsPlay = state == CastMediaState.playing;
   }
 
   /// Has the device do what was asked for while it loaded, once it can.
   bool _catchesUp(CastMediaState state) {
     if (_settled || (state != CastMediaState.playing && state != CastMediaState.paused)) return false;
     _settled = true;
+    if (_hideOnceSettled) unawaited(_link.showSubtitles(false));
     if (!_askedWhileLoading || (state == CastMediaState.playing) == _wantsPlay) return false;
     unawaited(_wantsPlay ? _link.play() : _link.pause());
     return true;
@@ -293,10 +552,17 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     playing: playing,
     buffering: buffering,
     // While a seek waits to be sent the device still says where it was.
-    position: _seekTarget == null ? position : null,
+    position: _seekTarget == null && !_beforeSeek(position) ? position : null,
     duration: knownDuration?.call() ?? (status.duration == null ? null : _offset + status.duration!),
     error: false,
   );
+
+  bool _beforeSeek(Duration? position) {
+    final to = _seekedTo;
+    if (to == null || position == null) return false;
+    return (position - to).abs() > const Duration(seconds: 10) &&
+        time.clock.now().difference(_seekedAt!) < const Duration(seconds: 8);
+  }
 
   /// A codec the device lacks plays with its sound and a black screen, and
   /// nothing reports it - except that no picture is told of.
@@ -311,41 +577,96 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     return true;
   }
 
-  void _failed(String why) {
+  void _failed(String why, {bool certain = true}) {
     if (!_loaded || _closed) return;
     _loaded = false;
-    _startWatch?.cancel();
+    _stopWatches();
     final tried = _ladder.current;
     _log.info('"$deviceName" does not play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}): $why');
-    final from = _began ? lastState.position : _askedAt;
-    // Broken off well into it is the network or the server, not the file.
-    final now = DateTime.now();
-    final last = _lastBreak;
-    if (_began && from - _startedAt > const Duration(seconds: 15)) {
-      if (last == null || now.difference(last) > const Duration(minutes: 1)) {
-        _lastBreak = now;
-        unawaited(loadVideo('', _wantsPlay, startPosition: from));
-        return;
-      }
-    }
-    if (_ladder.failed()) {
+    final from = _seekTarget ?? (_began ? lastState.position : _askedAt);
+    if (_goesThroughApp(why, from)) return;
+    // It took the stream and never began, without a word of what is wrong with
+    // it: that says nothing about the format until a receiver started anew does
+    // the same.
+    final stuck = !certain && _heard && !_proxy.waitsForServer;
+    if (stuck && _restartReceiver(from, why)) return;
+    final onFresh = stuck && _fresh;
+    _fresh = false;
+    // What has played before broke off because of the network or the server,
+    // not the file; and one never heard of may not have got there.
+    final can = _retries.playedStep == tried?.step || _ladder.hasPlayed;
+    // A conversion that is slow to begin gets a second chance before the
+    // picture pays for it.
+    final slow = !certain && (tried?.transcoding ?? false);
+    if (!onFresh && (!_heard || (slow || can && !certain ? _retries.slowStart() : can)) && _tryAgain(from, why)) return;
+    if (_ladder.failed(certain: certain)) {
       unawaited(loadVideo('', _wantsPlay, startPosition: from));
     } else {
       _giveUp(why);
     }
   }
 
+  /// Hands the film over through this app when the device did not get it from
+  /// the server, from [from]. The same stream: nothing is wrong with that yet.
+  bool _goesThroughApp(String why, Duration from) {
+    final url = _direct;
+    if (url == null) {
+      // Not this way either, so there was nothing wrong with the other.
+      if (_detour case final detour? when !_began) route?.forgive(detour);
+      _detour = null;
+      return false;
+    }
+    if (_began ? lastState.position - _startedAt >= directHolds : _opened) return false;
+    _log.info('$why - not from the server itself, but through this app');
+    route?.refuse(url);
+    _detour = url;
+    unawaited(loadVideo('', _wantsPlay, startPosition: from));
+    return true;
+  }
+
+  /// Hands the same stream over again from [from], sooner or later; false
+  /// when that was done often enough.
+  bool _tryAgain(Duration from, String why) {
+    final whole = knownDuration?.call();
+    // From the very end there is nothing to hand over: it is over.
+    if (whole != null && whole - from < const Duration(seconds: 5)) {
+      _finish();
+      return true;
+    }
+    final delay = _retries.next(from, began: _began);
+    if (delay == null) return false;
+    _log.info('$why - again from ${from.inSeconds}s in ${delay.inSeconds}s');
+    _loaded = false;
+    _loading = true;
+    _askedAt = from;
+    _began = false;
+    _update(buffering: true, playing: _wantsPlay, position: from);
+    _breakDelay?.cancel();
+    if (delay == Duration.zero) {
+      unawaited(loadVideo('', _wantsPlay, startPosition: from));
+    } else {
+      _breakDelay = Timer(delay, () => loadVideo('', _wantsPlay, startPosition: _askedAt));
+    }
+    return true;
+  }
+
   void _giveUp(String why) {
     _log.warning('Nothing "$deviceName" plays: $why');
+    _stillSince ??= time.clock.now();
     _loaded = false;
+    _loading = false;
     _update(buffering: false, playing: false, error: true);
   }
 
   void _signalEnded(String why) {
     if (_ended || _closed) return;
     _ended = true;
+    _load++;
     _loaded = false;
-    _startWatch?.cancel();
+    _loading = false;
+    _stopWatches();
+    _breakDelay?.cancel();
+    _seekDelay?.cancel();
     _log.info('Session ended: $why');
     onSessionEnded?.call();
   }
@@ -353,8 +674,20 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @override
   Future<void> play() async {
     _wantsPlay = true;
+    _commandedAt = time.clock.now();
     _askedWhileLoading = !_settled;
+    if (!_loaded && !_loading && lastState.error) {
+      // Nothing is on the device any more: from where it was, afresh.
+      _retries.tryAfresh();
+      _restartedAt = null;
+      return loadVideo('', true, startPosition: lastState.position);
+    }
+    if (_loading) _update(playing: true);
     if (!_loaded) return;
+    if (_mayBeCovered) {
+      if (_link.canRestart) return loadVideo('', true, startPosition: _seekTarget ?? lastState.position);
+      _restartOwed = true;
+    }
     _update(playing: true);
     await _link.play();
   }
@@ -362,7 +695,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @override
   Future<void> pause() async {
     _wantsPlay = false;
+    _commandedAt = time.clock.now();
     _askedWhileLoading = !_settled;
+    if (_loading) _update(playing: false);
     if (!_loaded) return;
     _update(playing: false);
     await _link.pause();
@@ -374,17 +709,20 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @override
   Future<void> stop() async {
     _load++;
-    _startWatch?.cancel();
+    _stillSince ??= time.clock.now();
+    _stopWatches();
+    _breakDelay?.cancel();
     _seekDelay?.cancel();
     final loaded = _loaded;
     _loaded = false;
+    _loading = false;
     if (loaded) await _link.stop();
     _update(playing: false, buffering: false);
   }
 
   @override
   Future<void> seek(Duration position) async {
-    if (!_loaded) return;
+    if (!_loaded && !_loading) return;
     final target = position < Duration.zero ? Duration.zero : position;
     _seekTarget = target;
     _update(position: target, buffering: true);
@@ -394,12 +732,15 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final converted = _ladder.current?.transcoding ?? false;
     _seekDelay = Timer(Duration(milliseconds: converted ? 700 : 150), () async {
       _seekTarget = null;
-      if (!_loaded || _closed) return;
-      if (converted) {
+      if ((!_loaded && !_loading) || _closed) return;
+      if (converted || !_loaded) {
         await loadVideo('', _wantsPlay, startPosition: target);
       } else {
         _startedAt = target;
         _askedAt = target;
+        _seekedTo = target;
+        _seekedAt = time.clock.now();
+        _standstill.reset();
         await _link.seek(target);
       }
     });
@@ -433,7 +774,8 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _subtitlePicked = true;
     // Off is the one change the device makes itself.
     if (model.index < 0 && _hasSubtitleTrack && _loaded) {
-      await _link.showSubtitles(false);
+      _hideOnceSettled = !_settled;
+      if (_settled) await _link.showSubtitles(false);
     } else if (model.index >= 0 || (before ?? -1) >= 0) {
       await _reload();
     }
@@ -443,6 +785,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @override
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex, int? maxBitrate}) {
     _ladder.newItem();
+    _retries.newItem();
     _maxBitrate = maxBitrate;
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
@@ -463,7 +806,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   }
 
   Future<void> _reload() async {
-    if (_loaded) await loadVideo('', _wantsPlay, startPosition: _seekTarget ?? lastState.position);
+    // Also while the stream before is still on its way, which has the old
+    // choice in it.
+    if (_loaded || _loading) await loadVideo('', _wantsPlay, startPosition: _seekTarget ?? lastState.position);
   }
 
   @override
@@ -484,10 +829,11 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     if (_closed) return;
     _closed = true;
     _load++;
-    _startWatch?.cancel();
+    _stopWatches();
+    _breakDelay?.cancel();
     _seekDelay?.cancel();
     for (final sub in _subs) {
-      await sub.cancel();
+      unawaited(sub.cancel());
     }
     // Not when someone else took the device: theirs would stop.
     await _link.close(stopReceiver: !_ended);

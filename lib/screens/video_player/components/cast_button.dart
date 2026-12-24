@@ -252,7 +252,11 @@ class _CastPickerSheet extends ConsumerWidget {
                   Expanded(
                     child: LookRowText(
                       title: state.connectedDeviceName ?? context.localized.castConnected,
-                      subtitle: context.localized.playerCasting,
+                      subtitle: switch (state.feed) {
+                        RemoteFeed.direct => context.localized.castFeedDirect,
+                        RemoteFeed.throughApp => context.localized.castFeedThrough,
+                        null => context.localized.playerCasting,
+                      },
                     ),
                   ),
                 ],

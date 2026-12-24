@@ -29,11 +29,13 @@ class _Cast extends CastNotifier {
       connectedDeviceId: _living.id,
       connectedDeviceName: _living.name,
       canLeavePlaying: true,
+      feed: feed,
     );
   }
 
   static final _living = _chromecast('living', 'Living room');
   static bool answers = true;
+  static RemoteFeed? feed;
   final connects = <String>[];
 
   @override
@@ -85,6 +87,15 @@ void main() {
     expect(cast.connects, [_Cast._living.id]);
     expect(r.container.read(clientSettingsProvider).castOriginalFiles, isTrue);
     expect(offer, findsNothing, reason: 'the window closes');
+  });
+
+  renderScreen('cast_picker_feed', sizes: sizes, (r) async {
+    addTearDown(() => _Cast.feed = null);
+    _Cast.answers = true;
+    _Cast.feed = RemoteFeed.throughApp;
+    await openPicker(r);
+    expect(find.textContaining('goes through this device'), findsOneWidget);
+    await r.capture('cast_picker_through_app');
   });
 
   renderScreen('cast_picker_remote', sizes: const [ScreenSize.deskKeys], (r) async {

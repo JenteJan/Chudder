@@ -20,6 +20,23 @@ enum CastLinkEvent {
   ended,
 }
 
+/// A transport that can ask the device what the media it plays is doing. The
+/// answer comes among the messages, as a `MEDIA_STATUS`.
+abstract interface class AsksMediaStatus {
+  Future<void> askMediaStatus();
+}
+
+/// A transport that can start the receiver app on the device anew without the
+/// cast being over for it.
+abstract interface class RestartsReceiver {
+  /// Whether it can now: not while the link is down.
+  bool get canRestart;
+
+  /// Stops the app and starts it again. False when it did not come back, and
+  /// then a [CastLinkEvent.ended] says that the session is over.
+  Future<bool> restartReceiver();
+}
+
 /// The transport for talking to the Jellyfin Cast receiver over its custom
 /// namespace — the *only* thing that differs between the native (mobile),
 /// desktop and web Cast senders. All the receiver-control logic (PlayNow

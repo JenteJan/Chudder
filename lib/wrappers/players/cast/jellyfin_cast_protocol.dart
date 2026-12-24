@@ -221,6 +221,12 @@ class ReceiverReport {
   final String? mediaPlayerState;
   final Duration? mediaCurrentTime;
 
+  /// Which load that is about, and why it is `IDLE`: `ERROR` when the device
+  /// could not play what the receiver gave it, of which the receiver itself
+  /// says nothing.
+  final int? mediaSession;
+  final String? mediaIdleReason;
+
   const ReceiverReport({
     this.type,
     this.playing,
@@ -233,6 +239,8 @@ class ReceiverReport {
     this.message,
     this.mediaPlayerState,
     this.mediaCurrentTime,
+    this.mediaSession,
+    this.mediaIdleReason,
   });
 
   /// `connectionerror` (the TV cannot reach the server), `playbackerror` (the
@@ -287,12 +295,18 @@ ReceiverReport? parseReceiverMessage(String raw) {
 
   String? mediaPlayerState;
   Duration? mediaCurrentTime;
+  int? mediaSession;
+  String? mediaIdleReason;
   final status = decoded['status'];
   if (type == 'MEDIA_STATUS' && status is List && status.isNotEmpty && status.first is Map) {
     final first = status.first as Map;
     final state = first['playerState'];
     if (state is String) mediaPlayerState = state;
     final time = first['currentTime'];
+    final session = first['mediaSessionId'];
+    if (session is num) mediaSession = session.toInt();
+    final reason = first['idleReason'];
+    if (reason is String) mediaIdleReason = reason;
     if (time is num) mediaCurrentTime = Duration(milliseconds: (time * 1000).round());
   }
 
@@ -309,5 +323,7 @@ ReceiverReport? parseReceiverMessage(String raw) {
     message: message is String && message.isNotEmpty ? message : null,
     mediaPlayerState: mediaPlayerState,
     mediaCurrentTime: mediaCurrentTime,
+    mediaSession: mediaSession,
+    mediaIdleReason: mediaIdleReason,
   );
 }
