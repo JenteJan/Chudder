@@ -124,7 +124,6 @@ enum RemoteVolumeControl {
   };
 }
 
-/// Never changes: for players that cannot tell.
 /// How a device gets what it plays: [direct]ly from the server, whatever
 /// becomes of this app, or passed on by this app, without which it stops.
 enum RemoteFeed { direct, throughApp }
@@ -135,6 +134,7 @@ abstract interface class FedPlayer {
   ValueListenable<RemoteFeed?> get feed;
 }
 
+/// Never changes: for players that cannot tell.
 final ValueListenable<RemoteVolumeControl> unknownVolumeControl = ValueNotifier(RemoteVolumeControl.unknown);
 
 /// Implemented by the remote [BasePlayer]s (Chromecast / DLNA / AirPlay) so the
