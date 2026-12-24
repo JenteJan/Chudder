@@ -19,6 +19,7 @@ import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/cast_lately_provider.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/items/movies_details_provider.dart';
@@ -422,7 +423,7 @@ void main() {
   });
 
   group('casting', () {
-    inClock('a page is not current while something is cast, nor after it until it is fetched again', () async {
+    inClock('a page is not current while something is cast, nor for hours after it', () async {
       container.read(castProvider);
       await open();
       expect(page().current, isTrue);
@@ -433,6 +434,9 @@ void main() {
       expect(page().current, isFalse, reason: 'fetched, but the television plays on');
       cast.turn(CastConnectionStatus.idle);
       expect(page().current, isFalse, reason: 'cast since the fetch');
+      await page().fetchDetails('show');
+      expect(page().current, isFalse, reason: 'the television may have been left playing');
+      now = now.add(kCastMayPlayOn + const Duration(minutes: 1));
       await page().fetchDetails('show');
       expect(page().current, isTrue);
     });

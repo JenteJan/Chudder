@@ -15,6 +15,7 @@ import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/items/special_feature_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/cast_lately_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/items/page_freshness.dart';
 import 'package:chudder/providers/items/series_next_up_provider.dart';

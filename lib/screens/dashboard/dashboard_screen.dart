@@ -15,10 +15,10 @@ import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/cast_lately_provider.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
-import 'package:chudder/providers/items/page_freshness.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
@@ -66,9 +66,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   /// asking.
   final HomeRefreshSchedule _musicSchedule = HomeRefreshSchedule();
 
-  /// With a television playing it is the television that reports how far it
+  /// With a television playing, or left playing, it is the television that reports how far it
   /// is, so Home keeps asking.
-  bool get _casting => castUnderWay(ProviderScope.containerOf(context, listen: false));
+  bool get _casting => ref.read(castLatelyProvider).mayStillPlay;
 
   final textController = TextEditingController();
 

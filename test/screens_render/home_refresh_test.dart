@@ -52,7 +52,7 @@ void main() {
     });
   });
 
-  testWidgets('with a cast running Home keeps asking every two minutes', (tester) async {
+  testWidgets('with a cast running, and after it, Home keeps asking every two minutes', (tester) async {
     await withHome(tester, (r, socket) async {
       await pass(r, 4, socket: socket);
       expect(await pass(r, 10, socket: socket), 0);
@@ -63,7 +63,7 @@ void main() {
       expect(await pass(r, 10, socket: socket), inInclusiveRange(5, 6), reason: 'the first at once, being due');
       r.container.read(castProvider.notifier).state = const CastState();
       await pass(r, 4, socket: socket);
-      expect(await pass(r, 10, socket: socket), 0, reason: 'and seldom again after it');
+      expect(await pass(r, 10, socket: socket), 5, reason: 'the television may have been left playing');
     });
   });
 

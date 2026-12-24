@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/misc.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/item_base_model.dart';
-import 'package:chudder/providers/items/page_freshness.dart';
+import 'package:chudder/providers/cast_lately_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
