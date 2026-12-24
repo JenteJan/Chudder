@@ -247,6 +247,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       playing: state.playing,
       position: Duration(milliseconds: state.position),
       buffer: Duration(milliseconds: state.buffered),
+      // Below zero until Media3 knows it.
+      duration: state.duration > 0 ? Duration(milliseconds: state.duration) : null,
       buffering: state.buffering,
       completed: state.completed,
       changeSource: state.changeSource,

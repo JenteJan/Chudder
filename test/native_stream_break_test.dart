@@ -118,6 +118,14 @@ void main() {
     expect(told.single.streamBroke, isTrue);
   });
 
+  test('it says how long the film is, once it knows', () async {
+    await load();
+    says(Duration.zero, buffering: true, length: const Duration(milliseconds: -1));
+    expect(player.lastState.duration, Duration.zero);
+    says(_place, playing: true);
+    expect(player.lastState.duration, _length);
+  });
+
   test('a film that was paused stays paused', () async {
     await load();
     says(_place, playing: true);
