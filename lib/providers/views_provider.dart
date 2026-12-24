@@ -253,7 +253,13 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
     } catch (_) {}
   }
 
+  /// Whether everything asked for since the last whole answer was answered.
+  /// Where it was not, a row can be behind what the server has said since.
+  bool get lastFetchAnswered => _lastFetchAnswered;
+  bool _lastFetchAnswered = false;
+
   Future<ViewsModel?> _fetchViews() async {
+    _lastFetchAnswered = false;
     // Offline every request answers "nothing" at once, and for a moment
     // offline that would empty the libraries and their rows; see
     // [kOfflineLayoutDelay].
@@ -332,6 +338,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
           loaded: true,
           fromSnapshot: false);
       _answered = true;
+      _lastFetchAnswered = true;
       _writtenOffline = ref.read(connectivityStatusProvider) == ConnectionState.offline;
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
       if (createdViews != null) {
@@ -414,6 +421,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
 
   void clear() {
     _answered = false;
+    _lastFetchAnswered = false;
     state = ViewsModel();
   }
 }

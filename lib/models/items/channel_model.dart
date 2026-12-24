@@ -140,6 +140,19 @@ class ChannelModel extends ItemBaseModel {
     );
   }
 
+  /// The channel as it stands at [now]: what has ended is gone from it, and
+  /// what is on is by the programmes it holds. For a row that stays up while
+  /// one programme makes way for the next.
+  ChannelModel at(DateTime now) {
+    final left = programs.where((program) => program.endDate.isAfter(now)).toList();
+    final current = iCurrentProgram;
+    return withoutProgress().copyChannelWith(
+      programs: left,
+      currentProgram: left.firstWhereOrNull((program) => !program.startDate.isAfter(now)) ??
+          (current != null && current.endDate.isAfter(now) ? current : null),
+    );
+  }
+
   ChannelModel withoutProgress() {
     return ChannelModel(
       channelId: channelId,

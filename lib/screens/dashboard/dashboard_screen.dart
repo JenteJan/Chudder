@@ -15,6 +15,7 @@ import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
@@ -22,9 +23,11 @@ import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
+import 'package:chudder/providers/websocket/socket_hearing.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/dashboard/dashboard_rows.dart';
 import 'package:chudder/screens/dashboard/home_banner_widget.dart';
+import 'package:chudder/screens/dashboard/home_refresh.dart';
 import 'package:chudder/screens/dashboard/music_dashboard_screen.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
@@ -55,13 +58,22 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   late final Timer _timer;
   final GlobalKey<RefreshIndicatorState> _refreshIndicatorKey = GlobalKey<RefreshIndicatorState>();
+  final GlobalKey<RefreshIndicatorState> _musicRefreshKey = GlobalKey<RefreshIndicatorState>();
+
+  late final HomeRefreshSchedule _schedule;
+
+  /// Nothing tells the music rows what was played or marked, so they keep
+  /// asking.
+  final HomeRefreshSchedule _musicSchedule = HomeRefreshSchedule();
+
+  /// With a television playing it is the television that reports how far it
+  /// is, so Home keeps asking.
+  bool get _casting => ref.read(castProvider).status != CastConnectionStatus.idle;
 
   final textController = TextEditingController();
 
   final selectedPoster = ValueNotifier<ItemBaseModel?>(null);
 
-  /// A tick that came while nobody was looking, to be honoured when they are.
-  bool _refreshOwed = false;
   TabsRouter? _tabsRouter;
 
   /// The page's route, from [RouteOf]. Asked for with this page's own context
@@ -77,9 +89,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void initState() {
     super.initState();
-    // A refresh owed while the app was not in use comes due on return.
-    appInUse.addListener(_onTabChanged);
-    _timer = Timer.periodic(const Duration(seconds: 120), (timer) => _tick());
+    // A refresh that came due while the app was not in use is had on return.
+    appInUse.addListener(_refreshIfDue);
+    _timer = Timer.periodic(kHomeRefreshCheck, (_) => _refreshIfDue());
+    // Listened to from the start, to know what came in since.
+    final hearing = ref.read(socketHearingProvider);
+    _schedule = HomeRefreshSchedule(
+      toldSince: () => _casting ? null : hearing.since,
+      upToDate: () =>
+          ref.read(viewsProvider.notifier).lastFetchAnswered && ref.read(dashboardProvider.notifier).lastFetchAnswered,
+    );
     _holdTimer = Timer(_revealHold, () {
       if (mounted) setState(() => _holdOver = true);
     });
@@ -99,17 +118,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     super.didChangeDependencies();
     final tabsRouter = AutoTabsRouter.of(context);
     if (tabsRouter != _tabsRouter) {
-      _tabsRouter?.removeListener(_onTabChanged);
-      _tabsRouter = tabsRouter..addListener(_onTabChanged);
+      _tabsRouter?.removeListener(_refreshIfDue);
+      _tabsRouter = tabsRouter..addListener(_refreshIfDue);
     }
   }
 
   @override
   void dispose() {
-    appInUse.removeListener(_onTabChanged);
+    appInUse.removeListener(_refreshIfDue);
     _timer.cancel();
     _holdTimer?.cancel();
-    _tabsRouter?.removeListener(_onTabChanged);
+    _tabsRouter?.removeListener(_refreshIfDue);
     super.dispose();
   }
 
@@ -123,19 +142,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   /// two minutes for as long as the app was open - a dozen requests a time,
   /// for a screen that was behind the library or a details page. Now it only
   /// refreshes what can be seen, and catches up once when the tab comes back.
-  void _tick() {
-    if (!mounted) return;
-    if (_isVisible && appInUse.value) {
+  /// How often is [HomeRefreshSchedule]'s to say. The music page stands in
+  /// for this one and goes by the same rules.
+  void _refreshIfDue() {
+    if (!mounted || !_isVisible || !appInUse.value) return;
+    if (ref.read(musicDashboardModeProvider)) {
+      if (_musicSchedule.due) _musicRefreshKey.currentState?.show();
+    } else if (_schedule.due) {
       _refreshIndicatorKey.currentState?.show();
     } else {
-      _refreshOwed = true;
+      // What is on now goes by the clock, not by anything the server says.
+      ref.read(dashboardProvider.notifier).keepLiveTvCurrent();
     }
-  }
-
-  void _onTabChanged() {
-    if (!_refreshOwed || !mounted || !_isVisible || !appInUse.value) return;
-    _refreshOwed = false;
-    _refreshIndicatorKey.currentState?.show();
   }
 
   /// Whether the server's [change] concerns the rows on this page: one of
@@ -172,7 +190,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ]);
   }
 
-  Future<void> _refreshHome() async {
+  Future<void> _refreshHome() => _schedule.run(_fetchHome);
+
+  Future<void> _fetchHome() async {
     if (!mounted) return;
     final dashboard = ref.read(dashboardProvider.notifier);
     final bannerSource = ref.read(homeSettingsProvider).carouselSettings;
@@ -210,7 +230,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   Widget _page(BuildContext context) {
     if (ref.watch(musicDashboardModeProvider)) {
-      return const MusicDashboardScreen();
+      return MusicDashboardScreen(refreshKey: _musicRefreshKey, schedule: _musicSchedule);
     }
 
     ref.listen(
@@ -337,7 +357,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         contextRefresh: false,
         refreshKey: _refreshIndicatorKey,
         displacement: 80 + MediaQuery.viewPaddingOf(context).top,
-        onRefresh: () async => await _refreshHome(),
+        onRefresh: _refreshHome,
         liveUpdates: LiveLibraryUpdates(
           affects: _libraryChangeAffects,
           refresh: (_) => _refreshForLibraryChange(),

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'package:collection/collection.dart';
@@ -14,6 +12,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/dashboard/home_refresh.dart';
 import 'package:chudder/screens/dashboard/music_playlist_row.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
@@ -37,31 +36,20 @@ import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 import 'package:chudder/util/action_site.dart';
 
 class MusicDashboardScreen extends ConsumerStatefulWidget {
-  const MusicDashboardScreen({super.key});
+  const MusicDashboardScreen({required this.refreshKey, required this.schedule, super.key});
+
+  /// The page's indicator and when it is due, both kept by the home page this
+  /// stands in for: it knows whether anybody is looking.
+  final GlobalKey<RefreshIndicatorState> refreshKey;
+  final HomeRefreshSchedule schedule;
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _MusicDashboardScreenState();
 }
 
 class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
-  late final Timer _timer;
-  final GlobalKey<RefreshIndicatorState> _refreshIndicatorKey = GlobalKey<RefreshIndicatorState>();
   final selectedPoster = ValueNotifier<ItemBaseModel?>(null);
   MusicTrackSection _selectedRecentTrackSection = MusicTrackSection.recentlyAdded;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 120), (timer) {
-      _refreshIndicatorKey.currentState?.show();
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
 
   Future<void> _refreshHome() async {
     if (mounted) {
@@ -129,9 +117,9 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
         },
       ),
       body: PullToRefresh(
-        refreshKey: _refreshIndicatorKey,
+        refreshKey: widget.refreshKey,
         displacement: 80 + MediaQuery.viewPaddingOf(context).top,
-        onRefresh: () async => await _refreshHome(),
+        onRefresh: () => widget.schedule.run(_refreshHome),
         child: (context) => PinchPosterZoom(
           scaleDifference: (difference) => ref.read(clientSettingsProvider.notifier).addPosterSize(difference),
           child: CustomScrollView(

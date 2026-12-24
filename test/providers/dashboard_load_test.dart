@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:chopper/chopper.dart';
+import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -14,6 +15,7 @@ import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/channel_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
@@ -145,6 +147,15 @@ class _FakeService extends JellyService {
 
   @override
   Future<Response<BaseItemDtoQueryResult>> liveTvChannelsGet({int? limit}) => _hold('channels');
+
+  @override
+  Future<Response<BaseItemDtoQueryResult>> liveTvChannelPrograms({
+    required List<String> channelIds,
+    DateTime? minStartDate,
+    DateTime? maxStartDate,
+    DateTime? minEndDate,
+    DateTime? maxEndDate,
+  }) => _hold('programmes');
 
   @override
   Future<Response<List<RecommendationDto>>> moviesRecommendationsGet({
@@ -313,6 +324,63 @@ void main() {
     api.answer('channels', _emptyItems);
     await settle();
     expect(container.read(dashboardProvider).activePrograms, isEmpty);
+  });
+
+  test('what is on live TV follows the clock without asking, until the programmes run out', () async {
+    final start = DateTime.now();
+    BaseItemDto programme(String id, int from, int until) => BaseItemDto(
+      id: id,
+      name: id,
+      channelId: 'one',
+      type: BaseItemKind.program,
+      startDate: start.add(Duration(minutes: from)),
+      endDate: start.add(Duration(minutes: until)),
+    );
+    final done = refresh();
+    await settle();
+    api.answer('views', _libraries([('tv', CollectionType.livetv)]));
+    api.answer('me', _FakeService.ok(const UserDto(id: 'user')));
+    await settle();
+    api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+    for (final name in ['resume-Video', 'resume-Audio', 'resume-Book', 'nextup']) {
+      api.answerAll(name, _emptyItems);
+    }
+    await done;
+    final news = programme('news', -10, 20);
+    api.answer(
+      'channels',
+      _FakeService.ok(
+        BaseItemDtoQueryResult(
+          items: [BaseItemDto(id: 'one', name: 'One', type: BaseItemKind.tvchannel, currentProgram: news)],
+        ),
+      ),
+    );
+    await settle();
+    api.answer(
+      'programmes',
+      _FakeService.ok(BaseItemDtoQueryResult(items: [news, programme('film', 20, 110), programme('late', 110, 170)])),
+    );
+    await settle();
+
+    // The guide's own, once a session, among them.
+    final channels = api.count('channels');
+    final dashboard = container.read(dashboardProvider.notifier);
+    String? onAt(int minutes) => withClock(Clock.fixed(start.add(Duration(minutes: minutes))), () {
+      dashboard.keepLiveTvCurrent();
+      return (container.read(dashboardProvider).activePrograms.single as ChannelModel).currentProgram?.name;
+    });
+    expect(onAt(1), 'news');
+    expect(onAt(21), 'film');
+    expect(onAt(111), 'late');
+    expect(api.count('channels'), channels);
+    expect(api.count('programmes'), 1);
+
+    onAt(121);
+    expect(api.count('channels'), channels + 1, reason: 'past what was asked for');
+    onAt(122);
+    expect(api.count('channels'), channels + 1, reason: 'no sooner again than Home used to ask');
+    onAt(123);
+    expect(api.count('channels'), channels + 2);
   });
 
   test('a failed fetch still lets the rows under it show', () async {

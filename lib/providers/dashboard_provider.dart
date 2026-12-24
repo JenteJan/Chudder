@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chopper/chopper.dart' show ChopperHttpException;
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -426,6 +427,11 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// and stayed set for good when a request failed.
   Future<void>? _inFlight;
 
+  /// Whether the last fetch of the rows to carry on with was answered. One
+  /// that was not leaves them behind what the server has said since.
+  bool get lastFetchAnswered => _lastFetchAnswered;
+  bool _lastFetchAnswered = false;
+
   Future<void> fetchNextUpAndResume() {
     final running = _inFlight;
     if (running != null) return running;
@@ -442,10 +448,12 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     final builtFor = _rowsBuiltFor;
     try {
       await _fetchContinueRows(current);
+      if (current()) _lastFetchAnswered = true;
     } catch (error) {
       // The rows stay as they were: a refused or failed answer says nothing
       // about what there is to carry on with.
       if (current()) {
+        _lastFetchAnswered = false;
         _rowsBuiltFor ??= builtFor;
         _homeLog.info('Continue rows kept: the server did not answer (${_describe(error)})');
       }
@@ -682,8 +690,42 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// Whether the rows on screen are the downloads', put up while offline.
   bool _offlineRows = false;
 
+  /// When the live TV row was last asked for, and until when what came says
+  /// what is on; null while nothing came.
+  DateTime? _liveTvAsked;
+  DateTime? _liveTvKnownUntil;
+
+  /// How far ahead the programmes come: as [LiveTv.fetchProgramsOf] asks.
+  static const _programsAhead = Duration(hours: 2);
+
+  /// How long before a live TV row without programmes to go by is asked for
+  /// again: every other minute that Home looks at it, as it always was.
+  static const _liveTvAgain = Duration(seconds: 115);
+
+  /// Brings the live TV row up to the clock between two refreshes, from the
+  /// programmes that came with it. Where those have run out, or never came,
+  /// it is asked for again.
+  void keepLiveTvCurrent() {
+    if (_rowsBuiltFor?.liveTv != true || ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
+    final now = clock.now();
+    final until = _liveTvKnownUntil;
+    if (until != null && now.isBefore(until) && state.activePrograms.isNotEmpty) {
+      state = state.copyWith(
+        activePrograms: [
+          for (final channel in state.activePrograms) channel is ChannelModel ? channel.at(now) : channel,
+        ],
+      );
+      return;
+    }
+    final asked = _liveTvAsked;
+    if (asked != null && now.difference(asked) < _liveTvAgain) return;
+    final generation = _generation;
+    _fetchChannels(() => mounted && generation == _generation, kRowItemLimit).ignore();
+  }
+
   /// The live TV row: the channels, each with what is on it now.
   Future<void> _fetchChannels(bool Function() current, int limit) async {
+    final asked = _liveTvAsked = clock.now();
     try {
       // A refusal keeps the row as it was, like any failure here.
       final channels = (await api.liveTvChannelsGet(limit: limit))
@@ -697,6 +739,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
         for (final channel in channels) channel.copyChannelWith(programs: programs[channel.id] ?? const []),
       ];
       if (!current()) return;
+      _liveTvKnownUntil = asked.add(_programsAhead);
       state = state.copyWith(activePrograms: withPrograms);
     } catch (_) {
       // A row missing, not a page.
@@ -1032,6 +1075,9 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     _inFlight = null;
     _refreshing = null;
     _rowsBuiltFor = null;
+    _lastFetchAnswered = false;
+    _liveTvAsked = null;
+    _liveTvKnownUntil = null;
     _serverRows = null;
     _offlineRows = false;
     state = HomeModel();
