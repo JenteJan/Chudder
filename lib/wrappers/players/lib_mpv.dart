@@ -46,6 +46,7 @@ import 'package:chudder/wrappers/players/mpv_properties.dart'
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/scrub_seeker.dart';
 import 'package:chudder/wrappers/players/seek_stall_judge.dart';
+import 'package:chudder/wrappers/players/stream_break.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
 import 'package:chudder/wrappers/players/mpv_colour_space_hdr_output.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
@@ -460,6 +461,102 @@ class LibMPV extends BasePlayer {
 
   @override
   Stream<PlaybackFailure> get failures => _failures.stream;
+
+  /// How long the connection may be silent before it is taken for dead, for
+  /// a conversion longer; null when what is loaded cannot be asked for again.
+  Duration? _silencePatience;
+
+  /// A film from the server that is sent as it is made.
+  bool conversion = false;
+
+  bool _brokenOff = false;
+
+  /// Where the player was last sent, until it is there.
+  final HeadedFor _headedFor = HeadedFor();
+
+  @override
+  bool get brokenOff => _brokenOff;
+
+  /// mpv says the file has ended: whether that is its connection breaking
+  /// (see [endedEarly]), told to the app then. The film goes on reading as
+  /// loading where it stands. As an end, it stood still under a pause
+  /// button, and pause and play started it over from 0:00.
+  bool _breakOff() {
+    if (_brokenOff) return true;
+    if (_silencePatience == null || _loopFile || _loadCompleter?.isCompleted != true) return false;
+    final position = _headedFor.place ?? lastState.position;
+    if (!endedEarly(position: position, duration: lastState.duration)) return false;
+    _brokenOff = true;
+    _deadStreamWatch?.cancel();
+    _seekStallPoll?.cancel();
+    _pausedBufferPoll?.cancel();
+    setState(lastState.update(buffering: true, completed: false, position: position));
+    _tellBroken(
+      position,
+      'ended ${lastState.duration - position} early',
+      cleanEnd: !_openErrors.namesTheNetwork,
+    );
+    return true;
+  }
+
+  void _tellBroken(Duration position, String detail, {bool cleanEnd = false}) {
+    final failure = PlaybackFailure.brokeOff(position: position, detail: detail, cleanEnd: cleanEnd);
+    _log.warning('film broken off at $position: $failure');
+    if (!_failures.isClosed) _failures.add(failure);
+  }
+
+  @override
+  void endAtBreak() {
+    if (!_brokenOff) return;
+    _brokenOff = false;
+    setState(lastState.update(buffering: false, completed: true));
+  }
+
+  Timer? _deadStreamWatch;
+
+  /// Runs while the player waits for film: a connection that died without a
+  /// word is waited on by mpv for as long as it takes (see [DeadStreamJudge]).
+  void _watchForDeadStream() {
+    final patience = _silencePatience;
+    final player = _player;
+    if (patience == null || player == null || _deadStreamWatch?.isActive == true) return;
+    final judge = DeadStreamJudge(patience: patience);
+    final clock = Stopwatch()..start();
+    var asking = false;
+    _deadStreamWatch = Timer.periodic(const Duration(seconds: 1), (timer) async {
+      if (!identical(_player, player) || _brokenOff) {
+        timer.cancel();
+        return;
+      }
+      if (asking || _loadCompleter?.isCompleted != true) return;
+      asking = true;
+      try {
+        final waiting = await _property('paused-for-cache') == 'yes' || await _property('seeking') == 'yes';
+        final speed = int.tryParse(await _property('cache-speed') ?? '') ?? 0;
+        final ahead = double.tryParse(await _property('demuxer-cache-duration') ?? '') ?? 0;
+        if (!timer.isActive) return;
+        if (!waiting && !lastState.buffering) {
+          timer.cancel();
+          return;
+        }
+        final dead = judge.observe(
+          clock.elapsed,
+          DeadStreamSample(
+            waiting: waiting,
+            bytesPerSecond: speed,
+            ahead: Duration(milliseconds: (ahead * 1000).round()),
+          ),
+        );
+        if (!dead) return;
+        // mpv is left as it is: should the connection come to after all, it
+        // plays on, and the app sees that it does.
+        timer.cancel();
+        _tellBroken(_headedFor.place ?? lastState.position, 'the connection is dead');
+      } finally {
+        asking = false;
+      }
+    });
+  }
 
   /// Broken-timestamp fallback, see [_onMpvLog].
   int _invalidTimestampWarnings = 0;
@@ -1574,18 +1671,29 @@ class LibMPV extends BasePlayer {
   void _setupPlayerStreams(mpv.Player player) {
     _playerStreamSubs.addAll([
       player.stream.playing.listen((value) {
+        if (_brokenOff) return;
         setState(lastState.update(playing: value));
         if (value) _audioReturn.resumed();
       }),
-      player.stream.buffering.listen((value) => setState(lastState.update(buffering: value))),
-      player.stream.position.listen((value) => setState(lastState.update(position: value))),
+      player.stream.buffering.listen((value) {
+        if (_brokenOff) return;
+        if (value) _watchForDeadStream();
+        setState(lastState.update(buffering: value));
+      }),
+      player.stream.position.listen((value) {
+        if (_brokenOff || _silencePatience != null && !_headedFor.takes(value, lastState.duration)) return;
+        setState(lastState.update(position: value));
+      }),
       player.stream.duration.listen((value) => setState(lastState.update(duration: value))),
       player.stream.volume.listen((value) {
         setState(lastState.update(volume: value));
       }),
       player.stream.rate.listen((value) => setState(lastState.update(rate: value))),
       player.stream.buffer.listen((value) => setState(lastState.update(buffer: value))),
-      player.stream.completed.listen((value) => setState(lastState.update(completed: value))),
+      player.stream.completed.listen((value) {
+        if (value && _breakOff()) return;
+        setState(lastState.update(completed: value));
+      }),
       // Here with the rest, so the player a crossfade hands over to keeps
       // them: they were dropped with the first player's streams.
       player.stream.log.listen(_onMpvLog),
@@ -1823,6 +1931,15 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
     _loadCompleter = Completer<void>();
+    _brokenOff = false;
+    _deadStreamWatch?.cancel();
+    _silencePatience = !fromServer || kIsWeb
+        ? null
+        : conversion
+            ? const Duration(seconds: 60)
+            : const Duration(seconds: 20);
+    fromServer = false;
+    _headedFor.open(_silencePatience == null || startPosition == Duration.zero ? null : startPosition);
     // The last film's size is not this one's.
     _videoSize.value = null;
     _textureSize?.setSource(null);
@@ -2075,7 +2192,9 @@ class LibMPV extends BasePlayer {
 
   void _startPlaybackFade(bool fadingIn) {
     final player = _player;
-    if (player == null) return;
+    // Broken off, play would start the film over (media_kit's play after an
+    // end): what is wanted is kept for when it is back.
+    if (player == null || _brokenOff) return;
 
     _fadeTimer?.cancel();
 
@@ -2147,6 +2266,7 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> seek(Duration position) async {
     _scrubber.cancel();
+    if (_movedAtBreak(position)) return;
     await _sendSeek(position, SeekPrecision.exact);
   }
 
@@ -2154,7 +2274,15 @@ class LibMPV extends BasePlayer {
   late final ScrubSeeker _scrubber = ScrubSeeker(send: _sendSeek, landed: _waitLanded);
 
   @override
-  Future<void> scrubTo(Duration position) async => _scrubber.scrub(position);
+  Future<void> scrubTo(Duration position) async {
+    if (!_movedAtBreak(position)) _scrubber.scrub(position);
+  }
+
+  /// A seek in a film that is broken off: where it comes back.
+  bool _movedAtBreak(Duration position) {
+    if (_brokenOff) setState(lastState.update(position: position));
+    return _brokenOff;
+  }
 
   @override
   Duration? get scrubTarget => _scrubber.target;
@@ -2162,6 +2290,7 @@ class LibMPV extends BasePlayer {
   Future<void> _sendSeek(Duration position, SeekPrecision precision) async {
     // A keyframe seek lands wherever the keyframe is: nothing to compare.
     _seekTarget = precision == SeekPrecision.exact ? position : null;
+    _headedFor.place = _silencePatience == null ? null : position;
     // Back into the film, away from its end: the next item is not about to
     // come, and the film gets its full read-ahead back.
     final duration = _player?.state.duration ?? Duration.zero;
@@ -2176,6 +2305,7 @@ class LibMPV extends BasePlayer {
     }
     if (_musicPaused) _watchPausedBuffering();
     _watchSeekStall(position);
+    _watchForDeadStream();
   }
 
   /// Waits until mpv has shown the picture a seek to [target] went for - as
@@ -3171,6 +3301,8 @@ class LibMPV extends BasePlayer {
   @override
   Future<void> stop() async {
     unawaited(releaseAudioSession(_audioSession));
+    _brokenOff = false;
+    _deadStreamWatch?.cancel();
     _stopGuardingUpscaling();
     _seekStallPoll?.cancel();
     await dropPreopenedNext();

@@ -762,6 +762,7 @@ class PlaybackState {
     required this.buffering,
     required this.completed,
     required this.failed,
+    required this.playWhenReady,
     this.changeSource,
   });
 
@@ -779,6 +780,10 @@ class PlaybackState {
 
   bool failed;
 
+  /// Whether it is to play, also while it waits for film or has failed and
+  /// [playing] is false.
+  bool playWhenReady;
+
   /// When set, indicates who caused this state update (for SyncPlay inference).
   PlaybackChangeSource? changeSource;
 
@@ -791,6 +796,7 @@ class PlaybackState {
       buffering,
       completed,
       failed,
+      playWhenReady,
       changeSource,
     ];
   }
@@ -808,7 +814,8 @@ class PlaybackState {
       buffering: result[4]! as bool,
       completed: result[5]! as bool,
       failed: result[6]! as bool,
-      changeSource: result[7] as PlaybackChangeSource?,
+      playWhenReady: result[7]! as bool,
+      changeSource: result[8] as PlaybackChangeSource?,
     );
   }
 
@@ -821,7 +828,7 @@ class PlaybackState {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(position, other.position) && _deepEquals(buffered, other.buffered) && _deepEquals(duration, other.duration) && _deepEquals(playing, other.playing) && _deepEquals(buffering, other.buffering) && _deepEquals(completed, other.completed) && _deepEquals(failed, other.failed) && _deepEquals(changeSource, other.changeSource);
+    return _deepEquals(position, other.position) && _deepEquals(buffered, other.buffered) && _deepEquals(duration, other.duration) && _deepEquals(playing, other.playing) && _deepEquals(buffering, other.buffering) && _deepEquals(completed, other.completed) && _deepEquals(failed, other.failed) && _deepEquals(playWhenReady, other.playWhenReady) && _deepEquals(changeSource, other.changeSource);
   }
 
   @override
@@ -830,7 +837,7 @@ class PlaybackState {
 
   @override
   String toString() {
-    return 'PlaybackState(position: $position, buffered: $buffered, duration: $duration, playing: $playing, buffering: $buffering, completed: $completed, failed: $failed, changeSource: $changeSource)';
+    return 'PlaybackState(position: $position, buffered: $buffered, duration: $duration, playing: $playing, buffering: $buffering, completed: $completed, failed: $failed, playWhenReady: $playWhenReady, changeSource: $changeSource)';
   }
 }
 

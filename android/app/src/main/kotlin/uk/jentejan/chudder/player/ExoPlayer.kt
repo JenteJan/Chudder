@@ -139,6 +139,7 @@ internal fun ExoPlayer(
                 buffering = exoPlayer.playbackState == Player.STATE_BUFFERING,
                 completed = exoPlayer.playbackState == Player.STATE_ENDED,
                 failed = exoPlayer.playbackState == Player.STATE_IDLE,
+                playWhenReady = exoPlayer.playWhenReady,
                 changeSource = videoHost.getAndClearPendingPlaybackChangeSource()
             )
         )
@@ -193,6 +194,7 @@ internal fun ExoPlayer(
                         buffering = playbackState == Player.STATE_BUFFERING,
                         completed = playbackState == Player.STATE_ENDED,
                         failed = playbackState == Player.STATE_IDLE,
+                        playWhenReady = exoPlayer.playWhenReady,
                         changeSource = videoHost.getAndClearPendingPlaybackChangeSource()
                     )
                 )

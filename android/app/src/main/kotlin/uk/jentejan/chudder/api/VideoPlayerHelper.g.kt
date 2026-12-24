@@ -767,6 +767,11 @@ data class PlaybackState (
   val buffering: Boolean,
   val completed: Boolean,
   val failed: Boolean,
+  /**
+   * Whether it is to play, also while it waits for film or has failed and
+   * [playing] is false.
+   */
+  val playWhenReady: Boolean,
   /** When set, indicates who caused this state update (for SyncPlay inference). */
   val changeSource: PlaybackChangeSource? = null
 )
@@ -780,8 +785,9 @@ data class PlaybackState (
       val buffering = pigeonVar_list[4] as Boolean
       val completed = pigeonVar_list[5] as Boolean
       val failed = pigeonVar_list[6] as Boolean
-      val changeSource = pigeonVar_list[7] as PlaybackChangeSource?
-      return PlaybackState(position, buffered, duration, playing, buffering, completed, failed, changeSource)
+      val playWhenReady = pigeonVar_list[7] as Boolean
+      val changeSource = pigeonVar_list[8] as PlaybackChangeSource?
+      return PlaybackState(position, buffered, duration, playing, buffering, completed, failed, playWhenReady, changeSource)
     }
   }
   fun toList(): List<Any?> {
@@ -793,6 +799,7 @@ data class PlaybackState (
       buffering,
       completed,
       failed,
+      playWhenReady,
       changeSource,
     )
   }
@@ -804,7 +811,7 @@ data class PlaybackState (
       return true
     }
     val other = other as PlaybackState
-    return VideoPlayerHelperPigeonUtils.deepEquals(this.position, other.position) && VideoPlayerHelperPigeonUtils.deepEquals(this.buffered, other.buffered) && VideoPlayerHelperPigeonUtils.deepEquals(this.duration, other.duration) && VideoPlayerHelperPigeonUtils.deepEquals(this.playing, other.playing) && VideoPlayerHelperPigeonUtils.deepEquals(this.buffering, other.buffering) && VideoPlayerHelperPigeonUtils.deepEquals(this.completed, other.completed) && VideoPlayerHelperPigeonUtils.deepEquals(this.failed, other.failed) && VideoPlayerHelperPigeonUtils.deepEquals(this.changeSource, other.changeSource)
+    return VideoPlayerHelperPigeonUtils.deepEquals(this.position, other.position) && VideoPlayerHelperPigeonUtils.deepEquals(this.buffered, other.buffered) && VideoPlayerHelperPigeonUtils.deepEquals(this.duration, other.duration) && VideoPlayerHelperPigeonUtils.deepEquals(this.playing, other.playing) && VideoPlayerHelperPigeonUtils.deepEquals(this.buffering, other.buffering) && VideoPlayerHelperPigeonUtils.deepEquals(this.completed, other.completed) && VideoPlayerHelperPigeonUtils.deepEquals(this.failed, other.failed) && VideoPlayerHelperPigeonUtils.deepEquals(this.playWhenReady, other.playWhenReady) && VideoPlayerHelperPigeonUtils.deepEquals(this.changeSource, other.changeSource)
   }
 
   override fun hashCode(): Int {
@@ -816,11 +823,12 @@ data class PlaybackState (
     result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.buffering)
     result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.completed)
     result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.failed)
+    result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.playWhenReady)
     result = 31 * result + VideoPlayerHelperPigeonUtils.deepHash(this.changeSource)
     return result
   }
   override fun toString(): String {
-    return "PlaybackState(position=$position, buffered=$buffered, duration=$duration, playing=$playing, buffering=$buffering, completed=$completed, failed=$failed, changeSource=$changeSource)"
+    return "PlaybackState(position=$position, buffered=$buffered, duration=$duration, playing=$playing, buffering=$buffering, completed=$completed, failed=$failed, playWhenReady=$playWhenReady, changeSource=$changeSource)"
   }
 }
 
