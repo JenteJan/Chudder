@@ -2037,6 +2037,7 @@ class LibMPV extends BasePlayer {
     final nearby = resumeNearby && play && _player != null && _openingWatched[_player!] == true;
     resumeNearby = false;
     await _resume.begin(startPosition, near: nearby);
+    if (startPosition > Duration.zero) _log.info('load: starts ${nearby ? 'on the keyframe before' : 'exactly at'} its place');
     final mediaStart = kIsWeb || startPosition <= Duration.zero ? null : startPosition;
     await _prepareConversionOpen(url, startPosition);
 
@@ -2358,6 +2359,7 @@ class LibMPV extends BasePlayer {
   Duration? get scrubTarget => _scrubber.target;
 
   Future<void> _sendSeek(Duration position, SeekPrecision precision) async {
+    if (_resume.pending) _log.info('load: a seek to ${position.inSeconds}s before the film started');
     await _resume.cancel();
     // A keyframe seek lands wherever the keyframe is: nothing to compare.
     _seekTarget = precision == SeekPrecision.exact ? position : null;

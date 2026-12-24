@@ -1222,6 +1222,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
           !recovering &&
           !_isSyncPlayActive &&
           effectiveStartPosition == model.item.userData.playBackPosition;
+      if (!state.resumeNearby && effectiveStartPosition > Duration.zero) {
+        _playbackLog.info('load: an exact start at $effectiveStartPosition, '
+            'saved place ${model.item.userData.playBackPosition}');
+      }
       if (!state.isCasting) {
         _openingAt = effectiveStartPosition;
         mediaState.update((state) => state.copyWith(position: effectiveStartPosition, lastPosition: effectiveStartPosition));
