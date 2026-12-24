@@ -95,7 +95,7 @@ class _FoundCast extends CastNotifier {
   }
 
   @override
-  Future<void> connect(RemoteDevice device) async {
+  Future<void> connect(RemoteDevice device, {bool originals = false}) async {
     connects.add(device.id);
     state = CastState(
       devices: state.devices,
