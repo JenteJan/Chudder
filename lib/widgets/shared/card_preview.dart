@@ -23,7 +23,9 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/app_in_use.dart';
 import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/widgets/shared/preview_texture_size.dart';
 import 'package:chudder/wrappers/players/mpv_contexts.dart';
+import 'package:chudder/wrappers/players/video_texture_size.dart';
 
 final _log = Logger('CardPreview');
 
@@ -93,6 +95,10 @@ class CardPreviewController {
 
   mpv.Player? _player;
   VideoController? _video;
+
+  /// Only on Windows: elsewhere media_kit sizes the texture to each new film
+  /// by itself.
+  PreviewTextureSize? _texture;
   final List<StreamSubscription<Object?>> _subscriptions = [];
 
   Object? _pendingOwner;
@@ -113,13 +119,14 @@ class CardPreviewController {
   }
 
   /// [owner] is selected and shows [item]; it plays once it has stayed so.
-  void select(Object owner, ItemBaseModel item) {
+  /// [cardSize] is how large the card is by then, in physical pixels.
+  void select(Object owner, ItemBaseModel item, {Size Function()? cardSize}) {
     if (_pendingOwner == owner || session.value?.owner == owner) return;
     stopAll();
     if (!canPreview(item)) return;
     _pendingOwner = owner;
     final generation = _generation;
-    _dwell = Timer(kCardPreviewDwell, () => _start(owner, item, generation));
+    _dwell = Timer(kCardPreviewDwell, () => _start(owner, item, generation, cardSize));
   }
 
   /// [owner] is no longer selected.
@@ -140,12 +147,18 @@ class CardPreviewController {
     // card stops twice (the playback starting, then its route opening), and
     // the second used to cancel the first - the preview kept streaming and
     // decoding, muted and unseen, under the film.
-    Future.delayed(_fadeOut + const Duration(milliseconds: 50), () async {
-      if (_disposed || session.value != null) return;
-      try {
-        await _player?.stop();
-      } catch (_) {}
-    });
+    Future.delayed(_fadeOut + const Duration(milliseconds: 50), _letGo);
+  }
+
+  /// Stops the player, unless another preview has taken it, and lets go of
+  /// what it drew into. The player itself stays: see the class.
+  Future<void> _letGo() async {
+    if (_disposed || session.value != null) return;
+    try {
+      await _player?.stop();
+    } catch (_) {}
+    if (_disposed || session.value != null) return;
+    _texture?.stopped();
   }
 
   Future<(mpv.Player, VideoController)> _ensurePlayer() async {
@@ -165,14 +178,25 @@ class CardPreviewController {
         logLevel: mpv.MPVLogLevel.warn,
       ),
     );
+    final hardware = ref.read(videoPlayerSettingsProvider).hardwareAccel;
+    final sized = hardware && defaultTargetPlatform == TargetPlatform.windows;
     final video = VideoController(
       player,
       configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: ref.read(videoPlayerSettingsProvider).hardwareAccel,
+        enableHardwareAcceleration: hardware,
+        width: sized ? PreviewTextureSize.released.width.toInt() : null,
+        height: sized ? PreviewTextureSize.released.height.toInt() : null,
       ),
     );
     _player = player;
     _video = video;
+    if (sized) {
+      final texture = _texture = PreviewTextureSize((size) => setVideoTextureSize(video, size));
+      _subscriptions.add(player.stream.videoParams.listen((params) {
+        final size = Size((params.dw ?? 0).toDouble(), (params.dh ?? 0).toDouble());
+        texture.setSource((params.rotate ?? 0) % 180 != 0 ? size.flipped : size);
+      }));
+    }
 
     if (player.platform is mpv.NativePlayer) {
       final native = player.platform as dynamic;
@@ -197,7 +221,7 @@ class CardPreviewController {
     return (player, video);
   }
 
-  Future<void> _start(Object owner, ItemBaseModel item, int generation) async {
+  Future<void> _start(Object owner, ItemBaseModel item, int generation, Size Function()? cardSize) async {
     _dwell = null;
     if (generation != _generation || !canPreview(item)) return;
     _pendingOwner = null;
@@ -213,29 +237,26 @@ class CardPreviewController {
       bool stale() => generation != _generation || !identical(session.value, current);
       // Stopped while the stream was still opening: the stop may have reached
       // the player before the file did, which then played on with nobody
-      // watching. Stop it again unless another preview has taken the player.
-      Future<void> letGo() async {
-        if (_disposed || session.value != null) return;
-        try {
-          await player.stop();
-        } catch (_) {}
-      }
+      // watching: [_letGo] again then.
 
+      _texture?.open(cardSize?.call() ?? Size.zero);
       _log.info('Preview of ${item.id} (${item.name}) opening at $position');
       // On the media, not set on the player beforehand: the player clears
       // its start position as it lets go of the last file, which comes after.
       await player.open(mpv.Media(_streamUrl(item), start: position), play: true);
-      if (stale()) return await letGo();
+      if (stale()) return await _letGo();
 
       // Ready once this file is moving past where it started. Opening resets
       // what the player reports, so what it said about the last file does not
       // count.
       final moving = position + const Duration(milliseconds: 200);
       final deadline = started.add(const Duration(seconds: 20));
-      while (player.state.position < moving) {
+      // Nor before its texture has the card's size.
+      bool unsized() => _texture != null && video.rect.value?.size == PreviewTextureSize.released;
+      while (player.state.position < moving || unsized()) {
         if (DateTime.now().isAfter(deadline)) throw TimeoutException('no moving picture after 20s');
         await Future.delayed(const Duration(milliseconds: 100));
-        if (stale()) return await letGo();
+        if (stale()) return await _letGo();
       }
       current.ready.value = true;
       _log.info('Preview of ${item.id}: playing after ${DateTime.now().difference(started).inMilliseconds}ms');
@@ -260,6 +281,7 @@ class CardPreviewController {
     stopAll();
     _disposed = true;
     appInUse.removeListener(_onAppInUse);
+    _texture?.dispose();
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
@@ -364,11 +386,14 @@ class _CardPreviewState extends ConsumerState<CardPreview> {
 
   void _onActive() {
     if (widget.active.value && _enabled && _controller.foreground.value) {
-      _controller.select(_owner, widget.item);
+      _controller.select(_owner, widget.item, cardSize: _physicalSize);
     } else {
       _controller.deselect(_owner);
     }
   }
+
+  Size _physicalSize() =>
+      mounted ? (context.size ?? Size.zero) * MediaQuery.devicePixelRatioOf(context) : Size.zero;
 
   void _onSession() {
     final session = _controller.session.value;
