@@ -101,6 +101,7 @@ class CardPreviewController {
   PreviewTextureSize? _texture;
   final List<StreamSubscription<Object?>> _subscriptions = [];
 
+  Timer? _frames;
   Object? _pendingOwner;
   Timer? _dwell;
   int _generation = 0;
@@ -190,6 +191,7 @@ class CardPreviewController {
     );
     _player = player;
     _video = video;
+    if (defaultTargetPlatform == TargetPlatform.windows) _drawUntilMade(video);
     if (sized) {
       final texture = _texture = PreviewTextureSize((size) => setVideoTextureSize(video, size));
       _subscriptions.add(player.stream.videoParams.listen((params) {
@@ -219,6 +221,19 @@ class CardPreviewController {
         if (completed && session.value?.ready.value == true) stopAll();
       }));
     return (player, video);
+  }
+
+  /// Keeps the app drawing until [video] is made, on Windows. Its texture only
+  /// comes with the app's next frame, and on a page where nothing moves there
+  /// was none: the first preview after a start waited for it, unseen, until
+  /// something else on the page moved.
+  void _drawUntilMade(VideoController video) {
+    var asked = 0;
+    final frames = _frames = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      if (++asked > 200) return timer.cancel();
+      SchedulerBinding.instance.scheduleFrame();
+    });
+    video.platform.future.then((_) => frames.cancel(), onError: (_) => frames.cancel());
   }
 
   Future<void> _start(Object owner, ItemBaseModel item, int generation, Size Function()? cardSize) async {
@@ -281,6 +296,7 @@ class CardPreviewController {
     stopAll();
     _disposed = true;
     appInUse.removeListener(_onAppInUse);
+    _frames?.cancel();
     _texture?.dispose();
     for (final subscription in _subscriptions) {
       subscription.cancel();
