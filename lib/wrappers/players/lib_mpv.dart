@@ -57,6 +57,7 @@ import 'package:chudder/wrappers/players/mpv_contexts.dart';
 import 'package:chudder/wrappers/players/mpv_deband.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
 import 'package:chudder/wrappers/players/mpv_renderer.dart';
+import 'package:chudder/wrappers/players/mpv_conversion_open.dart';
 import 'package:chudder/wrappers/players/mpv_resume.dart';
 import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
@@ -830,6 +831,15 @@ class LibMPV extends BasePlayer {
     // sooner there (chudder-lab/bench/film_start).
     await nativePlayer.setProperty('hr-seek-framedrop', 'yes');
     await nativePlayer.setProperty('cache', 'yes');
+    _conversionOpen = MpvConversionOpen(
+      setProperty: (name, value) async => await nativePlayer.setProperty(name, value),
+      command: (args) async => await nativePlayer.command(args),
+    );
+    try {
+      await _conversionOpen!.configure();
+    } catch (e) {
+      log('conversions fetch two pieces at once: $e');
+    }
     // Sized by the machine's memory, see [demuxerCacheMegabytes].
     final cache = demuxerCacheMegabytes(totalBytes: SystemMemory.machineTotal(), bufferSizeMb: _settings.bufferSize);
     await nativePlayer.setProperty('demuxer-max-bytes', '${cache.ahead}M');
@@ -2027,7 +2037,8 @@ class LibMPV extends BasePlayer {
     final nearby = resumeNearby && play && _player != null && _openingWatched[_player!] == true;
     resumeNearby = false;
     await _resume.begin(startPosition, near: nearby);
-    final mediaStart = kIsWeb ? null : startPosition;
+    final mediaStart = kIsWeb || startPosition <= Duration.zero ? null : startPosition;
+    await _prepareConversionOpen(url, startPosition);
 
     // The surface under the app, while the picture goes there: for as long
     // as something plays, let go of at [stop] - it is one layer fewer over
@@ -2201,11 +2212,27 @@ class LibMPV extends BasePlayer {
     }
   }
 
+  /// The film's frame rate as the server has it, for the next [loadVideo]
+  /// (see [MpvConversionOpen.prepare]). Used up by it.
+  double? frameRateHint;
+
+  MpvConversionOpen? _conversionOpen;
+
+  Future<void> _prepareConversionOpen(String url, Duration place) async {
+    final rate = frameRateHint;
+    frameRateHint = null;
+    try {
+      await _conversionOpen?.prepare(url, place, conversion: conversion, frameRate: rate);
+    } catch (e) {
+      log('conversion opened the slow way: $e');
+    }
+  }
+
   Future<void> setStartPosition(Duration position) async {
     if (_player?.platform is mpv.NativePlayer) {
       await (_player?.platform as dynamic).setProperty(
         'start',
-        '${position.inMilliseconds / 1000}',
+        mpvStart(position),
       );
     }
   }

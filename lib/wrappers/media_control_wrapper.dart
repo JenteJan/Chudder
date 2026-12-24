@@ -772,6 +772,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       if (activePlayer is LibMPV && video != null) activePlayer.videoSizeHint = (video.width, video.height);
       if (activePlayer is LibMPV) {
         activePlayer.videoHdrHint = model is TranscodePlaybackModel ? null : video?.isHdr;
+        activePlayer.frameRateHint = video?.frameRate;
       }
       if (activePlayer is LibMPV) {
         // A conversion's stream is made for its place already.
