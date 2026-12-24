@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:http/testing.dart';
 import 'package:pgs_subtitles/pgs_subtitles.dart';
 
@@ -140,6 +143,41 @@ class _Reloads extends PlaybackModelHelper {
         );
     asked.add((sub, isLocalTrackSwitch, serverDraws));
   }
+}
+
+/// The test binding answers every request itself; this does not.
+class _RealHttp extends HttpOverrides {}
+
+/// A server whose answers never end by themselves.
+class _Trickle {
+  int asked = 0;
+  int open = 0;
+  bool _finished = false;
+
+  http.StreamedResponse answer() {
+    asked++;
+    _finished = false;
+    late final StreamController<List<int>> bytes;
+    Timer? sending;
+    bytes = StreamController(
+      onListen: () {
+        open++;
+        bytes.add(_sup());
+        sending = Timer.periodic(const Duration(milliseconds: 10), (_) {
+          if (!_finished) return bytes.add(const [0]);
+          sending?.cancel();
+          bytes.close();
+        });
+      },
+      onCancel: () {
+        open--;
+        sending?.cancel();
+      },
+    );
+    return http.StreamedResponse(bytes.stream, 200);
+  }
+
+  void finish() => _finished = true;
 }
 
 class _Player extends VideoPlayerNotifier {
@@ -415,6 +453,182 @@ void main() {
           return answers == 1 ? http.Response('', 500) : http.Response.bytes(_sup(), 200);
         }),
       );
+    });
+
+    group('what is read leaves again', () {
+      setUp(() {
+        serverDone.complete();
+        PgsSubtitlesNotifier.endedAfter = const Duration(milliseconds: 100);
+        PgsSubtitlesNotifier.unwantedFor = const Duration(milliseconds: 100);
+      });
+      tearDown(() {
+        PgsSubtitlesNotifier.endedAfter = const Duration(seconds: 10);
+        PgsSubtitlesNotifier.unwantedFor = const Duration(seconds: 5);
+      });
+
+      PgsSubtitlesNotifier notifier() => playing.read(pgsSubtitlesProvider.notifier);
+      bool kept(int index, {String item = 'film'}) => notifier().readAlready(item, 'source', index) != null;
+      void plays(PlaybackModel? model) => playing.read(playBackModel.notifier).state = model;
+
+      test('once playback has ended, and is read again on the next play', () async {
+        await withServer(() async {
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          await settle();
+          expect(kept(5), isTrue);
+          plays(null);
+          await settle();
+          expect(kept(5), isFalse);
+
+          plays(film);
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          await settle();
+          expect(pgsState().active, isTrue);
+          expect(requests, 2);
+        });
+      });
+
+      test('not between two loads: a track read ahead is there for its episode', () async {
+        await withServer(() async {
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          final next = _playing([pgs.first, srt], id: 'next');
+          wrapper().readSubtitlesAhead(next);
+          await settle();
+          plays(null);
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          plays(next);
+          await settle();
+          await wrapper().setSubtitleTrack(null, next);
+          expect(pgsState().active, isTrue);
+          expect(requests, 2);
+        });
+      });
+
+      test('memory short: the track drawn and the one read ahead stay, the one before goes', () async {
+        await withServer(() async {
+          final next = _playing([pgs.first, srt], id: 'next');
+          await wrapper().setSubtitleTrack(pgs[0], film);
+          await settle();
+          await wrapper().setSubtitleTrack(pgs[1], film);
+          await settle();
+          expect(kept(5) && kept(6), isTrue, reason: 'switching back is instant');
+          WidgetsBinding.instance.handleMemoryPressure();
+          expect(kept(5), isFalse);
+          expect(kept(6), isTrue);
+          wrapper().readSubtitlesAhead(next);
+          await settle();
+          WidgetsBinding.instance.handleMemoryPressure();
+          expect(kept(6) && kept(5, item: 'next'), isTrue);
+          expect(pgsState().active, isTrue);
+        });
+      });
+
+      /// A server that sends a track bit by bit, for as long as anyone reads.
+      Future<void> slowly(Future<void> Function(_Trickle server) body) async {
+        final server = _Trickle();
+        await http.runWithClient(() => body(server), () => MockClient.streaming((_, _) async => server.answer()));
+        server.finish();
+      }
+
+      test('a download nobody wants is stopped, and a later pick starts it afresh', () async {
+        await slowly((server) async {
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          await settle();
+          expect(server.open, 1);
+          await wrapper().setSubtitleTrack(srt, film);
+          await settle();
+          expect(server.open, 0, reason: 'its answer was let go of');
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          await settle();
+          expect((server.asked, server.open), (2, 1));
+          server.finish();
+          await settle();
+          expect(pgsState().active, isTrue);
+        });
+      });
+
+      test('the film stopped: its download too', () async {
+        await slowly((server) async {
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          await settle();
+          plays(null);
+          await settle();
+          expect((server.asked, server.open), (1, 0));
+        });
+      });
+
+      test('picked away and back at once: the same download goes on', () async {
+        await slowly((server) async {
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          await settle();
+          await wrapper().setSubtitleTrack(srt, film);
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          await settle();
+          expect((server.asked, server.open), (1, 1));
+        });
+      });
+
+      test('a track read ahead goes on through the change of episode, until another is picked', () async {
+        await slowly((server) async {
+          final next = _playing([pgs.first, srt], id: 'next');
+          wrapper().readSubtitlesAhead(next);
+          await settle();
+          plays(next);
+          await settle();
+          expect((server.asked, server.open), (1, 1));
+          await wrapper().setSubtitleTrack(srt, next);
+          await settle();
+          expect(server.open, 0);
+        });
+      });
+
+      test('a request still waiting for its answer is never dropped', () async {
+        serverDone = Completer<void>();
+        await withServer(() async {
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          await wrapper().setSubtitleTrack(srt, film);
+          await settle();
+          await wrapper().setSubtitleTrack(pgs.first, film);
+          serverDone.complete();
+          await settle();
+          expect(requests, 1);
+          expect(pgsState().active, isTrue);
+        });
+      });
+
+      test('a real connection is closed when its download is stopped', () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final sup = _sup();
+        var gone = false;
+        server.listen((request) async {
+          final response = request.response..bufferOutput = false;
+          unawaited(response.done.then((_) => gone = true, onError: (_) => gone = true));
+          // Damage is skipped over by the reader, so any bytes will do.
+          for (var i = 0; !gone && i < 500; i++) {
+            response.add(sup);
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+          if (!gone) await response.close();
+        });
+        final real = ProviderContainer(
+          overrides: [
+            userProvider.overrideWith(AdminUser.new),
+            serverUrlProvider.overrideWith((ref) => 'http://127.0.0.1:${server.port}'),
+            videoPlayerProvider.overrideWith((ref) => _Player(ref, player)),
+          ],
+        );
+        await http.runWithClient(() async {
+          real.read(playBackModel.notifier).state = film;
+          await real.read(videoPlayerProvider).setSubtitleTrack(pgs.first, film);
+          await settle();
+          expect(gone, isFalse);
+          await real.read(videoPlayerProvider).setSubtitleTrack(srt, film);
+          await settle();
+          expect(gone, isTrue);
+        }, () => IOClient(HttpOverrides.runWithHttpOverrides(HttpClient.new, _RealHttp())));
+        real.dispose();
+        await server.close(force: true);
+      });
     });
 
     test('a track the server cannot hand over stays with the player', () async {

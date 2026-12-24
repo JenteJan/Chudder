@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart' show compute, kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserver;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
@@ -29,17 +30,29 @@ final _log = Logger('Playback');
 /// segment at a time with frames let in between (see [runSteppedWork]). A
 /// film's track is tens of megabytes, a second and more of work in one go.
 Future<PgsTimeline> parsePgsTimelineInBackground(Uint8List bytes) =>
-    runSteppedWork(() => _PgsRead(bytes), debugName: 'PGS track');
+    _parsePgs(BackgroundBytes([bytes]));
+
+Future<PgsTimeline> _parsePgs(BackgroundBytes bytes) =>
+    runSteppedWork(() => _PgsRead(bytes.take()), debugName: 'PGS track');
+
+PgsTimeline _readDvd(BackgroundBytes bytes) => parseVobSub(bytes.take());
+
+PgsTimeline _readDvdStart(BackgroundBytes bytes) => parseVobSubPrefix(bytes.take());
+
+/// A whole picture track read in the background ([dvd]: a DVD track's
+/// Matroska, otherwise a .sup).
+Future<PgsTimeline> _parseInBackground(BackgroundBytes bytes, {required bool dvd}) =>
+    dvd ? runInBackground(_readDvd, bytes) : _parsePgs(bytes);
 
 /// What can be drawn of the start of a picture track still being downloaded
 /// ([dvd]: a DVD track's Matroska, otherwise a .sup), read in the
 /// background: only the lines that are whole and have ended.
-Future<PgsTimeline> _parseStartInBackground(Uint8List bytes, {required bool dvd}) async =>
-    dvd ? await compute(parseVobSubPrefix, bytes) : (await parsePgsTimelineInBackground(bytes)).settled;
+Future<PgsTimeline> _parseStartInBackground(BackgroundBytes bytes, {required bool dvd}) async =>
+    dvd ? await runInBackground(_readDvdStart, bytes) : (await _parsePgs(bytes)).settled;
 
-/// Told how a download is getting on: how many bytes are in, and how to have
-/// a copy of them.
-typedef PgsReadProgress = void Function(int received, Uint8List Function() soFar);
+/// Told how a download is getting on: how many bytes are in, and the pieces
+/// they came in. Throwing stops the download.
+typedef PgsReadProgress = void Function(int received, List<Uint8List> soFar);
 
 class _PgsRead extends SteppedWork<PgsTimeline> {
   _PgsRead(Uint8List bytes) : _parse = PgsParse(bytes);
@@ -70,9 +83,9 @@ class PgsSource {
   /// token, so it is not for the log.
   final String location;
 
-  /// Reads the whole track, telling [PgsReadProgress] of a download as it
-  /// comes in.
-  final Future<Uint8List> Function([PgsReadProgress? progress]) read;
+  /// Reads the whole track, in the pieces it came in, telling
+  /// [PgsReadProgress] of a download as it does.
+  final Future<List<Uint8List>> Function([PgsReadProgress? progress]) read;
 
   /// The server's copy of a track of what it streams: one it can draw into
   /// the video instead.
@@ -160,11 +173,15 @@ final pgsSubtitlesProvider = StateNotifierProvider<PgsSubtitlesNotifier, PgsSubt
 /// the player keeps drawing it. A server that only failed this once (busy,
 /// or a proxy that gave up on a long extraction) is asked again while the
 /// track stays picked.
-class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
+class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> with WidgetsBindingObserver {
   PgsSubtitlesNotifier(this.ref) : super(const PgsSubtitles()) {
     // Another video: its tracks are picked again as it loads.
     ref.listen(playBackModel.select((playback) => playback?.item.id), (previous, next) {
       if (state.key != null && next != state.itemId) _clear();
+      if (next == null) return _playbackMayHaveEnded();
+      _goesOn();
+      // What was read ahead for another video is not coming up any more.
+      _ahead.removeWhere((_, itemId) => itemId != next);
     });
     // Another account, a new sign-in or another server: what was refused
     // before may be allowed now.
@@ -180,6 +197,68 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// The tracks read, the last two: switching back and forth between two
   /// languages does not download either again.
   final RecentCache<String, PgsTimeline> _cache = RecentCache(2);
+
+  /// Tracks read ahead of their pick (see [readAhead]), read or still being
+  /// read, with the video each is for: kept until that video's subtitle is
+  /// picked, or another one plays.
+  final Map<String, String> _ahead = {};
+
+  /// How long nothing has to be playing before playback has ended. In a group
+  /// every load passes through "nothing playing", the next episode's too.
+  @visibleForTesting
+  static Duration endedAfter = const Duration(seconds: 10);
+  Timer? _ending;
+
+  /// Playback has ended: a read that comes in now is not kept.
+  bool _ended = false;
+
+  void _playbackMayHaveEnded() {
+    if (_cache.isEmpty && _reading.isEmpty && _ahead.isEmpty) return;
+    _ending?.cancel();
+    _ending = Timer(endedAfter, () {
+      // A television still has the film, or is between two: it comes back to
+      // this device with its subtitle.
+      if (_casting) return _playbackMayHaveEnded();
+      _ended = true;
+      _ahead.clear();
+      _cache.clear();
+    });
+  }
+
+  void _goesOn() {
+    _ending?.cancel();
+    _ended = false;
+  }
+
+  bool get _casting => ref.read(videoPlayerProvider).isCasting;
+
+  /// A film's track is tens of megabytes: only the one drawn and the ones read
+  /// ahead are worth that while memory is short.
+  @override
+  void didHaveMemoryPressure() {
+    for (final key in _cache.keys.toList()) {
+      if (key != state.key && !_ahead.containsKey(key)) _cache.remove(key);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_hearsMemory) WidgetsBinding.instance.removeObserver(this);
+    _ending?.cancel();
+    super.dispose();
+  }
+
+  void _keep(String key, PgsTimeline timeline) {
+    if (!mounted || _ended) return;
+    _cache[key] = timeline;
+    if (_hearsMemory) return;
+    _hearsMemory = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Whether [didHaveMemoryPressure] is listened for: once there is a track
+  /// to let go of.
+  bool _hearsMemory = false;
 
   /// Tracks that could not be read, which the player draws instead - until
   /// the account or the server changes.
@@ -233,12 +312,15 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     bool serverFallback = false,
     bool unseenMeanwhile = false,
   }) {
+    // The video's subtitle is picked: what was read ahead for it has served.
+    _ahead.removeWhere((_, itemId) => itemId == playback.item.id);
     final source = sub == null ? null : sourceFor(playback, sub, includeDvd: includeDvd);
     if (source == null || _failed.contains(source.key)) {
       _clear();
       return false;
     }
     if (state.key == source.key) return state.active;
+    _goesOn();
     final load = ++_load;
     final cached = _cache.get(source.key);
     final start = cached == null && unseenMeanwhile ? _started[source.key] : null;
@@ -271,11 +353,17 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   void readAhead(PlaybackModel playback, SubStreamModel? sub, {bool includeDvd = false}) {
     final source = sub == null ? null : sourceFor(playback, sub, includeDvd: includeDvd);
     if (source == null || _failed.contains(source.key)) return;
+    _goesOn();
+    // One video comes next.
+    _ahead
+      ..removeWhere((_, itemId) => itemId != playback.item.id)
+      ..[source.key] = playback.item.id;
     if (_cache.containsKey(source.key) || _reading.containsKey(source.key)) return;
     _log.info('PGS #${sub!.index} of ${playback.item.id} read ahead of its pick');
     unawaited(_readShared(source, sub).then((timeline) {
-      _cache[source.key] = timeline;
+      _keep(source.key, timeline);
     }, onError: (Object error) {
+      if (error is _NotWanted) return;
       _log.warning('PGS #${sub.index} could not be read ahead: $error');
     }));
   }
@@ -328,7 +416,9 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       if (key.startsWith(prefix)) return Future.value(_cache.peek(key)!);
     }
     for (final MapEntry(:key, :value) in _reading.entries) {
-      if (key.startsWith(prefix)) return value;
+      if (!key.startsWith(prefix)) continue;
+      _awaited.add(key);
+      return value;
     }
     return null;
   }
@@ -367,7 +457,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     for (var attempt = 0;; attempt++) {
       try {
         final timeline = await _readShared(source, sub);
-        _cache[source.key] = timeline;
+        _keep(source.key, timeline);
         if (load != _load || !mounted) return;
         _log.info('PGS #${sub.index} drawn by the app ${watch.elapsedMilliseconds} ms after the pick');
         // Its first lines may be the app's already (see [_showStart]).
@@ -381,6 +471,8 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
         // The player still draws it: the pick again, which now finds it read
         // and tells the player to stop.
         if (!handedOver) await _handOver(sub);
+        return;
+      } on _NotWanted {
         return;
       } catch (error) {
         if (serverFallback && source.fromServer) {
@@ -479,11 +571,36 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       error is TimeoutException || (error is _HttpStatus && (error.code == 408 || error.code == 429));
 
   /// The read of [source], shared with any other under way for it.
-  Future<PgsTimeline> _readShared(PgsSource source, SubStreamModel sub) =>
-      _reading[source.key] ??= _parse(source, sub).whenComplete(() {
-        _reading.remove(source.key);
-        _started.remove(source.key);
-      });
+  Future<PgsTimeline> _readShared(PgsSource source, SubStreamModel sub) {
+    final underWay = _reading[source.key];
+    if (underWay != null) return underWay;
+    late final Future<PgsTimeline> read;
+    read = _parse(source, sub).whenComplete(() {
+      // One given up may have been asked for again by now.
+      if (identical(_reading[source.key], read)) _forgetRead(source.key);
+    });
+    return _reading[source.key] = read;
+  }
+
+  void _forgetRead(String key) {
+    _reading.remove(key);
+    _started.remove(key);
+    _awaited.remove(key);
+  }
+
+  /// Reads under way that the timing check waits for too (see
+  /// [readAlready]).
+  final Set<String> _awaited = {};
+
+  /// How long a track that is coming in goes on without anyone wanting it. A
+  /// pick away and back within it joins the same download.
+  @visibleForTesting
+  static Duration unwantedFor = const Duration(seconds: 5);
+
+  /// Whether anything is to be drawn from track [key] yet. While casting it
+  /// always is: the film comes back to this device with its subtitle.
+  bool _wanted(String key) =>
+      state.key == key || _ahead.containsKey(key) || _awaited.contains(key) || _casting;
 
   /// The lines of tracks still downloading, as far as they have come (see
   /// [_readStart]), by track.
@@ -502,7 +619,27 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     final dvd = _isDvd(sub.codec);
     var next = startBytes;
     var reading = false;
-    void progress(int received, Uint8List Function() soFar) {
+    final unwanted = Stopwatch();
+    void progress(int received, List<Uint8List> soFar) {
+      if (!mounted) throw const _NotWanted();
+      // Only here, as the bytes come in: the server has the track ready by
+      // then, and nothing it did for it is lost (see [_ask]). Not in a
+      // browser, where all of it is in already.
+      if (!kIsWeb) {
+        if (_wanted(source.key)) {
+          unwanted
+            ..stop()
+            ..reset();
+        } else {
+          unwanted.start();
+          if (unwanted.elapsed >= unwantedFor) {
+            _log.info('PGS #${sub.index}: nobody wants it any more, its download stopped at $received bytes');
+            // At once, so that a pick from here on starts afresh.
+            _forgetRead(source.key);
+            throw const _NotWanted();
+          }
+        }
+      }
       // Not in a browser: its client hands the body over whole, and a read
       // of all of it there runs on the page's own thread, beside the full one.
       if (kIsWeb || reading || received < next || watch.elapsed < startAfter) return;
@@ -511,15 +648,19 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       if (state.key != source.key || !state.unseenMeanwhile || state.complete && state.timeline != null) return;
       reading = true;
       next = received * 4;
-      unawaited(_readStart(source.key, soFar(), dvd: dvd).whenComplete(() => reading = false));
+      unawaited(_readStart(source.key, BackgroundBytes(soFar), dvd: dvd).whenComplete(() => reading = false));
     }
 
-    final bytes = await source.read(progress);
-    final timeline = dvd ? await compute(parseVobSub, bytes) : await parsePgsTimelineInBackground(bytes);
+    final pieces = await source.read(progress);
+    final length = pieces.fold(0, (sum, piece) => sum + piece.length);
+    final bytes = BackgroundBytes(pieces);
+    // Not held on to while they are read.
+    pieces.clear();
+    final timeline = await _parseInBackground(bytes, dvd: dvd);
     // Keep the original track selected if no pictures could be read.
     if (timeline.isEmpty) throw const FormatException('no subtitles in the stream');
     _log.info(
-      'PGS #${sub.index} read: ${bytes.length} bytes, ${timeline.sets.length} lines, '
+      'PGS #${sub.index} read: $length bytes, ${timeline.sets.length} lines, '
       'canvas ${timeline.canvasSize}, ${watch.elapsedMilliseconds} ms',
     );
     return timeline;
@@ -528,7 +669,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
   /// Reads the start of track [key], [bytes] of it so far, and draws its
   /// lines while it is still the pick and the rest is not in: a long film's
   /// track takes a while to come over a television's wifi.
-  Future<void> _readStart(String key, Uint8List bytes, {required bool dvd}) async {
+  Future<void> _readStart(String key, BackgroundBytes bytes, {required bool dvd}) async {
     final PgsTimeline start;
     try {
       start = await _parseStartInBackground(bytes, dvd: dvd);
@@ -585,7 +726,7 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
       if (dvd || !url.toLowerCase().endsWith('.sup')) return null;
       final file = File(url);
       if (!file.existsSync()) return null;
-      return PgsSource('$itemId|file|$url', url, ([_]) => file.readAsBytes());
+      return PgsSource('$itemId|file|$url', url, ([_]) async => [await file.readAsBytes()]);
     }
     if (playback is OfflinePlaybackModel || playback is TvPlaybackModel) return null;
     final mediaSourceId = playback.mediaSourceId;
@@ -659,15 +800,17 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     throw _HttpStatus(response.statusCode);
   }
 
-  static Future<Uint8List> _download(String address, [PgsReadProgress? progress]) async {
+  static Future<List<Uint8List>> _download(String address, [PgsReadProgress? progress]) async {
     final (client, response) = await _ask(address);
     try {
-      final body = BytesBuilder(copy: false);
+      final pieces = <Uint8List>[];
+      var received = 0;
       await for (final chunk in response.stream.timeout(stallTimeout)) {
-        body.add(chunk);
-        progress?.call(body.length, body.toBytes);
+        pieces.add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk));
+        received += chunk.length;
+        progress?.call(received, pieces);
       }
-      return body.takeBytes();
+      return pieces;
     } finally {
       client.close();
     }
@@ -679,6 +822,11 @@ class PgsSubtitlesNotifier extends StateNotifier<PgsSubtitles> {
     final (client, _) = await _ask(address);
     client.close();
   }
+}
+
+/// A download stopped because nobody wants the track any more.
+class _NotWanted implements Exception {
+  const _NotWanted();
 }
 
 class _HttpStatus implements Exception {
