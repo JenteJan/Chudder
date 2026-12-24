@@ -536,8 +536,8 @@ class PlaybackModelHelper {
       prepared = null;
     }
     if (prepared != null) log('Playback: going on to ${newItem.name}, set up ahead');
-    final newModel = prepared ??
-        (await createPlaybackModel(
+    Future<PlaybackModel?> setUp() async =>
+        await createPlaybackModel(
           null,
           newItem,
           oldModel: currentModel,
@@ -548,14 +548,32 @@ class PlaybackModelHelper {
           // switching to the stream for the next episode because the server
           // happens to be in reach.
           preferDownloaded: currentModel is OfflinePlaybackModel,
-        )) ??
+        ) ??
         await _createOfflinePlaybackModel(
           newItem,
           null,
           await ref.read(syncProvider.notifier).getSyncedItem(newItem.id),
           oldModel: currentModel,
         );
-    if (newModel == null) return null;
+
+    final asked = ++_nextAsked;
+    final newModel = prepared ??
+        await setUp() ??
+        await _onceServerIsBack(
+          setUp,
+          // Something else was chosen meanwhile: another item, a stop, or
+          // playing on with what was there.
+          stillWanted: () =>
+              asked == _nextAsked &&
+              ref.read(playBackModel)?.item.id == currentModel?.item.id &&
+              ref.read(videoPlayerProvider).lastState?.playing != true,
+        );
+    if (newModel == null) {
+      if (asked == _nextAsked) {
+        ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(buffering: false));
+      }
+      return null;
+    }
     // The new model inherits oldModel.playbackQueue verbatim, so its
     // mainQueueCurrentId still points at the episode we just left.
     // nextVideo/previousVideo anchor on that id, so without this advance
@@ -566,6 +584,36 @@ class PlaybackModelHelper {
     final start = await startOfNewVideo(modelToLoad, finishedCurrent: finishedCurrent);
     ref.read(videoPlayerProvider.notifier).loadPlaybackItem(modelToLoad, start, previousFinished: finishedCurrent);
     return modelToLoad;
+  }
+
+  /// Counts the items [loadNewVideo] was asked for: only the last one is
+  /// still waited for.
+  static int _nextAsked = 0;
+
+  /// What [setUp] makes once the server answers, when it failed because the
+  /// server is away: an episode ending in the minute a server restarts, or
+  /// the Wi-Fi drops, was the end of the evening. Null when the server is
+  /// there and has nothing to play, when it is no longer [stillWanted], and
+  /// after some ten minutes - counted in tries, so that a computer asleep
+  /// does not use them up.
+  Future<PlaybackModel?> _onceServerIsBack(
+    Future<PlaybackModel?> Function() setUp, {
+    required bool Function() stillWanted,
+  }) async {
+    final connectivity = ref.read(connectivityStatusProvider.notifier);
+    for (var tries = 0; tries < 120 && stillWanted(); tries++) {
+      if (await connectivity.serverAnswers()) {
+        // Marked offline meanwhile, only downloads would be looked at.
+        await connectivity.checkConnectivity();
+        if (!stillWanted()) return null;
+        final model = await setUp();
+        if (model != null) return stillWanted() ? model : null;
+        if (await connectivity.serverAnswers()) return null;
+      }
+      if (tries == 0) log('Playback: the server is away; the next item waits for it');
+      await Future<void>.delayed(const Duration(seconds: 5));
+    }
+    return null;
   }
 
   /// Where [loadNewVideo] starts [model]: from the top when the item before it

@@ -257,4 +257,62 @@ void main() {
       });
     });
   });
+
+  group('the next item, with the server away as it is due', () {
+    /// The first film at its end, and going on to the second asked for.
+    void due(void Function(FakeAsync async) body) => ready((async, notifier) {
+      unawaited(notifier.loadPlaybackItem(first, const Duration(minutes: 119)));
+      async.elapse(const Duration(seconds: 2));
+      player.says(position: const Duration(minutes: 119, seconds: 55), playing: true, buffering: false);
+      async.elapse(const Duration(seconds: 2));
+      player.loads.clear();
+      jellyfin.away = true;
+      unawaited(container.read(playbackModelHelper).loadNewVideo(second.item, finishedCurrent: true));
+      async.elapse(const Duration(seconds: 90));
+      body(async);
+    });
+
+    test('starts once the server is back', () {
+      due((async) {
+        expect(player.loads, isEmpty);
+        expect(now().preparing, isTrue, reason: 'the play button shows it loading');
+        jellyfin.away = false;
+        async.elapse(const Duration(seconds: 60));
+        expect(player.loads.single.url, contains('next'));
+      });
+    });
+
+    test('is let go of when the person plays on with what was there', () {
+      due((async) {
+        unawaited(container.read(videoPlayerProvider.notifier).userPlay());
+        async.elapse(const Duration(seconds: 6));
+        jellyfin.away = false;
+        async.elapse(const Duration(minutes: 2));
+        expect(player.loads, isEmpty);
+      });
+    });
+
+    test('is given up in the end, with the buttons back', () {
+      due((async) {
+        async.elapse(const Duration(minutes: 25));
+        expect((now().buffering, now().preparing), (false, false));
+        final asked = jellyfin.asked;
+        async.elapse(const Duration(minutes: 5));
+        expect(jellyfin.asked, asked);
+      });
+    });
+  });
+
+  test('an item the server has nothing to play for does not leave the player loading', () {
+    ready((async, notifier) {
+      unawaited(notifier.loadPlaybackItem(first, place));
+      async.elapse(const Duration(seconds: 2));
+      player.says(position: place, playing: true, buffering: false);
+      async.elapse(const Duration(seconds: 1));
+      final gone = second.item.copyWith(id: 'gone');
+      unawaited(container.read(playbackModelHelper).loadNewVideo(gone));
+      async.elapse(const Duration(seconds: 40));
+      expect((now().buffering, now().preparing), (false, false));
+    });
+  });
 }
