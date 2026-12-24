@@ -283,8 +283,14 @@ class _User extends User {
 }
 
 class _Connectivity extends ConnectivityStatus {
+  _Connectivity(this.member);
+  final SimMember member;
+
   @override
   ConnectionState build() => ConnectionState.wifi;
+
+  @override
+  Future<bool> serverAnswers() async => member.online;
 }
 
 class _Helper extends PlaybackModelHelper {
@@ -400,7 +406,7 @@ class SimMember {
     container = ProviderContainer(overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
       userProvider.overrideWith(() => _User(account)),
-      connectivityStatusProvider.overrideWith(_Connectivity.new),
+      connectivityStatusProvider.overrideWith(() => _Connectivity(this)),
       jellyApiProvider.overrideWith(() => _Api(this)),
       jellyfinWebSocketControllerProvider.overrideWith(() => SimSocket(this)),
       videoPlayerProvider.overrideWith((ref) => _Notifier(ref, sim)),

@@ -35,6 +35,9 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   bool get subtitlesInApp => false;
 
   @override
+  bool get takesAudioFocus => true;
+
+  @override
   Future<void> dispose() async {
     nativeActivityStarted = false;
     return activity.disposeActivity();
@@ -66,7 +69,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     _opening = true;
     _comesBack = fromServer;
     fromServer = false;
-    _returning = _brokenOff;
+    _returning = _brokenOff || goesOn;
+    goesOn = false;
     _brokenOff = false;
     _wantsPlaying = play;
     _started = false;
@@ -85,6 +89,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     return activity.launchActivity();
   }
 
+  Future<void> closeScreen() => activity.disposeActivity();
+
   /// What is loaded can be asked of the server again (see [fromServer]).
   bool _comesBack = false;
 
@@ -95,7 +101,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   bool _started = false;
 
   /// Where it was loaded to start, and whether that was to get it back after
-  /// a break: failing to open is that same break then.
+  /// a break, or [goesOn]: failing to open is a break then too.
   Duration _start = Duration.zero;
   bool _returning = false;
 
@@ -246,6 +252,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       playing: state.playing,
       position: Duration(milliseconds: state.position),
       buffer: Duration(milliseconds: state.buffered),
+      // Below zero until Media3 knows it.
+      duration: state.duration > 0 ? Duration(milliseconds: state.duration) : null,
       buffering: state.buffering,
       completed: state.completed,
       changeSource: state.changeSource,
@@ -253,6 +261,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     );
     _stateController.add(lastState);
   }
+
+  static const _asGoodAsOver = Duration(seconds: 1);
 
   /// Media3 stopped on [error]; the player stays stopped until it is given a
   /// stream again. Told on as a [PlaybackFailure], once per load.
@@ -268,14 +278,26 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       return;
     }
     _failureReported = true;
+    final length = lastState.duration;
+    if (_started && length > Duration.zero && length - lastState.position < _asGoodAsOver) {
+      // A conversion's last segment can be an empty shell, past the end of
+      // the picture: Media3 fails on it with the whole film shown.
+      _log.info('failed at the very end, taken for the end: $failure');
+      lastState = lastState.update(playing: false, buffering: false, completed: true);
+      _stateController.add(lastState);
+      return;
+    }
     _log.warning('playback failed: $failure');
     if (_failures.isClosed) return;
-    // Media3 has tried it again itself, and stands still now.
-    _failures.add(
-      _comesBack && failure.kind == PlaybackFailureKind.network
-          ? PlaybackFailure(failure.kind, detail: failure.detail, position: failure.position, gaveUp: true)
-          : failure,
-    );
+    // Media3 has tried it again itself, and stands still now, whatever it
+    // was: with nothing said of that, the screen stayed black for good.
+    _failures.add(PlaybackFailure(
+      failure.kind,
+      httpStatus: failure.httpStatus,
+      detail: failure.detail,
+      position: failure.position,
+      gaveUp: _comesBack || failure.kind != PlaybackFailureKind.network,
+    ));
   }
 
   final StreamController<PlayerState> _stateController = StreamController.broadcast();

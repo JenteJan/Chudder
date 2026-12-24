@@ -82,6 +82,25 @@ void main() {
     expect((state.playing, state.buffering, state.completed, state.position), (true, true, false, _place));
   });
 
+  test('the next episode, begun by itself with the server away, waits for it', () async {
+    player.goesOn = true;
+    await load();
+    networkFails(Duration.zero);
+    says(Duration.zero, failed: true, toPlay: true);
+    await pumpEventQueue();
+    expect(told.single.streamBroke, isTrue);
+    expect(player.brokenOff, isTrue);
+    expect((player.lastState.playing, player.lastState.buffering), (true, true));
+  });
+
+  test('a film somebody starts with the server away says so', () async {
+    await load();
+    networkFails(Duration.zero);
+    await pumpEventQueue();
+    expect(told.single.streamBroke, isFalse);
+    expect(told.single.gaveUp, isTrue);
+  });
+
   test('a proxy in front of a server that restarts is the same break', () async {
     await load();
     says(_place, playing: true);
@@ -97,6 +116,54 @@ void main() {
     );
     await pumpEventQueue();
     expect(told.single.streamBroke, isTrue);
+  });
+
+  test('it says how long the film is, once it knows', () async {
+    await load();
+    says(Duration.zero, buffering: true, length: const Duration(milliseconds: -1));
+    expect(player.lastState.duration, Duration.zero);
+    says(_place, playing: true);
+    expect(player.lastState.duration, _length);
+  });
+
+  test('failing on the last bit of a film that has all been shown is its end', () async {
+    void fails(Duration at) => player.onPlayerError(
+      PlayerError(
+        errorCode: 2000,
+        codeName: 'ERROR_CODE_IO_UNSPECIFIED',
+        message: 'Source error',
+        track: PlayerErrorTrack.unknown,
+        position: at.inMilliseconds,
+      ),
+    );
+    await load();
+    says(_length - const Duration(milliseconds: 100), playing: true);
+    fails(_length);
+    await pumpEventQueue();
+    expect(told, isEmpty);
+    expect(player.lastState.completed, isTrue);
+
+    await load();
+    says(_place, playing: true);
+    fails(_place);
+    await pumpEventQueue();
+    expect(told, hasLength(1));
+    expect(player.lastState.completed, isFalse);
+  });
+
+  test('a stream it cannot read ends it there, and is not left black', () async {
+    await load();
+    player.onPlayerError(
+      PlayerError(
+        errorCode: 2000,
+        codeName: 'ERROR_CODE_IO_UNSPECIFIED',
+        message: 'Source error',
+        track: PlayerErrorTrack.unknown,
+        position: 0,
+      ),
+    );
+    await pumpEventQueue();
+    expect(failureShowsError(told.single, serverCanHelp: true), isTrue);
   });
 
   test('a film that was paused stays paused', () async {

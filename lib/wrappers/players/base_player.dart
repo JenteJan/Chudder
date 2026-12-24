@@ -38,6 +38,11 @@ abstract class BasePlayer {
   /// download or a file here.
   bool fromServer = false;
 
+  /// The next [loadVideo] goes on to the next item, mostly by itself: a
+  /// server away just then is a break to come back from, not a failure to
+  /// open. Used up by it, as [fromServer].
+  bool goesOn = false;
+
   /// Whether what was loaded broke off (see PlaybackFailure.brokeOff) and has
   /// not come back: nothing plays until it is loaded again. [lastState]
   /// then has where it stands and whether it is to play on.
@@ -46,6 +51,11 @@ abstract class BasePlayer {
   /// What broke off was the end after all: the file stops short of the length
   /// it gives.
   void endAtBreak() {}
+
+  /// Whether the player takes the device's audio focus for itself as it
+  /// plays. The app then leaves it alone: asked for twice, the second takes
+  /// it from the first, which pauses for that as for any other app.
+  bool get takesAudioFocus => false;
 
   /// Whether [setSpeed] actually changes the playback rate. Remote players
   /// whose protocol has no rate command override this to false so consumers
