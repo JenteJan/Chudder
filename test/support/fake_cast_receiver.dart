@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -7,15 +8,26 @@ import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 /// What a [FakeCastReceiver] makes of a stream it is given.
-enum CastVerdict { plays, refuses, breaks, noPicture, hangs }
+enum CastVerdict { plays, refuses, breaks, noPicture, hangs, stuck }
 
 /// Google's receiver as the app meets it over the media namespace: loads,
 /// runs a clock, tells its status on request, and answers for the item before
 /// just after a load, as real ones do.
-class FakeCastReceiver implements CastMessageTransport {
+class FakeCastReceiver implements CastMessageTransport, RestartsReceiver {
   FakeCastReceiver({this.judge});
 
   final CastVerdict Function(int load)? judge;
+
+  /// Looks at the stream before it gives up on it, as a real one does.
+  Future<void> _look(String url) async {
+    try {
+      final uri = Uri.parse(url);
+      if (!uri.hasAuthority) return;
+      // The app's own address is this computer's; it listens on all of them.
+      final request = await HttpClient().getUrl(uri.replace(host: '127.0.0.1'));
+      await (await request.close()).first;
+    } catch (_) {}
+  }
 
   final _messages = StreamController<String>.broadcast();
   final _links = StreamController<CastLinkEvent>.broadcast();
@@ -24,12 +36,33 @@ class FakeCastReceiver implements CastMessageTransport {
   final List<double> volumes = [];
   bool? closedWithStop;
 
+  /// Whether it can be started anew, how long that takes, and how often it was.
+  @override
+  bool canRestart = false;
+  Duration restartTime = const Duration(milliseconds: 50);
+  int restarts = 0;
+
+  @override
+  Future<bool> restartReceiver() async {
+    restarts++;
+    _session = 0;
+    _media = null;
+    _clock.stop();
+    await Future<void>.delayed(restartTime);
+    return true;
+  }
+
+  /// The picture stops, and nothing is said of it.
+  void freeze() {
+    _base = position;
+    _clock
+      ..stop()
+      ..reset();
+  }
+
   /// Says nothing of a load until it plays or stands still, as an old
   /// Chromecast does for seconds.
   bool quietLoads = false;
-
-  /// Where the times in a stream begin, when they are the film's.
-  Duration? streamBegins;
 
   int _session = 0;
   String _state = 'IDLE';
@@ -60,7 +93,7 @@ class FakeCastReceiver implements CastMessageTransport {
         'playerState': _state,
         'idleReason': ?_idleReason,
         'currentTime': position.inMilliseconds / 1000,
-        if (_verdict != CastVerdict.noPicture) 'videoInfo': {'width': 1920, 'height': 1080},
+        if (_verdict != CastVerdict.noPicture && _verdict != CastVerdict.hangs) 'videoInfo': {'width': 1920, 'height': 1080},
         'media': ?_media,
       },
     ],
@@ -87,19 +120,20 @@ class FakeCastReceiver implements CastMessageTransport {
         loads.add(message);
         _verdict = judge?.call(loads.length) ?? CastVerdict.plays;
         if (_verdict == CastVerdict.refuses) {
-          scheduleMicrotask(() => _say({'type': 'LOAD_FAILED', 'requestId': request, 'detailedErrorCode': 905}));
+          await _look((message['media'] as Map)['contentId'] as String);
+          _say({'type': 'LOAD_FAILED', 'requestId': request, 'detailedErrorCode': 905});
           return;
         }
         _session++;
         _media = message['media'] as Map<String, dynamic>;
         _base = Duration(milliseconds: ((message['currentTime'] as num) * 1000).round());
-        _base = streamBegins ?? _base;
         _idleReason = null;
         _state = 'BUFFERING';
         _clock.reset();
         if (!quietLoads) scheduleMicrotask(() => _tell(request: request));
-        if (_verdict == CastVerdict.hangs) return;
+        if (_verdict == CastVerdict.hangs || _verdict == CastVerdict.stuck) return;
         final session = _session;
+        if (_verdict == CastVerdict.breaks) await _look(_media!['contentId'] as String);
         Timer(const Duration(milliseconds: 300), () {
           if (session != _session) return;
           if (_verdict == CastVerdict.breaks) return end('ERROR');

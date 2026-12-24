@@ -611,7 +611,6 @@
     },
     "unPlayed": "Não reproduzido",
     "unableToConnectHost": "Não é possível conectar ao host",
-    "videoScalingFillScreenNotif": "Preenchimento de tela substitui ajuste de vídeo, em rotação horizontal",
     "year": "{count, plural, other{Anos} one{Ano}}",
     "@year": {
         "description": "year",
@@ -623,7 +622,6 @@
         }
     },
     "unableToReverseAction": "Esta ação não pode ser revertida. Ela removerá todas as configurações.",
-    "videoScalingScaleDown": "Diminuir escala",
     "viewPhotos": "Ver fotos",
     "syncedItems": "Itens sincronizados",
     "syncRemoveDataTitle": "Remover dados sincronizados?",
@@ -655,7 +653,6 @@
     "useDefaults": "Usar padrões",
     "userName": "Nome de usuário",
     "unknown": "Desconhecido",
-    "videoScalingFitWidth": "Ajustar largura",
     "watchOn": "Assistir em",
     "writer": "{count, plural, other{Escritor} two{Escritores}}",
     "@writer": {
@@ -668,13 +665,6 @@
         }
     },
     "video": "{count, plural, one{Vídeo} other{Vídeos}}",
-    "videoScaling": "Dimensionamento de vídeo",
-    "videoScalingFill": "Preencher",
-    "videoScalingFillScreenTitle": "Preencher tela",
-    "videoScalingFitHeight": "Ajustar altura",
-    "videoScalingContain": "Conter",
-    "videoScalingFillScreenDesc": "Preencha a barra de navegação e status",
-    "videoScalingCover": "Cobrir",
     "nativeName": "Português (Brasil)",
     "homeBannerSlideshow": "Apresentação de slides",
     "settingsHomeBannerInformationDesc": "Informações para mostrar no banner inicial",
@@ -782,7 +772,6 @@
     },
     "aboutLicenses": "Licenças",
     "screenBrightness": "Brilho da tela",
-    "scale": "Escala",
     "playBackSettings": "Configurações de reprodução",
     "settingsHomeBannerTitle": "Banner inicial",
     "settingsHomeBannerDescription": "Exibir como apresentação de slides, carrossel ou ocultar o banner",

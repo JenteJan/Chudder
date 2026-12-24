@@ -392,13 +392,6 @@
             }
         }
     },
-    "videoScaling": "Skalowanie wideo",
-    "videoScalingContain": "Zawrzyj",
-    "videoScalingCover": "Pokryj",
-    "videoScalingFill": "Wypełnij",
-    "videoScalingFillScreenDesc": "Wypełnij obszar nawigacji i panel statusu",
-    "videoScalingFillScreenTitle": "Wypełnij ekran",
-    "videoScalingFitWidth": "Dopasuj Szerokość",
     "watchOn": "Oglądaj na",
     "addToNewCollection": "Nowa kolekcja",
     "addItemsToCollection": "Dodaj {itemLength} przedmiot(y/ów) do kolekcji",
@@ -452,7 +445,6 @@
         }
     },
     "subtitleConfiguration": "Konfiguracja napisów",
-    "scale": "Skala",
     "settingsAutoNextDesc": "Wyświetla podgląd następnego odcinka pod koniec, jeśli w kolejce znajduje się inny element",
     "autoNextOffSmartTitle": "Inteligentnie",
     "speed": "Szybkość",
@@ -667,9 +659,7 @@
     "settingsPlayerMobileWarning": "Włączenie akceleracji sprzętowej i natywnej biblioteki napisów \"libass\" na Androidzie może spowodować, że niektóre napisy się nie wyrenderują.",
     "settingsNextUpCutoffDays": "Dni do ukrycia w sekcji \"Następne\"",
     "settingsQuickConnectTitle": "Szybkie łączenie",
-    "videoScalingScaleDown": "Skaluj w Dół",
     "settingsPosterSize": "Wielkość plakatów",
-    "videoScalingFitHeight": "Dopasuj Wysokość",
     "settingsPlayerTitle": "Odtwarzacz",
     "settingsPlayerVideoHWAccelDesc": "Użyj karty graficznej do renderowania wideo (zalecane)",
     "schemeSettingsNeutral": "Neutralny",
@@ -998,7 +988,6 @@
     "subtitlePlaybackModeNone": "Brak",
     "subtitlePlaybackModeSmart": "Inteligentnie",
     "backgroundColor": "Kolor tła",
-    "videoScalingFillScreenNotif": "Wypełnianie ekranu nadpisuje dopasowanie wideo w orientacji poziomej",
     "syncRemoveUnableToDeleteItem": "Nie można usunąć pobranego elementu, coś poszło nie tak",
     "unableToSyncItem": "Nie można pobrać {item}, coś poszło nie tak",
     "@unableToSyncItem": {

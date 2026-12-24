@@ -19,6 +19,8 @@ import 'package:chudder/models/subtitles/subtitle_line_match.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_provider.dart';
+import 'package:chudder/models/playback/picture_size.dart';
+import 'package:chudder/providers/picture_size_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/subtitle_fixes.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
@@ -73,9 +75,23 @@ AudioStreamModel _audio(int index, String layout) => AudioStreamModel(
   spatialFormat: null,
 );
 
+VideoStreamModel _video(Size size) => VideoStreamModel(
+  name: '',
+  codec: 'hevc',
+  isDefault: true,
+  isExternal: false,
+  index: 0,
+  videoDoViTitle: null,
+  videoRangeType: null,
+  bitRate: null,
+  width: size.width.toInt(),
+  height: size.height.toInt(),
+  frameRate: 24,
+);
+
 MediaStreamsModel get _streams => _streamsWith();
 
-MediaStreamsModel _streamsWith({List<AudioStreamModel> audio = const []}) => MediaStreamsModel(
+MediaStreamsModel _streamsWith({List<AudioStreamModel> audio = const [], Size? video}) => MediaStreamsModel(
   defaultAudioStreamIndex: audio.isEmpty ? 1 : 0,
   defaultSubStreamIndex: 3,
   versionStreams: [
@@ -85,7 +101,7 @@ MediaStreamsModel _streamsWith({List<AudioStreamModel> audio = const []}) => Med
       id: 'source',
       defaultAudioStreamIndex: 1,
       defaultSubStreamIndex: 3,
-      videoStreams: const [],
+      videoStreams: [if (video != null) _video(video)],
       audioStreams: audio,
       subStreams: [_sub(2, 'eng'), _sub(3, 'eng', external: true), _sub(4, 'dut', external: true)],
     ),
@@ -253,9 +269,9 @@ void main() {
   testWidgets('the options sheet: a grid of values, every row kept', (tester) async {
     await _openOptions(tester);
     // The grid: icon and value, no titles.
-    expect(find.byType(PlayerQuickTile), findsNWidgets(4), reason: 'subtitles, audio, speed, scale - no quality here');
+    expect(find.byType(PlayerQuickTile), findsNWidgets(4), reason: 'subtitles, audio, speed, picture size - no quality here');
     expect(find.text('1×'), findsOneWidget);
-    expect(find.text('Contain'), findsOneWidget);
+    expect(find.text('Automatic'), findsOneWidget);
     for (final kept in [
       'Reduce banding',
       'Show details',
@@ -264,8 +280,7 @@ void main() {
       'Add to playlist',
       'Add to collection',
       'Playback information',
-      // The picture's own switch: nothing the menu had may go.
-      'Fill',
+      'Use the camera area',
     ]) {
       expect(find.text(kept), findsOneWidget, reason: kept);
     }
@@ -348,10 +363,10 @@ void main() {
   testWidgets('a tile opens its picker in place of the menu', (tester) async {
     final overrides = await _withPreferences();
     await openDpad(tester, (context) => showVideoPlayerOptions(context), overrides: overrides);
-    await tester.tap(find.text('Contain'));
+    await tester.tap(find.text('Automatic'));
     await tester.pumpAndSettle();
     expect(find.byType(VideoOptions), findsNothing);
-    expect(find.text('The whole picture, bars where it does not fill'), findsOneWidget);
+    expect(find.text('Nothing cut off, black bars where needed'), findsOneWidget);
   });
 
   testWidgets('the options sheet in HDR: the brightness row too, and it takes', (tester) async {
@@ -463,25 +478,64 @@ void main() {
     expect(panel, findsNothing, reason: 'a step closes the picker');
   });
 
-  testWidgets('the scale picker: the seven fits by name with a line each', (tester) async {
+  testWidgets('the picture size picker: four sizes by remote, what each does to this film, and one takes', (
+    tester,
+  ) async {
+    // 16:9 on a screen of 20:9.
+    const screen = Size(1000, 450);
     final overrides = await _withPreferences();
     late WidgetRef widgetRef;
     await openDpad(tester, (context) {
       widgetRef = context as WidgetRef;
-      showScalePicker(context);
-    }, overrides: overrides);
+      widgetRef.read(playBackModel.notifier).state = _playingWith(_streamsWith(video: const Size(1920, 1080)));
+      widgetRef.read(pictureFilledProvider.notifier).pinched(filled: true);
+      showPictureSizePicker(context);
+    }, overrides: overrides, size: screen);
     final panel = find.byType(PlayerSidePanel);
-    expect(find.byType(LookChoiceRow), findsNWidgets(7));
-    expect(find.text('Fills the screen, crops the edges'), findsOneWidget);
-    expect(find.text('Its own size, smaller only when it does not fit'), findsOneWidget);
-    expect(find.text('ScaleDown'), findsNothing, reason: 'never the raw name');
+    expect(find.byType(LookChoiceRow), findsNWidgets(4));
+    expect(find.text('No bars, cuts off 20% of this film'), findsOneWidget);
+    expect(find.textContaining('This film is shown whole.'), findsOneWidget);
+    expect(find.text('Pinched for this film only. Your setting is Automatic.'), findsOneWidget);
     final walk = await walkDpad(tester);
     walk.expectStartsInside(panel);
     walk.expectAllReachable(within: panel);
-    await tester.tap(find.text('Fills the screen, crops the edges'));
+    await tester.tap(find.widgetWithText(LookChoiceRow, 'Stretch'));
     await tester.pumpAndSettle();
-    expect(widgetRef.read(videoPlayerSettingsProvider).videoFit, BoxFit.cover);
+    expect(widgetRef.read(videoPlayerSettingsProvider).pictureSize, PictureSize.stretch);
+    expect(widgetRef.read(pictureFilledProvider), isNull, reason: 'picked over the pinch');
   });
+
+  testWidgets('the picture size picker upright says the choice waits for the screen on its side', (tester) async {
+    const screen = Size(450, 1000);
+    final overrides = await _withPreferences();
+    await openDpad(tester, (context) {
+      (context as WidgetRef).read(playBackModel.notifier).state = _playingWith(
+        _streamsWith(video: const Size(1920, 1080)),
+      );
+      showPictureSizePicker(context);
+    }, overrides: overrides, size: screen);
+    expect(find.textContaining('Held upright, the whole picture is always shown.'), findsOneWidget);
+    expect(find.text('No bars, cuts off 20% of this film'), findsOneWidget, reason: 'as it will be sideways');
+    (await walkDpad(tester)).expectAllReachable(within: find.byType(PlayerSidePanel));
+  });
+
+  testWidgets('the area around the camera: a switch of its own, by remote, that leaves the size alone', (tester) async {
+    final overrides = await _withPreferences();
+    late WidgetRef widgetRef;
+    await openDpad(tester, (context) {
+      widgetRef = context as WidgetRef;
+      showVideoPlayerOptions(context);
+    }, overrides: overrides);
+    (await walkDpad(tester)).expectAllReachable(within: find.byType(VideoOptions));
+    final row = find.ancestor(of: find.text('Use the camera area'), matching: find.byType(FocusButton)).first;
+    await tester.ensureVisible(row);
+    focusNodeIn(row).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(widgetRef.read(videoPlayerSettingsProvider).cameraArea, isTrue);
+    expect(widgetRef.read(videoPlayerSettingsProvider).pictureSize, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('the quality picker: Auto and the bitrates in words, by remote', (tester) async {
     final playing = (_playing as DirectPlaybackModel).copyWith(

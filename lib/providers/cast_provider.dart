@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:logging/logging.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_corrected_copy.dart';
@@ -43,6 +44,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/video_player/components/cast_still.dart';
+import 'package:chudder/services/battery_optimization.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -54,8 +56,10 @@ import 'package:chudder/wrappers/players/cast/airplay_receiver.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_link_sdk.dart';
 import 'package:chudder/wrappers/players/cast/cast_media_player.dart';
+import 'package:chudder/wrappers/players/cast/direct_stream.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
 import 'package:chudder/wrappers/players/cast/matroska_start.dart';
+import 'package:chudder/wrappers/players/cast/handed_out_conversions.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
@@ -137,6 +141,9 @@ class CastState {
   /// Connecting waits for a television to be picked in the system's AirPlay
   /// list.
   final bool choosingTelevision;
+
+  /// How the connected device gets what it plays; null while not known.
+  final RemoteFeed? feed;
   final String? error;
 
   const CastState({
@@ -147,6 +154,7 @@ class CastState {
     this.connectedDeviceId,
     this.canLeavePlaying = false,
     this.choosingTelevision = false,
+    this.feed,
     this.error,
   });
 
@@ -160,6 +168,7 @@ class CastState {
     String? connectedDeviceId,
     bool? canLeavePlaying,
     bool? choosingTelevision,
+    RemoteFeed? feed,
     String? error,
   }) {
     return CastState(
@@ -172,6 +181,7 @@ class CastState {
       choosingTelevision:
           (choosingTelevision ?? this.choosingTelevision) &&
           (status ?? this.status) == CastConnectionStatus.connecting,
+      feed: (status ?? this.status) == CastConnectionStatus.connected ? feed ?? this.feed : null,
       error: error,
     );
   }
@@ -251,7 +261,11 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// of trusting whatever the app believed when it was frozen.
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
+    if (lifecycleState == AppLifecycleState.paused) _away = true;
     if (lifecycleState != AppLifecycleState.resumed) return;
+    // What was lost meanwhile shows in the first moments back.
+    _backSoon?.cancel();
+    _backSoon = Timer(const Duration(seconds: 30), () => _away = false);
     final player = _activeReceiverPlayer;
     if (player == null || !state.isConnected) {
       // Back in the app with nothing cast: a cast of ours playing in the house
@@ -374,9 +388,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
 
   /// Initializes the native Cast SDK once, with the receiver the user picked,
   /// and moves an already running SDK over when the pick changed since.
-  Future<void> _ensureCastInitialized() async {
+  Future<void> _ensureCastInitialized([String? receiver]) async {
     if (!_chromecastSupported) return;
-    final appId = _receiverAppId;
+    final appId = receiver ?? _receiverAppId;
     if (_castInitialized) {
       // Not under a running cast: a new receiver id ends the session on it.
       // The next connect applies it.
@@ -598,7 +612,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// picked up (see [adoptRemotePlayback]).
   bool playFollowsConnect = false;
 
-  /// Connects to [device] and hands the current playback off to it.
   /// The Chromecast cast to, while Jellyfin's receiver plays there and this
   /// device could feed it the original files instead; null otherwise.
   RemoteDevice? get couldPlayOriginals => _activeReceiverPlayer == null || !SettingFields.castOriginalFiles.appliesHere
@@ -633,7 +646,21 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (player != null) await _presentAirPlayPicker(player);
   }
 
-  Future<void> connect(RemoteDevice device) async {
+  /// A cast where Jellyfin's receiver has nothing the device plays: the server
+  /// decides there what it converts to, and can pick what this device refuses.
+  /// Google's receiver gets what this app picks, for as long as this cast lasts.
+  Future<void> _playAnotherWay(RemoteDevice device) async {
+    if (!mounted || !state.isConnected || state.connectedDeviceId != device.id) return;
+    _log.info('Nothing plays on "${device.name}" through the Jellyfin receiver: going on with the one from Google');
+    await connect(device, originals: true);
+  }
+
+  /// The device last connected to: the list can have lost it since.
+  RemoteDevice? _pickedDevice;
+
+  /// Connects to [device] and hands the current playback off to it; with
+  /// [originals] through Google's receiver, whatever the setting says.
+  Future<void> connect(RemoteDevice device, {bool originals = false}) async {
     // Asked for again: whatever was left playing may be joined once more.
     _leftCast = null;
     if (state.status == CastConnectionStatus.connecting || state.status == CastConnectionStatus.disconnecting) {
@@ -654,6 +681,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       return;
     }
     if (needsFilmFirst(device)) return;
+    _pickedDevice = device;
     _log.info('Connecting to ${device.kind.name} device "${device.name}"');
     final cancel = Completer<void>();
     _connectCancel = cancel;
@@ -689,7 +717,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           // Desktop: our own CASTV2 client launches (or joins) the Jellyfin
           // receiver and talks to it over the same custom namespace the mobile
           // SDK uses. Google's receiver takes the same connection.
-          if (!_useJellyfinReceiver) {
+          if (originals || !_useJellyfinReceiver) {
             // Nothing to rejoin later: what it plays comes through this app.
             final link = await _mediaLinkTo(device);
             _forgetDesktopSession();
@@ -698,16 +726,18 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           final context = _buildJellyfinContext();
           if (context == null) throw StateError('No item or credentials available to cast');
           final appId = _receiverAppId;
+          void remember(String sessionId) => _rememberDesktopSession(device.desktopCast!, appId, sessionId);
           final desktop = await DesktopJellyfinCastPlayer.connect(
             device.desktopCast!,
             appId,
             context,
             onSessionEnded: _handleExternalCastEnd,
+            onSessionId: remember,
           );
-          _rememberDesktopSession(device.desktopCast!, appId, desktop.sessionId);
+          remember(desktop.sessionId);
           return desktop;
         } else if (device.kind == RemoteDeviceKind.chromecast) {
-          if (_useJellyfinReceiver) {
+          if (!originals && _useJellyfinReceiver) {
             // The Jellyfin receiver plays the item itself. Make sure the SDK
             // launches the receiver the user picked.
             await _ensureCastInitialized();
@@ -905,6 +935,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// its stop reaches the server only after it told the app.
   Future<bool> _serverStillPlaying(String deviceName) async => await _receiverSession(deviceName) != null;
 
+  Future<bool> _serverAnswers() async {
+    try {
+      final answer = await ref.read(jellyApiProvider).systemInfoPublicGet().timeout(const Duration(seconds: 4));
+      return answer.isSuccessful;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// The server's session for the receiver named [deviceName] while it plays
   /// something - not this device's own.
   Future<SessionInfoDto?> _receiverSession(String deviceName) async {
@@ -927,8 +966,13 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (player is ServerItemPlayer) (player as ServerItemPlayer).onReceiverChangedItem = _followReceiver;
     if (player is JellyfinReceiverPlayer) {
       player.serverStillPlaying = _serverStillPlaying;
+      player.serverAnswers = _serverAnswers;
       player.knownDuration = () => ref.read(playBackModel)?.item.overview.runTime;
       player.onItemSent = () => _checkReceiverStreamSoon(name);
+      final device = _pickedDevice;
+      if (SettingFields.castOriginalFiles.appliesHere && device != null && device.id == id) {
+        player.onCannotPlay = (_) => unawaited(_playAnotherWay(device));
+      }
       // A cast picked up while it plays sends nothing new: ask about it too.
       _checkReceiverStreamSoon(name);
     }
@@ -942,7 +986,67 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       connectedDeviceId: id,
       canLeavePlaying: player is RemotePlayer && (player as RemotePlayer).canLeavePlaying,
     );
+    if (player is JellyfinReceiverPlayer) state = state.copyWith(feed: RemoteFeed.direct);
+    if (player is FedPlayer) watchFeed(player as FedPlayer, id: id, name: name);
   }
+
+  /// The app is in the background, or was until a moment ago.
+  bool _away = false;
+  Timer? _backSoon;
+
+  /// A cast that went through this app ended while nobody looked at it. Where
+  /// Android saves battery on the app, that is the likely reason, and one the
+  /// viewer can do something about.
+  Future<void> _tellInterrupted() async {
+    if (!tellsFeed || await batterySaved() != true) return;
+    FladderSnack.show(
+      _l10n.castInterruptedBattery,
+      duration: const Duration(seconds: 12),
+      actionLabel: _l10n.castInterruptedBatteryAction,
+      onActionPressed: BatteryOptimization.openBatteryOptimizationSettings,
+      tag: 'castInterrupted',
+    );
+  }
+
+  @visibleForTesting
+  Future<bool> batterySaved() async =>
+      !kIsWeb && Platform.isAndroid && !await BatteryOptimization.isIgnoringBatteryOptimizations();
+
+  void Function()? _stopWatchingFeed;
+
+  /// Follows how the device gets what it plays, which can change while it
+  /// plays: one that turns out not to reach the server gets it from here.
+  @visibleForTesting
+  void watchFeed(FedPlayer player, {required String id, required String name}) {
+    _stopWatchingFeed?.call();
+    final feed = player.feed;
+    void changed() {
+      final now = feed.value;
+      if (now == null || !mounted || !state.isConnected || state.connectedDeviceId != id) return;
+      state = state.copyWith(feed: now, canLeavePlaying: (player as RemotePlayer).canLeavePlaying);
+      if (now != RemoteFeed.throughApp || !tellsFeed) return;
+      final told = ref.read(clientSettingsProvider).castFeedTold;
+      if (told.contains(id)) return;
+      ref.read(clientSettingsProvider.notifier).update((settings) => settings.copyWith(castFeedTold: {...told, id}));
+      tellFeed(name);
+    }
+
+    feed.addListener(changed);
+    _stopWatchingFeed = () => feed.removeListener(changed);
+    changed();
+  }
+
+  /// Only a phone or a tablet goes to sleep in someone's pocket.
+  @visibleForTesting
+  bool get tellsFeed => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  /// Says once that [device] stops when this phone does.
+  @visibleForTesting
+  void tellFeed(String device) => FladderSnack.show(
+    _l10n.castFeedThroughNotice(device),
+    duration: const Duration(seconds: 10),
+    tag: 'castFeed',
+  );
 
   /// The receiver started another item by itself — the next one of its queue
   /// when one ended (also with this app closed, in which case this runs when
@@ -1135,6 +1239,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             context,
             joinSessionId: saved.sessionId,
             onSessionEnded: _handleExternalCastEnd,
+            onSessionId: (sessionId) => _rememberDesktopSession(saved.device, saved.appId, sessionId),
             timeout: const Duration(seconds: 6),
           );
         } on CastSessionGoneException {
@@ -1306,7 +1411,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   RemoteStreamLadder _ladderFor(RemoteDevice device) => RemoteStreamLadder(
         learned: ref.read(clientSettingsProvider).castLearnedFor(device.id),
         onLearned: (format, step) => ref.read(clientSettingsProvider.notifier).learnFormat(device.id, format, step),
+        conversions: HandedOutConversions(_spentConversions, device: device.id),
       );
+
+  late final _spentConversions = SpentConversions(
+    (conversion) => ref
+        .read(jellyApiProvider)
+        .stopConversion(deviceId: conversion.deviceId, session: conversion.session),
+  );
 
   @visibleForTesting
   RemoteStreamBuilder streamsFor(RemoteDevice device) =>
@@ -1320,10 +1432,24 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             startPosition: startPosition,
             step: step,
             subtitlePicked: subtitlePicked,
-            // A Chromecast goes by the times in the stream. A television over
-            // DLNA counts from 0:00 whatever they say.
-            playsFilmTimes: device.kind == RemoteDeviceKind.chromecast,
           );
+
+  /// Where the picture of the conversion at [address] really begins.
+  ///
+  /// One kept as it is can only begin at a keyframe, up to ten seconds before
+  /// the place asked for, while sound that is converted begins right there. A
+  /// Chromecast hardly gets going over such a gap, or not at all, and the
+  /// position and the subtitles would be out by as much. So the server is
+  /// asked again for a stream from the keyframe, where the two do begin
+  /// together.
+  Future<Duration?> _keyframeBefore(String address) async {
+    final session = const Uuid().v4().replaceAll('-', '');
+    final measured = conversionToMeasure(address, session: session);
+    final begins = await readConversionStart(measured);
+    // Only its first bytes were wanted; the server would make the rest.
+    unawaited(_spentConversions.giveUp([?conversionAt(measured)]));
+    return begins;
+  }
 
   /// Google's receiver started on a Chromecast.
   Future<CastMediaLink> _mediaLinkTo(RemoteDevice device, {Future<void>? cancel}) async {
@@ -1332,7 +1458,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       final transport = DesktopCastTransport(channel, googleReceiverAppId, namespace: castMediaNamespace);
       return MessageCastMediaLink(transport, volumeLevel: () => transport.volumeLevel);
     }
-    await _ensureCastInitialized();
+    await _ensureCastInitialized(googleReceiverAppId);
     return SdkCastMediaLink.connect(device.cast!, cancel: cancel);
   }
 
@@ -1357,7 +1483,27 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     );
   }
 
-  /// A Chromecast on Google's receiver, fed by this app.
+  /// Which televisions get films from the server themselves.
+  final Map<String, DirectRoute> _routes = {};
+
+  /// What was found out before about [device] is kept, by television and server.
+  DirectRoute _routeTo(String device) => DirectRoute(
+    refused: {
+      for (final MapEntry(:key, :value) in ref.read(clientSettingsProvider).castNoWay.entries)
+        if (key.startsWith('$device ')) key.substring(device.length + 1): value,
+    },
+    onRefused: (refused) => ref.read(clientSettingsProvider.notifier).update(
+      (settings) => settings.copyWith(
+        castNoWay: {
+          for (final MapEntry(:key, :value) in settings.castNoWay.entries)
+            if (!key.startsWith('$device ')) key: value,
+          for (final MapEntry(:key, :value) in refused.entries) '$device $key': value,
+        },
+      ),
+    ),
+  );
+
+  /// A Chromecast on Google's receiver, with the streams this app picks.
   CastMediaPlayer _originalFilePlayer(CastMediaLink link, RemoteDevice device) {
     final current = ref.read(playBackModel);
     return CastMediaPlayer(
@@ -1367,6 +1513,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       image: _currentItemImage(),
       streamBuilder: streamsFor(device),
       ladder: _ladderFor(device),
+      route: _routes.putIfAbsent(device.id, () => _routeTo(device.id)),
       subtitleBuilder: _remoteSubtitle,
       media: _remoteMedia,
       knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
@@ -1566,7 +1713,6 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     CastStreamStep step = CastStreamStep.original,
     bool subtitlePicked = false,
     bool drawsText = false,
-    bool playsFilmTimes = false,
   }) async {
     final current = ref.read(playBackModel);
     if (current == null) return null;
@@ -1624,22 +1770,22 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (!drawn) _convertedAnyway = request.encodesVideo(stream.decision) ? current.item.id : null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
-        // A picture kept as it is begins before the place asked for; see
-        // [withFilmTimes]. Whether the server keeps it is only half known here.
-        final midFilm = request.startPosition > Duration.zero &&
-            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv');
-        final url = buildServerUrl(ref, relativeUrl: conversion);
-        final address = midFilm ? withFilmTimes(url) : url;
-        final filmTimes = midFilm && playsFilmTimes;
-        final begins = midFilm && !playsFilmTimes ? await readConversionStart(address) : null;
-        if (midFilm && !playsFilmTimes) {
-          _log.info('The stream from ${request.startPosition.inMilliseconds}ms begins at ${begins?.inMilliseconds ?? 'an unknown place'}');
+        var address = buildServerUrl(ref, relativeUrl: conversion);
+        var begins = request.startPosition;
+        if (begins > Duration.zero &&
+            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv') &&
+            !request.encodesVideo(stream.decision)) {
+          final keyframe = await _keyframeBefore(address);
+          _log.info('The stream from ${begins.inMilliseconds}ms begins at ${keyframe?.inMilliseconds ?? 'an unknown place'}');
+          if (keyframe != null && begins - keyframe > const Duration(milliseconds: 500)) {
+            begins = keyframe;
+            address = conversionFrom(address, keyframe + const Duration(milliseconds: 10));
+          }
         }
         return RemoteStream(
           address,
           transcoding: true,
-          startOffset: filmTimes ? Duration.zero : begins ?? request.startPosition,
-          filmTimes: filmTimes,
+          startOffset: begins,
           format: _fileFormat(stream.source),
           step: stream.step,
           subtitleStreamIndex: insteadSubtitle,
@@ -1820,6 +1966,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   void _resetToIdle() {
     _streamCheck?.cancel();
     _airPlayer = null;
+    _stopWatchingFeed?.call();
+    _stopWatchingFeed = null;
     _drawSubtitles = null;
     _subtitleAsked = null;
     _convertedAnyway = null;
@@ -1836,6 +1984,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// ends the session) doesn't re-enter.
   void _handleExternalCastEnd() {
     if (state.status == CastConnectionStatus.idle || state.status == CastConnectionStatus.disconnecting) return;
+    if (_away && state.feed == RemoteFeed.throughApp) unawaited(_tellInterrupted());
     _log.info('Cast session ended externally — putting the video back here, paused');
     unawaited(disconnect(external: true));
   }
@@ -1846,6 +1995,8 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     _castSessionSub?.cancel();
     _castDevicesSub?.cancel();
     _streamCheck?.cancel();
+    _backSoon?.cancel();
+    _stopWatchingFeed?.call();
     super.dispose();
   }
 }

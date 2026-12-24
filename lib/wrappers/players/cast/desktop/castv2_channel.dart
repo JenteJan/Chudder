@@ -184,11 +184,13 @@ List<(String, String)> decodeCastFramesForTest(Uint8List bytes) {
 }
 
 /// Finds [appId] among the applications of a `RECEIVER_STATUS` payload.
-Map<String, dynamic>? _findApplication(Map<String, dynamic> payload, String appId) {
+Map<String, dynamic>? _findApplication(Map<String, dynamic> payload, String appId, {String? butNot}) {
   final applications = (payload['status'] as Map<String, dynamic>?)?['applications'] as List<dynamic>?;
   if (applications == null) return null;
   for (final application in applications.cast<Map<String, dynamic>>()) {
-    if (application['appId'] == appId && application['transportId'] != null) return application;
+    if (application['appId'] == appId && application['transportId'] != null && application['sessionId'] != butNot) {
+      return application;
+    }
   }
   return null;
 }
@@ -217,6 +219,15 @@ bool receiverStatusShowsSessionGone(Map<String, dynamic> payload, String session
   if (applications is! List) return true;
   return !applications.whereType<Map>().any((app) => app['sessionId'] == sessionId);
 }
+
+/// Whether a `RECEIVER_STATUS` [payload] shows an app of anyone's, other than
+/// the device's own idle screen.
+@visibleForTesting
+bool receiverStatusShowsAnApp(Map<String, dynamic> payload) => switch (payload['status']) {
+      {'applications': final List applications} =>
+        applications.whereType<Map>().any((app) => app['isIdleScreen'] != true),
+      _ => false,
+    };
 
 /// A live CASTV2 connection to one Chromecast, with an application launched
 /// (or joined) and a virtual connection open to it.
@@ -280,6 +291,11 @@ class CastV2Channel {
   /// [CastSessionGoneException] says it is over — how a dropped connection or
   /// a restarted app finds its way back without starting anything new.
   ///
+  /// [insteadOf] is a session to be rid of: it is told to stop, should it not
+  /// have heard that over the connection before, and waited for to be gone. An
+  /// app that is on the device by then is someone else's: that is left alone,
+  /// with a [CastSessionGoneException].
+  ///
   /// Chromecasts present a self-signed TLS certificate, so the TLS check is
   /// off, as in the Cast SDKs. Like them, the device then has to prove it is
   /// genuine ([verifyAuthReply]) before anything is sent: the Jellyfin session
@@ -290,6 +306,7 @@ class CastV2Channel {
     int port,
     String appId, {
     String? joinSessionId,
+    String? insteadOf,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     _log.info('Opening CASTV2 connection to $host:$port');
@@ -374,7 +391,14 @@ class CastV2Channel {
       // Each wait subscribes before its request goes out.
       final currentStatus = nextStatus((_) => true);
       sendRaw(_platformReceiver, _receiverNs, {'type': 'GET_STATUS', 'requestId': 1});
-      var application = _findApplication(await currentStatus, appId);
+      var status = await currentStatus;
+      if (insteadOf != null && !receiverStatusShowsSessionGone(status, insteadOf)) {
+        final gone = nextStatus((status) => receiverStatusShowsSessionGone(status, insteadOf));
+        sendRaw(_platformReceiver, _receiverNs, {'type': 'STOP', 'sessionId': insteadOf, 'requestId': 3});
+        status = await gone;
+      }
+      if (insteadOf != null && receiverStatusShowsAnApp(status)) throw CastSessionGoneException(insteadOf);
+      var application = _findApplication(status, appId);
       final launching = application == null;
 
       if (joinSessionId != null && application?['sessionId'] != joinSessionId) {
@@ -385,9 +409,9 @@ class CastV2Channel {
       } else {
         // RECEIVER_STATUS arrives repeatedly while the app boots; wait for the
         // one that actually carries our app with a transportId.
-        final launched = nextStatus((status) => _findApplication(status, appId) != null);
+        final launched = nextStatus((status) => _findApplication(status, appId, butNot: insteadOf) != null);
         sendRaw(_platformReceiver, _receiverNs, {'type': 'LAUNCH', 'appId': appId, 'requestId': 2});
-        application = _findApplication(await launched, appId);
+        application = _findApplication(await launched, appId, butNot: insteadOf);
       }
 
       final transportId = application!['transportId'] as String;
@@ -482,6 +506,8 @@ class CastV2Channel {
             receiverStatusShowsSessionGone(payload, sessionId)) {
           _log.info('Receiver dropped our session');
           _end(CastChannelEnd.sessionEnded);
+        } else if (payload != null && payload['requestId'] == _askedRuns && !(_runs?.isCompleted ?? true)) {
+          _runs!.complete(true);
         }
       case deviceAuthNamespace:
         // Answered during the handshake; nothing later is meant for us.
@@ -492,6 +518,23 @@ class CastV2Channel {
   }
 
   String? _payloadType(_CastMessage message) => _tryDecode(message.payload)?['type'] as String?;
+
+  int? _askedRuns;
+  Completer<bool?>? _runs;
+
+  /// Asks the device whether the app of this session still runs: false when it
+  /// does not, null when there is no answer. A connection that slept has not
+  /// heard yet that someone else took the device.
+  Future<bool?> stillRuns({Duration timeout = const Duration(seconds: 5)}) async {
+    if (!_ended.isCompleted) {
+      final runs = _runs = Completer<bool?>();
+      final id = _askedRuns = _nextRequestId();
+      _send(_platformReceiver, _receiverNs, {'type': 'GET_STATUS', 'requestId': id});
+      await Future.any([runs.future, onEnded]).timeout(timeout, onTimeout: () => null);
+      if (!_ended.isCompleted) return runs.isCompleted ? true : null;
+    }
+    return await onEnded == CastChannelEnd.sessionEnded ? false : null;
+  }
 
   Map<String, dynamic>? _tryDecode(String payload) {
     try {

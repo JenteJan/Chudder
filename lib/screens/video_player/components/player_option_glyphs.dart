@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:chudder/models/playback/picture_size.dart';
 import 'package:chudder/screens/video_player/components/stroke_glyph.dart';
 
 /// The ⋯ menu's glyphs, from the design boards (chudder-lab/player-redesign
@@ -14,10 +15,8 @@ enum PlayerOptionIcon {
   scaleContain('M3 5h18v14H3zM7 8h10v8H7z'),
   scaleCover('M3 5h18v14H3zM9 9L6.5 7M15 9l2.5-2M9 15l-2.5 2M15 15l2.5 2'),
   scaleFill('M3 5h18v14H3zM7 12h10M9 10l-2 2 2 2M15 10l2 2-2 2'),
-  scaleFitWidth('M3 5h18v14H3zM3 12h18M6 10l-3 2 3 2M18 10l3 2-3 2'),
-  scaleFitHeight('M3 5h18v14H3zM12 5v14M10 8l2-3 2 3M10 16l2 3 2-3'),
-  scaleNone('M3 5h18v14H3zM10 10h4v4h-4z'),
-  scaleDown('M3 5h18v14H3zM9 10h6v4H9z'),
+  scaleAutomatic('M3 5h18v14H3zM8 16l4-8 4 8M9.5 13h5'),
+  camera('M3 5h18v14H3zM6 12a1.5 1.5 0 103 0 1.5 1.5 0 00-3 0z'),
   rotate('M20 12a8 8 0 11-2.3-5.7M20 4v4h-4'),
   rotateLocked('M15 10V4a1 1 0 00-1-1H7a1 1 0 00-1 1v16a1 1 0 001 1h7M16 15v-2a2 2 0 014 0v2M15 15h6v5h-6z'),
   deband('M3 16c3-6 6-6 9 0s6 6 9 0'),
@@ -46,14 +45,11 @@ enum PlayerOptionIcon {
 
   final String path;
 
-  static PlayerOptionIcon forFit(BoxFit fit) => switch (fit) {
-    BoxFit.contain => scaleContain,
-    BoxFit.cover => scaleCover,
-    BoxFit.fill => scaleFill,
-    BoxFit.fitWidth => scaleFitWidth,
-    BoxFit.fitHeight => scaleFitHeight,
-    BoxFit.none => scaleNone,
-    BoxFit.scaleDown => scaleDown,
+  static PlayerOptionIcon forPicture(PictureSize size) => switch (size) {
+    PictureSize.automatic => scaleAutomatic,
+    PictureSize.whole => scaleContain,
+    PictureSize.fill => scaleCover,
+    PictureSize.stretch => scaleFill,
   };
 }
 

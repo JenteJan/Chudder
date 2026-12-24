@@ -648,11 +648,6 @@
     "unknown": "Неизвестный",
     "useDefaults": "Использовать значения по умолчанию",
     "userName": "Имя пользователя",
-    "videoScaling": "Масштабирование видео",
-    "videoScalingContain": "Вместить",
-    "videoScalingCover": "Перекрыть",
-    "videoScalingFillScreenNotif": "Полноэкранный режим переопределяет заполнение видео при горизонтальном повороте",
-    "videoScalingFitHeight": "Заполнить по высоте",
     "viewPhotos": "Посмотреть фотографии",
     "year": "{count, plural, other{Лет} two{Года} one{Год}}",
     "@year": {
@@ -806,11 +801,9 @@
     "loading": "Загрузка",
     "castAndCrew": "Кастинг и съемочная группа",
     "syncRemoveDataDesc": "Удалить синхронизированные видеоданные? Это необратимо, и вам придется заново синхронизировать файлы",
-    "videoScalingFitWidth": "Заполнить по ширине",
     "subtitle": "Субтитры",
     "deviceOrientationPortraitUp": "Портретная ориентация вверх",
     "unableToConnectHost": "Невозможно подключиться к хосту",
-    "videoScalingFill": "Заполнить",
     "watchOn": "Смотреть на",
     "removedFromCollection": "Удалено из коллекции {collectionName}",
     "@removedFromCollection": {
@@ -853,7 +846,6 @@
     "syncStatusCanceled": "Отменено",
     "syncDeleteItemTitle": "Удалить синхронизированный элемент",
     "schemeSettingsTonalSpot": "Тональное пятно",
-    "videoScalingFillScreenTitle": "Заполнить экран",
     "unPlayed": "Не воспроизведено",
     "deviceOrientationLandscapeRight": "Ландшафтная ориентация вправо",
     "resumeVideo": "Продолжить видео",
@@ -892,7 +884,6 @@
         }
     },
     "speed": "Скорость",
-    "videoScalingScaleDown": "Уменьшить масштаб",
     "syncNoFolderSetup": "Отсутствует настройка папки синхронизации",
     "unableToSyncItem": "Невозможно синхронизировать {item}, что-то пошло не так",
     "@unableToSyncItem": {
@@ -918,7 +909,6 @@
     "playbackTrackSelection": "Выбор дорожки воспроизведения",
     "rememberSubtitleSelections": "Установка дорожки субтитров на основе предыдущего элемента",
     "rememberAudioSelectionsDesc": "Постараться установить звуковую дорожку, максимально приближенную к последнему видео.",
-    "videoScalingFillScreenDesc": "Заполните панель навигации и статусную панель",
     "addedToPlaylist": "Добавлено в плейлист {playlistName}",
     "@addedToPlaylist": {
         "placeholders": {
@@ -930,7 +920,6 @@
     "playerSettingsOrientationTitle": "Ориентация плеера",
     "internetStreamingQualityTitle": "Качество интернета",
     "themeModeSystem": "Системная",
-    "scale": "Масштаб",
     "newReleaseFoundTitle": "Доступно обновление {newRelease}!",
     "@newReleaseFoundTitle": {
         "placeholders": {

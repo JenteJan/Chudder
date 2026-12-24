@@ -40,6 +40,8 @@ PlaybackFailureKind classifyMedia3Error(int errorCode, {int? httpStatus, PlayerE
       return PlaybackFailureKind.network;
     case Media3ErrorCode.ioBadHttpStatus:
       if (httpStatus == null || httpStatus < 400) return PlaybackFailureKind.unknown;
+      // Not there just now, as for mpv (see classifyMpvLine).
+      if (httpStatus >= 502 && httpStatus <= 504) return PlaybackFailureKind.network;
       return httpStatus >= 500 ? PlaybackFailureKind.serverError : PlaybackFailureKind.rejected;
     // Not found, not allowed, or plain http refused by the app: any other
     // stream of the server would end the same way.

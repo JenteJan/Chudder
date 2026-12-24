@@ -590,11 +590,6 @@
     "unableToReverseAction": "Diese Aktion ist unumkehrbar und wird alle Einstellungen zurücksetzen.",
     "unPlayed": "Nicht abgespielt",
     "video": "{count, plural, one{Video} other{Videos}}",
-    "videoScaling": "Videoskalierung",
-    "videoScalingContain": "Beinhalten",
-    "videoScalingCover": "Bildschrim abdecken",
-    "videoScalingFill": "Bildschirm füllen",
-    "videoScalingFillScreenDesc": "Navigations -und Statusleiste füllen",
     "userName": "Benutzername",
     "watchOn": "Anschauen auf",
     "year": "{count, plural, other{Jahre} one{Jahr}}",
@@ -631,7 +626,6 @@
     "settingsPlayerNativeLibassAccelTitle": "Native libass-Untertitel",
     "settingsPosterPinch": "Mit Zwei-Finger-Zoom Poster skalieren",
     "settingsShowScaleSlider": "Postergrößen-Slide anzeigen",
-    "videoScalingFillScreenNotif": "Fill-Screen überschreibt Video fit, in horizontaler Rotation",
     "syncDeleteItemDesc": "Alle für {item} synchronisierten Daten löschen?",
     "@syncDeleteItemDesc": {
         "description": "Sync delete item pop-up window",
@@ -665,10 +659,8 @@
     },
     "unknown": "Unbekannt",
     "useDefaults": "Standardeinstellungen verwenden",
-    "videoScalingFitHeight": "Passende Größe",
     "syncStatusWaitingToRetry": "Warte auf erneuten Versuch",
     "syncOverlaySyncing": "Elementdetails werden synchronisiert",
-    "videoScalingFillScreenTitle": "Bildschirm ausfüllen",
     "addedToPlaylist": "Zu Playlist {playlistName} hinzugefügt",
     "@addedToPlaylist": {
         "placeholders": {
@@ -684,7 +676,6 @@
     "syncStatusPaused": "Pausiert",
     "syncOverlayDeleting": "Synchronisiertes Element wird entfernt",
     "syncStatusCanceled": "Abgebrochen",
-    "videoScalingScaleDown": "Herunterskalieren",
     "addToNewCollection": "Neue Kollektion",
     "addItemsToCollection": "{itemLength} Artikel zur Sammlung hinzufügen",
     "@addItemsToCollection": {
@@ -733,7 +724,6 @@
         }
     },
     "viewPhotos": "Fotos ansehen",
-    "videoScalingFitWidth": "An Breite anpassen",
     "syncStatusSynced": "Synchronisiert",
     "syncNoFolderSetup": "Kein Synchronisationsordner eingerichtet",
     "defaultFilterForLibrary": "Standardfilter für Bibliothek",
@@ -790,7 +780,6 @@
             }
         }
     },
-    "scale": "Skalierung",
     "subtitleConfiguration": "Untertitelkonfiguration",
     "removeFilterForLibrary": "{filter} entfernen?",
     "@removeFilterForLibrary": {

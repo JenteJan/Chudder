@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:chudder/models/playback/picture_size.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -69,7 +70,7 @@ bool playerOnPhone(BuildContext context, WidgetRef ref) {
 /// letterboxed in a 16:9 band instead of the band shrinking to its shape: a
 /// band that thin had no room for its controls, and the bars above and below
 /// the picture take them. A pinch fills the band ([playerFit]).
-const double portraitBandMinAspect = 16 / 9;
+const double portraitBandMinAspect = pictureBandAspect;
 
 /// How tall the video band is: the picture's own shape across the full width,
 /// never shorter than 16:9, and capped so a tall (vertical) video still

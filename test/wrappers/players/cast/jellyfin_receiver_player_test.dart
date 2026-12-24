@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -118,10 +119,133 @@ void main() {
     transport = _FakeTransport();
     sessionEnds = 0;
     player = _Player(transport, _context, onSessionEnded: () => sessionEnds++);
+    player.stopReasonWait = const Duration(milliseconds: 5);
   });
 
   // Cancels the PlayNow retry timers of tests that loaded something.
   tearDown(() => player.leave());
+
+  test('over while the link was down, it is over at the end of the film', () async {
+    player.resumeAnswerWait = const Duration(milliseconds: 30);
+    await player.init(VideoPlayerSettingsModel());
+    await player.loadVideo('', true);
+    transport.receive(_report('playbackprogress', position: 3580));
+    await _settle();
+    transport.link(CastLinkEvent.suspended);
+    await _settle();
+    transport.link(CastLinkEvent.resumed);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(player.lastState.completed, isTrue);
+    expect(player.lastState.position, const Duration(hours: 1));
+    expect(sessionEnds, 0);
+  });
+
+  test('a short loss of the link long ago does not make a stop in mid-film the end', () {
+    fakeAsync((async) {
+      player.init(VideoPlayerSettingsModel());
+      player.loadVideo('', true);
+      async.elapse(const Duration(seconds: 6));
+      transport.receive(_report('playbackprogress', position: 60));
+      async.elapse(const Duration(seconds: 1));
+      transport.link(CastLinkEvent.suspended);
+      async.elapse(const Duration(seconds: 2));
+      transport.link(CastLinkEvent.resumed);
+      async.elapse(const Duration(seconds: 1));
+      transport.receive(_report('playbackprogress', position: 63));
+      async.elapse(const Duration(minutes: 50));
+      // Paused there for as long as the film lasts, and told so.
+      transport.receive(_report('playstatechange', position: 1500, paused: true));
+      async.elapse(const Duration(hours: 2));
+      // The app is opened again and the receiver, stopped meanwhile, is silent.
+      player.onConnectionResumed();
+      async.elapse(const Duration(seconds: 20));
+      expect(player.lastState.completed, isFalse);
+      expect(sessionEnds, 1);
+    });
+  });
+
+  group('the device cannot play the stream', () {
+    String media(String state, {int session = 1, String? reason}) => jsonEncode({
+          'type': 'MEDIA_STATUS',
+          'requestId': 0,
+          'status': [
+            {'mediaSessionId': session, 'playerState': state, 'idleReason': ?reason, 'currentTime': 0},
+          ],
+        });
+    int playNows() => transport.commands.where((command) => command == 'PlayNow').length;
+
+    test('before it ever played: told at once, though the receiver says it plays', () async {
+      final places = <Duration>[];
+      player.onCannotPlay = places.add;
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true, startPosition: const Duration(minutes: 10));
+      transport.receive(_report('playbackstart', position: 0));
+      transport.receive(media('BUFFERING'));
+      transport.receive(media('IDLE', reason: 'ERROR'));
+      await _settle();
+      expect(places, [const Duration(minutes: 10)]);
+      expect(playNows(), 1);
+      // The same again, and what the receiver believes, change nothing.
+      transport.receive(media('IDLE', reason: 'ERROR'));
+      transport.receive(_report('playbackstop', position: 0));
+      await _settle();
+      expect(places, hasLength(1));
+      expect(sessionEnds, 0);
+    });
+
+    test('the receiver says it stopped before the device says why: no one stopped it', () async {
+      final places = <Duration>[];
+      player.onCannotPlay = places.add;
+      player.stopReasonWait = const Duration(milliseconds: 100);
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true, startPosition: const Duration(minutes: 10));
+      transport.receive(_report('playbackstart', position: 600));
+      await _settle();
+      player.debugExpireIdentifyWindow();
+      transport.receive(_report('playbackstop', position: 600));
+      await _settle();
+      expect(sessionEnds, 0);
+      transport.receive(media('IDLE', reason: 'ERROR'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(places, hasLength(1));
+      expect(sessionEnds, 0);
+    });
+
+    test('nobody to tell: an error, and it stays one', () async {
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(media('IDLE', reason: 'ERROR'));
+      transport.receive(_report('playbackprogress', position: 0));
+      await _settle();
+      expect(player.lastState.error, isTrue);
+      expect(player.lastState.buffering, isFalse);
+      expect(player.lastState.playing, isFalse);
+    });
+
+    test('an error of what was on before is not about this item', () async {
+      final places = <Duration>[];
+      player.onCannotPlay = places.add;
+      await player.init(VideoPlayerSettingsModel());
+      transport.receive(media('PLAYING', session: 4));
+      await _settle();
+      await player.loadVideo('', true);
+      transport.receive(media('IDLE', session: 4, reason: 'ERROR'));
+      await _settle();
+      expect(places, isEmpty);
+      transport.receive(media('IDLE', session: 5, reason: 'ERROR'));
+      await _settle();
+      expect(places, hasLength(1));
+    });
+
+    test('an answer that there is no media does not stop the item being sent again', () async {
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive('{"type":"MEDIA_STATUS","requestId":1,"status":[]}');
+      await _settle();
+      // ignore: invalid_use_of_protected_member
+      expect(player.acknowledged, isFalse);
+    });
+  });
 
   test('a converted film, which the receiver gives no length for, has the length the app knows', () async {
     await player.init(VideoPlayerSettingsModel());

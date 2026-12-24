@@ -257,6 +257,10 @@ class PlaybackState {
   final bool completed;
   final bool failed;
 
+  /// Whether it is to play, also while it waits for film or has failed and
+  /// [playing] is false.
+  final bool playWhenReady;
+
   /// When set, indicates who caused this state update (for SyncPlay inference).
   final PlaybackChangeSource? changeSource;
 
@@ -268,6 +272,7 @@ class PlaybackState {
     required this.buffering,
     required this.completed,
     required this.failed,
+    required this.playWhenReady,
     this.changeSource,
   });
 }

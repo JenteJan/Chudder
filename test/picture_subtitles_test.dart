@@ -118,7 +118,7 @@ void main() {
               Positioned.fill(
                 child: FlyingVideo(
                   videoSize: const Size(1920, 800),
-                  fit: BoxFit.contain,
+                  fitIn: (_) => BoxFit.contain,
                   padding: padding,
                   child: const ColoredBox(color: Colors.black),
                 ),

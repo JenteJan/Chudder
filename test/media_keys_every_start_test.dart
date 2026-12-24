@@ -53,6 +53,14 @@ class _FakeKeys implements SystemMediaKeys {
   }
 }
 
+/// Android's own player, which takes the audio focus itself.
+class _OwnFocus extends SimPlayer {
+  _OwnFocus() : super(Random(2));
+
+  @override
+  bool get takesAudioFocus => true;
+}
+
 /// A cast device as the wrapper sees it.
 class _Tv extends SimPlayer implements RemotePlayer {
   _Tv() : super(Random(2));
@@ -168,6 +176,16 @@ void main() {
     async.elapse(const Duration(seconds: 2));
     expect(m.sim.lastState.playing, isFalse);
   }
+
+  test('a player that takes the audio focus itself is not robbed of it', () {
+    phone((async, world, m, keys) {
+      controlsOf(m).debugPlayer = _OwnFocus();
+      playThenPause(async, m);
+      unawaited(controlsOf(m).play());
+      async.elapse(const Duration(seconds: 2));
+      expect((keys.taken > 0, keys.focusTaken), (true, 0));
+    });
+  });
 
   test(
     'a play button: the keys are taken once for the start, not on every tick',

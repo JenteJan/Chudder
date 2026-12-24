@@ -408,7 +408,7 @@ void main() {
           color: Colors.black,
           child: FlyingVideo(
             videoSize: const Size(1920, 1080),
-            fit: BoxFit.contain,
+            fitIn: (_) => BoxFit.contain,
             padding: EdgeInsets.zero,
             inLayer: true,
             child: VideoHole(

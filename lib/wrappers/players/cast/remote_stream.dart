@@ -1,4 +1,5 @@
 import 'package:chudder/profiles/cast_stream_plan.dart';
+import 'package:chudder/wrappers/players/cast/handed_out_conversions.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
 
 /// A resolved stream for a device this app feeds itself (a DLNA renderer, a
@@ -14,7 +15,6 @@ class RemoteStream {
     this.subtitleStreamIndex,
     this.drawsSubtitle = false,
     this.playlistSubtitle,
-    this.filmTimes = false,
   });
 
   final String url;
@@ -44,18 +44,30 @@ class RemoteStream {
   /// Which of the playlist's subtitles is to be shown, counted from 0; null for
   /// none. Not by the one marked as default there: `AVPlayer` names another.
   final int? playlistSubtitle;
-
-  /// The stream runs on the film's own clock instead of its own from 0:00
-  /// (see [withFilmTimes]). [startOffset] is then zero, for a subtitle beside
-  /// it as well.
-  final bool filmTimes;
 }
 
-/// The conversion at [url] on the film's own clock. One whose picture is
-/// copied cannot begin where it was asked to, only at the keyframe before it,
-/// up to ten seconds early, and does not say so: counted from the place asked
-/// for, subtitles came that much too soon.
-String withFilmTimes(String url) => '$url${url.contains('?') ? '&' : '?'}CopyTimestamps=true';
+/// The conversion at [url] asked for from [start] on instead.
+String conversionFrom(String url, Duration start) => _withQuery(url, {'StartTimeTicks': '${start.inMicroseconds * 10}'});
+
+/// The conversion at [url] on the film's own clock, to read where it begins
+/// (see `readConversionStart`). One whose picture is copied cannot begin where
+/// it was asked to, only at the keyframe before, up to ten seconds early, and
+/// does not say so.
+///
+/// Under a [session] of its own: the server knows a conversion by that and not
+/// by where it starts, and hands the next one asked for this one again.
+String conversionToMeasure(String url, {required String session}) =>
+    _withQuery(url, {'CopyTimestamps': 'true', 'PlaySessionId': session});
+
+String _withQuery(String url, Map<String, String> query) {
+  final uri = Uri.parse(url);
+  final replaced = {for (final key in query.keys) key.toLowerCase()};
+  return uri.replace(queryParameters: {
+    for (final MapEntry(:key, :value) in uri.queryParametersAll.entries)
+      if (!replaced.contains(key.toLowerCase())) key: value,
+    ...query,
+  }).toString();
+}
 
 /// What a device may show of the item it plays.
 class RemoteMedia {
@@ -89,6 +101,12 @@ typedef RemoteStreamBuilder =
       bool subtitlePicked,
     });
 
+/// From a [RemoteStreamBuilder] that has nothing for the step asked of it, now
+/// or later. No stream at all is the server being away, and worth a wait.
+class NoSuchStream implements Exception {
+  const NoSuchStream();
+}
+
 /// Resolves a text subtitle stream to an SRT URL on the server, on the film's
 /// times (the proxy moves them for a stream that begins further on, see
 /// [LocalMediaProxy.subtitleStart]); null for a track that can't be served as
@@ -114,6 +132,84 @@ abstract interface class RemoteStreamPlayer {
   void updateTrackSelection({int? audioStreamIndex, int? subtitleStreamIndex, int? maxBitrate});
 }
 
+/// Tells a stream that broke off - the network, the server - from a file a
+/// device cannot play, and how long to wait before it goes out again. Without
+/// it a film that broke off twice was held against the file, and once the
+/// server was gone for a moment the cast was over.
+class RemoteStreamRetries {
+  static const _waits = [0, 2, 5, 10, 20, 30, 30, 30, 30];
+
+  /// The step at which this item has played, so the device can.
+  CastStreamStep? playedStep;
+
+  /// Whether the device has played anything for a while in this session.
+  bool devicePlays = false;
+
+  /// Whether anything has begun there at all: no stream from the server is
+  /// then the server being away for a moment.
+  bool anyBegan = false;
+  int _breaks = 0;
+  int _sameSpot = 0;
+  Duration? _at;
+  int _slowStarts = 0;
+
+  void newItem() {
+    playedStep = null;
+    tryAfresh();
+  }
+
+  /// Someone asks for it again.
+  void tryAfresh() {
+    _breaks = 0;
+    _sameSpot = 0;
+    _slowStarts = 0;
+    _at = null;
+  }
+
+  /// The stream has played for [length] by now.
+  void played(CastStreamStep? step, Duration length) {
+    anyBegan = true;
+    if (length > const Duration(seconds: 15)) {
+      playedStep = step;
+      devicePlays = true;
+    }
+    if (length > const Duration(minutes: 1)) {
+      _breaks = 0;
+      _slowStarts = 0;
+    }
+  }
+
+  /// Whether a stream that did not begin in time is worth the same wait again.
+  bool slowStart() => _slowStarts++ < 1;
+
+  /// The wait before the stream goes out again from [from]; null when that was
+  /// done often enough, or when it breaks at this very place each time. A
+  /// server that is [away] says nothing about the device.
+  Duration? next(Duration from, {required bool began, bool away = false}) {
+    final at = _at;
+    _sameSpot = began && at != null && (from - at).abs() < const Duration(seconds: 10) ? _sameSpot + 1 : 0;
+    _at = from;
+    if (_sameSpot >= 3 || _breaks >= (devicePlays || away ? _waits.length : 2)) return null;
+    return Duration(seconds: _waits[_breaks++]);
+  }
+}
+
+/// Why a stream did not play, as far as can be told.
+enum StreamFailure {
+  /// The device named the file, or played it without its picture.
+  format,
+
+  /// The device gave up on it: over the file, or because the network or the
+  /// server broke off under it. It says the same of both.
+  refused,
+
+  /// It did not begin in time.
+  slow,
+
+  /// The network or the server broke it off, or may well have.
+  feed,
+}
+
 /// Finds the stream a device plays, one step at a time (see [CastStreamStep]),
 /// and remembers per kind of file what it took: the next episode does not
 /// have to fail first.
@@ -121,49 +217,145 @@ class RemoteStreamLadder {
   /// [learned] is what the device did not play before, and [onLearned] hears
   /// of more: once the stream after it does play, or a network that dropped
   /// out would be held against the file.
-  RemoteStreamLadder({Map<String, CastStreamStep> learned = const {}, this.onLearned}) : _learned = {...learned};
+  RemoteStreamLadder({Map<String, CastStreamStep> learned = const {}, this.onLearned, this.conversions})
+    : _learned = {...learned};
+
+  /// Has the server throw away what is replaced.
+  final HandedOutConversions? conversions;
 
   final void Function(String format, CastStreamStep step)? onLearned;
   CastStreamStep _step = CastStreamStep.original;
   RemoteStream? _tried;
+
+  /// Counts [open]s: two picks in quick succession ask twice, and the answer
+  /// to the first can come last.
+  int _opened = 0;
   final Map<String, CastStreamStep> _learned;
   String? _unconfirmed;
+
+  /// What was known of it before.
+  CastStreamStep? _knownBefore;
+
+  /// Given up on by the device since that kind of stream last went anywhere.
+  final _refused = <(String?, CastStreamStep)>{};
 
   /// The stream last handed out.
   RemoteStream? get current => _tried;
 
+  /// What did play on this device, by kind of file: it can, so when it fails
+  /// to later that is the stream or the network.
+  final _proven = <(String?, CastStreamStep)>{};
+
+  /// Never began, once: slow, or not able to.
+  final _slow = <(String?, CastStreamStep)>{};
+
+  /// The step to go back to once the one below it has played: that was a way
+  /// round one bad start, not what the rest of the film has to look like.
+  CastStreamStep? _backTo;
+  bool _detourPlayed = false;
+
+  (String?, CastStreamStep) _kind(RemoteStream stream) => (stream.format, stream.step);
+
+  /// Whether the device has played this kind of stream before.
+  bool get hasPlayed => switch (_tried) {
+    final tried? => tried.format != null && _proven.contains(_kind(tried)),
+    null => false,
+  };
+
   /// Another item: it starts from the original again.
   void newItem() {
     _step = CastStreamStep.original;
+    // Nothing played after it, so nothing says it was the file.
+    if (_unconfirmed case final format?) {
+      _learned.remove(format);
+      if (_knownBefore case final before?) _learned[format] = before;
+    }
     _unconfirmed = null;
+    _backTo = null;
   }
 
   /// The stream from [open] plays.
   void played() {
+    if (_tried case final tried?) {
+      _proven.add(_kind(tried));
+      _refused.remove(_kind(tried));
+      conversions?.plays(tried.url);
+    }
+    _detourPlayed = _backTo != null;
     final format = _unconfirmed;
     _unconfirmed = null;
     if (format != null) onLearned?.call(format, _learned[format]!);
   }
 
+  /// Whether [open] brought none because there is none to be had.
+  bool get exhausted => _exhausted;
+  bool _exhausted = false;
+
   /// The stream to play now, from [build].
-  Future<RemoteStream?> open(Future<RemoteStream?> Function(CastStreamStep step) build) async {
+  Future<RemoteStream?> open(Future<RemoteStream?> Function(CastStreamStep step) make) async {
+    _exhausted = false;
+    Future<RemoteStream?> build(CastStreamStep step) async {
+      try {
+        return await make(step);
+      } on NoSuchStream {
+        _exhausted = true;
+        return null;
+      }
+    }
+
+    final opened = ++_opened;
+    if (_backTo case final before? when _detourPlayed) {
+      _step = before;
+      _backTo = null;
+    }
+    RemoteStream? overtaken(RemoteStream? stream) {
+      if (stream != null) conversions?.unused(stream.url);
+      return stream;
+    }
+
     var stream = await build(_step);
+    if (opened != _opened) return overtaken(stream);
     final known = _learned[stream?.format];
     if (stream != null && known != null && known.index > stream.step.index) {
       _step = known;
+      conversions?.unused(stream.url);
       stream = await build(_step);
+      if (opened != _opened) return overtaken(stream);
     }
+    if (stream != null) conversions?.made(stream.url);
     return _tried = stream;
   }
 
+  /// Whether the same stream has to go out afresh before [failed]: a device
+  /// that gives up once may have lost the network, and only one that does so
+  /// again is taken at its word.
+  bool onceMore(StreamFailure why) => switch (_tried) {
+    final tried? => why == StreamFailure.refused && !hasPlayed && _refused.add(_kind(tried)),
+    null => false,
+  };
+
   /// The device did not play the stream from [open]: whether there is
-  /// another to try, which the next [open] then brings.
-  bool failed() {
+  /// another to try, which the next [open] then brings. Only what is certainly
+  /// about the file is held against it; else the next change has it back.
+  bool failed([StreamFailure why = StreamFailure.format]) {
     final tried = _tried;
+    if (tried != null) _refused.remove(_kind(tried));
     final next = tried?.step.next;
     if (tried == null || next == null) return false;
     _step = next;
+    final doubtful = switch (why) {
+      StreamFailure.feed => true,
+      StreamFailure.slow => _slow.add(_kind(tried)),
+      StreamFailure.format || StreamFailure.refused => false,
+    };
+    // On a way round, what is below it was never given a fair try either.
+    if (hasPlayed || doubtful || _backTo != null) {
+      _backTo ??= tried.step;
+      _detourPlayed = false;
+      return true;
+    }
     if (tried.format case final format?) {
+      if (_unconfirmed == null) _knownBefore = _learned[format];
       _learned[format] = next;
       _unconfirmed = format;
     }

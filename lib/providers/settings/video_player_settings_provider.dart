@@ -2,7 +2,6 @@ import 'dart:developer';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:collection/collection.dart';
@@ -14,6 +13,8 @@ import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/models/playback/picture_size.dart';
+import 'package:chudder/providers/picture_size_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
@@ -104,9 +105,13 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     }
   }
 
-  void setFillScreen(bool? value, {BuildContext? context}) {
-    state = state.copyWith(fillScreen: value ?? false);
+  /// Picked in the menu: also over a pinch of the film playing.
+  void setPictureSize(PictureSize value) {
+    ref.read(pictureFilledProvider.notifier).clear();
+    state = state.copyWith(pictureSize: value);
   }
+
+  void setCameraArea(bool value) => state = state.copyWith(cameraArea: value);
 
   void setHardwareAccel(bool? value) => state = state.copyWith(hardwareAccel: value ?? true);
   void setAllowSoftwareDecoding(bool value) => state = state.copyWith(allowSoftwareDecoding: value);
@@ -116,7 +121,6 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   void setBufferSize(int value) => state = state.copyWith(bufferSize: value);
   /// Once the player is opened again: the renderer is fixed when mpv's context is made.
   void setCompatibilityRenderer(bool value) => state = state.copyWith(compatibilityRenderer: value);
-  void setFitType(BoxFit? value) => state = state.copyWith(videoFit: value ?? BoxFit.contain);
   void setScreensaver(Screensaver? value) => state = state.copyWith(screensaver: value ?? Screensaver.black);
   void setMinimizedVideoAsWindow(bool? value) => state = state.copyWith(minimizedVideoAsWindow: value ?? true);
 

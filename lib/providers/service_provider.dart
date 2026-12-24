@@ -897,6 +897,23 @@ class JellyService {
     }
   }
 
+  /// Has the server throw away a conversion nobody needs any more, finished or
+  /// not. Whether it did.
+  Future<bool> stopConversion({required String deviceId, required String session}) async {
+    // Without one it would stop every conversion of this device.
+    if (session.isEmpty) return false;
+    try {
+      final answer = await api
+          .videosActiveEncodingsDelete(deviceId: deviceId, playSessionId: session)
+          .timeout(const Duration(seconds: 10));
+      if (!answer.isSuccessful) _playbackLog.info('The server did not stop a conversion: ${answer.statusCode}');
+      return answer.isSuccessful;
+    } catch (error) {
+      _playbackLog.info('Could not stop a conversion: $error');
+      return false;
+    }
+  }
+
   Future<Response> sessionsPlayingPost({required PlaybackStartInfo? body}) async {
     if (ref.read(incognitoProvider)) return Response(http.Response("", 200), null);
     _playbackLog.info('Playback start reported for ${body?.itemId}');

@@ -16,7 +16,18 @@ const castMediaNamespace = 'urn:x-cast:com.google.cast.media';
 /// Google's Default Media Receiver, which plays a file on every Chromecast.
 const googleReceiverAppId = 'CC1AD845';
 
-enum CastMediaState { loading, buffering, playing, paused, finished, failed, stopped }
+enum CastMediaState {
+  loading,
+  buffering,
+  playing,
+  paused,
+  finished,
+  failed,
+  stopped,
+
+  /// There is nothing on it any more, and how that came to be was not heard.
+  gone,
+}
 
 /// What the receiver says of the media it was handed last.
 @immutable
@@ -49,6 +60,7 @@ class CastMediaLoad {
     this.start = Duration.zero,
     this.play = true,
     this.audio = false,
+    this.throughApp = true,
   });
 
   final String url;
@@ -66,6 +78,9 @@ class CastMediaLoad {
   final Duration start;
   final bool play;
   final bool audio;
+
+  /// Whether the device gets it through this app, which then stays awake for it.
+  final bool throughApp;
 }
 
 /// The media commands of Google's receiver. The phone goes through the Cast
@@ -79,6 +94,10 @@ abstract class CastMediaLink {
   Future<void> load(CastMediaLoad media);
   Future<void> play();
   Future<void> pause();
+
+  /// Done once the stop went out. The device takes none for a load it has not
+  /// said anything of yet: that one is stopped as soon as it does, or it
+  /// began with nobody there to control it.
   Future<void> stop();
   Future<void> seek(Duration position);
   Future<void> showSubtitles(bool show);
@@ -90,6 +109,14 @@ abstract class CastMediaLink {
   double? get volumeLevel;
   ValueListenable<RemoteVolumeControl> get volumeControl;
   Future<void> refreshVolumeControl();
+
+  /// Whether [restart] can do something now.
+  bool get canRestart;
+
+  /// Starts the receiver on the device anew, for one that is stuck: nothing
+  /// else gets it to play again. The cast goes on, so no [linkEvents] tell of
+  /// it, unless it does not come back: then this is false and the session over.
+  Future<bool> restart();
 
   Future<void> close({required bool stopReceiver});
 }
@@ -103,7 +130,8 @@ class MessageCastMediaLink implements CastMediaLink {
     });
     // The receiver tells of changes, not of time passing.
     _poll = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_mediaSession != null) _send({'type': 'GET_STATUS'});
+      // And of a load only once, in an answer that can get lost.
+      if (_mediaSession != null || _loadRequest != null) _send({'type': 'GET_STATUS'});
     });
   }
 
@@ -118,7 +146,19 @@ class MessageCastMediaLink implements CastMediaLink {
   int? _loadRequest;
   String? _url;
   int? _mediaSession;
+
+  /// The session last heard of, and the one there was when the last load went
+  /// out: the same film from the server has the same address each time, so that
+  /// does not tell a last word about the one before from the first of the next.
+  int? _lastSession;
+  int? _sessionBefore;
   bool _closed = false;
+  Completer<void>? _stopOwed;
+
+  void _stopDone() {
+    _stopOwed?.complete();
+    _stopOwed = null;
+  }
 
   @override
   Stream<CastMediaStatus> get status => _status.stream;
@@ -140,8 +180,10 @@ class MessageCastMediaLink implements CastMediaLink {
 
   @override
   Future<void> load(CastMediaLoad media) async {
+    _stopDone();
     _url = media.url;
     _mediaSession = null;
+    _sessionBefore = _lastSession;
     _loadRequest = _send({
       'type': 'LOAD',
       'autoplay': media.play,
@@ -195,6 +237,11 @@ class MessageCastMediaLink implements CastMediaLink {
       case 'MEDIA_STATUS':
         final list = message['status'];
         if (list is! List) return;
+        if (list.isEmpty && _mediaSession != null) {
+          _mediaSession = null;
+          _loadRequest = null;
+          return _add(const CastMediaStatus(CastMediaState.gone));
+        }
         for (final status in list.whereType<Map<String, dynamic>>()) {
           _onStatus(status);
         }
@@ -206,11 +253,15 @@ class MessageCastMediaLink implements CastMediaLink {
     _log.info('Receiver: ${message['type']} ${error ?? message['reason'] ?? ''}');
     _mediaSession = null;
     _loadRequest = null;
+    _stopDone();
     _add(CastMediaStatus(CastMediaState.failed, error: error));
   }
 
   void _onStatus(Map<String, dynamic> status) {
     final session = (status['mediaSessionId'] as num?)?.toInt();
+    // They only go up, unless the receiver began anew without our doing.
+    if (session != null && session < (_sessionBefore ?? session)) _sessionBefore = null;
+    if (session != null && session == _sessionBefore) return;
     final media = status['media'];
     // A status can still be about the item before this one, and only some of
     // them name what they are about.
@@ -218,8 +269,13 @@ class MessageCastMediaLink implements CastMediaLink {
     if (id != null) {
       if (id != _url) return;
       _mediaSession = session;
+      if (_stopOwed != null) {
+        unawaited(_command('STOP'));
+        _stopDone();
+      }
     }
     if (_mediaSession == null || session != _mediaSession) return;
+    _lastSession = session;
 
     Duration? seconds(Object? value) => value is num ? Duration(milliseconds: (value * 1000).round()) : null;
     final state = switch ((status['playerState'], status['idleReason'])) {
@@ -258,7 +314,10 @@ class MessageCastMediaLink implements CastMediaLink {
   Future<void> pause() => _command('PAUSE');
 
   @override
-  Future<void> stop() => _command('STOP');
+  Future<void> stop() async {
+    if (_mediaSession != null || _loadRequest == null || _closed) return _command('STOP');
+    await (_stopOwed ??= Completer<void>()).future;
+  }
 
   @override
   Future<void> seek(Duration position) => _command('SEEK', {'currentTime': position.inMilliseconds / 1000});
@@ -284,12 +343,32 @@ class MessageCastMediaLink implements CastMediaLink {
   Future<void> refreshVolumeControl() => _transport.refreshVolumeControl();
 
   @override
+  bool get canRestart => switch (_transport) {
+    final RestartsReceiver receiver => !_closed && receiver.canRestart,
+    _ => false,
+  };
+
+  @override
+  Future<bool> restart() async {
+    _url = null;
+    _mediaSession = null;
+    _lastSession = null;
+    _sessionBefore = null;
+    _loadRequest = null;
+    return switch (_transport) {
+      final RestartsReceiver receiver => receiver.restartReceiver(),
+      _ => false,
+    };
+  }
+
+  @override
   Future<void> close({required bool stopReceiver}) async {
     if (_closed) return;
     _closed = true;
+    _stopDone();
     _poll.cancel();
-    await _messages.cancel();
-    await _links.cancel();
+    unawaited(_messages.cancel());
+    unawaited(_links.cancel());
     await _transport.close(stopReceiver: stopReceiver);
     await _status.close();
   }

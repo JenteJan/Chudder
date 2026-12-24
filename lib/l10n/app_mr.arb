@@ -112,10 +112,6 @@
     "unknown": "अज्ञात",
     "useDefaults": "डिफॉल्ट वापरा",
     "userName": "वापरकर्त्याचे नाव",
-    "videoScalingFill": "भरा",
-    "videoScalingFillScreenTitle": "पडदा भरा",
-    "videoScalingFitHeight": "उंची भरा",
-    "videoScalingFitWidth": "रुंदी भरा",
     "addItemsToCollection": "{itemLength} वस्तू संग्रहात जोडा",
     "@addItemsToCollection": {
         "placeholders": {

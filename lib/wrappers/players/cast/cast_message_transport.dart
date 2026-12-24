@@ -16,8 +16,33 @@ enum CastLinkEvent {
   resumed,
 
   /// The session is over: the receiver app closed, another app took the
-  /// device, or the link could not be restored.
+  /// device.
   ended,
+
+  /// The link could not be restored, so the session is over for this app. What
+  /// the device has it may play on.
+  lost;
+
+  bool get isOver => this == ended || this == lost;
+}
+
+/// A transport that can ask the device what the media it plays is doing. The
+/// answer comes among the messages, as a `MEDIA_STATUS`.
+abstract interface class AsksMediaStatus {
+  Future<void> askMediaStatus();
+}
+
+/// A transport that can start the receiver app on the device anew without the
+/// cast being over for it.
+abstract interface class RestartsReceiver {
+  /// Whether it can now: not while the link is down.
+  bool get canRestart;
+
+  /// Stops the app and starts it again. The device is asked first whether that
+  /// is still ours: one that someone else took meanwhile, unheard, is left
+  /// alone. False when it did not come back or is not ours any more, and then a
+  /// [CastLinkEvent.ended] says that the session is over.
+  Future<bool> restartReceiver();
 }
 
 /// The transport for talking to the Jellyfin Cast receiver over its custom

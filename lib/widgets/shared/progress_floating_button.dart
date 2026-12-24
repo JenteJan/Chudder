@@ -38,7 +38,12 @@ class RestartableTimerController {
   final StreamController<Duration> _timeLeftController = StreamController<Duration>.broadcast();
   final StreamController<bool> _isActiveController = StreamController<bool>.broadcast();
 
-  RestartableTimerController(Duration duration, Duration steps, {Function()? onTimeout}) {
+  /// Whether a running countdown keeps the screen on. Not over a film: the
+  /// player holds the same lock, and a countdown that let go of it when it was
+  /// closed left the screen to go dark in the middle of the film.
+  final bool keepsScreenOn;
+
+  RestartableTimerController(Duration duration, Duration steps, {Function()? onTimeout, this.keepsScreenOn = true}) {
     _steps = steps;
     _duration = duration;
     _onTimeout = onTimeout;
@@ -59,7 +64,7 @@ class RestartableTimerController {
   }
 
   RestartableTimer _startTimer() {
-    if (!_isDesktop) {
+    if (keepsScreenOn && !_isDesktop) {
       WakelockPlus.enable();
     }
     return RestartableTimer(
@@ -87,7 +92,7 @@ class RestartableTimerController {
       };
 
   void cancel() {
-    if (_timer?.isActive == true) {
+    if (keepsScreenOn && _timer?.isActive == true) {
       WakelockPlus.disable();
     }
     _timer?.cancel();
@@ -101,7 +106,7 @@ class RestartableTimerController {
   }
 
   void dispose() {
-    if (_timer?.isActive == true) {
+    if (keepsScreenOn && _timer?.isActive == true) {
       WakelockPlus.disable();
     }
     _timer?.cancel();

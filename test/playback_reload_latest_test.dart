@@ -77,6 +77,7 @@ class _Player extends VideoPlayerNotifier {
     bool waitForSyncPlayCommand = true,
     bool openFullScreen = false,
     void Function()? onOpened,
+    bool goesOn = false,
     bool previousFinished = false,
     bool recovering = false,
   }) async {

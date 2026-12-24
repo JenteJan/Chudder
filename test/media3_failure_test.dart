@@ -75,7 +75,7 @@ void main() {
       expect(classifyMedia3Error(2004, httpStatus: 403), PlaybackFailureKind.rejected);
       expect(classifyMedia3Error(2004, httpStatus: 404), PlaybackFailureKind.rejected);
       expect(classifyMedia3Error(2004, httpStatus: 500), PlaybackFailureKind.serverError);
-      expect(classifyMedia3Error(2004, httpStatus: 503), PlaybackFailureKind.serverError);
+      expect(classifyMedia3Error(2004, httpStatus: 503), PlaybackFailureKind.network);
       // No status to go by.
       expect(classifyMedia3Error(2004), PlaybackFailureKind.unknown);
       expect(classifyMedia3Error(2004, httpStatus: 302), PlaybackFailureKind.unknown);
@@ -202,7 +202,7 @@ void main() {
       player.onPlayerError(_error(4001, track: PlayerErrorTrack.video));
       handedOver.complete();
       await load;
-      player.onPlayerError(_error(2004, status: 503));
+      player.onPlayerError(_error(2004, status: 500));
       await Future<void>.delayed(Duration.zero);
       expect(told.map((f) => f.kind), [PlaybackFailureKind.container, PlaybackFailureKind.serverError]);
       await sub.cancel();

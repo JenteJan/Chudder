@@ -18,20 +18,42 @@ final _log = Logger('Cast.jellyfin.native');
 /// messaging via the `flutter_chrome_cast` MethodChannel bridge
 /// ([JellyfinCastChannel]), and device volume / teardown via the SDK's session
 /// manager.
-class NativeCastTransport implements CastMessageTransport {
+class NativeCastTransport implements CastMessageTransport, RestartsReceiver {
+  /// Of the session with [device], else of the one the SDK holds. [reopen] is
+  /// what has to be set up again on a session begun anew.
+  NativeCastTransport({GoogleCastDevice? device, this.reopen}) : _device = device {
+    _sessionSub = _sessionLinks.listen((event) {
+      // Our own restart ends one session and begins the next.
+      if (_restarting || _links.isClosed) return;
+      _suspended = event == CastLinkEvent.suspended;
+      _links.add(event);
+    });
+  }
+
+  final GoogleCastDevice? _device;
+  final Future<void> Function()? reopen;
+  final _links = StreamController<CastLinkEvent>.broadcast();
+  late final StreamSubscription<CastLinkEvent> _sessionSub;
+  final _closed = Completer<void>();
+  bool _suspended = false;
+  bool _restarting = false;
+
   @override
   Stream<String> get messages => JellyfinCastChannel.instance.messages;
+
+  @override
+  Stream<CastLinkEvent> get linkEvents => _links.stream;
 
   /// Android relays the SDK's session lifecycle natively; a suspension there is
   /// transient (the SDK reconnects on its own) and only an end or a failed
   /// resume is final. iOS has no such bridge — the provider watches the
   /// plugin's session stream there instead.
-  @override
-  Stream<CastLinkEvent> get linkEvents => JellyfinCastChannel.instance.sessionEvents
+  Stream<CastLinkEvent> get _sessionLinks => JellyfinCastChannel.instance.sessionEvents
       .map((event) => switch (event) {
             CastSessionEvent.suspended => CastLinkEvent.suspended,
             CastSessionEvent.resumed => CastLinkEvent.resumed,
-            CastSessionEvent.ended || CastSessionEvent.resumeFailed => CastLinkEvent.ended,
+            CastSessionEvent.ended => CastLinkEvent.ended,
+            CastSessionEvent.lost || CastSessionEvent.resumeFailed => CastLinkEvent.lost,
             CastSessionEvent.started || CastSessionEvent.startFailed => null,
           })
       .where((event) => event != null)
@@ -44,6 +66,54 @@ class NativeCastTransport implements CastMessageTransport {
   Future<void> setVolume(double level) async {
     GoogleCastSessionManager.instance.setDeviceVolume(level);
   }
+
+  /// Not on iOS, where the app hears of a session's end from the plugin itself
+  /// and would take the cast for over.
+  @override
+  bool get canRestart => !kIsWeb && Platform.isAndroid && !_closed.isCompleted && !_suspended && !_restarting;
+
+  /// The SDK has no way to start the app again within a session, so this ends
+  /// that one, receiver and all, and begins another with the same device.
+  @override
+  Future<bool> restartReceiver() async {
+    final device = _device ?? GoogleCastSessionManager.instance.currentSession?.device;
+    if (!canRestart || device == null) return false;
+    _restarting = true;
+    try {
+      if (!await _stillOurs()) {
+        _log.info('The device is not ours any more - leaving it alone');
+        if (!_links.isClosed) _links.add(CastLinkEvent.ended);
+        return false;
+      }
+      await restartCastSession(
+        device,
+        ended: JellyfinCastChannel.instance.sessionEvents.where((event) => event == CastSessionEvent.ended || event == CastSessionEvent.lost),
+        settled: () => untilQuiet(GoogleCastDiscoveryManager.instance.devicesStream),
+        cancel: _closed.future,
+      );
+      if (_closed.isCompleted) {
+        await _endSession();
+        return false;
+      }
+      await reopen?.call();
+      return true;
+    } catch (error) {
+      _log.warning('The receiver did not start again: $error');
+      if (!_links.isClosed) _links.add(CastLinkEvent.ended);
+      return false;
+    } finally {
+      _restarting = false;
+    }
+  }
+
+  /// Whether our own receiver still runs there. Asleep until now, this phone
+  /// has not heard yet that someone else took the device: starting over it
+  /// would stop what they watch.
+  Future<bool> _stillOurs() => castStillOurs(
+    ended: _sessionLinks.where((event) => event.isOver),
+    answers: JellyfinCastChannel.instance.receiverAnswers,
+    connected: () => GoogleCastSessionManager.instance.connectionState == GoogleCastConnectState.connected,
+  );
 
   final _volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
 
@@ -68,6 +138,9 @@ class NativeCastTransport implements CastMessageTransport {
 
   @override
   Future<void> close({required bool stopReceiver}) async {
+    if (!_closed.isCompleted) _closed.complete();
+    unawaited(_sessionSub.cancel());
+    unawaited(_links.close());
     // Left playing, the Cast session is not ended: the receiver takes the
     // last sender signing off for a stop - twice the TV came back empty after
     // "keep playing on the TV". It goes when the app does, the way a phone
@@ -77,6 +150,10 @@ class NativeCastTransport implements CastMessageTransport {
       _log.info('Leaving the Cast session open, so the TV plays on');
       return;
     }
+    await _endSession();
+  }
+
+  Future<void> _endSession() async {
     final sessions = GoogleCastSessionManager.instance;
     // Bounded: if the platform channel never replies (session already dead,
     // SDK wedged), teardown must still complete or the whole player swap —
@@ -95,8 +172,8 @@ class NativeCastTransport implements CastMessageTransport {
 class JellyfinCastPlayer extends JellyfinReceiverPlayer {
   JellyfinCastPlayer._(super.transport, super.context, super.deviceName, {required super.onSessionEnded});
 
-  // Set on any sign of life (custom message or active media status); never
-  // reset — a live receiver has its listener registered, so one send suffices.
+  // Set on any sign of life (custom message or active media status), until the
+  // receiver is started anew — a live receiver has its listener registered, so one send suffices.
   bool _receiverAlive = false;
 
   /// A receiver that said nothing on connect was booted by it.
@@ -125,7 +202,7 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
     if (!alreadyConnected) {
       await startCastSession(device, timeout: timeout, cancel: cancel);
     }
-    return _open(device.friendlyName, context, onSessionEnded: onSessionEnded);
+    return _open(device.friendlyName, context, device: device, onSessionEnded: onSessionEnded);
   }
 
   /// Attaches to the session the Cast SDK already holds — one it resumed on
@@ -142,6 +219,7 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
   static Future<JellyfinCastPlayer> _open(
     String deviceName,
     JellyfinCastContext context, {
+    GoogleCastDevice? device,
     required void Function() onSessionEnded,
   }) async {
     await JellyfinCastChannel.instance.registerNamespace(jellyfinCastNamespace);
@@ -156,7 +234,11 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
       }
     }
     _log.info('Jellyfin cast session connected to "$deviceName"');
-    final player = JellyfinCastPlayer._(NativeCastTransport(), context, deviceName, onSessionEnded: onSessionEnded);
+    final transport = NativeCastTransport(
+      device: device,
+      reopen: () => JellyfinCastChannel.instance.registerNamespace(jellyfinCastNamespace),
+    );
+    final player = JellyfinCastPlayer._(transport, context, deviceName, onSessionEnded: onSessionEnded);
 
     // A rejoined receiver announces itself right after connect, but the first
     // loadVideo runs before that lands — catch it here so loadVideo takes the
@@ -188,7 +270,17 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
         markAcknowledged('media status ${state!.name}');
       }
       if (state == CastMediaPlayerState.idle) confirmReceiverStopped();
+      if (state != null) {
+        final broke = state == CastMediaPlayerState.idle && status?.idleReason == GoogleCastMediaIdleReason.error;
+        noteMedia(state.name.toUpperCase(), broke: broke);
+      }
     }));
+  }
+
+  @override
+  void receiverStartedAnew() {
+    _receiverAlive = false;
+    _lastMediaState = null;
   }
 
   @override

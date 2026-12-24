@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:clock/clock.dart' as time;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 import 'package:logging/logging.dart';
@@ -53,7 +55,9 @@ CastMediaStatus? androidMediaStatus(Map<Object?, Object?> event, {required Strin
 
 /// [CastMediaLink] over the Google Cast SDK, on phones and tablets.
 class SdkCastMediaLink implements CastMediaLink {
-  SdkCastMediaLink._({required bool androidStatus}) {
+  @visibleForTesting
+  SdkCastMediaLink(GoogleCastDevice device, {required bool androidStatus})
+    : _session = NativeCastTransport(device: device, reopen: _watchMedia) {
     if (androidStatus) {
       _subs.add(JellyfinCastChannel.instance.mediaStatus.listen(_onAndroidStatus));
       return;
@@ -76,13 +80,18 @@ class SdkCastMediaLink implements CastMediaLink {
         _log.warning('Could not start native session monitoring: $error');
       }
     }
-    final link = SdkCastMediaLink._(androidStatus: Platform.isAndroid);
+    final link = SdkCastMediaLink(device, androidStatus: Platform.isAndroid);
     if (Platform.isAndroid) await JellyfinCastChannel.instance.watchMedia(true);
     return link;
   }
 
   // The session, its volume and its end are the SDK's whatever the receiver.
-  final NativeCastTransport _session = NativeCastTransport();
+  final NativeCastTransport _session;
+
+  static Future<void> _watchMedia() async {
+    if (!await JellyfinCastChannel.instance.watchMedia(true)) throw StateError('no media to listen to');
+  }
+
   final _status = StreamController<CastMediaStatus>.broadcast();
   final List<StreamSubscription<Object?>> _subs = [];
 
@@ -92,6 +101,27 @@ class SdkCastMediaLink implements CastMediaLink {
   int _loads = 0;
   bool _seen = false;
   CastMediaState? _state;
+
+  /// A load that was stopped before the receiver said anything of it.
+  ({String id, Completer<void> done})? _stopOwed;
+
+  void _stopDone() {
+    _stopOwed?.done.complete();
+    _stopOwed = null;
+  }
+
+  /// Stops it now, if this is that one.
+  void _stopIfOwed(String? id) {
+    if (id == null || _stopOwed?.id != id) return;
+    unawaited(_client.stop());
+    _stopDone();
+  }
+
+  /// How often the receiver is asked where it is while it plays. In between the
+  /// SDK only counts on, so a picture that stands still would go unseen.
+  static const askEvery = Duration(seconds: 5);
+  DateTime? _askedAt;
+  bool _throughApp = true;
 
   /// Still to be given to the receiver, which only takes it for media it has.
   Map<String, Object>? _styleOwed;
@@ -106,9 +136,12 @@ class SdkCastMediaLink implements CastMediaLink {
 
   @override
   Future<void> load(CastMediaLoad media) async {
+    _stopDone();
     final id = _contentId = '${++_loads} ${media.url}';
     _seen = false;
     _state = null;
+    _askedAt = null;
+    _throughApp = media.throughApp;
     _styleOwed = media.textStyle;
     await _client.loadMedia(
       GoogleCastMediaInformation(
@@ -141,6 +174,9 @@ class SdkCastMediaLink implements CastMediaLink {
   }
 
   void _onStatus(GoggleCastMediaStatus? status) {
+    if (status != null && status.playerState != CastMediaPlayerState.idle) {
+      _stopIfOwed(status.mediaInformation?.contentId);
+    }
     if (status == null || _contentId == null) return;
     final id = status.mediaInformation?.contentId;
     // Still about the item before this one.
@@ -163,6 +199,9 @@ class SdkCastMediaLink implements CastMediaLink {
   }
 
   void _onAndroidStatus(Map<Object?, Object?> event) {
+    if (_stopOwed case final owed? when androidMediaStatus(event, contentId: owed.id, seen: false) != null) {
+      _stopIfOwed(owed.id);
+    }
     final load = _contentId;
     if (load == null) return;
     final status = androidMediaStatus(event, contentId: load, seen: _seen);
@@ -173,7 +212,31 @@ class SdkCastMediaLink implements CastMediaLink {
       _styleOwed = null;
       unawaited(styleSubtitles(style));
     }
+    _askNowAndThen();
     _add(status);
+  }
+
+  /// Goes by what comes in and has no timer of its own, and leaves a phone the
+  /// television does without alone in the background: it may sleep.
+  void _askNowAndThen() {
+    if (_state != CastMediaState.playing) {
+      _askedAt = null;
+      return;
+    }
+    final now = time.clock.now();
+    final asked = _askedAt ??= now;
+    if (now.difference(asked) < askEvery) return;
+    final away = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.paused || AppLifecycleState.hidden || AppLifecycleState.detached => true,
+      _ => false,
+    };
+    if (away && !_throughApp) return;
+    _askedAt = now;
+    unawaited(
+      JellyfinCastChannel.instance.askMediaStatus().catchError((Object error) {
+        _log.fine('Asking the receiver where it is: $error');
+      }),
+    );
   }
 
   void _add(CastMediaStatus status) {
@@ -187,9 +250,14 @@ class SdkCastMediaLink implements CastMediaLink {
   Future<void> pause() => _client.pause();
 
   @override
-  Future<void> stop() {
+  Future<void> stop() async {
+    final id = _contentId;
     _contentId = null;
-    return _client.stop();
+    if (id == null || _seen) return _client.stop();
+    final owed = (id: id, done: Completer<void>());
+    _stopDone();
+    _stopOwed = owed;
+    await owed.done.future;
   }
 
   @override
@@ -222,7 +290,17 @@ class SdkCastMediaLink implements CastMediaLink {
   Future<void> refreshVolumeControl() => _session.refreshVolumeControl();
 
   @override
+  bool get canRestart => _session.canRestart;
+
+  @override
+  Future<bool> restart() {
+    _contentId = null;
+    return _session.restartReceiver();
+  }
+
+  @override
   Future<void> close({required bool stopReceiver}) async {
+    _stopDone();
     for (final sub in _subs) {
       await sub.cancel();
     }

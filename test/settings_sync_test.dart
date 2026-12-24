@@ -549,28 +549,28 @@ void main() {
       final secondPhone = _Device();
       final secondPhoneSync = SyncEngine(local: secondPhone, remote: account, clock: clock.call, kind: DeviceKind.phone);
       var secondSetup = secondPhoneSync.follow(const SyncSetup(), tvSetup.profileId!, deviceName: 'Phone 2');
-      secondPhone.set(SettingsSection.player, {'videoFit': 'contain'});
+      secondPhone.set(SettingsSection.player, {'pictureSize': 'whole'});
 
-      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'videoFit': 'contain'});
+      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'pictureSize': 'whole'});
       tvSetup = tvSync.track(tvSetup).setup;
       clock.advance(const Duration(minutes: 1));
       await syncTv();
       await syncPhone();
       // The phone picks "fill"; the other phone follows, the TV does not.
-      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'videoFit': 'cover'});
+      phone.set(SettingsSection.player, {...phone.json(SettingsSection.player), 'pictureSize': 'fill'});
       phoneSetup = phoneSync.track(phoneSetup).setup;
       clock.advance(const Duration(minutes: 1));
       await syncPhone();
       secondSetup = (await secondPhoneSync.sync(secondSetup, deviceKind: DeviceKind.phone)).setup;
       await syncTv();
-      expect(secondPhone.json(SettingsSection.player)['videoFit'], 'cover', reason: 'phones share it');
-      expect(tv.json(SettingsSection.player)['videoFit'], 'contain', reason: 'the TV keeps its own');
+      expect(secondPhone.json(SettingsSection.player)['pictureSize'], 'fill', reason: 'phones share it');
+      expect(tv.json(SettingsSection.player)['pictureSize'], 'whole', reason: 'the TV keeps its own');
 
       // The TV changes its own: the phones keep theirs, and the TV's survives
       // the phones' next pushes. (A minute on: a change made in the same
       // instant as the profile's last one is no later than it.)
       clock.advance(const Duration(minutes: 1));
-      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'videoFit': 'fill'});
+      tv.set(SettingsSection.player, {...tv.json(SettingsSection.player), 'pictureSize': 'stretch'});
       tvSetup = tvSync.track(tvSetup).setup;
       clock.advance(const Duration(minutes: 1));
       await syncTv();
@@ -581,9 +581,48 @@ void main() {
       clock.advance(const Duration(minutes: 1));
       await syncPhone();
       await syncTv();
-      expect(phone.json(SettingsSection.player)['videoFit'], 'cover');
-      expect(tv.json(SettingsSection.player)['videoFit'], 'fill', reason: "a phone's push undid the TV's own");
+      expect(phone.json(SettingsSection.player)['pictureSize'], 'fill');
+      expect(tv.json(SettingsSection.player)['pictureSize'], 'stretch', reason: "a phone's push undid the TV's own");
       expect(tv.json(SettingsSection.player)['skipForward'], 15, reason: 'taste still travels');
+    });
+
+    test('a phone still on 0.17 keeps its fits in the profile, and the two do not undo each other', () async {
+      // What 0.17 put there: the switch for everyone, the fit for phones.
+      tv.set(SettingsSection.player, {
+        ...tv.json(SettingsSection.player),
+        'fillScreen': true,
+        'videoFit@phone': 'cover',
+        'videoFit@tv': 'contain',
+      });
+      tvSetup = tvSync.track(tvSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncTv();
+
+      phone.set(SettingsSection.player, {
+        ...phone.json(SettingsSection.player),
+        'pictureSize': 'whole',
+        'cameraArea': false,
+      });
+      phoneSetup = phoneSync.track(phoneSetup).setup;
+      clock.advance(const Duration(minutes: 1));
+      await syncPhone();
+      await syncPhone();
+      expect(phone.json(SettingsSection.player)['pictureSize'], 'whole');
+      expect(phone.json(SettingsSection.player)['cameraArea'], isFalse);
+
+      final section = (account.prefs == null ? null : SyncRecord.fromPrefs(account.prefs))!
+          .profile(tvSetup.profileId)!
+          .sections[SettingsSection.player]!
+          .toJson(SettingsSection.player);
+      final plain = section['v'] as Map;
+      expect(plain['fillScreen'], isTrue, reason: '0.17 looks for it there');
+      expect(plain['videoFit@phone'], 'cover');
+      expect(plain.keys, isNot(contains('pictureSize@phone')), reason: 'an older version drops what it does not know');
+      expect((section['x'] as Map)['pictureSize@phone'], 'whole');
+
+      clock.advance(const Duration(minutes: 10));
+      final again = await syncPhone();
+      expect([again.pulled, again.pushed], everyElement(isEmpty));
     });
 
     test('a phone following the TV\'s profile keeps its decoding, its quality and its subtitle size', () async {

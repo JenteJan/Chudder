@@ -31,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.cast.MediaError
@@ -62,6 +63,7 @@ import uk.jentejan.chudder.wallpaper.WallpaperApiUtility
 import uk.jentejan.chudder.watchnext.WatchNextChannel
 import java.io.File
 import java.util.Objects
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 class WallpaperFileProvider : FileProvider()
@@ -70,6 +72,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     private lateinit var videoPlayerLauncher: ActivityResultLauncher<Intent>
     private var videoPlayerCallback: ((Result<StartResult>) -> Unit)? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var castWifiLock: WifiManager.WifiLock? = null
     private var castChannel: MethodChannel? = null
     private var localNetworkPermissionResult: MethodChannel.Result? = null
     private var videoSurfaceHost: VideoSurfaceHost? = null
@@ -400,6 +403,32 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                     watchCastMedia(client)
                     result.success(client != null)
                 }
+                // The position in between is only counted on from the last thing
+                // the receiver said, also while its picture stands still.
+                "askMediaStatus" -> {
+                    castMediaClient?.requestStatus()
+                    result.success(null)
+                }
+                // Whether our own app still runs on the device and answers.
+                // Someone else who takes the device ends the session, but a
+                // phone that slept hears of that only once it asks.
+                "receiverAnswers" -> {
+                    val client = session?.remoteMediaClient
+                    if (session == null || !session.isConnected || client == null) {
+                        result.success(false)
+                    } else {
+                        val asked = session.sessionId
+                        // What the device itself runs, told through the listener.
+                        runCatching { session.requestStatus() }
+                        client.requestStatus().setResultCallback({ answer ->
+                            val now = runCatching {
+                                CastContext.getSharedInstance(applicationContext).sessionManager.currentCastSession
+                            }.getOrNull()
+                            Log.d("FladderCast", "receiver answers: ${answer.status}")
+                            result.success(answer.status.isSuccess && now?.isConnected == true && now.sessionId == asked)
+                        }, 5, TimeUnit.SECONDS)
+                    }
+                }
                 "setTextTrackStyle" -> {
                     val client = session?.remoteMediaClient
                     val style = call.argument<String>("style")
@@ -610,6 +639,34 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                 }
             }
 
+        // Keeps the Wi-Fi from dozing for as long as a television is fed
+        // through this app (see CastPhoneHold).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/cast_hold")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "hold" -> {
+                            val lock = castWifiLock ?: run {
+                                val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                                @Suppress("DEPRECATION")
+                                wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "chudder:cast").apply {
+                                    setReferenceCounted(false)
+                                }
+                            }.also { castWifiLock = it }
+                            lock.acquire()
+                            result.success(null)
+                        }
+                        "release" -> {
+                            castWifiLock?.takeIf { it.isHeld }?.release()
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("CAST_HOLD", e.message, null)
+                }
+            }
+
         // Local-network access gate. Android 17 (targetSdk 37+) puts raw
         // local-network sockets behind a runtime permission; until it's granted
         // both mDNS (Chromecast) and SSDP (DLNA) discovery come back empty
@@ -679,7 +736,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                 StartResult(resultValue = "Cancelled")
             }
 
-            VideoPlayerObject.implementation.player?.stop()
+            VideoPlayerObject.implementation.stop()
             VideoPlayerObject.implementation.player?.release()
             callback?.invoke(Result.success(startResult))
         }
@@ -764,6 +821,11 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     override fun launchActivity(callback: (Result<StartResult>) -> Unit) {
         try {
             videoPlayerCallback = callback
+            // Already in front, for what another device has it play next.
+            // Launched over itself it is paused for a moment, and the player
+            // pauses with it: the film stood still at its start.
+            val open = VideoPlayerObject.currentActivity
+            if (open != null && !open.isFinishing && open.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
             val intent = Intent(this, VideoPlayerActivity::class.java)
             videoPlayerLauncher.launch(intent)
         } catch (e: Exception) {
@@ -773,7 +835,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     }
 
     override fun disposeActivity() {
-        VideoPlayerObject.implementation.player?.stop()
+        VideoPlayerObject.implementation.stop()
         VideoPlayerObject.implementation.player?.release()
         VideoPlayerObject.currentActivity?.finish()
     }

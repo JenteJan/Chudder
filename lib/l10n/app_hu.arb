@@ -705,16 +705,6 @@
             }
         }
     },
-    "videoScaling": "Videó méretezés",
-    "videoScalingContain": "Befoglal",
-    "videoScalingCover": "Borító",
-    "videoScalingFill": "Kitölt",
-    "videoScalingFillScreenDesc": "A navigáció és az állapotsor kitöltése",
-    "videoScalingFillScreenNotif": "A kitöltés felülbírálja a videó illesztést, horizontális elforgatásban",
-    "videoScalingFillScreenTitle": "Képernyőre illesztés",
-    "videoScalingFitHeight": "Magasság illesztése",
-    "videoScalingFitWidth": "Szélesség illesztése",
-    "videoScalingScaleDown": "Kicsinyítés",
     "viewPhotos": "Képek megjelenítése",
     "writer": "{count, plural, other{Író} two{Írók}}",
     "@writer": {

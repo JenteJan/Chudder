@@ -27,6 +27,7 @@ import androidx.core.content.getSystemService
 import androidx.core.os.postDelayed
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
@@ -37,13 +38,17 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
-import io.github.peerless2012.ass.media.kt.buildWithAssSupport
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.kt.withAssMkvSupport
+import io.github.peerless2012.ass.media.kt.withAssSupport
+import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
 import kotlinx.coroutines.delay
 
@@ -85,7 +90,7 @@ internal fun ExoPlayer(
     }
 
     val dataSourceFactory = remember {
-        DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory())
+        DefaultDataSource.Factory(context, EarlySoundDataSource.Factory(DefaultHttpDataSource.Factory()))
     }
 
     val audioAttributes = AudioAttributes.Builder()
@@ -109,24 +114,31 @@ internal fun ExoPlayer(
         })
     }
 
+    val openingTries = remember { OpeningTries() }
+
     val exoPlayer = remember {
-        ExoPlayer.Builder(context, renderersFactory)
+        // What ass-media's buildWithAssSupport does, which takes no policy for
+        // failed loads. ASS reaches the screen as bitmap cues in the
+        // PlayerView's own subtitle view.
+        val ass = AssHandler(AssRenderType.CUES)
+        val assParsers = AssSubtitleParserFactory(ass)
+        val mediaSources = DefaultMediaSourceFactory(
+            dataSourceFactory,
+            extractorsFactory.withAssMkvSupport(assParsers, ass),
+        )
+            .setSubtitleParserFactory(assParsers)
+            .setLoadErrorHandlingPolicy(LostPlacePolicy(openingTries))
+
+        ExoPlayer.Builder(context, renderersFactory.withAssSupport(ass))
+            .setMediaSourceFactory(mediaSources)
             .setTrackSelector(trackSelector)
             .setLoadControl(lowMemoryLoadControl(context))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setPauseAtEndOfMediaItems(true)
             .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-            // ass-media builds the media source itself, from these factories:
-            // one set on the builder first would be replaced. ASS reaches the
-            // screen as bitmap cues in the PlayerView's own subtitle view.
-            .buildWithAssSupport(
-                context,
-                renderType = AssRenderType.CUES,
-                dataSourceFactory = dataSourceFactory,
-                extractorsFactory = extractorsFactory,
-                renderersFactory = renderersFactory,
-            )
+            .build()
+            .also(ass::init)
     }
 
     fun updatePlaybackState() {
@@ -139,6 +151,7 @@ internal fun ExoPlayer(
                 buffering = exoPlayer.playbackState == Player.STATE_BUFFERING,
                 completed = exoPlayer.playbackState == Player.STATE_ENDED,
                 failed = exoPlayer.playbackState == Player.STATE_IDLE,
+                playWhenReady = exoPlayer.playWhenReady,
                 changeSource = videoHost.getAndClearPendingPlaybackChangeSource()
             )
         )
@@ -155,6 +168,7 @@ internal fun ExoPlayer(
 
     DisposableEffect(exoPlayer) {
         var matchedFps = 0f
+        val preparingAgain = VideoPlayerObject.implementation.preparingAgain
         val listener = object : Player.Listener {
             /**
              * The screen at the film's own refresh rate, as the mpv player
@@ -172,7 +186,14 @@ internal fun ExoPlayer(
                 DisplayModeMatch.apply(window, fps.toDouble())
             }
 
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+                preparingAgain.removeCallbacksAndMessages(null)
+                openingTries.opens()
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) openingTries.plays()
                 activity?.window?.let {
                     if (isPlaying) {
                         it.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -193,6 +214,7 @@ internal fun ExoPlayer(
                         buffering = playbackState == Player.STATE_BUFFERING,
                         completed = playbackState == Player.STATE_ENDED,
                         failed = playbackState == Player.STATE_IDLE,
+                        playWhenReady = exoPlayer.playWhenReady,
                         changeSource = videoHost.getAndClearPendingPlaybackChangeSource()
                     )
                 )
@@ -205,6 +227,12 @@ internal fun ExoPlayer(
              */
             override fun onPlayerError(error: PlaybackException) {
                 super.onPlayerError(error)
+                openingTries.delayMsAfterError()?.let { delayMs ->
+                    preparingAgain.postDelayed(delayInMillis = delayMs) {
+                        if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()
+                    }
+                    return
+                }
                 videoHost.reportPlayerError(error.toPlayerError(exoPlayer))
             }
 
@@ -240,6 +268,7 @@ internal fun ExoPlayer(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            preparingAgain.removeCallbacksAndMessages(null)
             if (matchedFps > 0f) activity?.let { DisplayModeMatch.clear(it) }
         }
     }
@@ -256,7 +285,7 @@ internal fun ExoPlayer(
     }
 
     val acceptedOrientations by PlayerSettingsObject.acceptedOrientations.collectAsState(emptyList())
-    val fillScreen by PlayerSettingsObject.fillScreen.collectAsState(false)
+    val cameraArea by PlayerSettingsObject.cameraArea.collectAsState(false)
     val videoFit by PlayerSettingsObject.videoFit.collectAsState(AspectRatioFrameLayout.RESIZE_MODE_FIT)
 
     val isTVPlayback by VideoPlayerObject.implementation.isTVMode.collectAsState(false)
@@ -268,7 +297,7 @@ internal fun ExoPlayer(
             modifier = Modifier
                 .fillMaxSize()
                 .background(color = Color.Black)
-                .conditional(!fillScreen) {
+                .conditional(!cameraArea) {
                     displayCutoutPadding()
                 },
             factory = {
@@ -296,6 +325,7 @@ internal fun ExoPlayer(
                 }
             },
             update = { view ->
+                view.resizeMode = videoFit
                 nativeSubtitleSettings?.let { subtitleSettings ->
                     view.subtitleView?.apply {
                         setApplyEmbeddedFontSizes(false)

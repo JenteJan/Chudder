@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import 'package:clock/clock.dart' as time;
 import 'package:logging/logging.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -13,6 +14,7 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/screens/video_player/components/casting_placeholder.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/cast/awake_timer.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/dlna_discovery.dart';
 import 'package:chudder/wrappers/players/local_media_proxy.dart';
@@ -29,7 +31,7 @@ final _log = Logger('Cast.dlna');
 /// generic DLNA "play to" targets) via AVTransport SOAP actions. Playback happens
 /// on the remote device; this class sends commands and polls the renderer's
 /// transport/position state back into a [PlayerState] stream.
-class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer {
+class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer, FedPlayer {
   DlnaPlayer(this.renderer, this._streamBuilder,
       {this.image, this.castServerBase, this.onSessionEnded, RemoteStreamLadder? ladder})
       : _ladder = ladder ?? RemoteStreamLadder();
@@ -76,6 +78,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// the phone instead (the zero-config default).
   final String? castServerBase;
 
+  // Hardly any of them does https, or finds the server by its name.
+  @override
+  late final ValueListenable<RemoteFeed?> feed = ValueNotifier(
+    (castServerBase ?? '').isEmpty ? RemoteFeed.throughApp : RemoteFeed.direct,
+  );
+
   /// Called when the renderer's session ends outside the app — it stopped, was
   /// taken over by another source, or went unreachable (turned off). Lets the
   /// app restore local playback instead of looking stuck "casting".
@@ -97,6 +105,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// A resume position to apply once the renderer reports it's actually playing.
   Duration? _pendingSeek;
 
+  /// Another place was picked between Play and the first picture; it may have
+  /// been gone to by the time the load is done.
+  bool _soughtOnStart = false;
+
   /// Where a resume was sent, until the renderer is seen to be there.
   Duration? _resumeCheck;
 
@@ -116,9 +128,38 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
 
   /// The clock behind [_lastPlayingPollAt]; replaced in tests.
   @visibleForTesting
-  DateTime Function() clock = DateTime.now;
+  DateTime Function() clock = () => time.clock.now();
   DateTime Function() get _clock => clock;
   int _consecutivePollFailures = 0;
+  DateTime? _unansweredSince;
+
+  /// When it last answered again after some seconds out of reach.
+  DateTime? _backInReachAt;
+
+  /// How long the renderer may be out of reach before it counts as gone: a
+  /// phone that changes access point is away for some seconds.
+  @visibleForTesting
+  Duration unreachableLimit = const Duration(seconds: 20);
+
+  final _retries = RemoteStreamRetries();
+  Timer? _breakDelay;
+
+  /// Since when the renderer has waited for more of a stream that played.
+  DateTime? _stalledSince;
+  static const _stallLimit = Duration(seconds: 45);
+
+  /// Where the stream began to play, for how long it has.
+  Duration? _playedFrom;
+
+  /// A pause the renderer refused, as it does while it still starts: owed to
+  /// it once it plays.
+  bool _pauseOwed = false;
+
+  /// How often it said no to this pause: some never pause what the server
+  /// converts.
+  int _pausesRefused = 0;
+  DateTime? _commandedAt;
+  int _seeks = 0;
   bool _endedSignaled = false;
 
   /// One-shot guard for a *natural* end of the item, kept separate from
@@ -214,6 +255,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     _subtitlePicked = false;
     _gotStuck = false;
     _ladder.newItem();
+    _retries.newItem();
   }
 
   /// Resolves a text subtitle stream to an SRT URL on the Jellyfin server, or
@@ -228,6 +270,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// trailing `_startStatusPoll()` spins a timer on a closed HTTP client and
   /// spams "Client is closed" forever.
   bool _disposed = false;
+
+  /// It was seen to have nothing of ours on any more.
+  bool _endedOnDevice = false;
 
   /// Whether the newest load has yet to hand its stream over. What is asked for
   /// meanwhile is only noted ([_wantsPlay]): the load carries it out.
@@ -325,10 +370,22 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     // resolution below, whose awaits would otherwise let a stale `completed`
     // re-trigger the auto-advance for an item that is already gone.
     _endedSignaled = false;
+    _endedOnDevice = false;
     _completedSignaled = false;
     final load = ++_loadGeneration;
     bool overtaken() => load != _loadGeneration || _disposed;
     _handingOver = true;
+    _breakDelay?.cancel();
+    _stalledSince = null;
+    _playedFrom = null;
+    _pauseOwed = false;
+    // Seeks from before are in [startPosition]; what is asked for from here on
+    // comes after this load.
+    _restartTimer?.cancel();
+    _restartTarget = null;
+    _pendingSeek = null;
+    _soughtOnStart = false;
+    _seeks++;
     _wantsPlay = play;
     _startPosition = startPosition;
     lastState = lastState.update(completed: false, error: false);
@@ -345,8 +402,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
         ));
     if (overtaken()) return;
     if (resolved == null) {
+      final away = _retries.anyBegan && !_ladder.exhausted;
+      if (away && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
       _handingOver = false;
       _loading = false;
+      _hasMedia = false;
+      _statusPoll?.cancel();
       _log.warning('No DLNA stream available for the current item; nothing to load.');
       lastState = lastState.update(buffering: false, playing: false, error: true);
       _stateController.add(lastState);
@@ -368,7 +429,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     _startAskedAt = null;
     _resumeCheck = null;
     _isTranscoding = resolved.transcoding;
-    lastState = lastState.update(buffering: true, playing: _wantsPlay, position: startPosition);
+    lastState = lastState.update(buffering: true, playing: _wantsPlay, position: _restartTarget ?? startPosition);
     _stateController.add(lastState);
 
     // The proxy serves one stream: changed under a television that is still
@@ -464,9 +525,13 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     if (overtaken()) return;
     // Busy says nothing about the file: converting it would not help, and
     // would be remembered against it.
-    if (accepted == null && !busy() && _lastSoapErrors['SetAVTransportURI'] != null && _convertAfterFailure()) {
-      await loadVideo('', _wantsPlay, startPosition: startPosition);
-      return;
+    if (accepted == null && !busy() && _lastSoapErrors['SetAVTransportURI'] != null) {
+      final why = _turnedDown('SetAVTransportURI');
+      if (why == StreamFailure.feed && _tryAgain(startPosition, 'it did not take it')) return;
+      if (_convertAfterFailure(why)) {
+        await loadVideo('', _wantsPlay, startPosition: _restartTarget ?? startPosition);
+        return;
+      }
     }
     _handingOver = false;
     if (accepted == null) {
@@ -482,7 +547,13 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     _hasMedia = true;
     _handedOver = Uri.tryParse(mediaUrl);
 
-    if (_wantsPlay) await this.play();
+    if (_wantsPlay) {
+      await this.play();
+    } else {
+      // Handed over and waiting for play: nothing loads any more.
+      lastState = lastState.update(buffering: false);
+      _stateController.add(lastState);
+    }
     // Overtaken; or refused at Play, and loaded again as a conversion from
     // there; or torn down, and there is nothing left to poll.
     if (overtaken()) return;
@@ -499,7 +570,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       // Direct stream is the whole file: seek to the resume point once the
       // renderer reports PLAYING (seeking before it's prepared is rejected).
       _streamStartOffset = Duration.zero;
-      _pendingSeek = startPosition > Duration.zero ? startPosition : null;
+      if (!_soughtOnStart) _pendingSeek ??= _restartTarget ?? (startPosition > Duration.zero ? startPosition : null);
+      _restartTarget = null;
     }
 
     _startStatusPoll();
@@ -508,6 +580,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   @override
   Future<void> play() async {
     _wantsPlay = true;
+    _commandedAt = time.clock.now();
+    // From before a pause it says nothing of how far the film got since.
+    if (!lastState.playing) _lastPlayingPollAt = null;
+    _pauseOwed = false;
     if (_handingOver) {
       lastState = lastState.update(playing: true);
       _stateController.add(lastState);
@@ -515,6 +591,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     }
     // Nothing was ever loaded (stream resolution failed) — a Play would only
     // draw UPnP 701s from the renderer, and the retry loop would hammer it.
+    if (!_hasMedia && lastState.error) {
+      _retries.tryAfresh();
+      return loadVideo('', true, startPosition: lastState.position);
+    }
     if (!_hasMedia) {
       _log.warning('play() with no media loaded on "${renderer.name}" — ignoring');
       return;
@@ -523,7 +603,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     // the poll snapping it back before the renderer reports the transition.
     lastState = lastState.update(playing: true);
     _stateController.add(lastState);
-    _commandGuardUntil = DateTime.now().add(const Duration(milliseconds: 2500));
+    _commandGuardUntil = time.clock.now().add(const Duration(milliseconds: 2500));
 
     // A seek made while a transcode sat paused: resuming is restarting it there.
     if (_isTranscoding && _restartTarget != null && !_restartInFlight && !_resumeRebuildInProgress) {
@@ -539,7 +619,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     const innerXml = '<InstanceID>0</InstanceID><Speed>1</Speed>';
     _lastSoapErrors.remove('Play');
     final load = _loadGeneration;
-    bool overtaken() => load != _loadGeneration || _disposed;
+    // Or paused again while a television that refuses is asked once more.
+    bool overtaken() => load != _loadGeneration || _disposed || !_wantsPlay;
     for (var attempt = 1; attempt <= 4 && !_disposed; attempt++) {
       final result =
           await _command(
@@ -570,7 +651,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       }
       // Some take any address and only look at the file when told to play it.
       if (!_wasActive && _refusedFormat('Play')) {
-        if (_convertAfterFailure()) {
+        if (_convertAfterFailure(_turnedDown('Play'))) {
           await loadVideo('', true, startPosition: _startPosition);
           return;
         }
@@ -586,7 +667,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     }
     if (overtaken()) return;
     if (!_wasActive) {
-      _startAskedAt = DateTime.now();
+      _startAskedAt = time.clock.now();
       _startTransitioned = false;
       _startStoppedSince = null;
     }
@@ -615,21 +696,37 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     final pending = _pendingSeek;
     if (pending != null && !_disposed) {
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      if (await _trySeek(pending)) {
-        _pendingSeek = null;
-        _commandGuardUntil = DateTime.now().add(const Duration(seconds: 3));
+      // The poll may have sent it meanwhile: a second one is refused.
+      if (overtaken() || _pendingSeek != pending) return;
+      _pendingSeek = null;
+      if (!await _trySeek(pending)) {
+        if (!overtaken()) _pendingSeek ??= pending;
+      } else {
+        lastState = lastState.update(position: pending);
+        _commandGuardUntil = time.clock.now().add(const Duration(seconds: 3));
       }
     }
   }
 
   @override
-  Future<void> pause() async {
+  Future<void> pause() {
+    _pausesRefused = 0;
+    return _pause();
+  }
+
+  Future<void> _pause() async {
     _wantsPlay = false;
+    _commandedAt = time.clock.now();
     lastState = lastState.update(playing: false);
     _stateController.add(lastState);
-    _commandGuardUntil = DateTime.now().add(const Duration(milliseconds: 2500));
+    _commandGuardUntil = time.clock.now().add(const Duration(milliseconds: 2500));
     if (_handingOver) return;
-    await _soap(renderer.avTransportControlUrl, _avTransport, 'Pause', '<InstanceID>0</InstanceID>');
+    final load = _loadGeneration;
+    final paused = await _soap(renderer.avTransportControlUrl, _avTransport, 'Pause', '<InstanceID>0</InstanceID>');
+    if (paused == null && load == _loadGeneration && !_wantsPlay) {
+      _pausesRefused++;
+      _pauseOwed = true;
+    }
   }
 
   @override
@@ -638,15 +735,17 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   @override
   Future<void> stop() async {
     _statusPoll?.cancel();
+    _breakDelay?.cancel();
     // A renderer we left playing is not ours to stop any more.
     if (_disposed) return;
-    await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+    final stopped = await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+    if (stopped != null && !_handingOver) unawaited(_ladder.conversions?.over());
   }
 
   @override
   Future<void> seek(Duration position) async {
     _resumeCheck = null;
-    if (_isTranscoding) {
+    if (_isTranscoding || _handingOver) {
       // Show the target at once; the restart follows when the skipping stops,
       // or on resume when paused.
       _restartTarget = position;
@@ -654,6 +753,15 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       _stateController.add(lastState);
       _restartTimer?.cancel();
       if (lastState.playing) _restartTimer = Timer(_restartSettle, _restartAtTarget);
+      return;
+    }
+    // Told to play, but not playing yet: the place it was to start at gives
+    // way to this one.
+    if (_loading) {
+      _pendingSeek = position;
+      _soughtOnStart = true;
+      lastState = lastState.update(position: position);
+      _stateController.add(lastState);
       return;
     }
     // Renderers refuse Seek while paused (LG answers 501): park it as the
@@ -666,20 +774,29 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       _stateController.add(lastState);
       return;
     }
+    // In a run of skips the last one counts: the second try of one before it
+    // took the television back.
+    final seek = ++_seeks;
+    _pendingSeek = null;
     var seeked = await _trySeek(position);
+    if (seek != _seeks) return;
     // Renderers also reject seeks while still transitioning from a previous
     // seek/load (LG answers 501) — one settle-and-retry makes back-to-back
     // scrubs land instead of silently dropping.
     if (!seeked && !_disposed) {
       await Future<void>.delayed(const Duration(milliseconds: 1200));
+      if (seek != _seeks) return;
       seeked = await _trySeek(position);
+      if (seek != _seeks) return;
+      // It has yet to begin: the poll sends it once it plays.
+      if (!seeked && !_wasActive) _pendingSeek = position;
     }
     if (seeked) {
       lastState = lastState.update(position: position);
       _stateController.add(lastState);
       // Trust the seeked position briefly so polling doesn't snap the UI back
       // while the renderer catches up.
-      _commandGuardUntil = DateTime.now().add(const Duration(seconds: 3));
+      _commandGuardUntil = time.clock.now().add(const Duration(seconds: 3));
     }
   }
 
@@ -879,8 +996,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// current position.
   Future<void> _reload() async => loadVideo(
         '',
-        _handingOver ? _wantsPlay : lastState.playing,
-        startPosition: _handingOver ? _startPosition : lastState.position,
+        _wantsPlay,
+        startPosition: _restartTarget ?? (_handingOver ? _startPosition : lastState.position),
       );
 
   @override
@@ -908,11 +1025,15 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     _disposed = true;
     _statusPoll?.cancel();
     _restartTimer?.cancel();
+    _breakDelay?.cancel();
+    // What it fetches from the server itself it may play on.
+    var stopped = _proxy.isRunning || _endedOnDevice;
     // Close the renderer's session so the TV stops and returns to its home
     // screen instead of holding the (now orphaned) stream.
     if (stopRenderer) {
       try {
-        await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+        final reply = await _soap(renderer.avTransportControlUrl, _avTransport, 'Stop', '<InstanceID>0</InstanceID>');
+        stopped |= reply != null;
       } catch (_) {}
     }
     await _proxy.stop();
@@ -920,6 +1041,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       _http.close(force: true);
     } catch (_) {}
     if (!_stateController.isClosed) await _stateController.close();
+    await _ladder.conversions?.over(mayPlayOn: !stopped, close: true);
   }
 
   /// True when the renderer stopped at (or very near) the end of the item — a
@@ -950,7 +1072,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     if (reported != null && reported > Duration.zero) {
       position = reported;
     } else if (lastState.playing && _lastPlayingPollAt != null) {
-      position += _clock().difference(_lastPlayingPollAt!);
+      // No further than that: this app feeds it, and asleep for long it fed
+      // nothing.
+      final since = _clock().difference(_lastPlayingPollAt!);
+      if (since < LongStill.tooLong) position += since;
     }
     if (position <= Duration.zero) return false;
     return (total - position) <= const Duration(seconds: 30);
@@ -987,11 +1112,63 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     onSessionEnded?.call();
   }
 
+  /// The stream broke off under the renderer: the same again from [from],
+  /// sooner or later. False when that was done often enough.
+  bool _tryAgain(Duration from, String why, {bool away = false}) {
+    final whole = _knownDuration?.call();
+    // From the very end there is nothing to hand over: it is over.
+    if (whole != null && whole - from < const Duration(seconds: 5)) {
+      _loadGeneration++;
+      _signalCompleted();
+      return true;
+    }
+    final delay = _retries.next(from, began: _playedFrom != null, away: away);
+    if (delay == null) return false;
+    _log.info('$why - again from ${from.inSeconds}s in ${delay.inSeconds}s');
+    _statusPoll?.cancel();
+    _breakDelay?.cancel();
+    // Nothing but the next load speaks for the renderer now, and what is asked
+    // for meanwhile is noted for it.
+    _loadGeneration++;
+    _loading = true;
+    _handingOver = true;
+    _startPosition = _restartTarget ?? from;
+    lastState = lastState.update(buffering: true, playing: _wantsPlay, position: _startPosition);
+    _stateController.add(lastState);
+    _breakDelay = Timer(delay, () => loadVideo('', _wantsPlay, startPosition: _restartTarget ?? _startPosition));
+    return true;
+  }
+
+  /// Whether a renderer that stopped at [at] did so because the stream ended
+  /// under it, and not because someone stopped it.
+  bool _streamGaveOut(Duration at) {
+    if (!_proxy.isRunning) return false;
+    if (_proxy.upstreamBroke) return true;
+    // The connection between the two went, as when the wifi drops: it plays
+    // what it has and stops. Someone who stops it has it hang up only then.
+    // Out of reach for a while says the same, where nobody hung up.
+    final back = _backInReachAt;
+    if (_isTranscoding && back != null && time.clock.now().difference(back) < const Duration(minutes: 2)) {
+      _backInReachAt = null;
+      return true;
+    }
+    final hungUp = _proxy.rendererHungUpAt;
+    final played = _lastPlayingPollAt;
+    if (_isTranscoding && hungUp != null && played != null && played.difference(hungUp) > const Duration(seconds: 10)) {
+      return true;
+    }
+    // All there was has gone out: well before the end of the film the server
+    // broke its conversion off. Later it can be the rest of the film, already
+    // on the renderer when someone stopped it.
+    final total = _knownDuration?.call();
+    return _proxy.upstreamRanOut && _isTranscoding && total != null && total - at > const Duration(minutes: 5);
+  }
+
   /// The stream handed over was refused or dropped: from here on the item
   /// goes out at the next step. False when nothing is left to try.
-  bool _convertAfterFailure() {
+  bool _convertAfterFailure(StreamFailure why) {
     final tried = _ladder.current;
-    if (!_ladder.failed()) return false;
+    if (!_ladder.failed(why)) return false;
     _log.info('"${renderer.name}" cannot play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}) - '
         'having the server change more of it');
     return true;
@@ -1001,6 +1178,16 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// the renderer plays.
   bool _refusedFormat(String action) => const {'704', '714'}.contains(_lastSoapErrors[action]);
 
+  /// Why it does not play, when the renderer does not say. Only what went
+  /// through this app was seen to arrive.
+  StreamFailure get _unexplained =>
+      _proxy.isRunning && _proxy.delivered && !_proxy.upstreamBroke ? StreamFailure.refused : StreamFailure.feed;
+
+  /// The same for an [action] it turned down. A server that gives an error page
+  /// is not a kind of file it plays either.
+  StreamFailure _turnedDown(String action) =>
+      _refusedFormat(action) && !_proxy.upstreamBroke ? StreamFailure.format : _unexplained;
+
   /// The renderer is not playing yet and says [state]. Decides whether it is
   /// still starting; when it has given up, the server converts the file, and
   /// a conversion that will not start either is reported as an error rather
@@ -1008,7 +1195,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   Future<void> _checkStart(String? state) async {
     final asked = _startAskedAt;
     if (asked == null) return;
-    final now = DateTime.now();
+    final now = time.clock.now();
     if (state == 'TRANSITIONING') _startTransitioned = true;
     final stopped = state == 'STOPPED' || state == 'NO_MEDIA_PRESENT';
     _startStoppedSince = stopped ? _startStoppedSince ?? now : null;
@@ -1022,7 +1209,18 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
 
     _startAskedAt = null;
     _log.warning('"${renderer.name}" did not start the ${_isTranscoding ? 'transcode' : 'file'} (last said $state)');
-    if (_convertAfterFailure()) {
+    // Not the file: the server was not there to give it, or this renderer has
+    // played its like before.
+    final slow = !droppedIt && !neverBegan;
+    final why = switch (_unexplained) {
+      StreamFailure.refused when slow => StreamFailure.slow,
+      final other => other,
+    };
+    if ((_proxy.upstreamBroke || (_ladder.hasPlayed && (!slow || _retries.slowStart())) || _ladder.onceMore(why)) &&
+        _tryAgain(_startPosition, 'it did not start')) {
+      return;
+    }
+    if (_convertAfterFailure(why)) {
       await loadVideo('', true, startPosition: _startPosition);
       return;
     }
@@ -1043,7 +1241,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// Renderers answer Stop before they have stopped, and refuse the next
   /// address until they have.
   Future<void> _waitUntilStopped() async {
-    final waited = Stopwatch()..start();
+    final waited = time.clock.stopwatch()..start();
     while (!_disposed && waited.elapsed < const Duration(seconds: 2)) {
       final state = await _transportState();
       if (state == null || state == 'STOPPED' || state == 'NO_MEDIA_PRESENT') return;
@@ -1054,7 +1252,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   /// Gives the renderer time to finish starting what it was told to play. No
   /// longer than it should need: it may be hanging on it.
   Future<void> _waitWhileStarting() async {
-    final waited = Stopwatch()..start();
+    final waited = time.clock.stopwatch()..start();
     while (!_disposed && waited.elapsed < const Duration(seconds: 8)) {
       if (await _transportState() != 'TRANSITIONING') return;
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -1069,7 +1267,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
   Future<void> _pollStatus() async {
     // A reload is in flight (it sends its own Stop) or the player is gone —
     // either way the renderer's reported state isn't meaningful right now.
-    if (_loading || _disposed || _polling) return;
+    if (_loading || _handingOver || _disposed || _polling) return;
     _polling = true;
     try {
       await _readStatus();
@@ -1105,18 +1303,23 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
 
     // A reload started (and possibly finished) while we awaited the response —
     // this status belongs to a stream that's no longer current; discard it.
-    if (_loading || _disposed || generation != _loadGeneration) return;
+    if (_loading || _handingOver || _disposed || generation != _loadGeneration) return;
 
     // The renderer went unreachable (e.g. turned off): a few failures in a row
     // while a stream was active means the session is gone.
     if (transport == null) {
       _consecutivePollFailures++;
-      if ((_wasActive || _startAskedAt != null) && _consecutivePollFailures >= 3) {
+      final since = _unansweredSince ??= time.clock.now();
+      if ((_wasActive || _startAskedAt != null) &&
+          _consecutivePollFailures >= 3 &&
+          time.clock.now().difference(since) >= unreachableLimit) {
         _signalEnded('renderer unreachable');
       }
       return;
     }
+    if (_consecutivePollFailures >= 3) _backInReachAt = time.clock.now();
     _consecutivePollFailures = 0;
+    _unansweredSince = null;
 
     final positionInfo = replies[1];
 
@@ -1124,7 +1327,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     // TV's own media player. Its clock is not this item's: followed, it was
     // shown as the position here and saved as how far the film had been
     // watched. The cast is over; the position stays where this stream was.
-    if (_wasActive && _playingSomethingElse(positionInfo)) {
+    if ((_wasActive || !_wantsPlay) && _playingSomethingElse(positionInfo)) {
+      _endedOnDevice = true;
       _signalEnded('the renderer is playing something else');
       return;
     }
@@ -1151,25 +1355,69 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       case 'STOPPED':
       case 'NO_MEDIA_PRESENT':
         playing = false;
+        // The film ran out just as somebody went back in it: that brings it on
+        // again in a moment.
+        if (_restartTimer?.isActive ?? false) return;
         // The renderer stopped on its own. Near the end that is a natural
         // finish (mark watched + advance); anywhere else the user stopped it
         // from the TV or another source took over, so hand playback back to
         // the phone.
         if (_wasActive) {
           final stoppedAt = positionInfo == null ? null : _parseTime(_tag(positionInfo, 'RelTime'));
-          final reported = stoppedAt == null ? null : _streamStartOffset + stoppedAt;
-          if (_reachedEnd(reported: reported)) {
+          // Back at 0:00 once stopped, which says nothing: added to where a
+          // conversion began it put the end of a film a minute short, and the
+          // cast was over instead of on to the next episode.
+          final reported = stoppedAt == null || stoppedAt == Duration.zero ? null : _streamStartOffset + stoppedAt;
+          final played = _lastPlayingPollAt;
+          if (_reachedEnd(reported: reported) &&
+              lastState.playing &&
+              played != null &&
+              LongStill.endedLongAgo(lastState.position, lastState.duration, _clock().difference(played))) {
+            // Over long before this phone woke: nobody is there for the next.
+            _endedOnDevice = true;
+            _signalEnded('it was over long ago');
+          } else if (_reachedEnd(reported: reported)) {
             _signalCompleted();
+            unawaited(_ladder.conversions?.over());
+          } else if ((played == null || _clock().difference(played) < LongStill.tooLong || !lastState.playing) &&
+              _streamGaveOut(reported ?? lastState.position) &&
+              _tryAgain(lastState.position, 'the stream broke off')) {
+            return;
           } else {
+            _endedOnDevice = true;
             _signalEnded('renderer reported $transportState');
           }
           return;
         }
+        // Paused before it began, and it gave up on the stream since: nothing
+        // loads until play.
+        if (!_wantsPlay) buffering = false;
         break;
     }
 
     if (_startAskedAt != null) {
       await _checkStart(transportState);
+      return;
+    }
+
+    // Refused because it stood still already.
+    if (transportState == 'PAUSED_PLAYBACK') _pauseOwed = false;
+    if (transportState == 'PLAYING' && _pauseOwed) {
+      _pauseOwed = false;
+      if (_pausesRefused < 3) {
+        _log.info('"${renderer.name}" would not pause before - now');
+        unawaited(_pause());
+      } else {
+        // It plays on, and the app has to say so and see the end of it.
+        _log.info('"${renderer.name}" does not pause this');
+        _wantsPlay = true;
+        _commandGuardUntil = null;
+      }
+    }
+    if (transportState != 'TRANSITIONING' || !_wasActive) {
+      _stalledSince = null;
+    } else if (time.clock.now().difference(_stalledSince ??= time.clock.now()) > _stallLimit &&
+        _tryAgain(lastState.position, 'it waits for more of the stream')) {
       return;
     }
 
@@ -1185,8 +1433,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       // The renderer is playing again — mark it so before seeking, else the
       // paused-seek deferral in seek() would just re-park the position.
       lastState = lastState.update(playing: true);
+      final sent = _seeks + 1;
       await seek(pending);
-      _resumeCheck = pending;
+      // Unless another place was picked while that one was on its way.
+      if (sent == _seeks) _resumeCheck = pending;
       return;
     }
 
@@ -1204,7 +1454,13 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       duration = _isTranscoding ? _knownDuration?.call() : _parseTime(_tag(positionInfo, 'TrackDuration'));
       // A renderer with no TrackDuration (NOT_IMPLEMENTED) leaves a direct
       // stream's length to the item itself.
-      if (duration == null || duration <= Duration.zero) duration = _knownDuration?.call() ?? duration;
+      // And one that has yet to read the file can say it is seconds long, which
+      // read as the end being near, where the position is not asked for: the
+      // place then counted on from 0:03 for the rest of the film.
+      final known = _knownDuration?.call();
+      if (duration == null || duration <= Duration.zero || (known != null && duration < known ~/ 2)) {
+        duration = known ?? duration;
+      }
     } else if (ending && playing == true) {
       final next = lastState.position + const Duration(seconds: 1);
       position = next < lastState.duration ? next : lastState.duration;
@@ -1214,9 +1470,15 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     // once it expires the renderer is authoritative again, so play/seek done on
     // the TV itself is reflected back here.
     final guard = _commandGuardUntil;
-    if (guard != null && DateTime.now().isBefore(guard)) {
+    if (guard != null && time.clock.now().isBefore(guard)) {
       position = null;
       playing = null;
+    }
+    // Paused or resumed with the television's own remote: that is what counts
+    // from then on, or the next load undid it.
+    final sent = _commandedAt;
+    if (playing != null && _wasActive && (sent == null || time.clock.now().difference(sent) > const Duration(seconds: 8))) {
+      _wantsPlay = playing;
     }
     // Some answer a resume with OK and play on from the start: once more.
     final resumed = _resumeCheck;
@@ -1231,8 +1493,14 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
     // A parked paused-seek owns the shown position until it's applied on
     // resume — the renderer still reports the pre-seek position while paused
     // and would snap the scrubber back.
-    if (_pendingSeek != null || _restartTarget != null) {
+    // One that has not begun says 0:00, or the keyframe before the place: a
+    // film changed while paused went back some seconds each time.
+    if (_pendingSeek != null || _restartTarget != null || !_wasActive) {
       position = null;
+    }
+
+    if (transportState == 'PLAYING' && position != null) {
+      _retries.played(_ladder.current?.step, position - (_playedFrom ??= position));
     }
 
     lastState = lastState.update(
@@ -1242,6 +1510,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer 
       duration: duration,
     );
     _stateController.add(lastState);
+
+    // A place chosen while a conversion stood still, and then resumed with the
+    // television's own remote.
+    if (transportState == 'PLAYING' && lastState.playing && _restartTarget != null && !_restartInFlight) {
+      if (!(_restartTimer?.isActive ?? false)) _restartTimer = Timer(_restartSettle, _restartAtTarget);
+    }
   }
 
   /// A command the television answers at once, or not at all.

@@ -3,8 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
+import 'package:clock/clock.dart' as time;
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:logging/logging.dart';
+
+import 'package:chudder/models/subtitles/subtitle_text_tools.dart';
 
 final _log = Logger('Cast.proxy');
 
@@ -77,6 +81,81 @@ class LocalMediaProxy {
   /// The picture's URL next to [mediaUrl], a URL from [start].
   String artUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/art.jpg', query: '').toString().replaceAll('?', '');
 
+  /// How the server's side of the last request for the media ended: it broke
+  /// off or could not be reached, or it brought all there was. Neither while it
+  /// still runs, or when the renderer hung up. A television says only that it
+  /// stopped.
+  bool upstreamBroke = false;
+  bool upstreamRanOut = false;
+
+  /// The renderer has had something of the media, so it got here and the
+  /// server gave it.
+  bool delivered = false;
+
+  /// When the renderer's connection for the media went before it had all.
+  DateTime? rendererHungUpAt;
+
+  /// The renderer would take more of the media and the server has sent nothing
+  /// for some seconds: nothing the renderer can help.
+  bool get waitsForServer {
+    final since = _dryAt;
+    return since != null && time.clock.now().difference(since) >= const Duration(seconds: 3);
+  }
+
+  /// When the server last sent something of what the renderer still waits for;
+  /// null while it has enough, or asks for nothing.
+  DateTime? _dryAt;
+
+  Stream<List<int>> _watched(Stream<List<int>> upstream, int request) {
+    late final StreamController<List<int>> through;
+    // ignore: cancel_subscriptions
+    late final StreamSubscription<List<int>> from;
+    void dry(DateTime? since) {
+      if (request == _mediaRequests) _dryAt = since;
+    }
+
+    through = StreamController(
+      sync: true,
+      onListen: () => from = upstream.listen(
+        (data) {
+          dry(time.clock.now());
+          if (request == _mediaRequests) delivered = true;
+          through.add(data);
+        },
+        onError: (Object error, StackTrace stack) {
+          if (request == _mediaRequests) upstreamBroke = true;
+          through.addError(error, stack);
+        },
+        onDone: () {
+          if (request == _mediaRequests) upstreamRanOut = true;
+          dry(null);
+          through.close();
+        },
+      ),
+      onPause: () {
+        dry(null);
+        from.pause();
+      },
+      onResume: () {
+        dry(time.clock.now());
+        from.resume();
+      },
+      onCancel: () {
+        unawaited(from.cancel());
+      },
+    );
+    return through.stream;
+  }
+
+  int _mediaRequests = 0;
+
+  /// The media [request] is over: a renderer that hung up shows as neither.
+  void _mediaOver(int request) {
+    if (request == _mediaRequests) _dryAt = null;
+    if (request != _mediaRequests || upstreamBroke || upstreamRanOut) return;
+    rendererHungUpAt = time.clock.now();
+  }
+
   /// Points the proxy at [upstreamUrl] (starting the server if needed) and
   /// returns a plain-http URL on the phone's LAN address for the renderer to
   /// fetch. Returns null if no server/LAN address is available.
@@ -87,6 +166,12 @@ class LocalMediaProxy {
   /// With its [rendererPort] too, one outside that subnet is found by trying.
   Future<String?> start(String upstreamUrl, {String? rendererHost, int? rendererPort}) async {
     _upstreamUrl = upstreamUrl;
+    _mediaRequests++;
+    _dryAt = null;
+    upstreamBroke = false;
+    upstreamRanOut = false;
+    delivered = false;
+    rendererHungUpAt = null;
     // Not the previous item's, should this one's not be learned.
     contentType = 'video/mp4';
     // Three independent things: the upstream probe is a network round trip,
@@ -135,9 +220,15 @@ class LocalMediaProxy {
     }
   }
 
+  /// Stand in for this device's network in tests on a virtual clock.
+  @visibleForTesting
+  static Future<HttpServer> Function()? debugBind;
+  @visibleForTesting
+  static String? debugAddress;
+
   Future<HttpServer?> _bind() async {
     try {
-      final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+      final server = await (debugBind?.call() ?? HttpServer.bind(InternetAddress.anyIPv4, 0));
       server.listen(_handle, onError: (error) => _log.warning('Proxy server error: $error'));
       _log.info('Local media proxy listening on port ${server.port}');
       return server;
@@ -220,10 +311,20 @@ class LocalMediaProxy {
     final range = request.headers.value(HttpHeaders.rangeHeader);
     _log.fine('${request.method} from ${request.connectionInfo?.remoteAddress.address} range=${range ?? '-'}');
 
+    final mediaRequest = isArt || request.method == 'HEAD' ? -1 : ++_mediaRequests;
+    if (mediaRequest > 0) {
+      _dryAt = time.clock.now();
+      upstreamBroke = false;
+      upstreamRanOut = false;
+      rendererHungUpAt = null;
+    }
+    var answered = false;
     try {
       final upstreamReq = await _client.openUrl(request.method, Uri.parse(upstream));
       if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
       final upstreamResp = await upstreamReq.close();
+      answered = upstreamResp.statusCode < 400;
+      if (!answered && mediaRequest == _mediaRequests) upstreamBroke = true;
 
       response.statusCode = upstreamResp.statusCode;
       for (final header in const [
@@ -257,13 +358,18 @@ class LocalMediaProxy {
       }
 
       if (request.method == 'HEAD') {
+        // Some judge by the headers alone.
+        if (answered && !isArt) delivered = true;
         await upstreamResp.drain();
         await response.close();
         return;
       }
 
-      await upstreamResp.pipe(response);
+      await _watched(upstreamResp, mediaRequest).pipe(response);
+      _mediaOver(mediaRequest);
     } catch (error) {
+      if (!answered && mediaRequest == _mediaRequests) upstreamBroke = true;
+      _mediaOver(mediaRequest);
       // The renderer disconnecting mid-stream is normal (seek/stop) — log quietly.
       _log.fine('Proxy request ended: $error');
       try {
@@ -291,6 +397,7 @@ class LocalMediaProxy {
   /// machine this matters: prefer an address on the **same /24 subnet** as
   /// [rendererHost] (the right NIC), then any private LAN address, then any.
   static Future<String?> _localIp({String? rendererHost, int? rendererPort}) async {
+    if (debugAddress != null) return debugAddress;
     try {
       final interfaces = await NetworkInterface.list(
         type: InternetAddressType.IPv4,

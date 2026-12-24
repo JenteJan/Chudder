@@ -15,9 +15,11 @@ const _window = Rect.fromLTWH(700, 400, 160, 90);
 /// A 16:9 picture on a 1000x600 screen, contained: full width, letterboxed.
 const _landed = Rect.fromLTRB(0, 18.75, 1000, 581.25);
 
+BoxFit _whole(Size area) => BoxFit.contain;
+
 Widget _player() => const FlyingVideo(
       videoSize: Size(1920, 1080),
-      fit: BoxFit.contain,
+      fitIn: _whole,
       padding: EdgeInsets.zero,
       child: ColoredBox(key: _video, color: Colors.red),
     );
@@ -203,18 +205,29 @@ void main() {
     const area = Size(1000, 600);
     const wide = Size(1920, 1080);
 
+    testWidgets('the fit is decided on the room there is, the padding off it', (tester) async {
+      Size? asked;
+      await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          home: FlyingVideo(
+            videoSize: wide,
+            fitIn: (area) {
+              asked = area;
+              return BoxFit.cover;
+            },
+            padding: const EdgeInsets.only(left: 40),
+            child: const ColoredBox(key: _video, color: Colors.red),
+          ),
+        ),
+      ));
+      expect(asked, const Size(760, 600));
+      expect(tester.getRect(find.byKey(_video)), const Rect.fromLTWH(40, 0, 760, 600));
+    });
+
     test('contain letterboxes, cover and fill take the area', () {
       expect(FlyingVideo.settledRect(area, EdgeInsets.zero, wide, BoxFit.contain), isRect(_landed));
       expect(FlyingVideo.settledRect(area, EdgeInsets.zero, wide, BoxFit.cover), Offset.zero & area);
       expect(FlyingVideo.settledRect(area, EdgeInsets.zero, wide, BoxFit.fill), Offset.zero & area);
-    });
-
-    test('none is the picture at its own size, scaleDown never bigger than that', () {
-      expect(FlyingVideo.settledRect(area, EdgeInsets.zero, wide, BoxFit.none),
-          const Rect.fromLTWH(-460, -240, 1920, 1080));
-      expect(FlyingVideo.settledRect(area, EdgeInsets.zero, wide, BoxFit.scaleDown), isRect(_landed));
-      expect(FlyingVideo.settledRect(area, EdgeInsets.zero, const Size(500, 300), BoxFit.scaleDown),
-          const Rect.fromLTWH(250, 150, 500, 300));
     });
 
     test('keeps clear of the padding, and takes the whole area without a size', () {

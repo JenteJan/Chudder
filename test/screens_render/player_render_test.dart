@@ -19,7 +19,10 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/picture_size_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
+import 'package:chudder/widgets/shared/look_choice_row.dart';
 import 'package:chudder/screens/details_screens/movie_detail_screen.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
@@ -138,11 +141,11 @@ void main() {
 
   // An ultrawide film (the catalogue's are 2.39:1) is letterboxed in a 16:9
   // band; a pinch on the picture fills the band, a pinch back letterboxes it.
+  // For this film only: the setting stays, and the next film starts from it.
   renderScreen('player_portrait_pinch', sizes: [ScreenSize.phone], (r) async {
     await _openPlayer(r, '/details?id=movie-0', _playingFilm(r));
-    final settings = r.container.read(videoPlayerSettingsProvider.notifier);
-    bool filled() => r.container.read(videoPlayerSettingsProvider).fillScreen;
-    expect(filled(), isFalse);
+    bool? filled() => r.container.read(pictureFilledProvider);
+    expect(filled(), isNull);
     final width = r.size.size.width;
     final centre = Offset(width / 2, MediaQuery.paddingOf(r.tester.element(find.byType(VideoPlayer))).top + width * 9 / 32);
     Future<void> pinch(double from, double to) async {
@@ -165,7 +168,40 @@ void main() {
     await r.capture('player_portrait_pinched');
     await pinch(120, 40);
     expect(filled(), isFalse, reason: 'pinching in letterboxes it again');
-    settings.setFillScreen(false);
+    await pinch(40, 120);
+    expect(filled(), isTrue);
+    expect(r.container.read(videoPlayerSettingsProvider).pictureSize, isNull, reason: 'the setting stays');
+    final next = ItemBaseModel.fromBaseDto(r.cat.get('movie-1'), r.container.read(_refProvider));
+    r.container.read(playBackModel.notifier).state = DirectPlaybackModel(
+      item: next,
+      media: const Media(url: 'next'),
+      mediaStreams: next.streamModel ?? MediaStreamsModel(versionStreams: const []),
+      queue: [next],
+    );
+    await r.settle(rounds: 4);
+    expect(filled(), isNull, reason: 'the next film starts from the setting');
+  });
+
+  // The menu and the picture size picker.
+  renderScreen('player_picture_size', sizes: [ScreenSize.phone, ScreenSize.tablet, ScreenSize.desktop, ScreenSize.tv], (
+    r,
+  ) async {
+    await _openPlayer(r, '/details?id=movie-0', _playingFilm(r));
+    final controls = r.tester.element(find.byType(DesktopControls));
+    unawaited(showVideoPlayerOptions(controls));
+    await r.settle(rounds: 16);
+    expect(find.text('Picture size'), findsOneWidget);
+    // (The television here is an Android device not told it is one.)
+    expect(find.text('Use the camera area'), r.size.isDesktop ? findsNothing : findsOneWidget);
+    await r.capture('player_options');
+    r.router.navigatorKey.currentState!.pop();
+    await r.settle(rounds: 8);
+    unawaited(showPictureSizePicker(controls));
+    await r.settle(rounds: 16);
+    expect(find.byType(LookChoiceRow), findsNWidgets(4));
+    await r.capture('player_picture_size');
+    r.router.navigatorKey.currentState!.pop();
+    await r.settle(rounds: 8);
   });
 
   renderScreen('player_portrait_queue', sizes: [ScreenSize.phone], (r) async {

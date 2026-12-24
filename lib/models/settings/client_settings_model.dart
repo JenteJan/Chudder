@@ -272,6 +272,14 @@ abstract class ClientSettingsModel with _$ClientSettingsModel {
     /// ([CastStreamStep]) that did.
     @Default({}) Map<String, Map<String, String>> castLearned,
 
+    /// The cast devices, by id, for which it was told once that the film
+    /// goes through this device.
+    @Default({}) Set<String> castFeedTold,
+
+    /// Televisions that did not get to a server themselves, and until when that
+    /// is taken for granted: finding it out takes a while each time.
+    @Default({}) Map<String, DateTime> castNoWay,
+
     /// The same two for this device's own players, by the player's name.
     @Default({}) Map<String, Map<String, String>> playerFormats,
     @Default({}) Map<String, Map<String, String>> playerFormatTests,
