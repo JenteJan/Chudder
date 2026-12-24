@@ -27,6 +27,7 @@ import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/models/video_stream_model.dart';
@@ -77,7 +78,7 @@ class SimPlayer extends BasePlayer {
   int _load = 0;
   int _seeks = 0;
 
-  bool get running => _running && !_stalled && !lastState.completed;
+  bool get running => _running && !_stalled && !_broken && !lastState.completed;
   Duration get position => lastState.position;
   bool get atEnd => lastState.completed;
 
@@ -110,6 +111,24 @@ class SimPlayer extends BasePlayer {
     });
   }
 
+  final _failures = StreamController<PlaybackFailure>.broadcast(sync: true);
+  bool _broken = false;
+
+  /// The connection of the film breaks, as LibMPV tells it: loading where it
+  /// stands, until it is loaded again.
+  void breakStream() {
+    _broken = true;
+    lastState = lastState.update(buffering: true);
+    _emit();
+    _failures.add(PlaybackFailure.brokeOff(position: lastState.position));
+  }
+
+  @override
+  bool get brokenOff => _broken;
+
+  @override
+  Stream<PlaybackFailure> get failures => _failures.stream;
+
   @override
   Stream<PlayerState> get stateStream => _states.stream;
 
@@ -128,6 +147,7 @@ class SimPlayer extends BasePlayer {
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
     final load = ++_load;
     _seeks++;
+    _broken = false;
     _running = false;
     _fileEnd = episodeLength + fileOverrun;
     lastState = lastState.update(
@@ -193,6 +213,7 @@ class SimPlayer extends BasePlayer {
   @override
   Future<void> stop() async {
     _running = false;
+    _broken = false;
     _load++;
   }
 
@@ -414,6 +435,9 @@ class SimMember {
 
   /// Not meant to be in the group just now.
   bool outside = false;
+
+  /// How many of this member's next requests to join never get there.
+  int joinsToFail = 0;
   int _connection = 0;
   DateTime _lastDelivery = clock.now();
 
@@ -480,6 +504,10 @@ class SimMember {
   Future<http.Response> handle(http.Request request) async {
     await Future<void>.delayed(world.upLatency(this));
     if (!online) throw http.ClientException('offline');
+    if (joinsToFail > 0 && request.url.path == '/SyncPlay/Join') {
+      joinsToFail--;
+      throw http.ClientException('Connection closed before full header was received');
+    }
     final answer = world.route(this, request);
     await Future<void>.delayed(world.downLatency(this));
     return answer;
@@ -584,6 +612,14 @@ class SimWorld {
       return ok();
     }
     if (path == '/Sessions') return ok(<Object>[]);
+    final info = RegExp(r'/Items/(ep\d+)/PlaybackInfo$').firstMatch(path);
+    if (info != null) {
+      return ok({
+        'MediaSources': [
+          {'Id': info[1], 'SupportsDirectPlay': true, 'SupportsDirectStream': true, 'MediaStreams': <Object>[]},
+        ],
+      });
+    }
     if (path == '/Items' || path.endsWith('/Items')) {
       final ids = [for (final value in request.url.queryParametersAll['ids'] ?? const <String>[]) ...value.split(',')];
       final items = [
