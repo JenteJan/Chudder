@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 
 import 'package:archive/archive_io.dart';
 import 'package:chopper/chopper.dart';
-import 'package:extended_image/extended_image.dart' show ExtendedFileImageProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
@@ -82,8 +81,9 @@ bool _isImageFile(String filePath) {
 /// A book's page as the reader draws it, kept in the app's own picture cache
 /// and so within its limit. Under a cache name each page got a cache to
 /// itself, which nothing ever emptied: a volume read to the end was a
-/// gigabyte or more.
-ImageProvider bookPageImage(String path) => ExtendedFileImageProvider(File(path));
+/// gigabyte or more. Flutter's own provider: the one of extended_image does
+/// not compile for the web.
+ImageProvider bookPageImage(String path) => FileImage(File(path));
 
 /// [extractBookPages] on an isolate of its own. Apart from its caller: a
 /// closure made there takes what the caller's other closures hold along, and
