@@ -491,12 +491,16 @@ class LibMPV extends BasePlayer {
     _seekStallPoll?.cancel();
     _pausedBufferPoll?.cancel();
     setState(lastState.update(buffering: true, completed: false, position: position));
-    _tellBroken(position, 'ended ${lastState.duration - position} early');
+    _tellBroken(
+      position,
+      'ended ${lastState.duration - position} early',
+      cleanEnd: !_openErrors.namesTheNetwork,
+    );
     return true;
   }
 
-  void _tellBroken(Duration position, String detail) {
-    final failure = PlaybackFailure.brokeOff(position: position, detail: detail);
+  void _tellBroken(Duration position, String detail, {bool cleanEnd = false}) {
+    final failure = PlaybackFailure.brokeOff(position: position, detail: detail, cleanEnd: cleanEnd);
     _log.warning('film broken off at $position: $failure');
     if (!_failures.isClosed) _failures.add(failure);
   }
@@ -1677,7 +1681,7 @@ class LibMPV extends BasePlayer {
         setState(lastState.update(buffering: value));
       }),
       player.stream.position.listen((value) {
-        if (_brokenOff || !_headedFor.takes(value, lastState.duration)) return;
+        if (_brokenOff || _silencePatience != null && !_headedFor.takes(value, lastState.duration)) return;
         setState(lastState.update(position: value));
       }),
       player.stream.duration.listen((value) => setState(lastState.update(duration: value))),
@@ -1935,7 +1939,7 @@ class LibMPV extends BasePlayer {
             ? const Duration(seconds: 60)
             : const Duration(seconds: 20);
     fromServer = false;
-    _headedFor.place = _silencePatience == null || startPosition == Duration.zero ? null : startPosition;
+    _headedFor.open(_silencePatience == null || startPosition == Duration.zero ? null : startPosition);
     // The last film's size is not this one's.
     _videoSize.value = null;
     _textureSize?.setSource(null);

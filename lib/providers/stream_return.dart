@@ -51,38 +51,59 @@ class StreamReturn {
   bool _running = false;
   String? _itemId;
   Duration? _brokeAt;
-  int _sameTimes = 0;
+  int _cleanEnds = 0;
+
+  /// Tries spent on the break at [_brokeAt]: a return that breaks there again
+  /// got nowhere, and goes on counting.
+  int _tries = 0;
+
+  /// It broke again while a try was still under way.
+  bool _again = false;
 
   bool get running => _running;
 
   /// Notes a break of [itemId] at [position]. False when the film has now
-  /// broken off there after being brought back for it already: that is its end.
-  bool isBreak(String itemId, Duration position) {
+  /// come to a [cleanEnd] there after being brought back for one already:
+  /// that is where the file stops. A stream that would not open, or that the
+  /// network cut off again, says nothing about the file.
+  bool isBreak(String itemId, Duration position, {required bool cleanEnd}) {
     final before = _brokeAt;
     final same = itemId == _itemId && before != null && (position - before).abs() < _samePlace;
-    _sameTimes = same ? _sameTimes + 1 : 0;
+    if (same) {
+      _tries++;
+    } else {
+      _tries = 0;
+      _cleanEnds = 0;
+    }
+    if (cleanEnd) _cleanEnds++;
     _itemId = itemId;
     _brokeAt = position;
-    return _sameTimes < _endsAfter;
+    return _cleanEnds <= _endsAfter;
   }
 
   Future<void> start() async {
-    if (_running) return;
+    if (_running) {
+      _again = true;
+      return;
+    }
     _running = true;
     try {
-      var tries = 0;
-      while (tries < maxTries) {
+      if (_tries > 0) await Future<void>.delayed(waitAfter(_tries));
+      while (_tries < maxTries) {
+        _again = false;
         final ReturnTry went;
         try {
           went = await attempt();
         } catch (error) {
-          _log.warning('film broken off: try ${tries + 1} failed', error);
-          await Future<void>.delayed(waitAfter(++tries));
+          _log.warning('film broken off: try ${_tries + 1} failed', error);
+          await Future<void>.delayed(waitAfter(++_tries));
           continue;
         }
         switch (went) {
+          case ReturnTry.back when _again:
+            await Future<void>.delayed(waitAfter(_tries));
           case ReturnTry.back:
-            _log.info('film broken off: loading again after $tries failed tries');
+            _log.info('film broken off: loading again after $_tries failed tries');
             return;
           case ReturnTry.over:
             _log.info('film broken off: something else happened to it');
@@ -90,9 +111,10 @@ class StreamReturn {
           case ReturnTry.held:
             await Future<void>.delayed(const Duration(milliseconds: 500));
           case ReturnTry.notYet:
-            await Future<void>.delayed(waitAfter(++tries));
+            await Future<void>.delayed(waitAfter(++_tries));
         }
       }
+      _brokeAt = null;
       _log.warning('film broken off: the server never came back');
       onGivenUp();
     } finally {
