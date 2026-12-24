@@ -1,0 +1,260 @@
+// What becomes of the place in a film, and of the next episode, when the
+// server is slow or away just then.
+import 'dart:async';
+import 'dart:math';
+
+import 'package:chopper/chopper.dart' as chopper;
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/syncing/sync_item.dart';
+import 'package:chudder/models/syncing/sync_settings_model.dart';
+import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/incognito_mode_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/wrappers/players/player_states.dart';
+
+import 'helpers/fake_subtitle_player.dart';
+import 'helpers/fake_subtitle_servers.dart';
+import 'syncplay_sim/sim_world.dart' show SimPlayer;
+
+/// Answers for the film, unless [away]; notes the stops it is told.
+class _Jellyfin extends FakeJellyfin {
+  _Jellyfin(super.servers);
+  bool away = false;
+  int asked = 0;
+  final List<Duration> stops = [];
+
+  @override
+  Future<chopper.Response<BaseItemDto>> itemsItemIdGet({String? userId, required String? itemId}) async {
+    asked++;
+    if (away) throw http.ClientException('Connection refused');
+    return super.itemsItemIdGet(userId: userId, itemId: itemId);
+  }
+
+  @override
+  Future<chopper.Response<PlaybackInfoResponse>> itemsItemIdPlaybackInfoPost({
+    required String? itemId,
+    String? userId,
+    int? maxStreamingBitrate,
+    int? startTimeTicks,
+    int? audioStreamIndex,
+    int? subtitleStreamIndex,
+    int? maxAudioChannels,
+    String? mediaSourceId,
+    String? liveStreamId,
+    bool? autoOpenLiveStream,
+    bool? enableDirectPlay,
+    bool? enableDirectStream,
+    bool? enableTranscoding,
+    bool? allowVideoStreamCopy,
+    bool? allowAudioStreamCopy,
+    required PlaybackInfoDto? body,
+  }) async {
+    if (away) throw http.ClientException('Connection refused');
+    final source = servers.sourceOf(servers.video(itemId!)).copyWith(supportsDirectPlay: true);
+    return chopper.Response(http.Response('', 200), PlaybackInfoResponse(mediaSources: [source]));
+  }
+
+  @override
+  Future<chopper.Response> sessionsPlayingPost({required PlaybackStartInfo? body}) async =>
+      chopper.Response(http.Response('', 204), null);
+
+  @override
+  Future<chopper.Response> sessionsPlayingProgressPost({required PlaybackProgressInfo? body}) async =>
+      chopper.Response(http.Response('', 204), null);
+
+  @override
+  Future<chopper.Response> sessionsPlayingStoppedPost({required PlaybackStopInfo? body}) async {
+    stops.add(Duration(microseconds: (body?.positionTicks ?? 0) ~/ 10));
+    return chopper.Response(http.Response('', 204), null);
+  }
+}
+
+/// Opens nothing until told: it reads 0:00 meanwhile, as mpv does.
+class _Player extends SimPlayer {
+  _Player() : super(Random(1));
+
+  final _said = StreamController<PlayerState>.broadcast(sync: true);
+  final List<({String url, Duration at})> loads = [];
+
+  @override
+  Stream<PlayerState> get stateStream => _said.stream;
+
+  void says({Duration? position, bool? playing, bool? buffering}) {
+    lastState = lastState.update(
+      position: position,
+      playing: playing,
+      buffering: buffering,
+      duration: const Duration(hours: 2),
+    );
+    _said.add(lastState);
+  }
+
+  @override
+  Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
+    loads.add((url: url, at: startPosition));
+    lastState = PlayerState(playing: play);
+    _said.add(lastState);
+  }
+
+  @override
+  Future<void> play() async => says(playing: true);
+  @override
+  Future<void> pause() async => says(playing: false);
+  @override
+  Future<void> stop() async {}
+}
+
+class _NoKeys implements SystemMediaKeys {
+  @override
+  Future<void> take({required bool audioFocus}) async {}
+  @override
+  Future<void> release() async {}
+}
+
+class _Wrapper extends MediaControlsWrapper {
+  _Wrapper({required super.ref, required this.player}) {
+    systemMediaKeys = _NoKeys();
+  }
+  final _Player player;
+  @override
+  Future<void> init() => setup(player);
+  @override
+  Future<void> dispose({bool releasePlayer = true}) async {}
+}
+
+class _Notifier extends VideoPlayerNotifier {
+  _Notifier(super.ref, _Player player) {
+    state = _Wrapper(ref: ref, player: player);
+  }
+}
+
+/// No downloads.
+class _NoSync extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
+  _NoSync() : super(SyncSettingsModel());
+  @override
+  Future<SyncedItem?> getSyncedItem(String? id) async => null;
+  @override
+  Future<void> updatePlaybackPosition({String? itemId, required Duration position}) async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final _ref = Provider<Ref>((ref) => ref);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger.setMockMessageHandler(
+    'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
+    (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]),
+  );
+  MediaControlsWrapper.useSystemMediaSession = false;
+
+  const place = Duration(minutes: 47);
+  late _Player player;
+  late _Jellyfin jellyfin;
+  late ProviderContainer container;
+  late SharedPreferences preferences;
+  late PlaybackModel first;
+  late PlaybackModel second;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    preferences = await SharedPreferences.getInstance();
+  });
+
+  tearDown(() {
+    ConnectivityStatus.probeServer = probeJellyfinReachable;
+    ConnectivityStatus.readOsConnectivity = () => Connectivity().checkConnectivity();
+  });
+
+  MediaPlaybackModel now() => container.read(mediaPlaybackProvider);
+
+  /// Runs [body] with the player set up and nothing playing.
+  void ready(void Function(FakeAsync async, VideoPlayerNotifier notifier) body) => fakeAsync((async) {
+    final film = FakeVideo.movie(itemId: 'film', title: 'Film', folder: '/films/Film', baseName: 'Film');
+    final next = FakeVideo.movie(itemId: 'next', title: 'Next', folder: '/films/Next', baseName: 'Next');
+    final servers = FakeSubtitleServers([film, next]);
+    player = _Player();
+    jellyfin = _Jellyfin(servers);
+    ConnectivityStatus.probeServer = (_) async => !jellyfin.away;
+    ConnectivityStatus.readOsConnectivity = () async => [ConnectivityResult.wifi];
+    container = ProviderContainer(
+      overrides: [
+        userProvider.overrideWith(() => FakeSignedIn(admin: true)),
+        jellyApiProvider.overrideWith(() => FakeJellyApi(jellyfin)),
+        serverUrlProvider.overrideWith((ref) => fakeJellyfinUrl),
+        isSyncPlayActiveProvider.overrideWithValue(false),
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        incognitoProvider.overrideWithValue(false),
+        syncProvider.overrideWith((ref) => _NoSync()),
+        offlineStateProvider.overrideWithValue(false),
+        videoPlayerProvider.overrideWith((ref) => _Notifier(ref, player)),
+      ],
+    );
+    final notifier = container.read(videoPlayerProvider.notifier);
+    unawaited(notifier.init());
+    async.elapse(const Duration(seconds: 2));
+    first = playingFrom(container.read(_ref), servers, film, null);
+    second = playingFrom(container.read(_ref), servers, next, null);
+    body(async, notifier);
+    container.dispose();
+    async.elapse(const Duration(minutes: 20));
+  });
+
+  group('leaving a film that has not started', () {
+    test('while it loads keeps the place it was to go on from', () {
+      ready((async, notifier) {
+        unawaited(notifier.loadPlaybackItem(first, place));
+        async.elapse(const Duration(seconds: 25));
+        unawaited(container.read(videoPlayerProvider).stop());
+        async.elapse(const Duration(seconds: 15));
+        expect(jellyfin.stops, [place]);
+      });
+    });
+
+    test('after the error was shown keeps it too', () {
+      ready((async, notifier) {
+        unawaited(notifier.loadPlaybackItem(first, place));
+        async.elapse(const Duration(seconds: 70));
+        container
+            .read(mediaPlaybackProvider.notifier)
+            .update((s) => s.copyWith(errorPlaying: true, buffering: false, awaitingFirstFrame: false));
+        unawaited(container.read(videoPlayerProvider).stop());
+        async.elapse(const Duration(seconds: 15));
+        expect(jellyfin.stops, [place]);
+      });
+    });
+
+    test('a film sought back near its start is left there', () {
+      ready((async, notifier) {
+        unawaited(notifier.loadPlaybackItem(first, place));
+        async.elapse(const Duration(seconds: 2));
+        player.says(position: place, playing: true, buffering: false);
+        async.elapse(const Duration(seconds: 1));
+        player.says(position: place + const Duration(seconds: 2));
+        async.elapse(const Duration(seconds: 30));
+        player.says(position: const Duration(minutes: 1));
+        async.elapse(const Duration(seconds: 2));
+        unawaited(container.read(videoPlayerProvider).stop());
+        async.elapse(const Duration(seconds: 15));
+        expect(jellyfin.stops, [const Duration(minutes: 1)]);
+      });
+    });
+  });
+}

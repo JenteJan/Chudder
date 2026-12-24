@@ -266,7 +266,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       reported: reported,
       loadedAt: loadedAt == null ? null : _lastLoadPosition,
       sinceLoad: loadedAt == null ? null : clock.now().difference(loadedAt),
-      opening: ref.read(mediaPlaybackProvider).awaitingFirstFrame,
+      opening: ref.read(mediaPlaybackProvider.select((s) => s.awaitingFirstFrame || s.errorPlaying)),
     );
     // Only once the player itself is there. What is [reported] may be from
     // the player before: the place a cast ended at, right as the film was
@@ -2035,15 +2035,17 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       return;
     }
     _isStopped = true;
-    _lastLoadPosition = null;
 
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.disposed));
     ref.read(windowTitleProvider.notifier).setPlayTitle(null);
 
     // A player that's already gone reports nothing, and posting a stop at zero
     // tells the server to forget the resume point entirely - worse than a
-    // slightly stale one. Fall back to the last position we saw.
-    final position = _player?.lastState.position ?? ref.read(mediaPlaybackProvider).lastPosition;
+    // slightly stale one. Fall back to the last position we saw. A film that
+    // has not opened, or could not, reads 0:00 and does the same: it is left
+    // where it was to start.
+    final position = reloadPosition(_player?.lastState.position ?? ref.read(mediaPlaybackProvider).lastPosition);
+    _lastLoadPosition = null;
     final totalDuration = _player?.lastState.duration;
 
     // Silence straight after reading the position, not at the end: the report
